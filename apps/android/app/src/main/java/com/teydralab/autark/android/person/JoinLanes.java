@@ -38,8 +38,8 @@ final class JoinLanes {
     interface Door {
         /** Four, for one request. */
         String digits();
-        /** The app hears everything on a thread of its own. */
-        Asked ask(Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app);
+        /** `want`: ProofV2.DEVICE or PERSON. The app hears everything on a thread of its own. */
+        Asked ask(String want, Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app);
     }
     interface Asked {
         /** Which request this is, as both sides name it. */
@@ -53,8 +53,8 @@ final class JoinLanes {
     static Door door(Pairing pairing) {
         return pairing == null ? null : new Door() {
             @Override public String digits() { return Pairing.newDigits(); }
-            @Override public Asked ask(Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app) {
-                Pairing.Asking asking = pairing.ask(ProofV2.DEVICE, to, places, me, about, app);
+            @Override public Asked ask(String want, Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app) {
+                Pairing.Asking asking = pairing.ask(want, to, places, me, about, app);
                 return new Asked() {
                     @Override public String both() { return asking.q + "|" + asking.rk; }
                     @Override public void at(String place) { asking.at(place); }
@@ -158,7 +158,7 @@ final class JoinLanes {
         Map<String, Object> dev = runner.card().map();
         dev.put("pub", key);
         try {
-            asked = door.ask(typed ? Pairing.To.number(to.number, four) : Pairing.To.qr(to.qr), typed ? Collections.emptyList() : to.qr.at, me, Json.map("dev", dev), new Asker.App() {
+            asked = door.ask(ProofV2.DEVICE, typed ? Pairing.To.number(to.number, four) : Pairing.To.qr(to.qr), typed ? Collections.emptyList() : to.qr.at, me, Json.map("dev", dev), new Asker.App() {
                 @Override public void wrong(int left) { here(JoinLanes.this::count); }
                 @Override public void found(Rules.Met taker) { here(() -> claim(taker)); }
                 @Override public void join(Rules.Met taker, Rules.Self self, Consumer<String> sig) { here(() -> word(taker, sig)); }

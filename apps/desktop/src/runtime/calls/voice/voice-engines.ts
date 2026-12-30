@@ -19,7 +19,7 @@ import { ModelRefused, type SocketFactory, type VoiceEngine } from '../realtime/
 import { RefusedModels, newestThatOpens } from '../realtime/newest.ts';
 import type { EngineCandidate } from './engine-choice.ts';
 import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, LIVE_SESSIONS_URL, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
-import { LOGIN_NEEDS_SIGN_IN, readLoginToken, type LoginToken } from './login-token.ts';
+import { LOGIN_NEEDS_SIGN_IN, NO_LIVE_VOICE, readLoginToken, type LoginToken } from './login-token.ts';
 import type { Redialed } from './sideband-link.ts';
 import { createSocketVoice } from './socket-voice.ts';
 
@@ -74,7 +74,7 @@ export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events
   } finally { signal?.removeEventListener('abort', stop); }
 }
 
-/** codex-live: GPT-Live on a ChatGPT plan login (HTTP 401/403 → LOGIN_NEEDS_SIGN_IN; engine-choice.ts then takes the next engine). */
+/** codex-live: GPT-Live on a ChatGPT plan login (HTTP 401/403 → LOGIN_NEEDS_SIGN_IN, 404 → NO_LIVE_VOICE; engine-choice.ts then takes the next engine). */
 export class CodexLive implements LiveVoiceEngine {
   readonly id = 'codex-live' as const;
   private readonly account: Pick<Account, 'provider' | 'home'>;
@@ -88,7 +88,8 @@ export class CodexLive implements LiveVoiceEngine {
     return openLive(route, config, events, media.offer, this.deps, signal, (status, message) =>
       status === 401 || status === 403 ? new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN, { details: PERSON_CAN_ACT })
         : status === 429 ? new WorkforceError('unavailable', 'The ChatGPT plan has no voice time left right now.', { details: PERSON_CAN_ACT })
-          : new WorkforceError('unavailable', `ChatGPT Live didn't connect: ${message}`));
+          : status === 404 ? new WorkforceError('unavailable', NO_LIVE_VOICE, { details: PERSON_CAN_ACT, cause: new ModelRefused(message) })
+            : new WorkforceError('unavailable', `ChatGPT Live didn't connect: ${message}`));
   }
 }
 

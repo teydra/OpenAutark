@@ -109,9 +109,9 @@ export class ClaudeKept {
   }
 
   /** One line on the kept process: written as one user message, answered by the next result. */
-  say(ref: string, content: Array<Record<string, unknown>>, emit: (event: EngineEvent) => void, signal: AbortSignal, beforeDispatch?: () => void): Promise<KeptLine> {
+  say(ref: string, content: Array<Record<string, unknown>>, emit: (event: EngineEvent) => void, signal: AbortSignal, beforeDispatch?: () => void, tellAnswer?: boolean): Promise<KeptLine> {
     const proc = this.procs.get(ref);
-    const parser = new ClaudeStreamParser(emit, this.deps.now);
+    const parser = new ClaudeStreamParser(emit, this.deps.now, tellAnswer);
     if (!proc || proc.dead) return Promise.resolve({ parser, interrupted: false, broken: true });
     const run = proc.queue.then(() => this.line(proc, parser, content, signal, beforeDispatch));
     proc.queue = run.catch(() => undefined);

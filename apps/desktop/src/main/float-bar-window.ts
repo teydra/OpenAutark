@@ -43,7 +43,7 @@ export interface FloatElectron {
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go', 'ear']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go', 'ear', 'moon']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -285,6 +285,7 @@ export function startFloatBar(
     closing: deps.closing,
     loaderCss: deps.loaderCss,
     hey,
+    ...(deps.followMoon ? { moon: () => { opened.moon?.open(); } } : {}),
     log: deps.log,
   });
   if (deps.followMoon) {

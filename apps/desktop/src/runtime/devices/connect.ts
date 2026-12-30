@@ -18,8 +18,9 @@ import { keepWakeFile } from './wake-keeper.ts';
 import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { AppFinder, type Finding } from './finding.ts';
+import { GuestDoors } from './guest-doors.ts';
+import { openFinder, testRelays } from './lines.ts';
 import { Pairing } from './typed.ts';
-import { openFinder } from './lines.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
 import { realTimers } from '../flow/timers.ts';
@@ -75,6 +76,10 @@ import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { CompanyWays } from './rendezvous/meet.ts';
+import { passThrough } from '../calls/relay/relay-wiring.ts';
+import { kvTexts } from './rendezvous/text-store.ts';
+import { TextChats } from './rendezvous/text-chats.ts';
+import { Texts } from './rendezvous/texts.ts';
 import { wakeOverRelays } from './relay-wake.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
@@ -132,6 +137,8 @@ export interface DevicesInput {
 export interface Devices {
   /** 29.12.2026: this PC's one Finder over the public relays (devices/finding.ts), also for pairing (remote/, person/). */
   finding: Finding;
+  /** The doors of this PC's guest links, on the same Finder (devices/guest-doors.ts). */
+  guests: GuestDoors;
   /** 29.12.2026: numbers, QR codes and join codes over it and in the home network (devices/typed.ts), for remote/ and person/. */
   pairing: Pairing;
   pwa: PwaService;
@@ -219,9 +226,10 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   const { find } = input;
   const testing = Boolean(process.env.WORKFORCE_TEST_DATA) || process.env.WORKFORCE_FAKE_ENGINE === '1';
   let ways: CompanyWays | undefined; // the word that removed this PC is still confirmed there
-  const finding = new AppFinder({ log: s.log, on: () => Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
+  const finding = new AppFinder({ log: s.log, on: () => !!testRelays() || (Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing)), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const pairing = new Pairing({ finding, timers: realTimers, now: () => s.clock.now() });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
+  const guests = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) });
   const remote = new RemoteService({
     db: s.db, finding, pairing, seal: s.host, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
     forLoad: () => ({ connected: peerMode() !== 'off', setup: isSetUp(s), gone: !!removedHere(s.db) }),
@@ -373,14 +381,20 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   mesh.setWaker(meet.relay); // 19.11.2026: a wake to an own PC's helper goes through this meeting-server connection (devices/wake.ts)
   // 29.12.2026: the devices of this company find each other over the public relays (rendezvous/meet.ts)
   const gone = new GoneWords({ company, removed: company.removed, db: s.db, numbers: () => s.numbers, clock: s.clock });
+  const texts = new Texts({ store: kvTexts(s.db, s.clock), seconds: () => finding.seconds(), log: s.log }); // what waits for a device no link reaches
+  const textChats = new TextChats({ s, texts, sync: () => running.get(s), rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (id) => phoneScope(whose, id), held: (id) => phoneHeld(whose, id),
+    devices: () => devicesRepo.list().flatMap(({ id, publicKey }) => (publicKey && id !== identity.deviceId ? [{ id, key: publicKey }] : [])), online: (id) => mesh.online(id) || links.online(id) });
+  const offTextLinks = [links.onChange((id, on) => { if (on) textChats.linked(id); }), s.bus.on('device.upserted', ({ id }) => { if (mesh.online(id)) textChats.linked(id); })];
   ways = new CompanyWays({
-    finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun, gone, over: () => finding.look(),
+    finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun, gone, texts, over: () => finding.look(),
     addresses: () => listener.state().addresses, dial: (address, to) => dialPeer(address, undefined, to), rows: () => company.state.rows(),
+    through: () => passThrough(s),
     knows: (key) => key === company.selfKey || Boolean(s.numbers?.deviceByKey(key)) || removalsOf(s.db).some((one) => one.key === key),
     admit: async (rows, key) => (s.numbers && !removedHere(s.db) ? admitRows({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key) : false),
   });
   ways.words = async (deviceId, word, answered) => {
     const key = devicesRepo.get(deviceId)?.publicKey;
+    if (key && word.w === 'text') return texts.take(key, word);
     if (word.w !== 'gone' || !key) throw new Error('nobody reads this word here');
     await gone.read(key, word, answered);
   };
@@ -419,8 +433,8 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    finding, pairing, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
+    finding, pairing, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, guests, http,
     announceCaps,
-    stop: () => { for (const off of offFinding) off(); pairing.stop(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
+    stop: () => { for (const off of offFinding) off(); pairing.stop(); guests.stop(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); for (const off of offTextLinks) off(); textChats.stop(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
   };
 }

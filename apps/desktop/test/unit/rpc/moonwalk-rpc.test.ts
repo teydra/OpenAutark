@@ -12,7 +12,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 
-const METHODS = ['moonwalk.clear', 'moonwalk.marks', 'moonwalk.say', 'moonwalk.start', 'moonwalk.state', 'moonwalk.stop', 'moonwalk.unmark', 'moonwalk.warm'];
+const METHODS = ['moonwalk.clear', 'moonwalk.heard', 'moonwalk.marks', 'moonwalk.say', 'moonwalk.start', 'moonwalk.state', 'moonwalk.stop', 'moonwalk.unmark', 'moonwalk.warm'];
 const OWNER: ClientScope = { kind: 'owner', person: true };
 const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_bo' };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
@@ -20,7 +20,7 @@ const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true
 function rig(more: Record<string, unknown> = {}) {
   const table = new HandlerTable();
   register(table);
-  const services = { bus: { emit() {} }, clock: { now: () => 1000 }, host: { noScreen: false }, ...more } as unknown as RuntimeServices;
+  const services = { bus: { emit() {} }, clock: { now: () => 1000 }, host: { noScreen: false }, log: { info() {}, warn() {} }, ...more } as unknown as RuntimeServices;
   const run = async (method: string, params: unknown, scope: ClientScope = OWNER): Promise<MoonwalkState> => {
     const ctx = { scope, services, extras: {} as never, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext;
     return await table.get(method)!.handler(params as never, ctx) as MoonwalkState;
@@ -40,7 +40,7 @@ test('the owner and their phone on a secure line reach every method, nobody else
     for (const other of [{ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }, { kind: 'peer', deviceId: 'pc' }, { kind: 'agent', agentId: 'a', runId: 'r' }] as ClientScope[]) {
       assert.equal(scopeDenial(rule, other), 'scope', `${method}: ${other.kind}`);
     }
-    await assert.rejects(run(method, ({ 'moonwalk.start': { job: 'x' }, 'moonwalk.say': { id: 'x', text: 'x' } } as Record<string, object>)[method] ?? {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
+    await assert.rejects(run(method, ({ 'moonwalk.start': { job: 'x' }, 'moonwalk.heard': { id: 'x', way: 'typed' }, 'moonwalk.say': { id: 'x', text: 'x' } } as Record<string, object>)[method] ?? {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
   }
 });
 
@@ -65,6 +65,20 @@ test('the list, a stop for one job or all, and the end that is closed', async ()
   mine.end({ kind: 'stopped', text: 'You stopped it.', did: [], ms: 5 });
   assert.equal((await run('moonwalk.state', {})).jobs[0]!.end!.text, 'You stopped it.');
   assert.deepEqual((await run('moonwalk.clear', {})).jobs, []);
+});
+
+test('how words were heard goes to the log of its job, with codes and times only, and to nobody\'s job without harm', async () => {
+  const lines: unknown[] = [];
+  const { run, live } = rig({ log: { info: (message: string, data: unknown) => { lines.push([message, data]); } } });
+  const { id } = live.begin({ job: 'How many?', step: 'reading' });
+  lines.length = 0;
+  await run('moonwalk.heard', { id, way: 'line', read: 'line', firm: 700, ago: 800 }, PHONE);
+  assert.deepEqual(lines, [['moonwalk heard', { job: id.slice(0, 8), way: 'line', read: 'line', firm: 700, start: 800 }]]);
+  await run('moonwalk.heard', { id: 'long gone', way: 'typed' });
+  for (const wrong of [{ way: 'How many?' }, { way: 'line', read: 'How many?' }, { way: 'line', words: 'How many?' }, { way: 'line', firm: -1 }, { way: 'line', ago: 'now' }]) {
+    await assert.rejects(run('moonwalk.heard', { id, ...wrong }), { code: 'bad_request' }, JSON.stringify(wrong));
+  }
+  assert.equal(lines.length, 1);
 });
 
 test('a start is checked before anything runs, and one job of theirs runs at a time', async () => {

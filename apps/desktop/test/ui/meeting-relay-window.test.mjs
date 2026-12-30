@@ -1,4 +1,4 @@
-// The app window hosts two browser guests. A real, local introduction service connects them,
+// The app window hosts two browser guests. They find its runtime over the public relays (played on this PC),
 // but the waiting room, meeting and media must travel directly. A third guest has no direct route.
 // Chromium's fake microphone and camera only. Run after building the app:
 // node --test --import ./test/ui/lib/env.mjs test/ui/meeting-relay-window.test.mjs
@@ -9,12 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
-import { WebSocketServer } from 'ws';
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, received, until, waitingForAdmission } from '../e2e/lib/guest-rig.mjs';
-import { startRelay } from '../unit/rendezvous/rig.ts';
+import { channel, guestBrowser, hearsAndSees, openGuest, received, until, waitingForAdmission } from '../e2e/lib/guest-rig.mjs';
+import { localRelays } from '../e2e/lib/local-relays.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -26,12 +24,18 @@ const FAKE = ['--disable-features=WebRtcHideLocalIpsWithMdns', '--mute-audio', '
 const watch = (blocked) => {
   const Peer = window.RTCPeerConnection;
   window.testPeers = [];
+  window.testDoors = [];
   window.turnRequested = false;
   window.RTCPeerConnection = class extends Peer {
     constructor(config, ...rest) {
       if (config?.iceServers?.some((one) => [one.urls].flat().some((url) => /^turns?:/i.test(url)))) window.turnRequested = true;
       super({ ...config, iceServers: [], ...(blocked ? { iceTransportPolicy: 'relay' } : {}) }, ...rest);
       window.testPeers.push(this);
+    }
+    createDataChannel(label, options) {
+      const channel = super.createDataChannel(label, options);
+      if (label === 'autark-guest') window.testDoors.push(channel);
+      return channel;
     }
   };
 };
@@ -53,31 +57,16 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   const shots = process.env.SCREENSHOTS;
   if (shots) await mkdir(shots, { recursive: true });
 
-  // Observe the actual service boundary, not the page's view of what it sent. Retain no keys or SDP.
-  const frames = [];
-  const offers = [];
-  class ObservedServer extends WebSocketServer {
-    constructor(options) {
-      super(options);
-      this.on('connection', (ws) => ws.on('message', (raw, binary) => {
-        if (binary) return frames.push('binary');
-        const frame = JSON.parse(raw.toString());
-        if (frame.t === 'intro' && frame.op === 'offer') offers.push(ws);
-        if (frame.t === 'hello' && frame.directOnly !== true) return frames.push('legacy');
-        frames.push(frame.t === 'intro' ? frame.op : frame.t);
-      }));
-    }
-  }
-  const server = await startRelay(0, { WebSocketServer: ObservedServer });
+  const relays = await localRelays();
   let app, browser, rpc;
   t.after(async () => {
     rpc?.close();
     await browser?.close().catch(() => undefined);
     await app?.close().catch(() => undefined);
-    await server.close();
+    await relays.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   });
-  const env = testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_RELAY: '' });
+  const env = testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_RELAY: '', WORKFORCE_TEST_FIND: relays.side().at('') });
   app = await electron.launch({ executablePath: electronPath, args: [...FAKE, root], cwd: root, timeout: 90_000, env });
   browser = await guestBrowser();
   const host = await app.firstWindow();
@@ -87,7 +76,6 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' }, profile: { company: 'Dojo', name: 'Kim' }, devices: { meetingRelay: false } });
   await host.addInitScript(watch, false);
-  await host.routeWebSocket(DEFAULT_RELAY, bridge(server));
   await host.reload();
   await host.waitForSelector('.shell', { timeout: 90_000 });
 
@@ -102,15 +90,14 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   const ask = (name) => host.getByRole('group', { name: name + ' (guest) wants to join' });
   const admit = (name) => ask(name).getByRole('button', { name: 'Let in' }).click();
   const join = async (name, blocked = false) => {
-    const page = await openGuest(browser, server, link, { viewport: { width: 1280, height: 800 } }, seen, [watch, blocked]);
+    const page = await openGuest(browser, relays.side(), link, { viewport: { width: 1280, height: 800 } }, seen, [watch, blocked]);
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Turn camera on' }).click();
     await page.locator('.guest-preview video').waitFor();
     await page.getByRole('button', { name: 'Join', exact: true }).click();
     if (blocked) {
-      await page.getByText('You cannot join right now').waitFor();
+      await page.getByText('This Wi-Fi blocks the call.').waitFor();
       assert.equal(await ask(name).count(), 0);
-      assert.equal(await page.evaluate(() => window.testPeers.length), 1);
       await direct(name, page, 0);
     } else {
       await page.getByText('Waiting to be let in').waitFor();
@@ -120,7 +107,6 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   };
 
   const blocked = await join('Pat', true);
-  assert.deepEqual(frames.filter((type) => type !== 'beat'), ['hello', 'hello', 'find']);
   await blocked.context().close();
 
   const jo = await join('Jo');
@@ -136,9 +122,8 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   await check();
   if (shots) for (const [name, page] of everybody) await page.screenshot({ path: path.join(shots, 'direct-' + name.toLowerCase() + '.png') });
 
-  // Drop only Jo's introduction socket. The other pair continues. Joining again needs new consent.
-  assert.equal(offers.length, 2);
-  offers[0].terminate();
+  // Drop only Jo's line to the host. The other pair continues. Joining again needs new consent.
+  await jo.evaluate(() => window.testDoors.at(-1).close());
   await jo.getByText('The connection was lost').waitFor();
   await hearsAndSees('Mia', mia, 1);
   await jo.getByRole('button', { name: 'Join again' }).click();
@@ -157,10 +142,9 @@ test('direct guest meeting: blocked route, admission, live media, fresh admissio
   await hearsAndSees('Jo', jo, 1);
   await host.getByRole('button', { name: 'Leave', exact: true }).click();
   await jo.getByText('The meeting is over').waitFor();
-  await until('every guest and host signed out', () => server.stats().connections, (count) => count === 0);
-  for (const [name, page] of everybody) await direct(name, page, 0);
-  assert.deepEqual(frames.filter((type) => type !== 'beat'), [
-    'hello', 'hello', 'find', ...Array(3).fill(['hello', 'find', 'offer', 'answer']).flat(),
-  ]);
+  for (const [name, page] of everybody) {
+    await until(name + ' has no connection left', () => page.evaluate(() => window.testPeers.filter((peer) => peer.connectionState === 'connected').length), (count) => count === 0);
+    await direct(name, page, 0);
+  }
   assert.deepEqual(seen.errors, [], 'no page error');
 });

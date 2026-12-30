@@ -30,7 +30,7 @@ import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { actorOf } from '../actor.ts';
 import { liveForDevice, mayCall } from '../ring-device.ts';
-import { callSignalKey } from '../call-signal.ts';
+import { requireCallSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
@@ -84,12 +84,6 @@ export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'> & { s
   let name = '';
   try { name = ctx.services.devices.self().name?.trim() ?? ''; } catch { name = ''; }
   return { key: 'pc', name: name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || 'This PC', personId, ...signs };
-}
-
-function requireCallSignalKey(scope: ClientScope): string {
-  const key = callSignalKey(scope);
-  if (!key) throw new WorkforceError('forbidden', 'Call signaling is only for the desktop window and securely connected paired devices.');
-  return key;
 }
 
 function callLog(ctx: Pick<HandlerContext, 'services'>) {

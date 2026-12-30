@@ -6,6 +6,7 @@
 //   await pair.reach();           // 'linked', or why not
 //   await pair.say(word, doc);    // a longer word; true: the other side kept it
 //   pair.fresh();                 // deps.due() may hold something new: it is said until the other side confirms it
+// A try that found no direct way is followed by one through a PC that passes on, if `through` gives two logins there.
 // Until the other side has been heard here once, it may not know this device: each knock then goes to its door too, with one of
 // the rows that say who let this device in (rendezvous/first-meeting.ts reads them there).
 // Owns: when this pair knocks, one WebRTC try per exchange, what is known of the other side. Never: who is in a list, the
@@ -20,6 +21,7 @@ import { Tries, type Role, type Try } from '../../../shared/link/find/tries.ts';
 import type { Way } from '../../../shared/link/find/way.ts';
 import type { Finding } from '../finding.ts';
 import { b64url, fromB64url } from '../keys.ts';
+import type { Passage } from '../pass.ts';
 import type { PcRtc } from './pc-rtc.ts';
 import type { RtcSocket } from './rtc-socket.ts';
 import { UntilGot, type Due } from './until-got.ts';
@@ -28,7 +30,10 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 /** Two hellos fit in it; a device that is on has answered one of them. */
 const SILENT_AFTER = 8 * SECOND;
-const REACH_FOR = 20 * SECOND;
+/** The direct try and the one through a PC. */
+const REACH_FOR = 35 * SECOND;
+/** A passage nobody came to ends. */
+const PASSAGE_WAITS = 40 * SECOND;
 /** After this many failed tries in a row it knocks once a minute, while the other side was heard lately. */
 const EAGER = 3;
 const LATELY = 10 * MINUTE;
@@ -60,6 +65,8 @@ export interface PairDeps {
   link(open: () => Promise<RtcSocket>): Promise<unknown>;
   /** The other side opened this channel; resolves once it proved its key. */
   incoming(socket: RtcSocket): Promise<unknown>;
+  /** Two logins at a PC that passes on (pass.ts), for the try after a direct one that failed; undefined: none does now. */
+  through?(): Promise<Passage | undefined>;
   /** Addresses of the other side to dial, beside WebRTC. */
   found?(addresses: readonly string[]): void;
   /** Keeps a word. If it throws, the other side sends it again. */
@@ -90,6 +97,9 @@ export class PairWay {
   private silentAt = -Infinity;
   private fails = 0;
   private turn = 0;
+  private running: Try | undefined;
+  /** Asked for here, and no link runs through it yet. */
+  private passage: Passage | undefined;
   private readonly docs = new Map<string, string>();
   private readonly waiting = new Set<(reach: Reach) => void>();
   /** Settles when the way is open, or cannot be. */
@@ -112,10 +122,16 @@ export class PairWay {
     this.tries = new Tries(way, {
       role: this.peer.role,
       addresses: () => this.deps.addresses(),
-      began: (one) => { if (one.a.length && !this.deps.linked()) this.deps.found?.(one.a); },
+      began: (one) => {
+        this.running = one;
+        one.onEnd(() => { if (this.running === one) this.running = undefined; });
+        if (one.a.length && !this.deps.linked()) this.deps.found?.(one.a);
+      },
       dial: (one, exchange) => this.dial(one, exchange),
       answer: (one, offer) => this.answer(one, offer),
-      failed: () => this.failed(),
+      failed: (one) => {
+        if (one.attempt === 1 && this.deps.through) void this.second(one, this.deps.through); else this.failed();
+      },
     });
     this.knock = new Knock(way, () => this.ring());
     if (this.seeking) this.knock.start();
@@ -140,6 +156,7 @@ export class PairWay {
     this.failedAt = this.silentAt = -Infinity;
     this.knock?.look(false);
     this.knock?.stop();
+    this.leave();
     this.settle('linked');
   }
   close(): void {
@@ -147,6 +164,7 @@ export class PairWay {
     this.knock?.stop();
     this.way?.close();
     this.door?.close();
+    this.leave();
     this.settle('relays');
   }
   /** The one way to say something longer to this device; false: nobody confirmed it. `doc`: the same if it is said again later. */
@@ -166,7 +184,7 @@ export class PairWay {
     this.way.onEnd(once);
   }
 
-  /** Knocks and waits for what comes of it, at most 20 s. A device that was silent is not waited for again until it is heard or sought anew. */
+  /** Knocks and waits for what comes of it, at most 35 s. A device that was silent is not waited for again until it is heard or sought anew. */
   async reach(): Promise<Reach> {
     this.seek();
     await this.ready;
@@ -232,7 +250,7 @@ export class PairWay {
     if (this.deps.linked() && await this.deps.answers(PING_FOR)) { one.done(); return; }
     const stop = new AbortController();
     one.onEnd(() => stop.abort());
-    await this.deps.link(() => this.deps.rtc.dial((sdp) => exchange(sdp), stop.signal));
+    await this.deps.link(async () => this.opened(one, await this.deps.rtc.dial((sdp) => exchange(sdp), stop.signal, one.pass)));
     one.done();
   }
   private answer(one: Try, offer: string): Promise<string> {
@@ -242,11 +260,35 @@ export class PairWay {
         sdp: offer,
         // The channel opens later, so the answer always counts as sent; the try ends by itself if it was not.
         reply: (mine) => { if (mine === undefined) refuse(new Error('no answer')); else give(mine); return true; },
-        accept: (socket) => { this.deps.incoming(socket).then(() => one.done(), () => socket.close()); },
+        pass: one.pass,
+        accept: (socket) => { this.deps.incoming(this.opened(one, socket)).then(() => one.done(), () => socket.close()); },
       });
     });
   }
+  /** No direct way: once more, through a PC that passes on. The other side may be quicker with one of its own. */
+  private async second(one: Try, through: NonNullable<PairDeps['through']>): Promise<void> {
+    const passage = this.closed || this.deps.linked() ? undefined : await through().catch(() => undefined);
+    if (this.closed || this.deps.linked() || this.running?.attempt === 2) { passage?.end(); return; }
+    if (!passage) { this.failed(); return; }
+    this.leave();
+    this.passage = passage;
+    this.tries!.second(one, passage.logins);
+    this.knock!.start(); // that hello may be lost too
+    this.way!.later(() => { if (this.passage === passage && !this.running) this.leave(); }, PASSAGE_WAITS);
+  }
+  /** The passage ends with the link that runs through it, and at once if this one runs another way. */
+  private opened(one: Try, socket: RtcSocket): RtcSocket {
+    const { passage } = this;
+    if (passage && one.pass === passage.logins[0] && socket.way === 'pc') {
+      this.passage = undefined;
+      socket.onClose(() => passage.end());
+    }
+    this.leave();
+    return socket;
+  }
+  private leave(): void { this.passage?.end(); this.passage = undefined; }
   private failed(): void {
+    this.leave();
     if (this.closed || this.deps.linked()) return;
     this.failedAt = this.way!.now();
     this.fails++;

@@ -356,6 +356,28 @@ public final class ShareEndsTest {
             phone.port.live(false);
             check(sound().equals(List.of("stop", "reset")) && Service.types == PLAIN, "the call's end gives everything back");
         });
+        in("a call with a friend holds the microphone and the sound as the company's does, and its notice speaks of no machine voice", (phone) -> {
+            check("machine voice".equals(Service.notice.text), "the company's call says whose voice it is");
+            phone.port.live(false);
+            sound();
+            phone.port.friend(true);
+            check(Service.types == (PLAIN | MIC) && KeepAlive.holdsMicrophone() && "Call running".equals(Service.notice.title) && Service.notice.actions.contains("End"), "held while the friend speaks");
+            check(Service.notice.text.isEmpty(), "only people speak: " + Service.notice.text);
+            check(sound().containsAll(List.of("focus", "mode")), "with the phone's sound");
+            MediaProjection share = phone.share("friend");
+            phone.tap("SCREEN_STOP");
+            over(phone, share, "friend", "beside the friend's call");
+            check(Service.types == (PLAIN | MIC) && "Call running".equals(Service.notice.title), "and the call goes on");
+            phone.port.says("dictation", false);
+            phone.port.says(null, false);
+            check(Service.types == (PLAIN | MIC) && KeepAlive.holdsMicrophone() && "Call running".equals(Service.notice.title), "a recording beside it ended, the call goes on");
+            sound();
+            phone.port.friend(false);
+            check(Service.types == PLAIN && !KeepAlive.holdsMicrophone() && sound().containsAll(List.of("stop", "reset")), "its end gives everything back");
+            phone.port.friend(true);
+            phone.port.newPage();
+            check(Service.types == PLAIN && !KeepAlive.holdsMicrophone(), "a page that went takes its call with it");
+        });
         in("a call whose start failed never had the sound", (phone) -> {
             phone.port.live(false);
             sound();

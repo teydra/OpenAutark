@@ -1,12 +1,12 @@
-// The chat's work view, the last quiet lines of the conversation: who works for this chat and on what, in small graphics with about
-// two words and in short sentences (Stanislaus 28.12.2026: "you only see it when you're at the very bottom of the chat … just what it
-// needs right now"; "it doesn't always need words"). It stands inside the message list, after its last message (MessageList.tsx), so
-// it scrolls away with the messages and takes nothing from whoever reads further up. First what needs the person, then up to three
-// jobs, one line each, the rest in a few words that open them all (work-view.ts arranges, WorkRow.tsx draws): closed never more than
-// about four lines. The jobs are the chat's running runs and open tasks (jobs.ts); a small helper picks the graphics and writes the
-// words while somebody looks (glance.ts), without it the same lines stand with the jobs' own words. A new height comes calmly.
-// The header's live line opens or closes the jobs here (toggleLines) and brings them into sight.
-// Owns: the view, which jobs are open, its height and its clock. Never: invents a step, or shows work this chat's jobs do not list.
+// The small piece above the composer: what is being done for this chat, whether something needs the person, and the one Stop for all of
+// it (Stanislaus 28./29.12.2026: "just what it needs right now", "it doesn't always need words", "simply one button in a chat"). One
+// thing without a frame: a line per job – about two words, a slim bar, how far it is –, above them in the warm colour what needs the
+// person, at the end a round Stop (ChatStop.tsx). It stands outside the message list, so it is in sight wherever they read, and is
+// never higher than four lines (work-view.ts arranges, WorkRow.tsx draws). Nobody works and nothing is asked: it is not there.
+// The jobs are the chat's running runs and open tasks (jobs.ts); a small helper picks the graphics and writes the words while somebody
+// looks (glance.ts), until then a calm moving line stands beside the step's own words. Work of the same agents that belongs to another
+// chat is one line without its content, because the Stop ends it too. A new height comes calmly.
+// Owns: the piece, which jobs are open, its height and its clock. Never: invents a step, or shows work this chat's jobs do not list.
 
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
@@ -17,18 +17,21 @@ import { runsIn } from '../lib/working.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { heldIn } from '../tasks/asks.ts';
+import { StopSign, useChatStop } from './ChatStop.tsx';
 import { useLook } from './glance.ts';
 import { chatJobs, foldJobs, foldStands, type ChatJob } from './jobs.ts';
 import { arrange, LINES } from './work-view.ts';
-import { WorkRow, whoOf, type Mark, type Place } from './WorkRow.tsx';
+import { WorkRow, shortNeed, whoOf, type Place } from './WorkRow.tsx';
+import { WorkMini } from './WorkPicture.tsx';
 
 const TICK_MS = 30_000;
 const GLIDE_MS = 240;
 const clock = signal(Date.now());
 /** The jobs the person opened (kept across chats and re-renders; a run that ends leaves with its row). */
 const opened = signal<ReadonlySet<string>>(new Set());
-/** The chats whose whole list the person opened. */
+/** The chats whose whole list, and those whose several questions, the person opened. */
 const unfolded = signal<ReadonlySet<string>>(new Set());
+const asked = signal<ReadonlySet<string>>(new Set());
 
 const flipped = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => {
   const next = new Set(set);
@@ -36,22 +39,8 @@ const flipped = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => 
   return next;
 };
 
-/** True while one of these runs' jobs is open (the header's live line shows it as pressed). */
-export function linesOpen(runIds: readonly string[]): boolean {
-  return runIds.some((id) => opened.value.has(id));
-}
-
-/** The header's live line: opens every job of the chat's work view and goes to it, or closes them when one is open. */
-export function toggleLines(runIds: readonly string[]): void {
-  const next = new Set(opened.value);
-  const open = linesOpen(runIds);
-  for (const id of runIds) { if (open) next.delete(id); else next.add(id); }
-  opened.value = next;
-  // whoever reads further up does not see the end of the chat, where the view stands
-  if (!open) requestAnimationFrame(() => document.querySelector('.message-column > .work-view')?.scrollIntoView({ block: 'end' }));
-}
-
-/** The view glides to a new height; the first time it stands, and for whoever wants no motion, it is simply there. */
+/** The view glides to a new height; the first time it stands, and for whoever wants no motion, it is simply there.
+ *  The message list keeps its own end in sight meanwhile (MessageList.tsx observes its height). */
 function useCalmHeight(box: RefObject<HTMLDivElement>, chatId: string, stands: boolean): void {
   const last = useRef<{ chatId: string; height: number }>();
   const glide = useRef<Animation>();
@@ -63,12 +52,8 @@ function useCalmHeight(box: RefObject<HTMLDivElement>, chatId: string, stands: b
     glide.current?.cancel();
     const height = heightOf(el);
     last.current = { chatId, height };
-    const list = el.closest('.message-scroller');
-    const atEnd = !!list && list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     if (from === undefined || Math.abs(from - height) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     glide.current = el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${height}px`, overflow: 'hidden' }], { duration: GLIDE_MS, easing: 'cubic-bezier(.2, 0, 0, 1)' });
-    // measured at its smaller height, the list was already moved to its new end: back to the end of what still stands, so the messages glide along
-    if (list && atEnd) list.scrollTop = list.scrollHeight;
   });
   useEffect(() => { // what loads inside an open job changes the height without this view's own render
     const el = box.current;
@@ -79,17 +64,30 @@ function useCalmHeight(box: RefObject<HTMLDivElement>, chatId: string, stands: b
   }, [stands]);
 }
 
-export function WorkView(props: { chat: Pick<ConversationSummary, 'id'> }) {
+const namesOf = (ids: readonly string[]) => [...new Set(ids)].map(agentName).join(', ');
+
+export function WorkView(props: { chat: Pick<ConversationSummary, 'id' | 'members'> }) {
   const chatId = props.chat.id;
   const runs = runsIn(chatId);
+  const { row, runs: reached, stop } = useChatStop(props.chat, runs);
+  const held = heldIn(chatId)?.id;
   const now = Math.max(clock.value, dayClock.value, ...runs.map((run) => run.startedAt)); // dayClock: a to-do comes due while no view stands
   const zone = dayZone.value;
-  const jobs = foldJobs(chatJobs({ chatId, runs, tasks: taskViews.value, now, zone, held: heldIn(chatId)?.id }));
-  const folded = foldStands(jobs.rows, jobs.folded, now) ? jobs.folded : [];
-  const shows = jobs.rows.length > 0 || folded.length > 0;
+  const jobs = foldJobs(chatJobs({ chatId, runs, tasks: taskViews.value, now, zone, held }));
+  const ended = row?.state === 'stopping' || row?.state === 'stopped'; // then the words of the Stop stand for the work
+  const source = {
+    rows: ended ? jobs.rows.filter((job) => job.state === 'needs-you') : jobs.rows,
+    // what only waits its turn has no line of its own: it stands beside work that is folded anyway, or after a Pause, so its Resume stays in reach
+    folded: !ended && (jobs.rows.filter((job) => job.state !== 'needs-you').length > LINES || foldStands([], jobs.folded, now)) ? jobs.folded : [],
+    opened: opened.value,
+  };
+  const short = arrange(source);
+  const all = short.rest.length > 0 && unfolded.value.has(chatId);
+  const { needs, lines } = all ? arrange({ ...source, all }) : short;
+  const away = row?.state === 'works' && !lines.length ? reached.filter((run) => !runs.includes(run)) : [];
+  const shows = !!row || needs.length > 0 || lines.length > 0 || short.rest.length > 0;
   const box = useRef<HTMLDivElement>(null);
-  const led = useRef<{ chatId: string; key?: string }>();
-  useLook(chatId, runs);
+  useLook(chatId, runs, needs.flatMap((job) => (job.ask && job.ask !== held ? [job.ask] : [])));
   useCalmHeight(box, chatId, shows);
   useEffect(() => {
     if (!shows) return;
@@ -99,31 +97,33 @@ export function WorkView(props: { chat: Pick<ConversationSummary, 'id'> }) {
   }, [shows]);
   if (!shows) return null;
 
-  const source = {
-    chatId, rows: jobs.rows, folded, lines: LINES, opened: opened.value,
-    lead: led.current?.chatId === chatId ? led.current.key : undefined,
-  };
-  const short = arrange(source);
-  const all = short.rest.length > 0 && unfolded.value.has(chatId);
-  const { needs, lead, lines } = all ? arrange({ ...source, all }) : short;
-  led.current = { chatId, key: lead?.key };
-  const shown = [...needs, ...(lead ? [lead] : []), ...lines];
-  const solo = shown.length === 1 && !short.rest.length;
-  const mark: Mark = new Set(shown.map(whoOf)).size > 1 ? 'face' : 'dot';
-  const row = (job: ChatJob, place: Place) => (
-    <WorkRow key={job.key} chatId={chatId} job={job} place={place} now={now} zone={zone} mark={mark} solo={solo}
-      open={opened.value.has(job.key)} onToggle={() => { opened.value = flipped(opened.peek(), job.key); }} />
+  const several = needs.length > 1;
+  const asksOpen = several && asked.value.has(chatId);
+  const line = (job: ChatJob, place: Place) => (
+    <WorkRow key={job.key} chatId={chatId} job={job} place={place} now={now} zone={zone}
+      whole={asksOpen} open={opened.value.has(job.key)} onToggle={() => { opened.value = flipped(opened.peek(), job.key); }} />
   );
   return (
-    <div class="work-view" ref={box} role="status" aria-label={runs.length ? 'Working now' : 'Jobs from this chat'}>
-      {needs.map((job) => row(job, 'need'))}
-      {lead && row(lead, 'lead')}
-      {lines.map((job) => row(job, 'line'))}
-      {short.rest.length > 0 && (
-        <button type="button" class="work-rest" aria-expanded={all} title={all ? undefined : [...new Set(short.rest.map((job) => agentName(whoOf(job))))].join(', ')} onClick={() => { unfolded.value = flipped(unfolded.peek(), chatId); }}>
-          {all ? 'Show less' : short.words}
-        </button>
-      )}
+    <div class="work-view" ref={box} role="group" aria-label={row?.state === 'works' ? 'Working now' : 'Jobs from this chat'} data-state={row?.state}>
+      <div class="work-rows">
+        {several && (
+          <button type="button" class="work-asks" aria-expanded={asksOpen} title={namesOf(needs.map(whoOf))} onClick={() => { asked.value = flipped(asked.peek(), chatId); }}>
+            <span class="work-words">{shortNeed(needs[0]!, chatId, now, zone)}</span><span class="tabular">{`+${needs.length - 1}`}</span>
+          </button>
+        )}
+        {(!several || asksOpen) && needs.map((job) => line(job, 'need'))}
+        {row?.words && <p class="work-state" role="status">{row.words}</p>}
+        {lines.map((job) => line(job, 'line'))}
+        {away.length > 0 && (
+          <p class="work-away" title={namesOf(away.map((run) => run.agentId))}><span class="work-words">Working elsewhere</span><WorkMini picture={{ kind: 'flow' }} /></p>
+        )}
+        {short.rest.length > 0 && (
+          <button type="button" class="work-rest" aria-expanded={all} title={all ? undefined : namesOf(short.rest.map(whoOf))} onClick={() => { unfolded.value = flipped(unfolded.peek(), chatId); }}>
+            {all ? 'Show less' : short.words}
+          </button>
+        )}
+      </div>
+      {row && <StopSign row={row} stop={stop} />}
     </div>
   );
 }

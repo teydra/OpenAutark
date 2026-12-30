@@ -15,7 +15,7 @@ import type { MoonScreen } from '../phone/moon-touch.ts';
 import { DUMP_FORMAT, renderDump } from '../phone/uiautomator.ts';
 import type { ComputerCaller } from './lease.ts';
 import { PC_RULES } from './moon-rules.ts';
-import { MoonPcSide, type PcHands } from './moon-side.ts';
+import { MoonPcSide, type PcHands, type PcSideDeps } from './moon-side.ts';
 import type { ComputerService } from './service.ts';
 
 export type PcMoonComputer = PcHands & Pick<ComputerService, 'launch'>;
@@ -31,6 +31,8 @@ export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'u
   pointer?: 'own' | 'mine';
   /** The person gave this job themselves (moon-side.ts). */
   asked?: boolean;
+  /** The window in front, read before the job began (moon-early.ts). */
+  early?: PcSideDeps['early'];
   /** The job's place in the live list: its marks belong to it. Without it nothing is drawn. */
   live?: { id: string; program: (name: string) => void };
 }
@@ -58,14 +60,14 @@ function written({ nodes, title, width, height }: MoonScreen & { title?: string 
 
 /** Resolves when the job ended; rejects when it could not begin or the signal stopped it before its first look. */
 export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, options: MoonLineOptions = {}): Promise<PcMoonWorked> {
-  const { computer, caller, app, window, motion, pointer, asked, live, onStep, ...rest } = work;
+  const { computer, caller, app, window, motion, pointer, asked, early, live, onStep, ...rest } = work;
   const { signal } = work;
   moonActive(signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
   const marks = live && moonMarksOf(services);
   const side = new MoonPcSide({
-    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, pointer, asked,
+    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, pointer, asked, early,
     // One mark at a time, around what the next step touches. A mark that can't be drawn never holds the step.
     ...(marks ? { mark: (box) => { try { marks.clear({ job: live.id }); marks.draw({ job: live.id, kind: 'circle', box }); } catch { /* only a mark */ } } } : {}),
   });

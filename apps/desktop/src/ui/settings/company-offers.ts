@@ -4,6 +4,7 @@
 // - In the desktop window this PC's runtime finds and adds them (companies.offers, companies.addHere).
 // - In the phone app the app itself does (native-port.ts OFFERS), because a new company gets a key of its own there.
 // - With My ID, on both, the person's own devices tell what they have and give it at one tap (shell/my-id/door.ts).
+//   A phone has a second way: what My ID could not bring, the same tap asks of the PC the app is linked to.
 // - One this device was taken out of on another device needs an Accept there: the ordinary join, with the code filled in.
 // Every text says "this device": a phone and a PC are equal here.
 // Owns: the rows as they stand, when to look again, what each tap came to, and the sentences. Never: decides who may add
@@ -44,8 +45,8 @@ export function takeOwn(rows?: MyCompany[]): void {
 }
 const scanning = signal(false);
 
-/** The menu alone shows the person line. The one company has one tile, even when it came both ways. */
-export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabled: boolean): OfferRow[] | undefined {
+/** The menu alone shows the person line. The one company has one tile, even when it came both ways. `linked`: a phone, where the PC it is linked to can add one that My ID sees offline. */
+export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabled: boolean, linked = false): OfferRow[] | undefined {
   if (!enabled) return offers;
   // A local person reservation never falls through to the legacy button, even for one frame.
   offers = offers?.filter((row) => !row.load?.person);
@@ -56,6 +57,7 @@ export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabl
   const keys = new Set(own.map(({ key }) => key));
   return [...own.map((row): OfferRow => {
     const old = offers?.find((offer) => offer.key === row.key);
+    if (linked && row.off && old && !old.off && !old.ask && !old.again) return { ...old, ...(row.shifted ? { shifted: true } : {}) };
     return { ...row, own: true, ...(old?.again ? { again: true } : {}) };
   }), ...(offers ?? []).filter(({ key }) => !keys.has(key))];
 }
@@ -63,7 +65,7 @@ export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabl
 export const offerRows = MY_ID_ON ? signal<OfferRow[] | undefined>(undefined) : legacyRows;
 if (MY_ID_ON) effect(() => {
   const active = myIdHere() && myId.value?.is === 'in';
-  const rows = menuRows(legacyRows.value, active ? ownRows.value : [], true);
+  const rows = menuRows(legacyRows.value, active ? ownRows.value : [], true, phone());
   offerRows.value = active && !rows?.length && scanning.value ? undefined : rows;
 });
 export const offersFailed = signal<string | null>(null);
@@ -157,7 +159,7 @@ export function takeAdded(msg: Record<string, unknown>): void {
     const digits = text(msg.digits, 8); // only the app of 0.3.76-beta.8 says them
     step(key, { at: 'asking', ...(/^\d{4}$/.test(digits) ? { digits } : {}) });
   }
-  else if (msg.off === true && on) {
+  else if (msg.off === true && on && !listed.has(key)) { // My ID's row does not show this: there it is a failure like any other
     step(key, undefined);
     tell(key, true);
     legacyRows.value = legacyRows.peek()?.map((row) => (row.key === key ? { ...row, on, off: true } : row));
@@ -286,6 +288,11 @@ export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean =>
   (!row.own || (myIdHere() && myId.value?.is === 'in')) && !(now?.at === 'failed' && now.blocked) && now?.at !== 'elsewhere' &&
   (!row.load || (row.load.stage === 'asking' && !row.load.retryHint)) && !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
 
+/** The app adds it through the PC it is linked to; 'offerAdded' says how that ended. */
+function overLink({ key, shifted }: OfferRow): void {
+  if (!sendNative({ t: 'offerAdd', key, ...(shifted ? { shifted: true } : {}) })) step(key, { at: 'failed', text: NOT_ADDED });
+}
+
 /** What My ID said of a tap. */
 async function own(row: OfferRow, result: MyLoadResult): Promise<void> {
   const { key } = row;
@@ -297,7 +304,11 @@ async function own(row: OfferRow, result: MyLoadResult): Promise<void> {
   }
   const accept = result.reason === 'accept' && !!result.code;
   if (accept) await askToJoin(result.code!, row);
-  if (!accept || !phone()) step(key, loadStep(row.name, result));
+  if (accept && phone()) return;
+  const end = loadStep(row.name, result);
+  // Nobody said no, it only did not work: the same tap goes on the other way. A refusal stays one.
+  if (phone() && end.at === 'failed' && end.text === NOT_ADDED) overLink(row);
+  else step(key, end);
 }
 
 /** A phone's load that this page did not begin, or whose answer it lost: the page was drawn anew, the app started again. */
@@ -315,10 +326,7 @@ export async function addOffer(row: OfferRow): Promise<void> {
   const now = offerSteps.peek().get(key);
   if (!canAdd(row, now) || addingOne()) return;
   begin(key);
-  if (phone() && !row.own) {
-    if (!sendNative({ t: 'offerAdd', key, ...(row.shifted ? { shifted: true } : {}) })) step(key, { at: 'failed', text: NOT_ADDED });
-    return;
-  }
+  if (phone() && !row.own) { overLink(row); return; }
   if (row.own || oldOffer(row)) {
     try {
       if (!row.own) {
@@ -327,7 +335,9 @@ export async function addOffer(row: OfferRow): Promise<void> {
         step(key, { at: 'window', on: row.on });
       } else await own(row, await askMyId('myId.load', { key }));
     } catch (error) {
-      step(key, errorText(error) === OTHER_USER ? { at: 'failed', text: OTHER_USER, blocked: true } : { at: 'failed', text: NOT_ADDED });
+      if (errorText(error) === OTHER_USER) step(key, { at: 'failed', text: OTHER_USER, blocked: true });
+      else if (phone()) overLink(row);
+      else step(key, { at: 'failed', text: NOT_ADDED });
     }
     void lookForOffers();
     return;

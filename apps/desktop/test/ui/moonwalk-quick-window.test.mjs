@@ -47,7 +47,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
     setContentProtection() {} setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} show() {} showInactive() {} focus() {}
   }
   let state = { at: 0, jobs: [] };
-  const calls = [];
+  const calls = [], told = [];
   const job = { id: 'one', job: 'Find my open orders', step: 'Reading orders', tab: 'orders', hears: true };
   const change = current => { state = { at: state.at + 1, jobs: [current] }; emit(state); return state; };
   const moon = moonWindow({
@@ -59,6 +59,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
     listening: on => ears.push(on),
     async hear(wav, take) { assert.ok(Buffer.from(wav, 'base64').length > 1000); heard.push(take); return words; },
     rpc: { async call(method, args) {
+      if (method === 'moonwalk.heard') { told.push(args); return; }
       calls.push([method, args]);
       if (method === 'moonwalk.start') { job.id += '+'; return change({ ...job, job: args.job }); }
       if (method === 'moonwalk.say') return change({ ...job, step: 'Reading orders, ' + args.text });
@@ -96,7 +97,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   await speaking;
   await quiet();
   await page.getByText('Reading orders').waitFor();
-  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders' }]);
+  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders', pc: true }]);
   assert.ok(heard.some(take => take.live) && moon.hearing(), 'heard in pieces, and it listens on while it works');
   await picture('running');
   words = 'only from this month';
@@ -105,6 +106,8 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   await until(() => calls.at(-1)[0] === 'moonwalk.say', 'said into the running job');
   assert.deepEqual(calls.at(-1), ['moonwalk.say', { id: job.id, text: 'only from this month' }]);
   assert.equal(heard.at(-1).before, 'Find my open orders');
+  await until(() => told.length === 2, 'the job\'s log hears how the words came');
+  assert.ok(told.every(one => one.id === job.id && one.firm >= 600 && one.ago >= one.firm) && !JSON.stringify(told).includes('order'), 'never the words');
   await page.getByText('Find my open orders only from this month').waitFor();
   change({ ...job, ask: { text: 'Which shop do you mean? You have orders in two of them, the book shop and the garden shop.' } });
   await page.getByText(/Which shop/).waitFor();

@@ -2,6 +2,7 @@
 // the link's thread. SDP and ICE waits never block that thread or libwebrtc.
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.relay.find.Pass;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -33,14 +34,15 @@ public final class RtcMeet {
     private static final java.util.List<String> STUN = Arrays.asList("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302");
 
     /** A connection whose offer and answer go over the public relays (Finding), with no meeting server: `exchange` hands the
-        other device's answer to an offer. `then` gets the pipe, or null when none came about. */
-    static void offer(Function<String, CompletableFuture<String>> exchange, Consumer<Pipe> then) {
-        make(rtc -> RtcIntro.offer(rtc, STUN, sdp -> waitFor(exchange.apply(sdp), 15_000)), then);
+        other device's answer to an offer. `pass`: also through this company PC (null: straight only). `then` gets the pipe,
+        or null when none came about. */
+    static void offer(Pass pass, Function<String, CompletableFuture<String>> exchange, Consumer<Pipe> then) {
+        make(rtc -> RtcIntro.offer(rtc, STUN, pass, sdp -> waitFor(exchange.apply(sdp), 15_000)), then);
     }
 
     /** The other end of it. */
-    static void answer(String offer, Consumer<String> send, Consumer<Pipe> then) {
-        make(rtc -> RtcIntro.answer(rtc, STUN, offer, send::accept), then);
+    static void answer(Pass pass, String offer, Consumer<String> send, Consumer<Pipe> then) {
+        make(rtc -> RtcIntro.answer(rtc, STUN, pass, offer, send::accept), then);
     }
 
     private interface Making { Pipe with(RtcEngine rtc) throws IOException; }

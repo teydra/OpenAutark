@@ -10,7 +10,8 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
-import { pcMark, pcNothing, pcScreen, type PcReading, type PcRow } from './moon-pc-screen.ts';
+import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
+import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
 import { plain, windowNamed, worked } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
@@ -33,9 +34,14 @@ export interface PcSideDeps {
   pointer?: 'own' | 'mine';
   /** Hears where the next step lands, in physical pixels, just before it does (moon-work.ts draws a mark there). */
   mark?: (box: { x: number; y: number; width: number; height: number }) => void;
+  /** The window in front as it was read while the person still spoke (moon-early.ts), for the first look of a job. */
+  early?: () => Promise<PcGlance | undefined>;
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
+
+/** The window in front, read before a job began: `at` is when it stood still. */
+export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
 
 /** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
 const OWN = 'autark (its own window)';
@@ -47,6 +53,10 @@ const STILL_MS = 2500;
 const FRESH_MS = 300;
 /** A look that took so long has waited out what a step sets going: when it shows a change, it needs no second one. */
 const LONG_LOOK_MS = 400;
+/** A browser glides to where it scrolls and tells the new places late: two equal looks before that are the page from before. */
+const GLIDE_MS = 900;
+/** So old may a glance be when the job begins: the words are heard to their end in that time. */
+const EARLY_MS = 1500;
 /** A program that starts shows its window late, and its content later still. */
 const OPEN_MS = 12_000;
 /** The person's hand on the mouse mostly rests again soon; a job waits so long before it says so. */
@@ -58,21 +68,6 @@ const WHOLE_VALUE = 3900;
 const KEPT = 4;
 
 interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
-class Refused extends Error { readonly why: string; constructor(why: string) { super(why); this.why = why; } }
-
-const has = (node: UiNode, pattern: string): boolean => !!node.patterns?.includes(pattern);
-const breaks = (text: string): string => text.replace(/\r\n?/g, '\n');
-
-/** The step an element does by itself for a press, without mouse and focus. Undefined: it needs the pointer. */
-export function quietPress(node: UiNode): ElementAction | undefined {
-  if (has(node, 'expand') && (node.role === 'combobox' || node.role === 'menuitem' || !has(node, 'invoke'))) {
-    if (node.role === 'treeitem' || node.role === 'listitem') return has(node, 'select') ? 'select' : undefined;
-    return node.expand === 'expanded' ? 'collapse' : 'expand';
-  }
-  if (has(node, 'toggle')) return 'toggle';
-  if (has(node, 'select')) return 'select';
-  return has(node, 'invoke') ? 'invoke' : undefined;
-}
 
 export class MoonPcSide implements MoonPhoneSide {
   readonly pc = true as const;
@@ -114,6 +109,8 @@ export class MoonPcSide implements MoonPhoneSide {
     if (!step.act) {
       const last = this.readings.get(this.count);
       if (last && this.time() - this.calm <= FRESH_MS) return { done: true, changed: false, screen: last.screen };
+      const early = last ? undefined : await this.glanced();
+      if (early) return { done: true, changed: true, screen: early.screen };
       const { reading, changed } = await this.settle(last, step.still ? STILL_MS : 0);
       return { done: true, changed, screen: reading.screen };
     }
@@ -134,9 +131,30 @@ export class MoonPcSide implements MoonPhoneSide {
       // The time ran out while the element worked: a dialog it opened holds it. What the screen shows now decides.
       if (why !== 'late') return { done: false, why, ...(why === 'over' ? { over: 'another window' } : {}), screen: null };
     }
-    const { reading, changed } = await this.settle(before, STILL_MS);
+    const { reading, changed } = await this.settle(before, STILL_MS, step.act === 'scroll' ? GLIDE_MS : 0);
     if (!changed) this.calm = -Infinity; // what it did may still be on its way, a dialog above all
     return { done: true, changed, screen: reading.screen };
+  }
+
+  /** Reads the window in front for a job that may come; presses nothing. */
+  async glance(): Promise<PcGlance> {
+    const { reading } = await this.settle(undefined, EARLY_MS);
+    return { window: this.window, known: this.known ?? new Set(), reading, at: this.calm };
+  }
+
+  /** The glance as the job's first reading, while the same window with the same title is still in front. */
+  private async glanced(): Promise<PcReading | undefined> {
+    const { early, computer, signal } = this.deps;
+    if (!early || this.wanted !== undefined) return undefined;
+    const seen = await early();
+    if (!seen?.window || this.time() - seen.at > EARLY_MS) return undefined;
+    const now = (await computer.windows(signal)).find((w) => w.hwnd === seen.window!.hwnd);
+    if (!now || now.title !== seen.window.title || now.foreground !== seen.window.foreground) return undefined;
+    this.window = now;
+    this.wanted = now.hwnd;
+    this.known = seen.known;
+    this.calm = this.time();
+    return this.keep(seen.reading);
   }
 
   // ---- where the job is ----
@@ -226,24 +244,27 @@ export class MoonPcSide implements MoonPhoneSide {
     }
   }
 
-  /** Reads until two looks are the same, at most so long. */
-  private async settle(before: PcReading | undefined, max: number): Promise<{ reading: PcReading; changed: boolean }> {
+  /** Reads until two looks are the same, at most so long; for `due` ms the same as before does not count. */
+  private async settle(before: PcReading | undefined, max: number, due = 0): Promise<{ reading: PcReading; changed: boolean }> {
     const until = this.time() + max;
+    const still = this.time() + due;
+    const markOf = (reading: PcReading): string => pcMark(reading, !due);
     if (max) await this.pause(STEP_MS / 2);
     let from = this.time();
     let { reading, long } = await this.look();
-    const shown = (now: string): boolean => !!before && long && pcMark(before) !== now;
-    if (shown(pcMark(reading))) { this.calm = this.time(); return { reading, changed: true }; }
-    for (let mark = pcMark(reading); this.time() < until;) {
+    const waits = (now: string): boolean => !!before && this.time() < still && markOf(before) === now;
+    const shown = (now: string): boolean => !!before && long && markOf(before) !== now;
+    if (shown(markOf(reading))) { this.calm = this.time(); return { reading, changed: true }; }
+    for (let mark = markOf(reading); this.time() < until;) {
       // From look to look: a window that takes long to read needs no pause on top.
       await this.pause(Math.max(0, STEP_MS - (this.time() - from)));
       from = this.time();
       ({ reading, long } = await this.look());
-      const now = pcMark(reading);
-      if ((now === mark && reading.screen.nodes.length) || shown(now)) { this.calm = this.time(); break; }
+      const now = markOf(reading);
+      if ((now === mark && reading.screen.nodes.length && !waits(now)) || shown(now)) { this.calm = this.time(); break; }
       mark = now;
     }
-    return { reading, changed: !before || pcMark(before) !== pcMark(reading) };
+    return { reading, changed: !before || markOf(before) !== markOf(reading) };
   }
 
   // ---- acting ----
@@ -258,15 +279,20 @@ export class MoonPcSide implements MoonPhoneSide {
     if (rect) this.deps.mark?.({ x: rect[0], y: rect[1], width: rect[2], height: rect[3] });
     switch (step.act) {
       case 'tap': return this.press(need(row), point(step.x, step.y), menu);
-      case 'hold': return this.pointer(need(row), 'right_click');
-      case 'double': return this.pointer(need(row), 'double_click');
+      // On a pick or box that is off a small model means to set it; the menu there has nothing for it.
+      case 'hold': return isOff(need(row).node) ? this.press(need(row), point(step.x, step.y), menu) : this.pointer(need(row), 'right_click');
+      // A button takes one press: two could send a form twice, and Windows turned the pointer away right after a scroll.
+      case 'double': return need(row).node.role === 'button' ? this.press(need(row), point(step.x, step.y), menu) : this.pointer(need(row), 'double_click');
       case 'drag': {
         const [from, to] = [point(step.x, step.y), point(step.toX, step.toY)];
         await this.front();
         await this.politely(() => computer.drag({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, durationMs: 500, ...how }));
         return;
       }
-      case 'text': return this.write(need(row), step);
+      case 'text':
+        if (step.row !== undefined) return this.write(need(row), step);
+        await this.front(); // no field: the window itself takes the keys
+        return this.type(step.text ?? '');
       case 'enter': case 'key': {
         if (!menu) await this.front();
         if (row) await this.cursor(row);
@@ -327,9 +353,12 @@ export class MoonPcSide implements MoonPhoneSide {
     return (await this.politely(() => computer.act({ ref, action, ...(value === undefined ? {} : { value }), settleMs: 0, ...this.how() }))).now;
   }
 
-  private async write(row: PcRow, { mode, text = '', old = '' }: MoonPhoneStep): Promise<void> {
+  private async write(row: PcRow, { mode, text: given = '', old = '' }: MoonPhoneStep): Promise<void> {
     const { node } = row;
-    const has0 = node.value === undefined ? undefined : breaks(String(node.value));
+    const text = wordsOf(given);
+    const words = wordsOf(node.value);
+    // A picture among the words: setting the whole value would lose it, so there the new words are only typed.
+    const has0 = node.value === undefined || (words && String(node.value).includes(OBJECT)) ? undefined : breaks(words);
     const settable = has(node, 'value') && !node.readonly;
     if (mode === 'change') {
       if (!settable || has0 === undefined || has0.length >= WHOLE_VALUE || !old || has0.split(old).length !== 2) throw new Refused('words');
@@ -346,8 +375,12 @@ export class MoonPcSide implements MoonPhoneSide {
     // A chat sends on Enter: a line break is typed as the one that never does.
     for (const [i, line] of breaks(text).split('\n').entries()) {
       if (i) await this.keys('shift+enter');
-      for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }));
+      await this.type(line);
     }
+  }
+
+  private async type(line: string): Promise<void> {
+    for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }));
   }
 
   /** Sets the value of a field by itself. False: it did not take it. */
@@ -404,33 +437,5 @@ export class MoonPcSide implements MoonPhoneSide {
   private async pause(ms: number): Promise<void> {
     await (this.deps.wait ?? ((n: number) => new Promise<void>((done) => { setTimeout(done, n); })))(ms);
     this.deps.signal.throwIfAborted();
-  }
-}
-
-const held = (text: string): string => text.replace(/\s+/g, ' ').trim();
-
-function need(row: PcRow | undefined): PcRow {
-  if (!row) throw new Refused('gone');
-  return row;
-}
-
-/** A worker names keys its own way: the names this PC's keyboard knows. */
-function keysOf(keys: string): string {
-  const names: Record<string, string> = { strg: 'ctrl', umschalt: 'shift', entf: 'delete', return: 'enter', pgup: 'pageup', pgdn: 'pagedown', option: 'alt', command: 'win', ins: 'insert', bksp: 'backspace', spacebar: 'space' };
-  return keys.trim().toLowerCase().split('+').map((key) => names[key.trim()] ?? key.trim()).join('+');
-}
-
-/** One word for the loop; undefined: nothing it could go on from. */
-function whyOf(error: unknown): string | undefined {
-  if (isPresenceRefusal(error)) return 'person';
-  if (isLeaseRefusal(error)) return 'agent';
-  if (!(error instanceof WorkforceError)) return undefined;
-  if (error.details?.covered === true) return 'over';
-  switch (error.code) {
-    case 'timeout': return 'late';
-    case 'not_found': case 'conflict': return 'gone';
-    case 'bad_request': return 'off';
-    case 'forbidden': return 'forbidden';
-    default: return undefined;
   }
 }

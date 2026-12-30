@@ -1,6 +1,6 @@
 // The meeting as a guest sees it in a plain browser: name, camera preview and switches, a calm wait until the host
 // lets them in, then the app's own meeting screen (stage.ts, meeting.css) with Mute, Speaker, Camera, Share, Chat and Leave.
-// Started by apps/website/public/meet/2/index.html, which is the only place that loads it; the website ships it with its
+// Started by apps/website/public/meet/3/index.html, which is the only place that loads it; the website ships it with its
 // types stripped, so it is written with h() instead of JSX.
 // Owns: this page's screens. Never: the call itself (guest-room.ts) or a second look for the stage.
 
@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaderMarkup } from '../../shared/brand/loader.ts';
 import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
-import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
+import { pageFinder } from './guest-finder.ts';
+import { guestInvitation, MAX_GUEST_TEXT, type GuestGone, type GuestTrouble } from './guest-link.ts';
 import { browserMedia, GuestRoom } from './guest-room.ts';
 import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Look, type StageTile } from './stage.ts';
 
@@ -24,11 +25,13 @@ const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; 
   ended: { title: 'The meeting is over' },
   off: { title: 'The host turned guests off' },
   lost: { title: 'The connection was lost', again: 'Join again' },
-  oldServer: { title: 'The meeting server needs an update', text: 'It cannot set up a direct connection yet. Try this link again later.', again: 'Try again' },
-  oldHost: { title: 'The host needs to update Autark', text: 'Ask the host to update Autark and send you a new meeting link.' },
-  refused: { title: 'You cannot join right now', text: 'The host may be away, the meeting full or the link no longer valid.', again: 'Try again' },
+  refused: { title: 'You cannot join right now', text: 'The meeting may be full, or the link no longer valid.', again: 'Try again' },
   left: { title: 'You left the meeting', again: 'Join again' },
   link: { title: 'This link is not complete', text: 'Ask the host for a new one.' },
+};
+const TROUBLE: Record<NonNullable<GuestTrouble>, { title: string; text: string }> = {
+  nobody: { title: 'The host isn’t here yet.', text: 'This page keeps looking.' },
+  blocked: { title: 'This Wi-Fi blocks the call.', text: 'Switch to mobile data or another Wi-Fi.' },
 };
 
 const look: Look<Icon> = {
@@ -81,11 +84,14 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
 /** Before the meeting: the name and how one comes in; while the host is asked, the same picture with one calm line. */
 function Entry(props: { room: GuestRoom; name: string; setName(name: string): void; join(): void }): ComponentChild {
   const { room, name } = props;
-  const { phase, camera, problem, asksMic } = room.state;
+  const { phase, camera, problem, asksMic, trouble: way } = room.state;
   const mic = phase === 'joining' && asksMic;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
+  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host sees that you are here.' }
+    : mic ? { title: 'Allow your microphone', text: 'Your browser is asking. If you block it, you join muted.' }
+      : way ? TROUBLE[way] : { title: 'Connecting…', text: 'This can take a few seconds.' };
   const trouble = problem && h('p', { class: 'guest-problem', role: 'alert' }, problem);
   return h('div', { class: 'guest-entry' },
     h('div', { class: 'guest-preview' },
@@ -95,9 +101,9 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
       h('div', { class: 'meeting-controls' }, h(Switches, { room }))),
     asking
       ? h('div', { class: 'guest-card', role: 'status' },
-        h('h1', null, phase === 'waiting' ? 'Waiting to be let in' : mic ? 'Allow your microphone' : 'Connecting…'),
-        h('p', null, phase === 'waiting' ? 'The host sees that you are here.' : mic ? 'Your browser is asking. If you block it, you join muted.' : 'This can take a few seconds.'),
-        h('span', { class: 'spinner', 'aria-hidden': 'true', style: { width: '18px', height: '18px' }, dangerouslySetInnerHTML: { __html: loaderMarkup(18) } }),
+        h('h1', null, line.title),
+        h('p', null, line.text),
+        line !== TROUBLE.blocked && h('span', { class: 'spinner', 'aria-hidden': 'true', style: { width: '18px', height: '18px' }, dangerouslySetInnerHTML: { __html: loaderMarkup(18) } }),
         trouble,
         h('button', { type: 'button', class: 'button secondary', onClick: () => room.leave() }, 'Cancel'))
       : h('form', { class: 'guest-card', onSubmit: (event: Event) => { event.preventDefault(); props.join(); } },
@@ -161,7 +167,7 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
 
 function Page(props: { fragment: string }): ComponentChild {
   const [, redraw] = useState(0);
-  const [room] = useState(() => new GuestRoom(browserMedia(), () => redraw((count) => count + 1)));
+  const [room] = useState(() => new GuestRoom(browserMedia(), () => redraw((count) => count + 1), pageFinder));
   const [name, setName] = useState('');
   const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
   useEffect(() => {

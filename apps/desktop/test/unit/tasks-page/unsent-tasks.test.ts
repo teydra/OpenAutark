@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import type { PendingLine } from '../../../src/ui/tasks/line-delivery.ts';
 import type { LineSync } from '../../../src/ui/tasks/line-engine.ts';
-import { waitingLines } from '../../../src/ui/tasks/page-state.ts';
-import { bubbleDropped, bubbleLines, sendingLine, startBubbleTasks, tellDropped, tellTook, UnsentEdit, unsentTasks } from '../../../src/ui/tasks/unsent-tasks.ts';
+import { lineOf, waitingLines } from '../../../src/ui/tasks/page-state.ts';
+import { sendingLine, startBubbleTasks, UnsentEdit, unsentTasks } from '../../../src/ui/tasks/unsent-tasks.ts';
 
 const own = (id: string, at: number, more: Partial<PendingLine> = {}): PendingLine =>
   ({ id, at, text: id, attachments: [], picked: null, dropped: [], sound: { files: [] }, ...more });
@@ -20,7 +20,7 @@ let here = true; // the entry is still in the page's queue
 let full = false; // the storage refuses
 let mayLeave = () => true;
 const sync = {
-  bubble: () => { steps.push('bubble'); },
+  next: () => { steps.push('next'); },
   hold: (id: string, on: boolean) => { steps.push(`hold ${id} ${on}`); },
   edit: async (id: string, text: string) => { steps.push(`edit ${id} ${text}`); if (full) throw new Error('full'); return id === 'tried' ? 'new' : id; },
   leave: async (id: string, may: () => boolean) => { steps.push(`leave ${id}`); mayLeave = may; },
@@ -43,6 +43,7 @@ beforeEach(() => {
   list();
   waitingLines.value = [];
   sendingLine.value = undefined;
+  lineOf('main').onPc.value = undefined;
   steps = [];
   sent = [];
   here = true;
@@ -58,8 +59,7 @@ test('one list, oldest first; the same task once; its state, files, receiver and
     ['b', true, 'held', ['a.wav']], ['phone', false, 'waiting', ['Recording']], ['line-s-3', true, 'waiting', []], ['c', true, 'sending', []],
   ]);
   assert.deepEqual([unsentTasks.value[1]!.to, unsentTasks.value[1]!.note], ['Manager', 'No connection']);
-  assert.deepEqual(bubbleLines(), [{ store: 's', rev: 3 }]);
-  assert.deepEqual(steps, ['leave line-s-3', 'bubble'], 'one copy is enough, and the line looks whether the bubble holds it');
+  assert.deepEqual(steps, ['leave line-s-3', 'next'], 'one copy is enough');
 });
 
 test('a bubble task: the last words go before Send, others after a pause, and Delete drops them', async () => {
@@ -121,7 +121,7 @@ test('an own task: writes follow one another and the id its words have now', asy
   assert.deepEqual(steps, ['hold tried true', 'edit tried a', 'edit new ab', 'send new', 'hold tried false']);
 });
 
-test('a task both hold: deleting it here deletes it there, and the bubble hears what went out', async () => {
+test('a task both hold: deleting it here deletes it there', async () => {
   waitingLines.value = [own('line-s-3', 1)];
   list({ id: 'e2', text: 'x', files: [], state: 'held', at: 1, line: { store: 's', rev: 3 } });
   assert.ok(!steps.includes('leave line-s-3'), 'held there: the one that goes out by itself stays');
@@ -129,8 +129,6 @@ test('a task both hold: deleting it here deletes it there, and the bubble hears 
   await new UnsentEdit(unsentTasks.value[0]!, sync).remove();
   assert.deepEqual(messages(), [{ id: 'e2', act: 'delete' }]);
   assert.ok(steps.includes('remove line-s-3'));
-  assert.ok(tellTook({ store: 's', rev: 3 }));
-  assert.deepEqual(messages()[1], { store: 's', rev: 3 });
 });
 
 test('sent here while a list of the bubble is on its way: one of the two copies always stays', async () => {
@@ -157,11 +155,10 @@ test('sent here while a list of the bubble is on its way: one of the two copies 
 test('the bubble sent the line with a screenshot: its task is never hidden or deleted for the copy here, and that copy goes', async () => {
   const shot = { id: 'e5', text: 'line-s-5', files: [{ name: 'Screenshot 1.jpg', kind: 'image' }], state: 'held', at: 1, line: { store: 's', rev: 5 }, more: true };
   list(shot);
-  assert.deepEqual(bubbleLines(), [{ store: 's', rev: 5 }], 'the field here lets go of the line');
   waitingLines.value = [own('line-s-5', 2)];
   steps = [];
   list(shot);
-  assert.deepEqual(steps, ['leave line-s-5', 'bubble'], 'also when it waits for him there');
+  assert.deepEqual(steps, ['leave line-s-5', 'next'], 'also when it waits for him there');
   assert.ok(mayLeave());
   assert.deepEqual(unsentTasks.value.map(({ id }) => id), ['e5', 'line-s-5'], 'until then both are seen');
   sent = [];
@@ -197,29 +194,15 @@ test('words of a bubble task that left, and the storage is full: the next list t
   assert.deepEqual(steps.filter((step) => step.startsWith('edit')), ['edit  Ask Anna', 'edit  Ask Anna']);
 });
 
-test('what he deleted of the agreed line crosses in both directions; a locked phone says nothing, and what is no such note is none', () => {
-  steps = [];
-  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true, files: ['a', 7], more: 1 } });
-  assert.deepEqual(bubbleDropped(), { store: 's', rev: 3, text: true, files: ['a'] });
-  assert.deepEqual(steps, ['bubble'], 'the line looks at it');
-  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: 'yes', files: 'a' } });
-  assert.deepEqual(bubbleDropped(), { store: 's', rev: 3 }, 'nothing of it is named');
-  for (const gone of [undefined, null, 'x', { rev: 3, text: true }, { store: 's', rev: '3', text: true }]) {
-    app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true } });
-    app({ t: 'bubble.tasks', list: [], gone });
-    assert.equal(bubbleDropped(), undefined);
-  }
-  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true }, away: true });
-  assert.equal(bubbleDropped(), undefined);
-  sent = [];
-  assert.ok(tellDropped({ store: 's', rev: 3, files: ['a'] }));
-  assert.deepEqual(sent, [{ t: 'bubble.gone', store: 's', rev: 3, files: ['a'] }]);
-});
-
-test('an app from before it hears nothing', () => {
-  app({ t: 'status' });
-  sent = [];
-  assert.equal(tellTook({ store: 's', rev: 3 }), false);
-  assert.equal(tellDropped({ store: 's', rev: 3, text: true }), false);
-  assert.deepEqual(sent, []);
+test('the line left on the PC from before is one unsent task, not a second one beside its entry here or in the bubble', () => {
+  lineOf('main').onPc.value = { store: 's', rev: 6, text: 'Ask Ben', attachments: [{ fileId: 'f', name: 'a.wav', mime: 'audio/wav', size: 1 }] };
+  waitingLines.value = [own('b', 10)];
+  assert.deepEqual(unsentTasks.value.map((task) => [task.id, task.text, task.onPc, task.state, task.files]), [
+    ['line-s-6', 'Ask Ben', true, 'held', ['a.wav']], ['b', 'b', undefined, 'waiting', []],
+  ]);
+  list({ id: 'e6', text: 'Ask Ben', files: [], state: 'held', at: 1, line: { store: 's', rev: 6 } });
+  assert.deepEqual(unsentTasks.value.map(({ id }) => id), ['e6', 'b']);
+  list();
+  waitingLines.value = [own('line-s-6', 0, { refused: true })];
+  assert.deepEqual(unsentTasks.value.map(({ id, onPc }) => [id, onPc]), [['line-s-6', undefined]]);
 });

@@ -5,8 +5,8 @@
 // Bursts of status lines collapse into one expandable line; a jump to a line inside a collapsed
 // burst lands on the burst. The "New messages" divider sits before the first new message since the
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
-// 13.11.2026: only real messages – who works is no message: since 28.12.2026 the chat's work view (WorkView.tsx) stands
-// after the last one as this list's "foot" and scrolls with it; the observer below keeps the end in sight while it changes its height.
+// 13.11.2026: only real messages – who works is no message: the chat's work view (WorkView.tsx) stands
+// above the composer; the observer below keeps the end in sight while that view changes its height.
 // Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
 // gets its ticks (line-receipts.ts: from the chat's members, agent placement and – identity-sync P6 – the devices whose
 // version vector holds the line; a tick shown once stays after a reload, 25.12.2026). Einfach-Runde 29.11.2026: a line on its
@@ -24,7 +24,7 @@
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { ComponentChildren, VNode } from 'preact';
+import type { VNode } from 'preact';
 import { storeRead } from '../lib/local-store.ts';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { useLineTicks } from './line-receipts.ts';
@@ -64,7 +64,7 @@ function lineInView(scroller: HTMLElement): { el: Element; at: number } | undefi
   return el && { el, at: el.getBoundingClientRect().top };
 }
 
-export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null; foot?: ComponentChildren }) {
+export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null }) {
   const { conversationId } = props;
   const list = messagesFor(conversationId).value;
   const scroller = useRef<HTMLDivElement>(null);
@@ -355,7 +355,6 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
         {!room && start === 0 && complete && <KeepNote conversationId={conversationId} />}
         {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
-        {props.foot}
         <NewPill count={below} onClick={toNewest} />
       </div>
     </div>

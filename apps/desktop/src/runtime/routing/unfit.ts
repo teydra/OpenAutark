@@ -84,7 +84,7 @@ export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'
     }
     const wait = waitOf(account, models, now);
     if (!wait) continue;
-    const key = `${wait.used ? 'used up' : 'paused'} until ${stampText(wait.at, zone, now)}`;
+    const key = `${wait.reserve ? 'at its reserve' : wait.used ? 'used up' : 'paused'} until ${stampText(wait.at, zone, now)}`;
     const group = timed.get(key) ?? { at: wait.at, labels: [] };
     group.labels.push(label);
     timed.set(key, group);
@@ -101,14 +101,14 @@ export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'
 }
 
 /** When `account` runs one of `models` again; undefined = it is free for one now, or runs none of them. */
-function waitOf(account: Account, models: readonly ModelInfo[], now: number): { at: number; used: boolean } | undefined {
-  let wait: { at: number; used: boolean } | undefined;
+function waitOf(account: Account, models: readonly ModelInfo[], now: number): { at: number; used: boolean; reserve?: true } | undefined {
+  let wait: { at: number; used: boolean; reserve?: true } | undefined;
   for (const model of models) {
     if (model.provider !== account.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
     const hold = holdOf(account, now, model.model);
     if (!hold) return undefined;
     if (wait && hold.until >= wait.at) continue;
-    wait = { at: hold.until, used: !pausedOnly(hold, now) };
+    wait = { at: hold.until, used: !pausedOnly(hold, now), reserve: hold.reserve };
   }
   return wait;
 }

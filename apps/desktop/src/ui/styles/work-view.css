@@ -1,7 +1,6 @@
-/* The chat's work view (ui/chat/WorkView.tsx): the last quiet lines of the conversation, inside the message list on its own axis. No
-   panel, no border, no fill of its own; text a step smaller than a message, in the quieter colour. A job is one line: its mark, then a
-   small graphic with about two words, or a short sentence (WorkPicture.tsx). The words before a graphic share one width, so the
-   graphics of several jobs start under each other. What needs the person has the one warm colour: a dot and the word Answer.
+/* The small piece above the composer (ui/chat/WorkView.tsx), on the messages' axis: no panel, no border, no fill of its own. On the
+   left a line per job – about two words, one slim bar, how far it is –, above them in the warm colour what needs the person; at the end,
+   over all lines, the one round Stop. The words share one width, so the bars of several jobs start under each other.
    Also here, used in other views too: .stop-run, one job's Stop, Pause or Resume (chat/StopRun.tsx), and .work-dot, the sign that
    somebody works (team/WhoWorks.tsx, workspace/MoonBar.tsx).
    Owns: .work-*, .stop-run. Never: colours outside tokens.css. */
@@ -13,57 +12,63 @@
 .work-dot.waiting { border: 2px solid var(--muted); background: none; animation: none; } /* it waits for something else, it does not work */
 
 .work-view {
-  --row: 26px;
+  --row: 24px;
+  --words: 10em;
   --glow: var(--success);
   --groove: color-mix(in srgb, var(--text) 13%, transparent);
-  display: flex; flex: none; flex-direction: column; min-width: 0;
+  --col-inset: clamp(16px, 5cqi, 24px);
+  display: flex; flex: 0 0 auto; align-items: center; gap: 14px; box-sizing: border-box; min-width: 0;
+  width: min(var(--message-max), calc((100cqi - 2 * var(--col-inset)) / var(--chat-zoom, 1))); margin: 0 auto 8px;
   color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: calc(18px * var(--ui-text, 1));
 }
+.mobile-shell .work-view { width: auto; margin: 0 10px 8px; padding: 0 6px 0 12px; }
+.work-rows { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; max-height: min(46vh, 380px); overflow-y: auto; }
+
+/* the one Stop */
+.work-stop { position: relative; display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.work-stop > i { width: 11px; height: 11px; border-radius: 3px; background: currentColor; }
+.work-stop:disabled { opacity: .45; cursor: default; }
+.work-view:has(.work-job.open) > .work-stop { align-self: flex-end; }
+@media (hover: hover) { .work-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); } }
 
 /* a job: its words are one button; the time and its Stop lie over the line's end while it is in hand */
 .work-job { min-width: 0; }
 .work-head { position: relative; display: flex; align-items: center; min-width: 0; }
 .work-tap { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; min-height: var(--row); padding: 0; border-radius: var(--r-xs); color: inherit; font-size: inherit; line-height: inherit; text-align: left; }
-.work-mark { display: grid; flex: none; place-items: center; width: 16px; height: 18px; }
-.work-mark > .work-dot { width: 6px; height: 6px; }
-.work-mark > .work-dot.waiting { border-width: 1.5px; }
-.work-job.solo .work-mark:has(> .work-dot) { width: 8px; }
 .work-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-job:is(.solo, .need:not(.need + .need, :has(+ .need))):not(.open) .work-words { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .work-job.open > .work-head .work-words { white-space: normal; overflow-wrap: anywhere; color: var(--text); }
 .work-meta, .work-time, .work-about { color: var(--muted); }
 .work-time { font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
 @media (hover: hover) { .work-tap:hover .work-say, .work-rest:hover { color: var(--text); } }
 
-/* a graphic: about two words before it, the little it cannot say itself behind it */
-.work-tap.drawn > .work-words { flex: none; min-width: 7.5em; max-width: 12em; }
-.work-job.solo > .work-head > .work-tap.drawn > .work-words { min-width: 0; }
-.work-tap.both > .work-mini { flex: 0 0 auto; }
-.work-tap.both > .work-mini:is(.bar, .steps, .flow) { width: 64px; }
-.work-beside { flex: none; min-width: 4.6em; max-width: 8em; overflow: hidden; font-size: calc(12px * var(--ui-text, 1)); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.work-job.solo .work-beside { min-width: 0; }
-.work-mini { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; }
-.work-tap.drawn > .work-mini:is(.bar, .steps, .flow) { flex: 0 1 220px; }
+/* a graphic: about two words before it, how far it is behind it */
+:is(.work-tap.drawn, .work-away) > .work-words { flex: 0 0 var(--words); }
+.work-away { display: flex; align-items: center; gap: 10px; min-height: var(--row); margin: 0; }
+.work-tap.drawn { gap: 10px; }
+/* no helper's words yet: a title is longer than two words and the wave says nothing, so the words get the room */
+.work-tap.unsaid > .work-words { flex: 1 1 0; }
+.work-tap.unsaid > .work-mini { flex: 0 0 48px; }
+.work-beside { flex: none; min-width: 3em; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: right; white-space: nowrap; }
+.work-mini { display: flex; flex: 1 1 0; align-items: center; gap: 3px; min-width: 0; height: 16px; }
 .work-mini > .work-track { flex: 1 1 0; height: 5px; border-radius: 3px; }
 .work-mini > .work-track > i { min-width: 5px; background: var(--work-fill-row); }
-.work-mini > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--groove); }
+.work-mini > i { flex: 1 1 0; height: 5px; border-radius: 3px; background: var(--groove); }
 .work-mini > i.done { background: var(--glow); }
 .work-mini > i.now { background: var(--glow); animation: work-now 1.6s ease-in-out infinite alternate; }
-.work-mini > i.off { box-shadow: inset 0 0 0 1.5px var(--groove); background: none; }
-.work-mini.steps { gap: 3px; }
-.work-mini.steps > i { flex: 1 1 0; width: auto; height: 5px; border-radius: 3px; }
-.work-mini.chart { align-items: flex-end; gap: 3px; }
-.work-mini.chart > i { width: 6px; border-radius: 2px 2px 1px 1px; background: var(--work-fill-column); }
+.work-mini > i.off { box-shadow: inset 0 0 0 1px var(--groove); background: none; }
+.work-mini.chart { align-items: flex-end; }
+.work-mini.chart > i { flex: 0 0 6px; border-radius: 2px 2px 1px 1px; background: var(--work-fill-column); }
 .work-mini.flow { overflow: hidden; -webkit-mask-image: var(--mask-work-flow); mask-image: var(--mask-work-flow); }
-.work-mini.flow > svg { flex: none; width: 288px; height: 12px; fill: none; stroke: var(--glow); stroke-width: 1.8; stroke-linecap: round; animation: work-flow 2.6s linear infinite; }
+.work-mini.flow > svg { flex: none; width: 720px; height: 12px; fill: none; stroke: var(--glow); stroke-width: 1.8; stroke-linecap: round; animation: work-flow 2.6s linear infinite; }
 @keyframes work-now { from { opacity: .35; } to { opacity: .9; } }
 @keyframes work-flow { to { transform: translateX(-24px); } }
 
 /* what needs the person */
-.work-ask { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
-.work-job.need .work-words { color: var(--text); }
+.work-asks { display: flex; align-self: flex-start; align-items: center; gap: 6px; max-width: 100%; min-height: var(--row); padding: 0; border-radius: var(--r-xs); font-size: inherit; line-height: inherit; text-align: left; }
+.work-asks, .work-job.need .work-words { color: var(--warn); font-weight: 600; }
+.work-asks[aria-expanded="true"] ~ .need .work-words { color: var(--text); }
 .work-chip { flex: none; color: var(--warn); font-weight: 600; white-space: nowrap; }
-@media (hover: hover) { .work-tap:hover > .work-chip { text-decoration: underline; text-underline-offset: 3px; } }
+@media (hover: hover) { :is(.work-asks:hover, .work-tap:hover > .work-chip) { text-decoration: underline; text-underline-offset: 3px; } }
 
 /* the line's end */
 .work-end { position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; gap: 4px; padding-left: 28px; background: var(--fade-work-end); opacity: 0; pointer-events: none; }
@@ -79,15 +84,14 @@
 }
 @media (hover: none) { .work-job:not(.open) .work-act { display: none; } }
 
-/* the rest, in a few words */
+/* the rest, in a few words; and what a Stop left behind, whole: it may name a PC that still runs */
+.work-state { min-height: var(--row); margin: 0; padding: 3px 0; box-sizing: border-box; color: var(--muted); overflow-wrap: anywhere; }
+.work-view[data-state="left"] .work-state { color: var(--warn); }
 .work-rest { align-self: flex-start; max-width: 100%; min-height: var(--row); overflow: hidden; padding: 0; border-radius: var(--r-xs); color: var(--muted); font-size: inherit; line-height: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.work-view:has(.work-mark) > .work-rest { padding-left: 24px; }
 
 /* a job opened where it stands (WorkMore.tsx), its picture with the names */
 .work-job.open { padding-bottom: 8px; }
 .work-about { margin: 0 0 8px; font-size: calc(12px * var(--ui-text, 1)); }
-.work-job.open > :is(.work-about, .work-picture, .work-more), .work-moon { margin-left: 24px; }
-.work-job.solo.open > :is(.work-about, .work-picture, .work-more) { margin-left: 16px; }
 .work-picture { max-width: 460px; padding: 2px 0 12px; font-size: calc(12px * var(--ui-text, 1)); line-height: calc(16px * var(--ui-text, 1)); }
 .work-track { position: relative; display: block; height: 4px; overflow: hidden; border-radius: 2px; background: var(--groove); }
 .work-track > i { display: block; height: 100%; border-radius: inherit; background: var(--glow); transition: width .8s cubic-bezier(.2, 0, 0, 1); }
@@ -131,6 +135,8 @@
 .work-way.dots { width: 34px; padding: 0; }
 @media (hover: hover) { .work-way:hover { background: var(--selected); } }
 
+@media (max-height: 460px) { .work-job.line ~ .work-job.line:not(.open) { display: none; } } /* a phone with its keyboard open: one job is enough */
+@container chat-column (min-width: 600px) { .work-view { --words: 14em; } }
 @container chat-column (max-width: 599px) {
   .work-steps-now { display: flex; flex: 0 0 100%; justify-content: space-between; gap: 8px; color: var(--text); }
   .work-steps-now > span { flex: none; color: var(--muted); }
@@ -138,13 +144,10 @@
   .work-picture.parts { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
 }
 @media (pointer: coarse) {
+  /* the lines stay as close as text; the first and the last take a thumb's room around them */
   .work-view { --row: 28px; }
-  /* the lines stay as close as text; a single one, and the first and last of several, take a thumb's room around them */
-  .work-tap, .work-rest { position: relative; }
-  .work-job:first-child > .work-head > .work-tap::before, .work-view > .work-job:last-child > .work-head > .work-tap::after { content: ''; position: absolute; left: 0; right: 0; height: 10px; }
-  .work-job:first-child > .work-head > .work-tap::before { bottom: 100%; }
-  .work-view > .work-job:last-child > .work-head > .work-tap::after { top: 100%; }
-  .work-rest::after { content: ''; position: absolute; inset: 0 0 -12px; }
+  .work-stop::after { content: ''; position: absolute; inset: -5px; } /* a thumb's room; with a mouse it would only make the piece wider than its box */
+  .work-asks { min-width: 50%; }
   .work-act > .stop-run { min-width: 44px; height: 44px; justify-content: center; margin-block: -8px; }
   .work-moon > .stop-run { min-width: 44px; min-height: 44px; justify-content: center; margin-block: -8px; }
   .work-way { height: 40px; padding: 0 16px; border-radius: 20px; }

@@ -33,8 +33,11 @@ test('a My ID that comes from another own device: which one, and what helps ther
   assert.equal(comesLine({}), 'Your My ID appears here by itself in a moment.');
   assert.equal(comesLine({ name: 'Tower' }), 'Waiting for your My ID from Tower. Update Autark there and leave it on.');
   assert.equal(comesLine({ name: 'Tower', there: true }), 'Tower has your My ID. Type its number here.');
+  assert.equal(comesLine({ name: 'Tower', asks: true }), 'Your My ID comes from Tower. Open the profile menu there to see what it still needs.');
+  assert.equal(comesLine({ asks: true }), 'Your My ID appears here by itself in a moment.');
   const from = (row: unknown) => readMyId({ is: 'ask', devices: [], companies: 1, news: [], from: row })?.from;
   assert.deepEqual(from({ name: 'Tower', there: true, root: 'x' }), { name: 'Tower', there: true });
+  assert.deepEqual(from({ name: 'Tower', asks: true }), { name: 'Tower', asks: true });
   assert.deepEqual([from({}), from({ name: 7, there: 'yes' }), from(undefined), from('Tower')], [{}, {}, undefined, undefined]);
   assert.equal(readMyId({ is: 'in', devices: [], companies: 1, news: [], twin: 'Tower' })?.twin, 'Tower');
 });
@@ -278,14 +281,14 @@ test('the phone app’s companies: rows, older devices and notices from one answ
   const loaded = { id: 'l1', holder: 'h', person: 'p', key: 'k', at: 1, company: 'North Star', name: 'Kitchen PC', on: 'Office PC', silent: ['S23'] };
   const answer = {
     rows: [
-      { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop', 4], adding: 1500, load: { id: 'x', stage: 'filling' }, grant: 'x' },
-      { key: 'b', name: 'Side Shop', off: true, icon: 'https://example.test/pixel.png' },
+      { key: 'a', shifted: true, name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop', 4], adding: 1500, load: { id: 'x', stage: 'filling' }, grant: 'x' },
+      { key: 'b', shifted: 'yes', name: 'Side Shop', off: true, icon: 'https://example.test/pixel.png' },
       { key: 'x'.repeat(65), name: 'Too long' }, { name: 'no key' }, { key: 'c' }, null, 'x',
     ],
     older: ['Attic PC', null], loads: [loaded, { ...loaded, id: undefined }, { ...loaded, holder: '' }, 'x'],
   };
   assert.deepEqual(readAnswer('myId.companies', answer), [
-    { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop'], adding: 1500 },
+    { key: 'a', shifted: true, name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop'], adding: 1500 },
     { key: 'b', name: 'Side Shop', on: 'Another device', off: true },
   ]);
   assert.deepEqual(readAnswer('myId.loads', answer), { older: ['Attic PC'], loads: [loaded], waiting: [] });

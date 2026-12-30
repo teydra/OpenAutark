@@ -25,6 +25,7 @@ import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { inThisWindow } from '../person/own-screen.ts';
 import { isOwnCode, showsPerson } from './page-client.ts';
 import type { Db } from '../db/database.ts';
 import { heardPrivateCall, noteShut } from '../knowledge/acl.ts';
@@ -36,6 +37,8 @@ const CHAT = 'chat:';
 /** What can change whose a chat is, for every chat; and for the one whose id it names. */
 const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'person.upserted', 'device.upserted']);
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
+/** The person's friends belong to nobody but who sits at this PC: only its own window hears of them (rpc/handlers/friends.ts). */
+const FRIENDS: ReadonlySet<EventName> = new Set<EventName>(['myId.friends', 'myId.friendLine', 'myId.friendCall', 'myId.friendShow']);
 /** Outside a chat's own topic: the events that tell of one chat. */
 const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify', 'calendar.upserted']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
@@ -124,6 +127,7 @@ export class OwnEvents {
 
   /** Whether this event stays away from a connection of `scope`. */
   hides(scope: ClientScope, topic: Topic, event: EventName, data: unknown): boolean {
+    if (FRIENDS.has(event)) return !inThisWindow(scope) || isOwnCode(scope);
     const inChat = topic.startsWith(CHAT);
     const agentId = agentOf(scope);
     const code = isOwnCode(scope);

@@ -2,7 +2,7 @@
 // way (messages.send answers late while an agent works) never holds the next line. sendDraft empties the draft before
 // its first await, so the composer is free at once; the chat outbox gives the lines in order, and one without an answer
 // waits there without touching the field;
-// the work view gives way in a short column so the composer under it stays on screen.
+// the work view above the composer ends at a share of the window and scrolls in itself, so the composer under it stays on screen.
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake) or rendering.
 
 import { test } from 'node:test';
@@ -73,10 +73,12 @@ test('a send without an answer never touches the field – neither a newer draft
   assert.deepEqual([waiting?.body, waiting?.meta.pending], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
 });
 
-test('the work view scrolls with the messages, so it never takes the composer\'s place, and the composer never shrinks', () => {
+test('the work view stands on the composer, ends at a share of the window and scrolls in itself, and the composer never shrinks', () => {
   const styles = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles');
   const view = readFileSync(path.join(styles, '../chat/ChatView.tsx'), 'utf8');
   const composer = readFileSync(path.join(styles, 'composer.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(view, /<MessageList [^\n]*foot=\{<WorkView /);
+  const work = readFileSync(path.join(styles, 'work-view.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(view, /<WorkView [^\n]*\/>\s*<Composer /);
+  assert.match(work, /\.work-rows \{[^}]*max-height: min\(\d+vh, \d+px\);[^}]*overflow-y: auto;/);
   assert.match(composer, /\.composer-area \{[^}]*flex: none;/);
 });

@@ -7,6 +7,7 @@
 @import "./loader.css"; /* the one loading sign, the Autark A drawn by its dot (lib/ui.tsx Spinner) */
 @import "./shell.css";
 @import "./my-id.css"; /* My ID in the profile menu (shell/my-id) */
+@import "./friends.css"; /* People: friends by My ID, their chat and call (shell/friends) */
 @import "./header.css"; /* B-044: one header for every zone (lib/header.tsx) and the notice band */
 @import "./chat.css";
 @import "./call.css"; /* B-085: the floating call card and a call's row in the chat */
@@ -16,7 +17,7 @@
 @import "./camera.css"; /* the own camera's picture: turn, mirror, zoom */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
-@import "./work-view.css"; /* who works for the chat: the last lines of its messages */
+@import "./work-view.css"; /* above the composer: what is being done for the chat, what needs the person, the one Stop */
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */
 @import "./pc-off.css"; /* an agent's PC is off: the person's one-click move */

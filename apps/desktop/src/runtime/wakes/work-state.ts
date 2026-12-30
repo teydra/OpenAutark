@@ -8,6 +8,7 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WORK_STATE_FILE, type WorkState } from '../../shared/model/launch.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import type { EventName } from '../../shared/api/events.ts';
 import { workStopOf } from '../agents/work-stop.ts';
@@ -43,7 +44,7 @@ function openWork(s: RuntimeServices, heldWork: (agentId: string) => Held, silen
   const now = s.clock.now();
   const works = (agentId: string): boolean => { // as the dispatcher's pump decides it
     const agent = s.org.get(agentId);
-    return !!agent && !agent.archivedAt && agent.status !== 'paused' && !homeElsewhere(s, agentId);
+    return !!agent && !agent.archivedAt && !restsNow(agent) && !homeElsewhere(s, agentId);
   };
   let until: number | undefined;
   let busy = !!s.db.get(`SELECT 1 AS ok FROM runs WHERE status = 'running' LIMIT 1`);

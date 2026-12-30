@@ -32,7 +32,10 @@ public final class PageAwakeTest {
         check(!page.waits(true), "a call that stands, or an app in front, waits for nothing");
 
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
-        check(main.contains("if (awake.pauses(on, paused) && web != null) web.onPause();"), "the page's word goes through it");
+        String voice = part(main, "public void voiceLive(boolean on, String kind, boolean connected, boolean starting)");
+        String friend = part(main, "public void friendTalk(boolean on)");
+        for (String word : new String[] { voice, friend }) check(word.contains("if (awake.pauses(voiceLive, paused) && web != null) web.onPause();"), "the page's word goes through it");
+        check(voice.contains("voiceLive = on || friendTalk;") && friend.contains("voiceLive = on || pageVoice;"), "the end of one voice does not hide the page while the other is live");
         String behind = part(main, "public static boolean callBehind(String route)");
         check(behind.contains("here.awake.woken();"), "the bubble's call wakes the page");
         check(behind.contains("removeCallbacks(here.asleep)") && behind.indexOf("removeCallbacks(here.asleep)") < behind.indexOf("postDelayed(here.asleep"),

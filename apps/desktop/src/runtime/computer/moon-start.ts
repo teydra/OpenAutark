@@ -77,5 +77,5 @@ export function startInParts(services: RuntimeServices, first: string, { pc, tab
     live.order(job);
     await (place === 'pc' ? pc : tab)(job, live);
   };
-  return begin().catch((error: unknown) => { live.end(failedEnd(services, error, { stopped: signal.aborted })); });
+  return begin().catch((error: unknown) => { live.story.broke(error); live.end(failedEnd(services, error, { stopped: signal.aborted })); });
 }

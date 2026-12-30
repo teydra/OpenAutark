@@ -42,6 +42,8 @@ import { saidHere } from '../../person/said.ts';
 import { markRefusal, markedLine, todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { takeUpHeld } from '../../agents/held-turns.ts';
+import { goOn } from '../../agents/team-rest.ts';
+import { stopTeams } from '../../agents/team-stop.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
 const MAX_BODY = 100_000;
@@ -273,7 +275,10 @@ export function registerMessages(table: HandlerTable): void {
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
     who.mayAct(conversationId);
-    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
+    const agentId = optId(o, 'agentId');
+    // 3.1.65: the owner's Stop reaches everyone under the chat's agents, on every PC; a colleague's only what runs in this chat
+    if (!agentId && who.kind === 'owner') return { ok: true, offline: await stopTeams(ctx.services, conversationId, who.id) };
+    await stopInChat(ctx.services, conversationId, agentId, who.id);
     return { ok: true };
   });
   table.add('messages.retry', { agent: 'open', params: { type: 'object', properties: { messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
@@ -295,6 +300,7 @@ export function registerMessages(table: HandlerTable): void {
     const why = message.state === 'failed' ? `failed${message.meta.error ? ` (${excerpt(String(message.meta.error), 160)})` : ''}` : 'was stopped';
     // A turn the human asked for ('manual'): on the stopped run's task it continues that task (a pause ends).
     const taskId = message.taskId ?? (message.runId ? ctx.services.runs.get(message.runId)?.taskId : undefined);
+    goOn(ctx.services, [agent.id]);
     wakes.wake({
       agentId: agent.id, reason: 'manual', conversationId: message.conversationId, taskId,
       note: `${by} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,

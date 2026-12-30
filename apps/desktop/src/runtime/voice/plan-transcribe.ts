@@ -11,7 +11,8 @@
 // answer without text) throws a user-safe WorkforceError and transcribe.ts goes on with this PC's model as before.
 // The login (owner-visible exception to the old "never read tokens" rule, docs/DECISIONS.md B-088): the access token and
 // the account id of the plan's CODEX_HOME auth.json are read per request (calls/voice/login-token.ts, the one reader of
-// that file), kept in memory only and sent nowhere but to chatgpt.com, the issuer – and, since STIMME 21.11.2026 (owner:
+// that file), kept in memory only and sent nowhere but to OpenAI, the issuer: chatgpt.com here, api.openai.com for the live line
+// (live-hearing.ts, 29.12.2026) – and, since STIMME 21.11.2026 (owner:
 // "transcribing via Codex does not have to go over the PC"), to the person's own paired phone over its secure link
 // (phoneLogin, RPC voice.planLogin: the access token, the account id and the token's own expiry, never the refresh
 // token), whose app sends a dictation to the same endpoint itself and keeps the login until it expires – in memory and,
@@ -87,7 +88,7 @@ export function planMissing(s: Pick<RuntimeServices, 'accounts'>): 'no_plan_logi
 }
 
 /** The plan login of an account's home: undefined when it holds no ChatGPT tokens. A login without an account id dictates too. */
-function readLogin(account: Account): CodexTokens | undefined {
+export function planLoginOf(account: Account): CodexTokens | undefined {
   const home = account.home ?? defaultHome('codex');
   return home ? readCodexTokens(home) : undefined;
 }
@@ -114,7 +115,7 @@ export const planTranscribe: PlanTranscription<FileRef | Uint8Array> = async (s,
   const fetchUsed = fetchFn ?? fetch;
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
-    const login = readLogin(account);
+    const login = planLoginOf(account);
     if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
     try {
       return await endpointHeard({
@@ -163,9 +164,9 @@ export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number
   if (!account) throw new WorkforceError('unavailable', 'No ChatGPT plan login is signed in here.');
   const refreshed = async () => {
     if (!await refreshPlanLogin(s, account)) throw new WorkforceError('unavailable', 'The ChatGPT plan login could not be refreshed here.');
-    return readLogin(account);
+    return planLoginOf(account);
   };
-  let login = fresh ? await refreshed() : readLogin(account);
+  let login = fresh ? await refreshed() : planLoginOf(account);
   let expiry = login && tokenExpiry(login.token);
   if (login && !fresh && expiry !== undefined && expiry - now < PHONE_LOGIN_MARGIN_MS) {
     login = await refreshed();

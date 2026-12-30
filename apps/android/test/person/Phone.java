@@ -67,6 +67,24 @@ final class Phone {
             step(() -> { files.put(to, files.remove(from)); if (bad.remove(from)) bad.add(to); else bad.remove(to); }, () -> {});
         }
         @Override public void delete(String name) throws IOException { step(() -> { files.remove(name); bad.remove(name); }, () -> {}); }
+        @Override public void append(String name, byte[] bytes) throws IOException {
+            if (stuck != null && name.startsWith(stuck)) throw new IOException("no space left");
+            byte[] before = files.getOrDefault(name, new byte[0]);
+            step(() -> files.put(name, Crypto.concat(before, bytes)), () -> files.put(name, Crypto.concat(before, Arrays.copyOf(bytes, bytes.length / 2))));
+        }
+        /** The files of a folder stand here too, as `<folder>/<name>`. */
+        @Override public Disk within(String folder) {
+            TestDisk all = this;
+            return new Disk() {
+                private String of(String name) { return folder + "/" + name; }
+                @Override public byte[] read(String name) throws IOException { return all.read(of(name)); }
+                @Override public void write(String name, byte[] bytes) throws IOException { all.write(of(name), bytes); }
+                @Override public void move(String from, String to) throws IOException { all.move(of(from), of(to)); }
+                @Override public void delete(String name) throws IOException { all.delete(of(name)); }
+                @Override public void append(String name, byte[] bytes) throws IOException { all.append(of(name), bytes); }
+                @Override public Disk within(String name) { return all.within(of(name)); }
+            };
+        }
     }
 
     /** The phone's key store. */

@@ -26,7 +26,7 @@ import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyAnswers, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { heldKey, offeredKey, sameName, storedPerson } from './company-keys.ts';
-import { START_MS, startCompany } from './follow-lock.ts';
+import { START_MS, askAgain, startCompany } from './follow-lock.ts';
 import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { loadRows, retryOf } from './load-rows.ts';
 import { AskedCompanies, type Answer } from './asked-company.ts';
@@ -192,9 +192,9 @@ export class AccountOffers {
     const phone = this.phone(deviceId, mark);
     const pub = (device as { pub?: unknown } | null)?.pub;
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: 'This phone cannot add companies here.' };
-    const own = this.siblingWith(company);
-    const now = () => (left() > 0 ? this.phone(deviceId, mark) : undefined);
-    const here = own && await this.bring(own, { key: phone.key, pub, end, now });
+    const own = this.siblingWith(company), now = () => (left() > 0 ? this.phone(deviceId, mark) : undefined);
+    const ask = async (entry = this.siblingWith(company)) => entry && this.bring(entry, { key: phone.key!, pub, end, now });
+    const here = await ask(own);
     if (here) return here;
     let on = own !== undefined, off: string | undefined; // `on`: a PC that is on has it, so no other one has to be turned on
     for (const { pc, offer } of left() < LEAST_MS ? [] : await this.theirs(phone)) {
@@ -211,7 +211,8 @@ export class AccountOffers {
         this.deps.log.warn('another PC did not add its company to a phone', { error: errorText(error) });
       }
     }
-    return off !== undefined && !on ? { off: true, on: off } : { error: NOT_ADDED };
+    if (off !== undefined && !on) return { off: true, on: off };
+    return await askAgain(ask, () => left() >= LEAST_MS && now()?.key === phone.key, this.deps.time) ?? { error: NOT_ADDED };
   }
 
   /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes, `code` as the pair link of exactly this company. A second tap waits with the first. */
@@ -315,14 +316,14 @@ export class AccountOffers {
     try {
       await this.started(entry, left());
       const { app, numbers } = this.deps.here();
-      const mine = siblings(app);
+      const mine = siblings(app), phone = now();
       const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
-      const phone = now();
-      if (!mine || !person || phone?.key !== key) return { error: NOT_ADDED };
+      if (!mine || !person || phone?.key !== key) { this.deps.log.warn('a phone asked for a company this PC cannot give it now', { mine: !!mine, person: !!person, phone: phone?.key === key }); return { error: NOT_ADDED }; }
       const stands = await this.standing(entry, mine.own.folder, person, phone, Math.min(STARTED_MS, left()));
       if (stands === 'silent') return undefined;
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
       const grant = stands?.as === 'tap' && wanted() && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted, left());
+      if (!grant) this.deps.log.warn('a company gave a phone no place', { as: stands?.as });
       return grant ? { grant } : { error: NOT_ADDED };
     } catch (error) {
       this.deps.log.warn('a company was not added to a phone', { error: errorText(error) });

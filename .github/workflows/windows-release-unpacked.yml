@@ -87,6 +87,10 @@ jobs:
             version=$env:GITHUB_REF_NAME.Substring(1);signing='none';archive='win-unpacked.zip'
             sha256=(Get-FileHash -LiteralPath evidence/win-unpacked.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath evidence/manifest.json -Encoding utf8
+      # After the folder is sealed, so that nothing the running app writes gets into it; before the upload, so that a red one is never signed.
+      - name: The finished app starts and loads its own packages
+        working-directory: apps/desktop
+        run: node scripts/packaged-smoke.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-win-unpacked-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}

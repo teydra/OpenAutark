@@ -14,6 +14,7 @@
 // Never: a first device without the person's press; a key, digit or name in a log; a rule of joining (JoinRun, JoinRequest, Desk).
 package com.teydralab.autark.android.person;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -60,6 +61,12 @@ public final class MyIdService {
         default Collection<String> mine() { return null; }
         /** Who the person is, as another of their devices says. `picture`: the one of its digest, or null while it is not here. True: it is wanted. */
         default boolean person(Profile said, String picture) { return false; }
+        /** What the person is called, for their friends; null: nobody said. */
+        default String myName() { return null; }
+        /** For the page as it is: {t: 'myId.friends' | 'myId.friendLine' | 'myId.friendCall', ...}. */
+        default void friends(Map<String, Object> event) {}
+        /** For whoever does not see the page (FriendDesk.Host.notice). */
+        default void friendNotice(String kind, String friend, String name, String text) {}
     }
 
     public interface Pc {
@@ -90,6 +97,9 @@ public final class MyIdService {
         Turn(Work work, Consumer<PersonError> no) { this.work = work; this.no = no; }
     }
 
+    /** In no My ID, so without a friend: the app then need not stay reachable for them. */
+    private static final Map<String, Object> NO_FRIENDS = Json.map("t", "myId.friends", "state", FriendDesk.nobody());
+
     private final Parts parts;
     private final LongSupplier clock;
     private final Timers timers;
@@ -113,6 +123,7 @@ public final class MyIdService {
     private Object timer;
     private boolean stopped;
     private final Joining joining;
+    private final Joining.Ways joins;
     /** The PC this phone is linked to. */
     private final Linked linked;
     /** The companies on this person's other devices. */
@@ -140,7 +151,8 @@ public final class MyIdService {
         this.host = host;
         this.server = server;
         this.nets = nets;
-        this.joining = new Joining(parts, clock, new Joining.Ways(server, nets, timers, chance, random, doors), new Joins());
+        this.joins = new Joining.Ways(server, nets, timers, chance, random, doors);
+        this.joining = new Joining(parts, clock, joins, new Joins());
         this.theirs = new TheirCompanies(parts.companies, new Mine(), timers, clock);
         this.linked = new Linked(new Beside(), timers);
         parts.notes.hold(timers, new Missed.Healing() {
@@ -179,6 +191,7 @@ public final class MyIdService {
         }
         now.meeting.wake();
         if (now.near != null) now.near.refresh();
+        now.links.probe();
         now.links.wake();
         joining.wake();
     }
@@ -309,6 +322,17 @@ public final class MyIdService {
     /** The link to copy as text; null: there is none. Who comes with it needs a yes here (`own`). */
     public String link() { return joining.link(); }
     public void codeClosed() { joining.codeClosed(); }
+
+    /** One call of the People screen (`FRIEND_CALLS` of the desktop's shared/model/friends.ts). */
+    public void friend(String call, Map<String, Object> params, Answer answer) {
+        guarded(answer, () -> {
+            boolean in = now != null && look().is == Look.Is.IN;
+            if (in && now.friends != null) { now.friends.call(call, params, answer); return; }
+            if (call.equals("friends") && !in) answer.is(FriendDesk.nobody());
+            else if (call.equals("friendCodeOff")) answer.is(Json.map());
+            else answer.no(new PersonError("unavailable", in ? "Your friends cannot be read right now. Try again in a moment." : "This phone needs a My ID first."));
+        });
+    }
 
     /** What was pressed after it takes its place, also while it waits for its turn. */
     private void pressed(Answer answer, Runnable work) {
@@ -559,7 +583,12 @@ public final class MyIdService {
     public Map<String, Object> companies() { return theirs.companies(); }
 
     /** "Add to this device", pressed here: {ok, id}, {reason, on, ...}, or {going} while it runs (`loading` says the end). */
-    public void load(String company, Answer answer) { guarded(answer, () -> theirs.load(company, answer)); }
+    public void load(String company, Answer answer) {
+        guarded(answer, () -> {
+            if (now != null) { now.links.probe(); now.links.wake(); } // a line that died without a word must not take the tap
+            theirs.load(company, answer);
+        });
+    }
 
     public void loading(String company, Answer answer) { guarded(answer, () -> theirs.loading(company, answer)); }
 
@@ -575,7 +604,7 @@ public final class MyIdService {
 
     /** The list is another one: everybody hears it. What cannot be read now is told in a moment. */
     private void spread(Open open) {
-        try { open.links.tell(); open.meeting.refresh(); open.follow(); joining.listed(); } catch (RuntimeException notNow) { soon(open, SEALED_MS, () -> spread(open)); }
+        try { open.links.tell(); open.meeting.refresh(); open.follow(); joining.listed(); if (open.friends != null) open.friends.listed(); } catch (RuntimeException notNow) { soon(open, SEALED_MS, () -> spread(open)); }
         told(open, false);
     }
 
@@ -673,6 +702,8 @@ public final class MyIdService {
         Near near;
         /** The public relays; null: this process has none, or nobody is in a My ID. */
         FoundOthers found;
+        /** Null: in no My ID, or the friends cannot be read now. */
+        FriendDesk friends;
         private final List<Links.Way> ways = new ArrayList<>();
         /** The next look of a phone that left (`told`); null: it did not leave. */
         Object looks;
@@ -685,11 +716,16 @@ public final class MyIdService {
 
         void open() {
             Look look = look();
-            if (look.is == Look.Is.IN) joining.open(speaker, meeting, look.root, look.me, () -> near == null ? Collections.emptyList() : near.places());
+            if (look.is == Look.Is.IN) {
+                try { friends = new FriendDesk(parts, new FriendDesk.Me(() -> look().list, speaker, look.root, look.me), joins, clock, new People()); }
+                catch (RuntimeException notNow) { friends = null; } // the person's devices go on without them
+                joining.open(speaker, meeting, look.root, look.me, this::places, friends == null ? null : friends.meet);
+            } else host.friends(NO_FRIENDS);
             if (look.me != null && look.root != null) {
                 FoundOthers relays = new FoundOthers(parts, speaker, links, timers, look.me, look.is == Look.Is.IN, () -> { if (now == this) changed(); });
                 if (relays.there()) found = relays;
             }
+            if (friends != null) posts(look.me);
             if (found != null) ways.add(found::made);
             Net net = look.me == null || look.root == null ? null : nets.get();
             if (net != null) ways.add(near = new Near(net, timers, clock, chance, PersonProof.longOf(look.root), Whom.fingerprintOf(look.me), this));
@@ -700,9 +736,20 @@ public final class MyIdService {
             links.reach();
         }
 
+        /** Before the relays follow anybody: from then on they carry the friends' messages too. */
+        private void posts(String me) {
+            FriendPost post = joins.doors.post(me, friends.friends);
+            if (post == null && found != null && parts.friends.folder() != null) post = found.post(new File(parts.friends.folder(), FriendTexts.FOLDER), friends.friends);
+            try { friends.friends.opens(post == null ? FriendPost.NONE : post); }
+            catch (RuntimeException notNow) { /* what is owed goes out at the next start */ }
+        }
+
+        private List<String> places() { return near == null ? Collections.emptyList() : near.places(); }
+
         void stop() {
             if (looks != null) timers.clear(looks);
             looks = null;
+            if (friends != null) friends.close();
             try { if (near != null) near.stop(); } finally { try { links.stop(); } finally { try { if (found != null) found.close(); } finally { meeting.stop(); } } }
         }
 
@@ -736,6 +783,9 @@ public final class MyIdService {
             try { look = look(); } catch (RuntimeException notNow) { soon(this, SEALED_MS, this::listed); return; }
             if (look.is != Look.Is.OUT && look.is != Look.Is.FINISHED) { spread(this); return; }
             joining.close();
+            if (friends != null) friends.close();
+            friends = null;
+            host.friends(NO_FRIENDS);
             links.end(look, () -> soon(this, 0, () -> quiet(false)));
         }
 
@@ -748,6 +798,14 @@ public final class MyIdService {
         @Override public Map<String, Object> me() { return joining.me(); }
         @Override public void knock(Desk.Knocked knock) { joining.hear(knock); }
         @Override public void full(String address) { joining.full(address); }
+
+        private final class People implements FriendDesk.Host {
+            @Override public String name() { String name = host.myName(); return name == null ? host.card().name : name; }
+            @Override public List<String> places() { return Open.this.places(); }
+            @Override public JoinFinds.Around near(String number) { return joining.near(number, new ArrayList<>()); }
+            @Override public void says(Map<String, Object> event) { host.friends(event); }
+            @Override public void notice(String kind, String friend, String name, String text) { host.friendNotice(kind, friend, name, text); }
+        }
 
         private final class Server implements Meeting.Around {
             @Override public List<Whom.Pin> pins() { return links.pins(); }

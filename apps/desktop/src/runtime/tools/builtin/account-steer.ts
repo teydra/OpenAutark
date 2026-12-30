@@ -13,13 +13,14 @@
 import type { Account } from '../../../shared/model/providers.ts';
 import { accountOrder, blockedUntil, headroom, weeklyReset } from '../../../shared/model/account-order.ts';
 import { hasPools, POOLS } from '../../../shared/model/plan-quota.ts';
+import { RESERVE_MARGIN, RESERVE_MAX, reserveOf } from '../../../shared/model/plan-reserve.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { defineTool } from './util.ts';
 import { cleanLabel } from '../../context/setup-facts.ts';
-import { billingHoldText } from '../../accounts/plan-hold.ts';
+import { billingHoldText, holdOf } from '../../accounts/plan-hold.ts';
 
-type SteerArgs = { account?: string; priority?: number; enabled?: boolean };
+type SteerArgs = { account?: string; priority?: number; enabled?: boolean; reservePercent?: number };
 
 const label = (account: Account) => cleanLabel(account.label, account.email);
 
@@ -44,8 +45,9 @@ export function orderText(accounts: readonly Account[], running: Record<string, 
       const reset = weeklyReset(account, now);
       const blocked = blockedUntil(account, now);
       const parts = [
-        !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state === 'error' && account.checkMessage ? `error: ${account.checkMessage}` : account.state,
+        !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `${holdOf(account, now)?.reserve ? 'at its reserve' : 'waits'}, free again ${inWords(blocked - now)}` : account.state === 'error' && account.checkMessage ? `error: ${account.checkMessage}` : account.state,
         ...shares,
+        reserveOf(account) === undefined ? undefined : `keeps ${account.reservePercent} % for the person (agents stop at ${reserveOf(account)} % left)`, // 29.12.2026
         Number.isFinite(reset) ? `week resets ${inWords(reset - now)}` : undefined,
         running[account.id] ? `running now · ${running[account.id]} turn${running[account.id] === 1 ? '' : 's'}` : undefined,
         `priority ${account.priority}`,
@@ -61,13 +63,14 @@ const running = (ctx: ToolContext) => { try { return ctx.services.dispatcher.acc
 const steer = defineTool<SteerArgs>({
   name: 'accounts.update',
   oldFields: { accountId: 'account' },
-  description: 'Pauses, resumes or prefers one of the model accounts in this company. Without account it shows them in the order routing uses, with what runs on each now. Both switches hold in this company only: other companies on this PC keep their own for the same login, so a login meant for one company is paused in the others. Sign-ins and keys stay untouched.',
+  description: 'Pauses, resumes or prefers one of the model accounts in this company, or keeps a share of a plan\'s week for the person. Without account it shows them in the order routing uses, with what runs on each now. All of it holds in this company only: other companies on this PC keep their own for the same login, so a login meant for one company is paused in the others. Sign-ins and keys stay untouched.',
   inputSchema: {
     type: 'object',
     properties: {
       account: { type: 'string', minLength: 1, maxLength: 80, description: 'Without it: only the order.' },
       priority: { type: 'integer', minimum: -10000, maximum: 10000, description: 'Lower runs first, among plans whose week resets at the same time.' },
       enabled: { type: 'boolean', description: 'false pauses it in this company until it is switched on again.' },
+      reservePercent: { type: 'integer', minimum: 0, maximum: RESERVE_MAX, description: `Percent of the plan's week kept for the person, 0 = none: agents then use other plans. On Codex agents stop ${RESERVE_MARGIN} points earlier, live calls at the number itself; dictation goes on.` },
     },
     additionalProperties: false,
   },
@@ -82,9 +85,9 @@ const steer = defineTool<SteerArgs>({
     if (args.account) {
       const account = ctx.services.accounts.get(args.account);
       if (!account) return failure(`No account "${args.account}". The accounts:\n${orderText(ctx.services.accounts.list(), running(ctx), now)}`);
-      if (args.priority === undefined && args.enabled === undefined) return failure('Name priority or enabled to change; without account I only show the order.');
+      if (args.priority === undefined && args.enabled === undefined && args.reservePercent === undefined) return failure('Name priority, enabled or reservePercent to change; without account I only show the order.');
       try {
-        ctx.services.accounts.update(account.id, { ...(args.priority !== undefined ? { priority: args.priority } : {}), ...(args.enabled !== undefined ? { enabled: args.enabled } : {}) });
+        ctx.services.accounts.update(account.id, { ...(args.priority !== undefined ? { priority: args.priority } : {}), ...(args.enabled !== undefined ? { enabled: args.enabled } : {}), ...(args.reservePercent !== undefined ? { reservePercent: args.reservePercent } : {}) });
       } catch (error) {
         return failure(`${label(account)} could not be changed: ${(error as Error).message.slice(0, 200)}`);
       }

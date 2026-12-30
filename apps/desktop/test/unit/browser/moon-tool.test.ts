@@ -223,6 +223,7 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
   });
   const workers: string[] = [];
   const mock = provider(({ body }) => {
+    if (/sonnet/.test(String(body.model))) return answered('x "Stopped."'); // the stronger model, asked before the worker's x ends the job
     const input = JSON.stringify(body.messages);
     workers.push(input);
     return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');

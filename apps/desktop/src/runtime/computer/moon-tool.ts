@@ -47,7 +47,7 @@ export function pcMoonTool(computer: PcMoonComputer, options: MoonLineOptions = 
       try {
         const { result, screen, dollars, basis } = await workPcMoon(ctx.services, {
           job: args.job, app: args.app, computer, caller: callerOf(ctx), live,
-          signal: AbortSignal.any([ctx.signal, live.signal]), payer: ctx.agent.id, ref: ctx.runId,
+          signal: AbortSignal.any([ctx.signal, live.signal]), story: live.story, payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
         }, options);
         const { end, ms, calls } = result;

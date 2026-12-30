@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
+import { canReserve, RESERVE_MAX } from '../../shared/model/plan-reserve.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { isCeo, listedDevices, severalCeos } from '../company/rules.ts';
@@ -42,7 +43,7 @@ export function keepKeychainCheck(db: Db, account: Account, enabled: boolean, no
 }
 
 /** `ceos`: beside thisPcOnly, every CEO keeps the plan, not this person alone. */
-export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean }
+export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean }
 
 type Here = Pick<AccountServiceDeps, 'db' | 'app' | 'numbers'>;
 
@@ -59,6 +60,12 @@ export function applySwitches(account: Account, next: Account, patch: AccountSwi
     if (!can.ok) throw new WorkforceError('bad_request', can.why);
     next.extraUsage = true;
   } else if (patch.extraUsage === false) delete next.extraUsage;
+  if (patch.reservePercent === 0) delete next.reservePercent;
+  else if (patch.reservePercent !== undefined) { // 29.12.2026: the share of a plan's week kept for the person (plan-reserve.ts)
+    if (!canReserve(account)) throw new WorkforceError('bad_request', 'Only a plan that says how much of its week is left can keep a reserve.');
+    if (!Number.isInteger(patch.reservePercent) || patch.reservePercent < 0 || patch.reservePercent > RESERVE_MAX) throw new WorkforceError('bad_request', `A reserve is a whole number from 0 to ${RESERVE_MAX} percent.`);
+    next.reservePercent = patch.reservePercent;
+  }
   // who uses a plan login: this person, the CEOs, or everyone in the company (PCs that lose it drop their copy)
   if (typeof patch.thisPcOnly === 'boolean') {
     if (account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a plan login can stay on this PC.');

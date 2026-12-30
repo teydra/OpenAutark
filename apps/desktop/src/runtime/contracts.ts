@@ -111,6 +111,8 @@ export interface OrgService {
   managers(id: string): Agent[];
   /** May `viewerId` ('human' or an agent) see/manage `targetId`? */
   canManage(viewerId: string, targetId: string): boolean;
+  /** The person's Stop of these agents, or its end; both times only grow (agents/team-stop.ts). */
+  mark?(ids: readonly string[], at: { stoppedAt?: number; goesOnAt?: number }): void;
   /** Archives a space (agents/chats keep their space id; lists hide archived spaces). */
   archiveSpace(id: string): void;
   /** First run only: creates the single seed agent "Manager" (template `manager`); no spaces. */

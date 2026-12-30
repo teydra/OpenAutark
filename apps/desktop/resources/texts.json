@@ -358,9 +358,9 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 12,
-   "sha256": "cb4967034e7ab7879cf4aa31fd126500ad670f640706de8fc0f8409f47a33c99",
-   "minApp": "0.3.77-beta.6",
+   "v": 13,
+   "sha256": "a64eda97b69c696a9d1895c74042cde5b46e4e2a1158dfa6de3e7abcb1419cfb",
+   "minApp": "0.3.77-beta.8",
    "uses": [
     "accounts.update",
     "app.status",
@@ -595,9 +595,9 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 11,
-   "sha256": "21127a62ea81b95aa36447254e79d863b79abf8023fe7a7a4ace744b50cf5f23",
-   "minApp": "0.3.77-beta.6",
+   "v": 13,
+   "sha256": "119da966b80133b5c549e6b43ab8524650c1ff191c67768d508c9da2f13b846d",
+   "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.add_mine",
     "devices.connect",
@@ -1153,8 +1153,8 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 14,
-   "sha256": "f8a060ccf55c987abd104fe62bd1a4ad4af8c3704361677c45a9c88eabf4f794",
+   "v": 15,
+   "sha256": "9a02dc993cd4fe160b7ddaf9038bfcb95efa44ebfe85d9c66575537f7b0d7779",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "cloud.job",
@@ -1221,9 +1221,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 15,
-   "sha256": "b302186b8cb9ecdc9cf7a5804f5850634bf79018c10209b03ffeee85d4b13e93",
-   "minApp": "0.3.77-beta.6",
+   "v": 16,
+   "sha256": "772f689f6087242469e87b076f70ce1077f021ab7f7801ee8823d4f5c6007572",
+   "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.list",
     "devices.remove",

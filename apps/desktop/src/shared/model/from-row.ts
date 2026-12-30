@@ -190,6 +190,8 @@ export function toAgent(row: Row): Agent {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     archivedAt: optNumber(row.archived_at),
+    stoppedAt: optNumber(row.stopped_at),
+    goesOnAt: optNumber(row.goes_on_at),
   });
 }
 

@@ -1,5 +1,6 @@
 // Owns: this device and one other over the public relays (29.12.2026): knocking until a link stands (at 0, 4, 12 and 30 s, then every
-// minute while a person looks, else every half hour, with Android's alarm), who offers, the one try at a time with its 10 seconds, and
+// minute while a person looks, else every half hour, with Android's alarm), who offers, the one try at a time with its 10 seconds,
+// the second way through a company PC when the straight one failed (a PC asks for that itself and brings it in its hello), and
 // the first meeting (`meet` at the other's door, then this device's rows) until the other was heard once.
 // Never: the data channel and its handshake (Finder.App), which prove who is there: what stands here only introduces.
 package com.teydralab.autark.android.relay.find;
@@ -15,6 +16,8 @@ final class Pair {
     private static final long LOOKING_MS = 60_000, RESTING_MS = 29 * 60_000, TRY_MS = 10_000, GATHER_MS = 6_000, SERIES_MS = 10_000;
     /** Tries of one device in a minute. */
     private static final int TRIES = 12;
+    /** How long a passage nobody came through is kept: the knocks at 0, 4, 12 and 30 s and the last one's try. */
+    private static final long PASSAGE_MS = 40_000;
     private static final long HELLO_TTL = 20_000, WORD_TTL = 60_000, MINUTE_MS = 60_000;
 
     private final Finder finder;
@@ -43,6 +46,11 @@ final class Pair {
 
     /** Of a device whose kind is not known: its offer was due and did not come, so it may be a PC, which waits for this phone's. */
     private boolean missed;
+    /** Our own room at a company PC: every knock brings the other side's login while it stands. */
+    private Finder.Passage passage;
+    private Due.Timer passageEnd;
+    private long passageUntil;
+    private long askedAt = Long.MIN_VALUE / 2;
 
     private static final class Try {
         /** The other side's run, and its number for this try. */
@@ -51,7 +59,18 @@ final class Pair {
         boolean answered;
         final CompletableFuture<String> answer = new CompletableFuture<>();
         Due.Timer end;
-        Try(String f, String theirs, boolean offers) { this.f = f; this.theirs = theirs; this.offers = offers; }
+        /** This side's login to the PC that passes on; null: the straight way. `own`: from our passage, not the other side's. */
+        Pass pass;
+        boolean own;
+        Try(String f, String theirs, boolean offers, Finder.Passage ours, Pass brought) {
+            this.f = f;
+            this.theirs = theirs;
+            this.offers = offers;
+            own = ours != null;
+            pass = own ? ours.mine() : brought;
+        }
+        /** 2 lets the addresses of a PC that passes on through SdpCheck. */
+        int attempt() { return pass == null ? 1 : 2; }
     }
 
     Pair(Finder finder, Finder.Other other, byte[] root) {
@@ -72,6 +91,7 @@ final class Pair {
         if (other.removed) return;
         long at = finder.due.time.elapsed();
         finder.due.off(next);
+        if (other.texts) { greet(at); return; }
         if (at - seriesAt < SERIES_MS) { next = finder.due.after(seriesAt + SERIES_MS - at, this::knock); return; }
         if (!finder.stands()) { waits = true; return; }
         waits = false;
@@ -79,6 +99,18 @@ final class Pair {
         step = 0;
         if (now == null) n = null;
         cast();
+    }
+
+    /** Where only texts go nobody waits for a link: one hello, so that a device with texts for this one says them now; and what waits here once more, as nobody answers a hello there. */
+    private void greet(long at) {
+        if (at - castAt < MINUTE_MS) { next = finder.due.after(castAt + MINUTE_MS - at, this::knock); return; }
+        waits = !finder.stands();
+        if (waits) return;
+        castAt = at;
+        n = nonce();
+        hello();
+        words.heard();
+        pace();
     }
 
     /** This device can be heard from now on. A knock from before may have had its answer sent to lines that were gone already, so one more goes out. */
@@ -96,7 +128,10 @@ final class Pair {
     /** The same when dead lines are found out one after the other, so that there was always one that seemed to stand. A relay that ends its lines again and again brings a knock a minute at most. */
     void renewed(long sure) {
         if (waits || castAt < sure) return;
-        long at = Math.max(finder.due.time.elapsed(), Math.max(castAt + SERIES_MS, renewedAt + LOOKING_MS));
+        if (other.texts) { knock(); return; }
+        long time = finder.due.time.elapsed();
+        // One that is still to come keeps its time: each further line would else put it off by another minute.
+        long at = Math.max(time, Math.max(castAt + SERIES_MS, renewedAt > time ? renewedAt : renewedAt + LOOKING_MS));
         renewedAt = at;
         again(at);
     }
@@ -117,9 +152,12 @@ final class Pair {
             if (now != null) done = now.theirs;
             waits = false;
             finder.due.off(next);
+            finder.due.off(passageEnd);
+            if (now == null || !now.own) giveBack(); // else the link may run through it
             end();
         } else if (linked) {
             linked = false;
+            giveBack();
             end();
             knock();
         }
@@ -142,13 +180,43 @@ final class Pair {
     }
 
     private void paced() {
-        if (finder.stands()) cast();
+        if (other.texts) knock();
+        else if (finder.stands()) cast();
         else waits = true;
     }
 
     private static String nonce() { return Strict.hex(Crypto.random(16)); }
 
-    private void hello() { send(Strict.map("t", "hello", "n", n, "relays", (long) Relays.LIST), HELLO_TTL); }
+    private void hello() { send(Strict.map("t", "hello", "n", n, "relays", (long) Relays.LIST, "pass", theirPass()), HELLO_TTL); }
+
+    private Object theirPass() { return passage == null ? null : passage.theirs().map(); }
+
+    // ------------------------------------------------------------------ through a company PC
+
+    /** The straight way failed between two phones: with a passage the knocks begin anew and bring the other side's login. */
+    private void ask() {
+        long at = finder.due.time.elapsed();
+        if (!other.phone || passage != null || at - askedAt < MINUTE_MS) return;
+        askedAt = at;
+        finder.app.passage(got -> { if (got != null) finder.due.post(() -> through(got)); });
+    }
+
+    private void through(Finder.Passage got) {
+        if (linked || way.closed || passage != null || now != null && now.pass != null) { got.end(); return; }
+        end();
+        passage = got;
+        passageUntil = finder.due.time.elapsed() + PASSAGE_MS;
+        passageEnd = finder.due.after(PASSAGE_MS, () -> { if (now == null) giveBack(); });
+        seriesAt = Long.MIN_VALUE / 2;
+        knock();
+    }
+
+    private void giveBack() {
+        finder.due.off(passageEnd);
+        Finder.Passage mine = passage;
+        passage = null;
+        if (mine != null) mine.end();
+    }
 
     /** The other side may not have this device in its list yet: the key at its door, then the rows that show who added it. */
     private void meet() {
@@ -180,8 +248,8 @@ final class Pair {
             finder.app.heard(other.key);
         }
         switch (t) {
-            case "hello": hello(message); break;
-            case "offer": offer(message); break;
+            case "hello": if (!other.texts) hello(message); break;
+            case "offer": if (!other.texts) offer(message); break;
             case "answer": answer(message); break;
             case "say": words.piece(message); break;
             case "got": words.got((String) message.get("doc")); break;
@@ -201,10 +269,14 @@ final class Pair {
     private void hello(Map<String, Object> hello) {
         String f = (String) hello.get("f");
         List<Object> at = Strict.list(hello.get("a"));
-        if (now != null && now.f.equals(f) || hello.get("n").equals(done)) return;
+        Pass pass = Pass.of(hello.get("pass"));
+        if (now != null && now.f.equals(f) && (pass == null || now.pass != null) || hello.get("n").equals(done)) return;
         if (often()) return;
+        // Its offer may be on its way to the number it knows already: a login in its next hello takes nothing from that.
+        String kept = now != null && now.f.equals(f) && !now.offers && !now.answered ? n : null;
         end();
-        now = new Try(f, (String) hello.get("n"), !other.phone || other.unsure && missed || finder.run.compareTo(f) < 0);
+        if (kept != null) n = kept;
+        now = new Try(f, (String) hello.get("n"), !other.phone || other.unsure && missed || finder.run.compareTo(f) < 0, passage, pass);
         if (n == null) n = nonce();
         if (at != null) {
             List<String> places = new ArrayList<>();
@@ -218,11 +290,11 @@ final class Pair {
             return;
         }
         until(mine, GATHER_MS);
-        finder.app.offer(other.key, sdp -> {
+        finder.app.offer(other.key, mine.pass, sdp -> {
             finder.due.post(() -> {
-                String own = mine == now ? SdpCheck.own(sdp, true, 1) : null;
+                String own = mine == now ? SdpCheck.own(sdp, true, mine.attempt()) : null;
                 if (own == null) { mine.answer.cancel(false); return; }
-                send(Strict.map("t", "offer", "to", mine.f, "re", mine.theirs, "n", n, "sdp", own), TRY_MS);
+                send(Strict.map("t", "offer", "to", mine.f, "re", mine.theirs, "n", n, "sdp", own, "pass", mine.own ? theirPass() : null), TRY_MS);
                 until(mine, TRY_MS);
             });
             return mine.answer;
@@ -237,17 +309,23 @@ final class Pair {
             String kept = n;
             end();
             n = kept;
-            now = new Try(f, (String) offer.get("n"), false);
+            now = new Try(f, (String) offer.get("n"), false, passage, null);
             until(now, TRY_MS); // also when what it offers is no good
         }
-        String sdp = now.answered ? null : SdpCheck.check(offer.get("sdp"), true, 1);
+        Pass pass = Pass.of(offer.get("pass"));
+        if (pass == null && now.pass != null && !now.own) return; // from before its login: the one that goes with it follows
+        if (pass != null && !now.answered) { // the one who offers decides whose PC it is
+            now.pass = pass;
+            now.own = false;
+        }
+        String sdp = now.answered ? null : SdpCheck.check(offer.get("sdp"), true, now.attempt());
         if (sdp == null) return;
         Try mine = now;
         mine.answered = true;
         String re = (String) offer.get("n");
         until(mine, GATHER_MS);
-        finder.app.answer(other.key, sdp, answer -> finder.due.post(() -> {
-            String own = mine == now ? SdpCheck.own(answer, false, 1) : null;
+        finder.app.answer(other.key, sdp, mine.pass, answer -> finder.due.post(() -> {
+            String own = mine == now ? SdpCheck.own(answer, false, mine.attempt()) : null;
             if (own == null) return;
             send(Strict.map("t", "answer", "to", mine.f, "re", re, "sdp", own), TRY_MS);
             until(mine, TRY_MS);
@@ -256,7 +334,7 @@ final class Pair {
 
     private void answer(Map<String, Object> answer) {
         if (now == null || !now.offers || !now.f.equals(answer.get("f")) || !finder.run.equals(answer.get("to")) || !n.equals(answer.get("re"))) return;
-        String sdp = SdpCheck.check(answer.get("sdp"), false, 1);
+        String sdp = SdpCheck.check(answer.get("sdp"), false, now.attempt());
         if (sdp != null && now.answer.complete(sdp)) until(now, TRY_MS); // the connection itself gets its whole time from here
     }
 
@@ -274,6 +352,8 @@ final class Pair {
             if (mine != now) return;
             missed = !mine.offers && !mine.answered;
             end();
+            if (mine.pass == null) ask();
+            else if (finder.due.time.elapsed() >= passageUntil) giveBack(); // until then the next knock brings the login again
         });
     }
 
@@ -288,13 +368,14 @@ final class Pair {
     }
 
     private void word(Map<String, Object> word, Runnable stored) {
-        if ("row".equals(word.get("w"))) { stored.run(); return; } // it is in the list already
+        if ("row".equals(word.get("w")) || other.texts && !"text".equals(word.get("w"))) { stored.run(); return; } // it is in the list already, or has no say in one
         finder.app.word(other.key, word, stored);
     }
 
     void close() {
         way.closed = door.closed = true;
         finder.due.off(next);
+        giveBack();
         end();
         words.close();
     }

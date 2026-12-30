@@ -2924,9 +2924,13 @@ Connection says how devices connect, links openautark.com/privacy/#meeting-serve
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
 source. Sound and pictures of a call that find no direct way go through a PC of the company (`runtime/calls/relay`; off on a PC
 with `devices.meetingRelay: false`), else through a media relay (TURN) the server's operator names; for that one the
-server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`): to a device
-of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
-(`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
+server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`). Guests of a
+meeting get theirs from a PC of the company only, once they are let in (`ui/meeting/guest-link.ts`). Two devices, or a guest and
+the host, whose direct try over the public relays failed make a second one through the same PC (`runtime/devices/pass.ts`): a
+room of its own with one login for each side, given back when the link ends; a phone asks its PC for it with `phone.pass`. That
+PC's port is open while the app runs. Host and guest find each
+other without the server: the page openautark.com/meet/3/ and the app's own Finder meet over public relays
+(`runtime/devices/guest-doors.ts`, `ui/meeting/guest-endpoint.ts`, `shared/link/find`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
 them). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
 running work never changes an agent: a step travels with the running runs only (`agent.activity`, `activity.changed`, §4.2) – a per-step
 `agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.

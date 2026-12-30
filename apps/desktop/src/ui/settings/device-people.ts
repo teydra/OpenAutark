@@ -14,7 +14,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import { OWNER_ALIAS, type Person } from '../../shared/model/people.ts';
 import { shownDevices } from './device-wake.ts';
 
-type Known = Pick<Person, 'id' | 'name'>;
+type Known = Pick<Person, 'id' | 'name' | 'nameOnly'>;
 
 export interface DeviceNode {
   device: Device;
@@ -103,7 +103,7 @@ export function countDevices(persons: readonly DevicePerson[]): number {
 export function devicePeople(list: readonly Device[], page: DevicePage): DevicePerson[] {
   const shown = shownDevices(list);
   const here = deviceHere(shown, page);
-  const owner = owners(shown, page.people);
+  const owner = owners(shown, page.people.filter((person) => !person.nameOnly));
   // Without a row of its own (an older PC, a kept list from before) the page belongs to the colleague its session names, else to
   // the person of the PC that answers, else to the company's first.
   const colleague = page.session?.kind === 'person' ? page.session.person : undefined;

@@ -48,6 +48,8 @@ export const machineHint = (machine: Parameters<typeof machineText>[0], clock: (
 
 /** Why no machine starts on a plan that is itself held back. `why`: the provider refused it, and so it switched itself off. */
 export const planOffText = (why?: string): string => `This Claude plan is switched off in Settings › Models${why ? ` (${why})` : ''}`;
+/** 29.12.2026: the plan is down to the share its owner keeps for themselves (shared/model/plan-reserve.ts). */
+export const planReserveText = (until: string): string => `This Claude plan is at the reserve set in Settings › Models – goes on at ${until}`;
 export const planPauseText = (until: string): string => `This Claude plan pauses after an error – goes on at ${until}`;
 
 const JOB_WHY: Record<JobWhy, (job: Pick<CloudJob, 'exit' | 'minutes'>) => string> = {

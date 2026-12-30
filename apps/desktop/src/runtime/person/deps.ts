@@ -9,6 +9,7 @@ import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import type { Host } from '../host.ts';
 import type { FoundRtc } from './found-others.ts';
+import type { Friends } from './friends/index.ts';
 import type { NearFind } from './joining.ts';
 import type { Near, NearHear } from './near.ts';
 import type { Card } from './notes.ts';
@@ -26,6 +27,8 @@ export interface MyIdDeps {
   relays?: { stun?(): readonly string[] | undefined; rtc?: FoundRtc };
   /** Pairing over them and in the home network (devices/typed.ts). Absent: only the old way. */
   pairing?: Pairing;
+  /** The people this person writes with (friends/index.ts). Absent: none, and nobody can ask to be one. */
+  friends?: Pick<Friends, 'open' | 'look' | 'door' | 'free'>;
   /** This company's id, for the other windows; null: the first one of this PC. */
   company: string | null;
   card(): Card;

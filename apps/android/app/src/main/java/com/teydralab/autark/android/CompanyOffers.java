@@ -63,7 +63,7 @@ final class CompanyOffers {
             @Override public void added(String key, PhoneConnection.Paired paired) { MainActivity.offers(app, shown -> shown.store(key, Collections.emptyList(), paired, null, slot)); }
             @Override public void ask(String key, String code) { here(shown -> shown.ask(key, code)); }
             @Override public void off(String key, String on) { here(shown -> shown.say(key, "off", true, "on", on)); }
-            @Override public void failed(String key) { here(shown -> shown.say(key, "error", NOT_ADDED)); }
+            @Override public void failed(String key) { Log.w("Autark", "the linked PC did not add a company"); here(shown -> shown.say(key, "error", NOT_ADDED)); }
         };
     }
 
@@ -116,7 +116,10 @@ final class CompanyOffers {
                 return;
             }
         }
-        say(key, "error", NOT_ADDED); // the page's list was older than this phone's
+        // The page's list was older than this phone's: the PC that offers it may be out of reach for a moment, and the tap waits for it.
+        PhoneConnection now = link.get();
+        if (now != null && showing(MainActivity.selectedUser()) && !HeldCompanies.keys(companies, CompanyLink.wishes(app)).contains(key)) now.addOffered(key);
+        else say(key, "error", NOT_ADDED);
         send();
     }
 
@@ -184,7 +187,7 @@ final class CompanyOffers {
 
     private String keep(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, int slot) {
         String id = OfferRows.add(companies, key, extras, paired, slot);
-        if (id == null) return null;
+        if (id == null) { Log.w("Autark", "an added company was not kept: its pairing does not fit"); return null; }
         CompanyLink.removedMark(app).clear(id);
         LeaveJob.tell(app); // a wish this withdrew leaves no job behind
         return id;

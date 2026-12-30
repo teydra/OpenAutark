@@ -183,11 +183,14 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the interface build needs no Electron
         run: npm ci --no-fund --no-audit
-      - name: Use the image's JDK 17 and one Gradle home
+      - name: Use the image's JDK 17 and one Gradle home with memory of its own
         shell: pwsh
         run: |
           "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
-          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+          $gradleHome = (New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE '.gradle')).FullName
+          "GRADLE_USER_HOME=$gradleHome" >> $env:GITHUB_ENV
+          # The app's own gradle.properties keeps Gradle small for a shared PC; this machine has the memory. The user home's file wins.
+          Add-Content -LiteralPath (Join-Path $gradleHome 'gradle.properties') -Value 'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
       - name: Test phone-use reattachment after renewed consent
         if: github.event_name == 'pull_request'
         shell: pwsh

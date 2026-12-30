@@ -73,7 +73,7 @@ export function maySubscribe(scope: ClientScope, topic: Topic): boolean {
 
 /** May this scope receive `event` (payload `data`) that travels on `topic`? */
 export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, data?: unknown): boolean {
-  if (BUS_ONLY.has(event) || event === 'calls.signal') return false; // exact endpoint only, handled by RpcServer
+  if (BUS_ONLY.has(event) || event === 'calls.signal' || event === 'guests.offer') return false; // exact endpoint only, handled by RpcServer
   if (scope.kind === 'owner') return scope.plugin === undefined || pluginHears(event, data);
   if (scope.kind !== 'device') return false;
   return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);

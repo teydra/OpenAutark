@@ -15,15 +15,17 @@ import type { MyDevice, MyId, MyIdAsking } from '../../../shared/model/my-id.ts'
 import type { MenuSection } from '../../lib/popover.tsx';
 import { AskRow, AskView } from './ask.tsx';
 import type { Asked } from './ask.tsx';
+import { friends, show as showPeople } from '../friends/state.ts';
+import { newsLine, PEOPLE, PEOPLE_LINE } from '../friends/words.ts';
 import { BackRow, freshKey, MyIdButton, Notice, OldRow, WaitsLine } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { AsksToJoin, LargeCode, mine, SmallCode, useCompanyCode } from './company-code.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
-import { qrOn } from './door.ts';
+import { friendsHere, qrOn } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { Added, QrView } from './qr.tsx';
 import { OwnView } from './own.tsx';
-import { loadLines, LoadNotices } from './LoadNotices.tsx';
+import { LoadNotices, waitingLines } from './LoadNotices.tsx';
 import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
 import { askTitle, codeHelps, DEVICE_CODE, deviceName, NO_OLD_CODE, quietLine } from './words.ts';
 
@@ -221,10 +223,10 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   };
   const shown = view();
   const sections: MenuSection[] = [];
-  const lines = state?.is === 'in' ? loadLines(state) : undefined;
-  if (state?.is === 'in' && (lines?.loads.length || lines?.waiting.length)) {
+  if (state?.is === 'in' && waitingLines(state).length) {
     sections.push({ items: [], above: <LoadNotices state={state} show={speaker?.show} remove={(device) => { setRemoving(device); add('remove'); }} /> });
   }
+  if (friendsHere()) sections.push({ items: [{ label: PEOPLE, icon: 'users', description: PEOPLE_LINE, hint: newsLine(friends.value), onSelect: () => { props.close(); showPeople(); } }] });
   if (news || state?.quiet) {
     sections.push({ items: [], above: <>
       {news && <button type="button" role="menuitem" class="menu-item my-id-line" onClick={() => add('account')}>{news}</button>}

@@ -6,7 +6,7 @@
 // shows even when its run id is a moment behind (rpc/handlers/org.ts stopShown). A Stop that went through while its line
 // still shows after AGAIN_MS offers Stop again (the button lives only while its run is shown: a run that goes takes it along).
 // 27.12.2026: a split part's line stops exactly that part (`part`: splits.stop) – its agent and the other parts go on.
-// Owns: that button. Never: stops another run than its own, or all agent work (shell/work-stop.ts).
+// Owns: that button. Never: stops another run than its own, all work of a chat (ChatStop.tsx) or all agent work (shell/work-stop.ts).
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';

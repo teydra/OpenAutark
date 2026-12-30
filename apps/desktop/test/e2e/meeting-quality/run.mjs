@@ -10,9 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { DEFAULT_RELAY } from '../../../src/shared/model/relay.ts';
-import { startRelay } from '../../unit/rendezvous/rig.ts';
-import { bridge, openGuest, received, until, watchPeers } from '../lib/guest-rig.mjs';
+import { localRelays } from '../lib/local-relays.mjs';
+import { asWindow, onlyRelays, openGuest, received, until, watchPeers } from '../lib/guest-rig.mjs';
 import { ownPageUrl, startRuntime } from '../lib/runtime-client.mjs';
 import { joinMeet, leaveMeet } from './meet-join.mjs';
 import { offers, watch } from './watch.mjs';
@@ -69,7 +68,7 @@ async function prepare(page, person, folder) {
 
 /** Two people in an Autark meeting with sound and camera on. */
 async function autark(folder) {
-  const relay = await startRelay();
+  const relays = await localRelays();
   const runtime = await startRuntime();
   const close = door('a', runtime.port);
   const browsers = {};
@@ -77,7 +76,7 @@ async function autark(folder) {
     for (const browser of Object.values(browsers)) await browser.close().catch(() => undefined);
     close();
     await runtime.stop();
-    await relay.close();
+    await relays.close();
   };
   try {
     for (const person of PEOPLE) browsers[person] = await open(person);
@@ -85,7 +84,9 @@ async function autark(folder) {
     const host = await (await browsers.a.newContext({ viewport: null, colorScheme: 'dark' })).newPage();
     await host.addInitScript(watchPeers);
     await prepare(host, 'a', folder);
-    await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
+    const pc = relays.side();
+    await onlyRelays(host, pc);
+    await host.routeWebSocket(`ws://localhost:${runtime.port}/ws`, asWindow(pc));
     await host.goto(ownPageUrl(runtime));
     await host.locator('.app-frame').waitFor();
     await host.waitForFunction(() => !location.hash.includes('token=')); // else the next line can take the token away before the page read it
@@ -97,7 +98,7 @@ async function autark(folder) {
 
     const errors = [];
     // openGuest loads the page itself: what has to be there before its code comes with the first navigation again
-    const guest = await openGuest(browsers.b, relay, 'about:blank', { viewport: null, colorScheme: 'dark' }, { asked: [], errors });
+    const guest = await openGuest(browsers.b, relays.side(), 'about:blank', { viewport: null, colorScheme: 'dark' }, { asked: [], errors });
     await prepare(guest, 'b', folder);
     await guest.goto(link);
     await guest.getByLabel('Your name').fill('Bea');

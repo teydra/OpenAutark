@@ -1,5 +1,5 @@
 // The stops of parts that come as events (S13, SplitService.watch): the person's work-stop stops every running and waiting
-// part; pausing or archiving an agent stops its parts; deleting a chat stops the groups split there. Settled groups whose
+// part; pausing, stopping (agents/team-stop.ts, telling nobody) or archiving an agent stops its parts; deleting a chat stops the groups split there. Settled groups whose
 // block has no turn left to ride in (their chat deleted, their agent archived) end as stopped. Their origin is told each time
 // (gather.ts groupEnded): that wake waits while it is paused or all work is stopped, and is dropped when it is archived.
 //   a part that stays (stays.ts) goes on after a pause and after stopped work (`later`): its turn is cut, and the next one has
@@ -8,6 +8,7 @@
 // Owns: which event stops what. Never: how a part or a group is stopped (stop.ts, runner.ts).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { stoppedNow } from '../../shared/model/org.ts';
 import { LIVE_SPLITS, type SplitCore } from './core.ts';
 import { cancelSplitWakes, groupEnded } from './gather.ts';
 import type { SplitRunner } from './runner.ts';
@@ -15,6 +16,7 @@ import type { StopHow } from './stay-life.ts';
 
 export const CHAT_REMOVED = 'Stopped: the chat it was split in was deleted.';
 const WORK_STOPPED = 'Stopped: the person stopped all agent work.';
+const TEAM_STOPPED = 'Stopped: the person stopped its work.';
 
 /** Listens from now on; returns the unsubscribe. */
 export function watchStops(core: SplitCore, runner: SplitRunner): () => void {
@@ -29,6 +31,7 @@ export function watchStops(core: SplitCore, runner: SplitRunner): () => void {
         stopLive(core, runner, { agentId: agent.id }, `Stopped: ${agent.name} was archived.`);
         endSettled(core, { agentId: agent.id }); // its fan-in wake is dropped: those results are never gathered
       }
+      else if (stoppedNow(agent)) stopLive(core, runner, { agentId: agent.id }, TEAM_STOPPED, { later: true, quiet: true });
       else if (agent.status === 'paused') stopLive(core, runner, { agentId: agent.id }, `Stopped: ${agent.name} was paused.`, { later: true });
       else queueMicrotask(() => runner.pump()); // back on this PC, maybe without the part that stayed somewhere: its place is free then
     }),

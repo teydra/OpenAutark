@@ -19,6 +19,7 @@ import type { HeldWork } from '../../shared/api/events.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { reserveUntil } from '../../shared/model/plan-reserve.ts';
 import { resetClock } from '../lib/limits.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { SECURE_NOTICE } from '../../shared/text/permission-words.ts';
@@ -82,7 +83,7 @@ export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.n
   const reset = firstQuotaReset(input.accounts, now);
   if (reset !== undefined) return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
-    text: 'Model accounts used up until ' + resetClock(reset, now),
+    text: `Model accounts ${input.accounts.some((one) => isUsableState(one) && reserveUntil(one, now) !== undefined) ? 'at their limit or reserve' : 'used up'} until ${resetClock(reset, now)}`,
     actions: [{ label: 'Use another account', run: connect }],
   };
   if (input.tasks && input.routing && asksPaidUse(input.accounts, { routing: input.routing })) return {
@@ -103,7 +104,7 @@ function firstQuotaReset(accounts: readonly Account[], now: number): number | un
   let first: number | undefined;
   for (const account of accounts) {
     if (!isUsableState(account) || account.provider === 'decision-api' || MEDIA_ONLY_PROVIDERS.includes(account.provider)) continue;
-    const reset = extraUsageAllowed(account) ? undefined : quotaResetAt(account.limits, now);
+    const reset = Math.max(extraUsageAllowed(account) ? 0 : quotaResetAt(account.limits, now) ?? 0, reserveUntil(account, now) ?? 0) || undefined;
     if (reset === undefined) return undefined;
     first = Math.min(first ?? Infinity, reset);
   }

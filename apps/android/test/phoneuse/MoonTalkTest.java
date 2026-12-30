@@ -18,7 +18,7 @@ public final class MoonTalkTest {
 
     /** The PC and the bubble, by hand. */
     private static final class Desk implements MoonTalk.Calls, MoonTalk.Bubble {
-        final List<String> did = new ArrayList<>();
+        final List<String> did = new ArrayList<>(), told = new ArrayList<>();
         final List<Runnable> later = new ArrayList<>();
         MoonTalk.Reply reply;
         long now = 1000;
@@ -27,6 +27,7 @@ public final class MoonTalkTest {
         @Override public void start(String job, List<String> earlier, MoonTalk.Reply reply) { did.add("start " + job + " " + earlier); this.reply = reply; }
         @Override public void say(String id, String words, MoonTalk.Reply reply) { did.add("say " + id + " " + words); this.reply = reply; }
         @Override public void stop(String id) { did.add("stop " + id); }
+        @Override public void heard(String id, MoonEar.How how, long ago) { told.add(id + " " + how.way + " " + ago); }
         @Override public void changed() {}
         @Override public void over() { over = true; }
         @Override public void later(Runnable then, long ms) { later.add(then); }
@@ -123,6 +124,26 @@ public final class MoonTalkTest {
         check(quiet.over, "a microphone nobody talks to closes");
     }
 
+    /** The job's log hears how its words came, once the job has them, never the words. */
+    private static void told() {
+        Desk desk = new Desk();
+        MoonTalk talk = new MoonTalk(desk, desk, "phone");
+        talk.words("Open the shop", MoonEar.How.TYPED);
+        desk.now += 40;
+        desk.reply.done(null, "A job still runs.", "conflict");
+        desk.now += 400;
+        desk.later.remove(0).run();
+        check(desk.told.isEmpty(), "no job yet");
+        desk.reply.done(jobs(job("1", "Opening")), null, null);
+        check(desk.told.equals(Collections.singletonList("1 typed 440")), "since they were said, the wait included: " + desk.told);
+        talk.words("and look for a lamp");
+        desk.reply.done(jobs(job("1", "Opening")), null, null);
+        check(desk.told.size() == 1, "nothing known, nothing told");
+        talk.words("the white one", MoonEar.How.TYPED);
+        desk.reply.done(jobs(with(job("1", ""), "end", "Done.")), null, null);
+        check("1 typed 0".equals(desk.told.get(desk.told.size() - 1)), "also into a job that ends with them");
+    }
+
     private static boolean until(java.util.function.BooleanSupplier so) throws InterruptedException {
         for (int i = 0; i < 500 && !so.getAsBoolean(); i++) Thread.sleep(10);
         return so.getAsBoolean();
@@ -131,10 +152,15 @@ public final class MoonTalkTest {
     /** A voice of nine seconds without a pause, then quiet: words come while it speaks, and no sample is lost or heard twice. */
     private static void ear() throws Exception {
         List<String> live = Collections.synchronizedList(new ArrayList<>()), parts = Collections.synchronizedList(new ArrayList<>());
+        List<String> hows = Collections.synchronizedList(new ArrayList<>());
         CountDownLatch end = new CountDownLatch(2);
         MoonEar ear = new MoonEar((block, count) -> block[0] != 0, (wav, before) -> String.valueOf((wav.length - 44) / 2), new MoonEar.Words() {
             @Override public void live(String words) { live.add(words); }
-            @Override public void part(String words) { parts.add(words); end.countDown(); }
+            @Override public void part(String words, MoonEar.How how) {
+                hows.add(how.way + " " + how.read);
+                parts.add(words);
+                end.countDown();
+            }
             @Override public void unheard() { parts.add("?"); }
         });
         ear.start();
@@ -151,13 +177,103 @@ public final class MoonTalkTest {
         int heard = 0;
         for (String part : parts) heard += Integer.parseInt(part);
         check(parts.size() == 2 && heard >= 90 * voice.length && heard <= 100 * voice.length, "every sample once: " + parts);
+        check(hows.equals(Arrays.asList("pieces whole", "pieces whole")), "without the line it says so: " + hows);
+        ear.close();
+    }
+
+    /** The live line, by hand: the words come one by one, the whole sentence counts, and one that is never read is the line's. */
+    private static void line() throws Exception {
+        List<String> live = Collections.synchronizedList(new ArrayList<>()), parts = Collections.synchronizedList(new ArrayList<>());
+        List<String> sent = Collections.synchronizedList(new ArrayList<>());
+        List<MoonEar.How> hows = Collections.synchronizedList(new ArrayList<>());
+        boolean[] stuck = { false };
+        MoonEar.Line line = new MoonEar.Line() {
+            @Override public void open(MoonEar ear) { sent.add("open"); }
+            @Override public boolean up() { return true; }
+            @Override public void sound(short[] samples) { sent.add("sound"); }
+            @Override public void end() { sent.add("end"); }
+            @Override public void dead() { sent.add("dead"); }
+            @Override public void close() { sent.add("close"); }
+        };
+        MoonEar ear = new MoonEar((block, count) -> block[0] != 0, (wav, before) -> {
+            if (stuck[0]) Thread.sleep(60_000);
+            return "Send it tomorrow.";
+        }, new MoonEar.Words() {
+            @Override public void live(String words) { live.add(words); }
+            @Override public void part(String words, MoonEar.How how) {
+                hows.add(how);
+                parts.add(words);
+            }
+            @Override public void unheard() { parts.add("?"); }
+        }, line);
+        ear.start();
+        short[] voice = new short[SpokenAudio.samples(100)], quiet = new short[voice.length];
+        Arrays.fill(voice, (short) 5000);
+        for (int i = 0; i < 5; i++) ear.sound(voice, voice.length);
+        ear.heard(0, "Send");
+        for (int i = 0; i < 5; i++) ear.sound(voice, voice.length);
+        ear.heard(0, "Send it");
+        check(live.equals(Arrays.asList("Send", "Send it")) && parts.isEmpty(), "the words grow, and nothing counts yet: " + live);
+        for (int i = 0; i < 6; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.equals(Collections.singletonList("Send it tomorrow."))), "the whole sentence counts: " + parts);
+        check(Collections.frequency(sent, "end") == 1, "one piece");
+
+        stuck[0] = true;
+        for (int i = 0; i < 10; i++) ear.sound(voice, voice.length);
+        ear.heard(1, "No, the other one,");
+        for (int i = 0; i < 8; i++) ear.sound(quiet, quiet.length);
+        check(Collections.frequency(sent, "end") == 1, "after a comma the person goes on");
+        for (int i = 0; i < 2; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.size() == 2) && "No, the other one,".equals(parts.get(1)), "an answer that never comes holds nothing up: " + parts);
+        MoonEar.How first = hows.get(0), late = hows.get(1);
+        check("line".equals(first.way) && "whole".equals(first.read) && first.firm >= 600, "the pause belongs to the wait: " + first.firm);
+        check("line".equals(late.way) && "line".equals(late.read) && late.firm >= 3000, "the line's own words stood in, and it took long: " + late.firm);
+        ear.close();
+        check(sent.contains("close"), "the line goes with the ear");
+    }
+
+    /** Thirteen seconds without a breath: up to the cut the reading counts, and the line gets the rest again. */
+    private static void lineCut() throws Exception {
+        List<String> parts = Collections.synchronizedList(new ArrayList<>());
+        int[] sent = new int[4], piece = { 0 };
+        MoonEar.Line line = new MoonEar.Line() {
+            @Override public void open(MoonEar ear) {}
+            @Override public boolean up() { return true; }
+            @Override public void sound(short[] samples) { sent[piece[0]] += samples.length; }
+            @Override public void end() { piece[0]++; }
+            @Override public void dead() {}
+            @Override public void close() {}
+        };
+        MoonEar ear = new MoonEar((block, count) -> block[0] != 0, (wav, before) -> {
+            if (wav.length < 2 * SpokenAudio.samples(9000)) Thread.sleep(60_000); // what follows the cut is never read
+            return "up to the cut";
+        }, new MoonEar.Words() {
+            @Override public void live(String words) {}
+            @Override public void part(String words, MoonEar.How how) { check("line".equals(how.way), "the log must not look as if the line had failed"); parts.add(words); }
+            @Override public void unheard() { parts.add("?"); }
+        }, line);
+        ear.start();
+        short[] voice = new short[SpokenAudio.samples(100)], quiet = new short[voice.length], whole = new short[120 * voice.length];
+        Arrays.fill(voice, (short) 5000);
+        Arrays.fill(whole, (short) 5000);
+        for (int i = 0; i < 130; i++) {
+            ear.sound(voice, voice.length);
+            if (i == 110) ear.heard(0, "up to the cut and past it");
+        }
+        check(piece[0] == 1 && sent[1] == 130 * voice.length - SpokenAudio.quietCut(whole, whole.length, 2000), "from the cut on, nothing twice and nothing missing: " + sent[1]);
+        ear.heard(1, "and the rest");
+        for (int i = 0; i < 10; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.size() == 2) && parts.equals(Arrays.asList("up to the cut", "and the rest")), "each word once: " + parts);
         ear.close();
     }
 
     public static void main(String[] args) throws Exception {
         session();
         refused();
+        told();
         ear();
+        line();
+        lineCut();
         System.out.println("MoonTalkTest: " + checks + " checks passed");
     }
 }

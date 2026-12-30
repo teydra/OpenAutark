@@ -37,6 +37,7 @@ import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
 import { isPauseLine, pauseTeam } from './line-pause.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { deafAgents } from '../calls/live/deaf-agents.ts';
 import { callHub } from '../calls/live/hub-of.ts';
 
@@ -118,7 +119,11 @@ export class DeliveryRouter {
     this.s.chats.status(conversationId, { type: 'note', text: `Agent replies to ${this.nameOf(pluginId)} paused: ${why}`, details: { guard } });
   }
 
-  route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
+  /** This line was held or is delivered again, so a Stop may have been pressed after it. Only then its time counts: two PCs' clocks may stand apart. */
+  private late = false;
+
+  route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence, late = false): void {
+    this.late = late;
     if (message.authorKind === 'human' && message.kind === 'text') pluginAccount(this.s).release(message.conversationId, this.s.clock.now());
     const spread = () => this.spread(message, members, important, evidence);
     if (!isPluginAuthor(message.authorId)) return spread();
@@ -273,6 +278,7 @@ export class DeliveryRouter {
     const evidence = thread === false && options.evidence?.memberId === message.authorId
       && options.evidence.messageId === message.id && options.evidence.messageSeq === message.seq ? options.evidence : undefined;
     const running = evidence && this.runningAgents();
+    if (message.authorKind === 'human' && message.meta?.via !== 'schedule') goOn(this.s, agentIds, this.late ? message.createdAt : undefined); // 3.1.65: stopped agents go on when a person writes to them
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
       const own = thread && !waiting ? this.taskIn(message, agentId) : undefined;

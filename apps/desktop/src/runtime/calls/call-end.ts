@@ -8,6 +8,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { removedHere, whileHere } from '../devices/removed-here.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
 import { alreadyLine } from './live/delta-render.ts';
@@ -40,6 +41,8 @@ interface CallEnd {
   handed?: string[];
   /** By agent id: what each was given while the call ran or right after it. */
   given?: ReadonlyMap<string, readonly string[]>;
+  /** When the person last spoke in it: agents stopped before that go on (agents/team-rest.ts). */
+  spokeAt?: number;
 }
 
 const claims = new WeakMap<object, Set<string>>();
@@ -61,6 +64,7 @@ async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: string) =
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
   for (const agent of agents) {
     if (!acts.has(agent.id) || end.handed?.includes(agent.id)) continue;
+    if (end.spokeAt !== undefined) goOn(s, [agent.id], end.spokeAt);
     try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId, note: callWake(acts.get(agent.id), end.given?.get(agent.id)), coalesceKey: `call:${callId}` }); } catch (error) {
       s.log.warn('call wake failed', { agentId: agent.id, error: String(error) });
     }

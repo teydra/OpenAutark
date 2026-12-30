@@ -1,5 +1,5 @@
 // The encrypted line between a meeting's host and the guests who open its link in a browser (openautark.com/meet).
-// Only the URL fragment carries the invitation (guest-code.ts), the service sees only fresh identities and introductions, and every
+// Only the URL fragment carries the link (`#3-`, shared/link/find/links.ts), public relays see sealed introductions, and every
 // guest has a channel of its own to the host (guest-endpoint.ts). The host's side decides who is in: before that a guest
 // learns nothing but "wait". Once in, a guest gets the names of who is in the call, their WebRTC signals (people-audio.ts
 // carries the sound and the pictures from person to person) and the live chat.
@@ -12,17 +12,16 @@
 // Protocol 2 (0.3.68). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
 // when let in · { people } · { signal, from } · { from, name, text, guest? } · { gone: why } before it closes.
 // C38: { recording: name } while somebody records the meeting and { recording: '' } when it ended.
-// Both short and long links need a findable host that accepts direct introductions. No old tunnel fallback.
+// No server of ours takes part: a host that is not there or a network that blocks is told (`trouble`) while the page keeps looking.
 // Owns: the session, admission and what may cross it. Never: media, RPC, company data, history or persistence.
 import { b64url, fromB64url, random, same, utf8 } from '../../shared/bytes.ts';
-import { fingerprint } from '../../shared/link/crypto.ts';
+import type { Finder } from '../../shared/link/find/finder.ts';
+import { LINK_START, readLink, type GuestLink } from '../../shared/link/find/links.ts';
 import { fromSender, openJson, sealJson, toBox } from '../../shared/link/seal.ts';
 import type { GuestWire } from './guest-direct.ts';
 import { callSignal, type CallSignal } from '../../shared/model/call.ts';
 import { mediaRelays, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
-import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
-import { guestCode, guestInvitation, guestLink, guestNumber, hostOf, newToken } from './guest-code.ts';
-import { endpoint, identity, MAX_GUESTS, type Json } from './guest-endpoint.ts';
+import { findHost, guestDoor, MAX_GUESTS, type GuestRpc, type GuestTrouble, type Json } from './guest-endpoint.ts';
 
 export const GUEST_PROTOCOL = 2;
 export { MAX_GUESTS };
@@ -37,15 +36,14 @@ const RELAY_ANSWER_MS = 1_500;
 /** While guests are there: how often the company's relay is looked at (another PC may have taken over), and for one at all. */
 const COMPANY_MS = 15_000;
 const NO_COMPANY_MS = 60_000;
-/** The host is not found: it may be on its way back, or too many look at once from one place. Then the guest looks again. */
-const LOOK_AGAIN_MS = [1_500, 5_000];
 
 /** Somebody in the call as a guest sees them. `media`: sends and takes sound and pictures. */
 export interface GuestPerson { id: string; name: string; agent?: true; guest?: true; media?: true; speaking?: true }
 /** One line of the live chat with guests. `from`: the sender's id in this session. */
 export interface GuestLine { from: string; name: string; text: string; guest?: true }
-/** Why a guest is out. `lost`: the connection went away; `refused`: the link is wrong, used up or full. */
-export type GuestGone = 'declined' | 'removed' | 'ended' | 'off' | 'lost' | 'refused' | 'oldServer' | 'oldHost';
+/** Why a guest is out. `lost`: the connection went away; `refused`: the host was found and takes nobody more. */
+export type GuestGone = 'declined' | 'removed' | 'ended' | 'off' | 'lost' | 'refused';
+export type { GuestTrouble };
 const GONE: readonly GuestGone[] = ['declined', 'removed', 'ended', 'off'];
 /** A guest on the host's side. */
 export interface HostedGuest { id: string; name: string; state: 'asking' | 'in' }
@@ -99,12 +97,11 @@ export interface HostEvents {
 interface Peer extends HostedGuest { wire: GuestWire; gone?: true; coming?: true; ice?: MediaRelay[]; mayWrite(): boolean; maySignal(): boolean }
 
 /** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. */
-export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
-  const token = newToken();
-  const tries = budget(20); // whoever tries out tokens gets nowhere: 2^48 of them, two a second
-  const peers = new Map<string, Peer>(); // by relay identity, which stays here
+export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
+  let link = ''; // its 33 characters, which a guest proves
+  const peers = new Map<string, Peer>(); // by the number of their page, which stays here
   const used = new Set<string>();
-  const out = new Set<string>(); // declined or removed: this identity stays out
+  const out = new Set<string>(); // declined or removed: this page stays out
   let people: readonly GuestPerson[] = [];
   let direct = false;
   let over = false;
@@ -197,59 +194,41 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     if (!other) events.signal(peer.id, frame.to, signal);
     else if (other !== peer && other.state === 'in') tell(other, { signal, from: peer.id });
   }
-  function forget(fp: string): void {
-    if (!peers.delete(fp) || over) return;
+  function forget(page: string, wire: GuestWire): void {
+    if (peers.get(page)?.wire !== wire || !peers.delete(page) || over) return;
     void askCompany();
     changed();
     roster();
   }
 
-  // The link names this identity, so it stays the same when the connection drops (a phone put aside, a change of network):
-  // the host comes back under it, and the guests join again with the link they have.
-  const self = await identity();
-  let linked = false;
-  let drops = 0;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  const code = await guestCode(self.device.pub, token);
-  const connect = (): ReturnType<typeof endpoint> => endpoint(relay, self, {
-    ready() {
-      net.live();
-      drops = 0;
-      if (linked) return;
-      linked = true;
-      events.ready(guestLink(code));
-    },
-    down() {
-      if (over) return;
-      peers.clear();
-      if (!linked) { over = true; return events.ended(); }
-      changed();
-      retry = setTimeout(() => { net = connect(); }, Math.min(10_000, 500 * 2 ** drops++));
-    },
+  const free = (page: string) => !over && !out.has(page) && !peers.has(page) && used.size < 1024;
+  const door = await guestDoor(rpc, {
+    ready(text) { link = text; events.ready(LINK_START + text); },
+    down() { over = true; events.ended(); },
     left: forget,
-    allow: (from) => !over && !out.has(from) && used.size < 1024 && tries(),
-    offer(from, wire) {
-      wire.listen(async ({ e, c }) => {
-        if (typeof e !== 'string' || !KEY.test(e) || used.has(e) || b64url(fromB64url(e)) !== e) return wire.close();
-        const cipher = await fromSender(self.box, e, wire.context());
-        if (!cipher) return wire.close();
-        const request = await openJson(cipher, c) as { token?: unknown; name?: unknown; fp?: unknown; v?: unknown } | undefined;
-        const name = cleanGuestName(request?.name);
-        if (over || wire.closed || peers.size >= MAX_GUESTS || used.size >= 1024 || used.has(e) || !name ||
-            request?.fp !== from || typeof request.v !== 'number' || request.v < GUEST_PROTOCOL ||
-            typeof request.token !== 'string' || !same(utf8(request.token), utf8(token))) return wire.close();
-        used.add(e);
-        const peer: Peer = { id: guestId(), name, state: 'asking', wire, mayWrite: budget(20), maySignal: budget(150) };
-        peers.set(from, peer);
-        wire.onMessage(cipher, (frame) => got(peer, frame));
-        if (direct) return admit(peer.id);
+    allow: free,
+    async proof(page, wire, { e, c }, box) {
+      if (typeof e !== 'string' || !KEY.test(e) || used.has(e) || b64url(fromB64url(e)) !== e) return false;
+      const cipher = await fromSender(box, e, wire.context());
+      if (!cipher) return false;
+      const request = await openJson(cipher, c) as { token?: unknown; name?: unknown; fp?: unknown; v?: unknown } | undefined;
+      const name = cleanGuestName(request?.name);
+      if (!free(page) || wire.closed || peers.size >= MAX_GUESTS || used.has(e) || !name || !link ||
+          request?.fp !== page || typeof request.v !== 'number' || request.v < GUEST_PROTOCOL ||
+          typeof request.token !== 'string' || !same(utf8(request.token), utf8(link))) return false;
+      used.add(e);
+      const peer: Peer = { id: guestId(), name, state: 'asking', wire, mayWrite: budget(20), maySignal: budget(150) };
+      peers.set(page, peer);
+      wire.onMessage(cipher, (frame) => got(peer, frame));
+      if (direct) admit(peer.id);
+      else {
         if (events.relays) void askCompany();
         tell(peer, { wait: true, v: GUEST_PROTOCOL });
         changed();
-      });
+      }
+      return true;
     },
   });
-  let net = connect();
 
   return {
     /** true: whoever has the link comes in at once, also those who wait now; false: they ask. */
@@ -282,10 +261,9 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       for (const peer of peers.values()) putOut(peer, why);
       over = true;
       if (peers.size) void events.relays?.([]).catch(() => undefined); // their logins end now, not with the call
-      clearTimeout(retry);
       clearTimeout(companyTimer);
       events.ended();
-      setTimeout(() => net.close(), peers.size ? LAST_WORD_MS + 50 : 0);
+      setTimeout(() => door.close(), peers.size ? LAST_WORD_MS + 50 : 0);
     },
   };
 }
@@ -294,6 +272,8 @@ export type GuestHost = Awaited<ReturnType<typeof hostGuests>>;
 // ------------------------------------------------------------------ the guest
 
 export interface GuestEvents {
+  /** What is in the way while the page looks for the host, undefined once it no longer is. It keeps looking. */
+  trouble(what: GuestTrouble): void;
   /** The host was told and decides. */
   waiting(): void;
   /** Let in. `legacy`: the host's app is older – chat only. */
@@ -308,16 +288,14 @@ export interface GuestEvents {
   ended(why: GuestGone): void;
 }
 
-export { guestInvitation };
+/** What stands behind the # of a guest link; undefined: it cannot be one. */
+export const guestInvitation = (fragment: string): GuestLink | undefined => fragment.startsWith('3-') ? readLink(fragment.slice(2)) : undefined;
 
-/** Asks to join the meeting of a link. Throws when the link or the name cannot be one. */
-export async function joinAsGuest(events: GuestEvents, invite: { fragment: string; name: string }, relay = DEFAULT_RELAY) {
-  const invitation = guestInvitation(invite.fragment);
+/** Asks to join the meeting of a link; `finder` is this session's own. Throws when the link or the name cannot be one. */
+export async function joinAsGuest(events: GuestEvents, invite: { fragment: string; name: string }, finder: Finder) {
+  const link = guestInvitation(invite.fragment);
   const name = cleanGuestName(invite.name);
-  if (!name || !invitation) throw new Error('Invalid invitation');
-  const number = await guestNumber(invitation);
-  let looking = true;
-  let looks = 0;
+  if (!name || !link) throw new Error('Invalid invitation');
   let state: 'new' | 'waiting' | 'in' | 'over' = 'new';
   let legacy = false;
   let why: GuestGone = 'refused';
@@ -325,15 +303,14 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
 
   function got(frame: Json): void {
     if (state === 'over') return;
-    if (GONE.includes(frame.gone as GuestGone)) { why = frame.gone as GuestGone; net.close(); return; }
+    if (GONE.includes(frame.gone as GuestGone)) { why = frame.gone as GuestGone; return wire?.close(); }
     if (state !== 'in') {
-      if (frame.wait === true && state === 'new') { state = 'waiting'; why = 'lost'; net.live(); events.waiting(); return; }
-      if (frame.welcome !== true) return net.close();
+      if (frame.wait === true && state === 'new') { state = 'waiting'; why = 'lost'; events.waiting(); return; }
+      if (frame.welcome !== true) return wire?.close();
       const you = typeof frame.you === 'string' && ID.test(frame.you) ? frame.you : '';
       legacy = !you || typeof frame.v !== 'number' || frame.v < GUEST_PROTOCOL;
       state = 'in';
       why = 'lost';
-      net.live();
       events.inside({ you, legacy });
       return;
     }
@@ -347,26 +324,15 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
     if (text && author) events.line({ from: typeof frame.from === 'string' ? frame.from : '', name: author, text, ...(frame.guest === true ? { guest: true } : {}) });
   }
 
-  const look = () => net.find(number);
-  const net = endpoint(relay, await identity(), {
-    ready: look,
-    down(reason) { if (state !== 'over') { state = 'over'; events.ended(reason ?? why); } },
-    async found(entries) {
-      if (!looking) return;
-      looking = false;
-      const known = await hostOf(invitation, entries);
-      if (!known) {
-        if (looks < LOOK_AGAIN_MS.length) setTimeout(() => { looking = true; look(); }, LOOK_AGAIN_MS[looks++]);
-        else net.close();
-        return;
-      }
-      await net.introduce(await fingerprint(known.pub), async (direct) => {
-        const { e, cipher } = await toBox(known.box, direct.context());
-        const c = await sealJson(cipher, { token: invitation.token, name, fp: net.me, v: GUEST_PROTOCOL, signs: true });
-        wire = direct;
-        wire.onMessage(cipher, got);
-        return { e, c };
-      });
+  const look = await findHost(finder, link, {
+    trouble: (what) => events.trouble(what),
+    lost() { if (state !== 'over') { state = 'over'; events.ended(why); } },
+    async prove(direct, box, me) {
+      const { e, cipher } = await toBox(box, direct.context());
+      const c = await sealJson(cipher, { token: link.text, name, fp: me, v: GUEST_PROTOCOL, signs: true });
+      wire = direct;
+      wire.onMessage(cipher, got);
+      return { e, c };
     },
   });
   const tell = (frame: object) => {
@@ -378,7 +344,7 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
     say: (text: string): boolean => { const clean = cleanText(text); return !!clean && tell({ text: clean }); },
     signal: (to: string, signal: CallSignal): boolean => !legacy && tell({ signal, to }),
     /** Leaves; `ended` is not called for it. */
-    close(): void { state = 'over'; net.close(); },
+    close(): void { state = 'over'; look.close(); },
   };
 }
 export type GuestSession = Awaited<ReturnType<typeof joinAsGuest>>;

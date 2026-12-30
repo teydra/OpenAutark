@@ -11,10 +11,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until } from '../e2e/lib/guest-rig.mjs';
-import { startRelay } from '../unit/rendezvous/rig.ts';
+import { channel, guestBrowser, hearsAndSees, openGuest, until } from '../e2e/lib/guest-rig.mjs';
+import { localRelays } from '../e2e/lib/local-relays.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -45,16 +44,16 @@ const ways = (page) => page.evaluate(async () => Promise.all(window.testPeers.fi
 
 test('a guest and the app hear and see each other through the PC, over UDP and over TCP', { timeout: 240_000, skip: !channel }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-meeting-through-pc-'));
-  const server = await startRelay();
+  const relays = await localRelays();
   let app, browser, rpc;
   t.after(async () => {
     rpc?.close();
     await browser?.close().catch(() => undefined);
     await app?.close().catch(() => undefined);
-    await server.close();
+    await relays.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   });
-  app = await electron.launch({ executablePath: electronPath, args: [...FAKE, root], cwd: root, timeout: 90_000, env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_RELAY: '127.0.0.1' }) });
+  app = await electron.launch({ executablePath: electronPath, args: [...FAKE, root], cwd: root, timeout: 90_000, env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_RELAY: '127.0.0.1', WORKFORCE_TEST_FIND: relays.side().at('') }) });
   browser = await guestBrowser();
   const host = await app.firstWindow();
   host.setDefaultTimeout(30_000);
@@ -63,7 +62,6 @@ test('a guest and the app hear and see each other through the PC, over UDP and o
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' }, profile: { company: 'Dojo', name: 'Kim' } });
   await host.addInitScript(watch, 'udp');
-  await host.routeWebSocket(DEFAULT_RELAY, bridge(server));
   await host.reload();
   await host.waitForSelector('.shell', { timeout: 90_000 });
 
@@ -77,7 +75,7 @@ test('a guest and the app hear and see each other through the PC, over UDP and o
   const seen = { asked: [], errors: [] };
   for (const [name, way] of [['Jo', 'udp'], ['Mia', 'tcp']]) {
     await host.evaluate((next) => { window.testWay = next; }, way);
-    const guest = await openGuest(browser, server, link, { viewport: { width: 1280, height: 800 } }, seen, [watch, way]);
+    const guest = await openGuest(browser, relays.side(), link, { viewport: { width: 1280, height: 800 } }, seen, [watch, way]);
     await guest.getByLabel('Your name').fill(name);
     await guest.getByRole('button', { name: 'Turn camera on' }).click();
     await guest.locator('.guest-preview video').waitFor();

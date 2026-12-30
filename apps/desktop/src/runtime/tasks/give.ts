@@ -21,7 +21,7 @@ import { noticeButtons } from '../../shared/blocks/answer-text.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import { restsNow, type Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -33,14 +33,14 @@ import { endPause } from './depends.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
-import '../contracts/people.ts';
 import { nameOf, noticeTitle } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
-import { tell, withdrawWait } from './tell.ts';
-export { tell, withdrawWait } from './tell.ts';
-import '../contracts/open-fs.ts';
+import { goOn } from '../agents/team-rest.ts';
+import { tell, tellBy, withdrawWait } from './tell.ts';
+export { tell, tellBy, withdrawWait } from './tell.ts';
+import '../contracts/people.ts'; import '../contracts/open-fs.ts';
 
 /**
  * Why the router placed work (task router, 07.12.2026): its one-line reason and which model answered; on the unsure path
@@ -110,13 +110,13 @@ function unsureDecider(t: TaskServiceImpl, by: string, spaceId?: string): Agent 
 
 /**
  * The targets "team" may land on (router/context.ts cards): the active agents (a team's only, with `team`) and the
- * colleagues the giver may give to – never the giver, never a paused agent (its work would stand).
+ * colleagues the giver may give to – never the giver, never a paused or stopped agent (its work would stand).
  */
 function candidates(t: TaskServiceImpl, by: string, team?: string, personalId?: string): Target[] {
   const s = t.s;
   const fold = (text: string) => text.trim().toLowerCase();
   const all = s.org?.list() ?? [];
-  const agents = all.filter((agent) => agent.archivedAt === undefined && agent.status !== 'paused' && agent.id !== by && (!team || fold(agent.team ?? '') === fold(team)) && mayGiveTo(t, by, agent.id));
+  const agents = all.filter((agent) => agent.archivedAt === undefined && !restsNow(agent) && agent.id !== by && (!team || fold(agent.team ?? '') === fold(team)) && mayGiveTo(t, by, agent.id));
   const people = team ? [] : (s.people?.list?.() ?? []).filter((person) => person.id !== by && !person.owner && person.status !== 'revoked' && (() => {
     try { checkMayGive(s, by, { kind: 'human', id: person.id }); return true; } catch { return false; }
   })());
@@ -426,17 +426,17 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
 /**
  * The receiver of new or given work hears of it at once ("<giver> gave me …"). Work I give myself is no news to me: a bare
  * wake starts a to-do, so a wait I set in the turn that made it stands (FIXES-3b F2.3; agents/turn-prepare.ts B-047), and
- * in its own turn it needs no wake at all; a quest I make myself wakes me never – its to-dos carry the work (FIXREAL 6a,
- * real run 20.11.: two wakes, one with 4 output tokens).
+ * in its own turn it needs no wake at all; a quest I make myself wakes me never – its to-dos carry the work (FIXREAL 6a).
  */
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const owner = ownerOf(task);
+  if (owner && task.assigneeKind === 'agent' && isHumanActor(by)) goOn(t.s, [owner]); // 3.1.65: also work for later, whose time or watch wakes it plainly
   if (!owner || task.assigneeKind === 'team' || (task.status === 'waiting' && task.waitingOn?.on === 'task')) return; // after other tasks: they hear it once it is free (tasks/depends.ts)
   const title = by === task.createdBy ? `"${lineOf(by, task.title, 120)}"` : saidTitle(task.createdBy, task.title, 120); // its maker stands in front already
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
+    tellBy(t.s, by, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do

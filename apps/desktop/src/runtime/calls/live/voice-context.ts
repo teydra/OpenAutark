@@ -13,7 +13,7 @@ import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { jobOf } from '../../org/system-parts.ts';
-import { realtimeInstructions, realtimeVocabulary } from '../realtime/setup.ts';
+import { HEARD_RULE, realtimeInstructions, realtimeVocabulary } from '../realtime/setup.ts';
 import { quiet } from '../call-row.ts';
 import { isCallsChat } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
@@ -52,8 +52,6 @@ const standingRules = (actions: readonly string[]) => [
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
   ...actions,
   'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
-  // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
-  'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',
 ];
 export const VOICE_RULES = standingRules(HANG_UP_RULES);
 const MEETING_RULES = standingRules(MEETING_ACTIONS);
@@ -118,7 +116,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
   while (lines.length && Buffer.byteLength(chat()) > room) lines.shift();
 
   const sections: VoiceSection[] = [
-    { name: 'self', text: quiet(() => realtimeInstructions(s, self, entry.state.conversationId, others), `I am the live voice of ${hub.nameOf(entry, self)} in a call with ${hub.person()}.`) },
+    { name: 'self', text: quiet(() => realtimeInstructions(s, self, entry.state.conversationId, others), `I am the live voice of ${hub.nameOf(entry, self)} in a call with ${hub.person()}.\n\n${HEARD_RULE}`) },
     { name: 'rules', text: ['My rules in this call:', ...rules.map((rule, i) => `${i + 1}. ${rule}`), callPurpose(hub, entry)].filter(Boolean).join('\n') },
     { name: 'people', text: quiet(() => callParticipants(entry.state, hub.person()), '') },
     { name: 'about', text: about },

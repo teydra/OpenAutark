@@ -76,7 +76,7 @@ export function moonTool(driver: Driver, options: MoonLineOptions = {}): ToolDef
       try {
         const { result, screen, dollars, basis } = await workPhoneMoon(ctx.services, {
           job: args.job, app: args.app, only, phone: driver, serial: args.serial, step: personStep(ctx),
-          signal: AbortSignal.any([ctx.signal, live.signal]), payer: ctx.agent.id, ref: ctx.runId,
+          signal: AbortSignal.any([ctx.signal, live.signal]), story: live.story, payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
         }, options);
         const { end, ms, calls } = result;

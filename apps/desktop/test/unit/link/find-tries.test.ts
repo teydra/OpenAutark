@@ -101,6 +101,27 @@ test('not reached: each side hears it once, and the second try goes with the two
   }
 });
 
+test('a login that comes while the other side offers: the number stays, and only the offer that goes with the login counts', async () => {
+  const net = new Net();
+  const { a, b, ways } = apps(net, ['answers', 'offers']);
+  b.tries = { read: () => {} } as unknown as Tries; // the test speaks for it
+  const says = (body: object): void => { a.tries.read({ v: 1, m: number(), f: ways.b.f, ts: 0, ...body } as Message); };
+  const numbers = (): string[] => ways.b.heard.flatMap((one) => (one.t === 'hello' ? [one.n] : []));
+  says(hello());
+  await net.time.advance(SECOND);
+  says({ ...hello(), pass: pass('theirs') });
+  await net.time.advance(SECOND);
+  const [n, again] = numbers();
+  assert.equal(again, n);
+  says({ t: 'offer', to: ways.a.f, re: n, n: hello().n, sdp: OFFER });
+  await net.time.advance(SECOND);
+  assert.deepEqual(a.log, []);
+  says({ t: 'offer', to: ways.a.f, re: n, n: hello().n, sdp: OFFER, pass: pass('theirs') });
+  await net.time.advance(SECOND);
+  assert.deepEqual(a.log, ['answered 2 as theirs']);
+  net.stop();
+});
+
 test('an SDP that holds a name instead of an address goes out without it; one of nothing else ends the try', async () => {
   const net = new Net();
   const { a, b } = apps(net);

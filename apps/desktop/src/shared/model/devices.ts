@@ -154,8 +154,8 @@ export interface Device {
   needsServer?: true;
   /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
   behindSince?: number;
-  /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
-  via?: 'direct' | 'rtc' | 'tunnel';
+  /** 7-2.4: the route of the live link – straight (direct, WebRTC), through a PC of the company that passes it on (pc) or through the meeting server (tunnel). Read with the view, never stored. */
+  via?: 'direct' | 'rtc' | 'pc' | 'tunnel';
   /** It is on hold here (company/held-view.ts). Read with the view, never stored. */
   held?: DeviceHold;
   /** 16.1.4: with `via` tunnel, the files still to come from it and what is left of them (runtime/devices/sync/lane.ts). Read with the view, never stored. */

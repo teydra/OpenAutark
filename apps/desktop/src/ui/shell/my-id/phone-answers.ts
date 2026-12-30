@@ -6,6 +6,7 @@
 import type { Methods } from '../../../shared/api/methods.ts';
 import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdHome, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
 import { picture } from '../../pwa/phone-companies.ts';
+import { readFriendAnswer } from '../friends/answers.ts';
 import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
@@ -75,7 +76,7 @@ const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoini
 const home = (row?: Fields): MyIdHome | undefined => row && kept<MyIdHome>({ begin: undefined, name: text(row.name) });
 
 /** Which own device its My ID comes from. */
-const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined });
+const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined, asks: row.asks === true || undefined });
 
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);
@@ -115,7 +116,7 @@ const company = (row: Fields): MyCompany | undefined => {
   const also = names(row.also);
   return key && name ? kept<MyCompany>({
     key, name, icon: picture(row.icon, ICON_CHARS), on: text(row.on) ?? 'Another device', also: also.length ? also : undefined,
-    off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
+    shifted: row.shifted === true || undefined, off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
   }) : undefined;
 };
 
@@ -134,6 +135,7 @@ const ended = (row?: Fields): unknown => {
 };
 
 function answer(method: MyIdMethod, value: unknown): unknown {
+  if (method.startsWith('myId.friend')) return readFriendAnswer(method, value);
   const row = fields(value);
   switch (method) {
     case 'myId.qr': return value === null ? null : readQr(row);

@@ -228,6 +228,7 @@ export async function runCodexTurn(args: {
       case 'item/agentMessage/delta': {
         const id = str(p.itemId) ?? '';
         const delta = str(p.delta) ?? '';
+        if (input.finalResultOnly && !texts.has(id) && !commentary.has(id)) emit({ type: 'answer', at: 'start' }); // a repeated try comes as an item of its own
         texts.set(id, (texts.get(id) ?? '') + delta);
         if (delta && !commentary.has(id)) emit({ type: 'text', delta });
         break;
@@ -257,6 +258,7 @@ export async function runCodexTurn(args: {
           const id = str(item.id) ?? '';
           if (item.phase === 'commentary') commentary.add(id);
           if (note.method === 'item/completed' && typeof item.text === 'string') {
+            if (input.finalResultOnly && texts.has(id) && !commentary.has(id)) emit({ type: 'answer', at: 'end' });
             texts.set(id, item.text);
             done.set(id, item.text);
             if (commentary.has(id) && item.text.trim()) emit({ type: 'commentary', text: item.text });

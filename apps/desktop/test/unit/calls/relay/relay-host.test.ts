@@ -1,6 +1,6 @@
-// This PC as a relay (runtime/calls/relay/relay-host.ts) with a pretended process, router and clock: it is open only while a
-// meeting needs it, and afterwards the port, the process and the router's mappings are gone; it opens nothing where the
-// person said no, where Windows would ask, or where no router lets it through; what it hands out names no address of the
+// This PC as a relay (runtime/calls/relay/relay-host.ts) with a pretended process, router and clock: before the app
+// keeps it open, a meeting opens it and its end takes the port, the process and the router's mappings away; kept open, only
+// the person's switch does; links have caps of their own; it opens nothing where the person said no, where Windows would ask, or where no router lets it through; what it hands out names no address of the
 // home network to people outside.
 // Owns: these assertions only.
 
@@ -56,7 +56,7 @@ function rig(t: TestContext, options: { router?: string | false; enabled?: boole
 }
 const place = (answer: unknown): RelayPlace => { assert.ok(answer && !('no' in (answer as object)), JSON.stringify(answer)); return answer as RelayPlace; };
 
-test('open only while a meeting needs it: afterwards the process and both mappings are gone', async (t) => {
+test('before the app keeps it open a meeting opens it: afterwards the process and both mappings are gone', async (t) => {
   const { host, seen } = rig(t);
   assert.deepEqual(await host.offer(), { proven: false, mapped: false });
   assert.deepEqual([seen.processes, seen.asked], [0, 0], 'being asked opens nothing');
@@ -195,4 +195,73 @@ test('another address in the middle of a meeting: the relay moves there, with ne
   assert.deepEqual(seen.opened.at(-1), ['192.168.178.44']);
   assert.deepEqual(place(await host.hold('pc-a', 'call-1', words('one'))).inside, ['turn:192.168.178.44:47814?transport=udp', 'turn:192.168.178.44:47814?transport=tcp']);
   assert.deepEqual([...seen.mapped].sort(), ['TCP', 'UDP']);
+});
+
+const room = (n: number): string => n.toString(16).padStart(32, '0');
+
+test('links: two logins and 16 bytes of room, 8 of one device, 64 in all, and none of it takes a meeting its place', async (t) => {
+  const { host, seen } = rig(t);
+  const link = (by: string, n: number) => host.hold(by, room(n), words(`link-${n}`, 2), true);
+  for (const bad of [host.hold('dev-a', room(1), words('link-1'), true), host.hold('dev-a', room(1), words('link-1', 3), true), host.hold('dev-a', 'call-1', words('link-1', 2), true)]) assert.deepEqual(await bad, { no: 'bad' });
+  for (let n = 0; n < 8; n++) place(await link('dev-0', n));
+  assert.deepEqual(await link('dev-0', 8), { no: 'full' }, 'the ninth of one device');
+  place(await link('dev-0', 7)); // renewed
+  for (let n = 8; n < 64; n++) place(await link(`dev-${Math.floor(n / 8)}`, n));
+  assert.deepEqual(await link('dev-9', 64), { no: 'full' }, 'the 65th');
+  assert.deepEqual(await host.hold('dev-9', 'call-1', words('link-3', 1)), { no: 'bad' }, 'the login of a link is no meeting\'s');
+  for (let n = 0; n < 8; n++) place(await host.hold(`pc-${n}`, 'call-1', words(`meeting-${n}`)));
+  assert.deepEqual([host.running, host.linked, seen.processes], [8, 64, 1]);
+  await host.end('dev-0', room(0));
+  place(await link('dev-0', 64));
+});
+
+test('a link nobody renews ends after ten minutes, and its logins with it', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { host, seen, state } = rig(t);
+  const pass = async (minutes: number) => { state.now += minutes * 60_000; t.mock.timers.tick(15_000); await settle(); return host.linked; };
+  place(await host.hold('dev-a', room(1), words('link', 2), true));
+  assert.equal(await pass(9), 1);
+  place(await host.hold('dev-a', room(1), words('link', 2), true));
+  assert.equal(await pass(9), 1, 'renewed');
+  assert.equal(await pass(1), 0);
+  assert.deepEqual(seen.holds.at(-1), { meeting: `dev-a|${room(1)}`, words: [] });
+});
+
+test('kept open: from the start and between the rooms, until the person switches it off, and again when it is on', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { host, seen, state } = rig(t);
+  const beat = async () => { t.mock.timers.tick(15_000); await settle(); return [seen.processes - seen.stopped, seen.mapped.size]; };
+  await host.keepOpen();
+  assert.deepEqual([seen.processes, seen.mapped.size], [1, 2]);
+  place(await host.hold('pc-a', 'call-1', words('one')));
+  await host.end('pc-a', 'call-1');
+  assert.deepEqual(await beat(), [1, 2], 'the end of a meeting leaves it open');
+  place(await host.hold('dev-a', room(1), words('link', 2), true));
+  state.enabled = false;
+  assert.deepEqual([await beat(), host.linked], [[0, 0], 0]);
+  state.enabled = true;
+  assert.deepEqual(await beat(), [1, 2]);
+  await host.stop();
+  assert.deepEqual(await beat(), [0, 0]);
+});
+
+test('kept open is only what can be reached: a closed router is asked again after an hour or in another network', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { host, seen, state } = rig(t, { router: false });
+  await host.keepOpen();
+  assert.deepEqual([seen.processes, seen.stopped], [1, 1]);
+  state.now += 59 * 60_000;
+  t.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(seen.processes, 1);
+  state.now += 60_000;
+  t.mock.timers.tick(15_000);
+  await settle();
+  assert.deepEqual([seen.processes, seen.stopped], [2, 2]);
+  state.router = '93.184.216.34';
+  await host.networkChanged();
+  assert.deepEqual([seen.processes, seen.stopped, seen.mapped.size], [3, 2, 2]);
+  const asks = rig(t, { firewall: false });
+  await asks.host.keepOpen();
+  assert.equal(asks.seen.processes, 0, 'nothing where Windows would ask');
 });

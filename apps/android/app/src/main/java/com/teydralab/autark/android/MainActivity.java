@@ -139,6 +139,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final PageAwake awake = new PageAwake();
     private final Runnable asleep = this::noCallCame;
     private long stoppedAt = -1;
+    private boolean pageVoice, friendTalk; // what voiceLive is made of: the page's own voice and its call with a friend
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     private boolean viewless; // the phone has no WebView: WebViewScreen stands there and nothing else has started
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
@@ -438,6 +439,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (companies.screen() == null) sayIncomplete(intent);
         boolean own = OwnIntent.take(this, intent);
         if (myId != null && own && MyIdNotice.OPEN.equals(intent.getAction())) { myId.page.show(); return true; }
+        if (myId != null && own && FriendNotice.OPEN.equals(intent.getAction())) { myId.page.friendShow(intent.getStringExtra(FriendNotice.FRIEND)); return true; }
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
         String accepted = own ? intent.getStringExtra(CallSession.EXTRA_ACCEPT) : null;
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
@@ -572,6 +574,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             if (!LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {
                 MAIN.removeCallbacks(AGAIN);
                 if (LinkRule.opens(rows, journal(app), leaving, deleting, false)) MAIN.postDelayed(AGAIN, pause + 1_000); // only the crash holds it
+                else if (FriendNotice.keeps(app)) { if (pause > 0) MAIN.postDelayed(AGAIN, pause + 1_000); else optional(() -> KeepAlive.start(app)); } // My ID alone
                 return;
             }
             try { link = CompanyLink.open(app, rows.currentId(), rows.current(), rows.port(), CompanyLink.gate(pairing), EVENTS, rows.owner(rows.currentId())); }
@@ -579,6 +582,21 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             link.connection.front(false);
         }
         optional(() -> KeepAlive.start(app));
+    }
+
+    /** Somebody on this phone has a first friend by My ID, or the last one is gone: with one the app stays reachable without a company. Main thread. */
+    static void friendsKept(android.content.Context app) {
+        if (link != null) return; // it runs for the company
+        if (!FriendNotice.keeps(app)) optional(() -> KeepAlive.stop(app));
+        else if (current != null && !current.paused) current.forFriends();
+        else optional(() -> KeepAlive.start(app));
+    }
+
+    /** No company, but a friend: their rings and lines need the background service and, on Android 13+, the person's yes to notices. */
+    private void forFriends() {
+        if (link != null || !FriendNotice.keeps(this)) return;
+        optional(() -> KeepAlive.start(this));
+        optional(() -> AppNotices.askOnce(this, preferences));
     }
 
     /** After a crash nothing else calls linkBehind once its pause is over: Android binds phone use only once. */
@@ -1075,7 +1093,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneConnection.Paired next = companies.current();
         if (next != null) { open(next); return; }
         if (companies.screen() != null && companies.size() > 0) { showPair(null, false); return; } // the person's companies stay as they are
-        KeepAlive.stop(this);
+        if (!FriendNotice.keeps(this)) KeepAlive.stop(this);
         if (companies.size() == 0) preferences.edit().remove("gate").apply();
         if (parked && joined == null) unpark(); else showStart(null);
     }
@@ -1125,11 +1143,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
         Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
         boolean kept = forgetKept(app, gone, journal(app), rows, company, linked || rows.currentId() == null || company.equals(rows.currentId()));
+        com.teydralab.autark.android.relay.PageTexts.wipe(CompanyLink.textsOf(app, company));
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
         if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list, the bubble's recipient or the plan login was not written; the next start finishes the Forget"); // the journal still names it
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
-        if (link == null) optional(() -> KeepAlive.stop(app));
+        if (link == null && !FriendNotice.keeps(app)) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
         LeaveJob.tell(app);
         if (linked) linkBehind(app); // no screen: the company that is the current one now takes the link
@@ -1500,13 +1519,22 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The page's voice went live or ended: KeepAlive holds the microphone meanwhile; ended in the background, the page pauses now. */
     @Override public void voiceLive(boolean on, String kind, boolean connected, boolean starting) {
-        voiceLive = on;
+        pageVoice = on;
+        voiceLive = on || friendTalk;
         optional(() -> KeepAlive.voice(this, on, kind, connected, starting));
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         boolean call = on && "call".equals(kind);
         optional(() -> bubbleCall(call, call && connected));
         if (call && connected) sleepBehind(); // its open microphone keeps it running from here
-        if (awake.pauses(on, paused) && web != null) web.onPause();
+        if (awake.pauses(voiceLive, paused) && web != null) web.onPause();
+    }
+
+    /** A call with a friend by My ID: the page keeps its microphone behind other apps, as in a call of the company. */
+    @Override public void friendTalk(boolean on) {
+        friendTalk = on;
+        voiceLive = on || pageVoice;
+        optional(() -> KeepAlive.friendTalk(this, on));
+        if (awake.pauses(voiceLive, paused) && web != null) web.onPause();
     }
 
     /** The to-do bubble's call (DotCall): once it is connected the person is back where they were. Only with the microphone
@@ -1552,6 +1580,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     public static void callHome() {
         MainActivity here = current;
         if (here != null && !here.paused && DotCall.PHONE.goesHome()) here.moveTaskToBack(true);
+    }
+
+    /** Moonwalk listens (BubblePull.moon): the app that stands in front, also under Android's question for the microphone, gives way to
+     *  what was open before it. Main thread only. */
+    public static void stepBehind() {
+        MainActivity here = current;
+        if (here != null && here.stoppedAt < 0 && !here.isFinishing()) here.moveTaskToBack(true);
     }
 
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
@@ -1649,6 +1684,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> { if (seen) com.teydralab.autark.android.phoneuse.UseService.appFront(true); else com.teydralab.autark.android.phoneuse.UseService.appFront(false); }); // the resting to-do button hides (DotDodge)
         AppNotices.resumed(seen);
         if (seen) optional(() -> AppNotices.clear(this));
+        if (seen) FriendNotice.front(this, true);
     }
 
     private void resumed() {
@@ -1666,6 +1702,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        else forFriends();
         if (home != null) home.front(true);
         if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
@@ -1681,7 +1718,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         if (!atHome()) optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) { pageUp = false; web.reload(); } PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { if (myId != null) myId.away(); if (home != null) home.front(false); paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { if (myId != null) myId.away(); if (home != null) home.front(false); paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); FriendNotice.front(this, false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         // A second recreation during a wipe or on another display still carries only the person's place.

@@ -81,6 +81,15 @@ public final class AgentsHere {
         changed();
     }
 
+    /** The person's "Turn on" at Moonwalk's own screen (UseDisclosure), which says that agents get it back, too: both switches in one. */
+    public static void allowMoon(Activity activity) {
+        if (screen(activity)) return; // on, or an app without the switch
+        SharedPreferences kept = prefs(activity);
+        kept.edit().putString(CHOICE, Choice.ON.name()).putInt(TAPS, kept.getInt(TAPS, 0) + 1).putBoolean(SCREEN, true).commit();
+        PhonePc.opened(activity);
+        changed();
+    }
+
     /** What a company's PC is told after each attach. */
     public static final class Word {
         public final boolean on, news;

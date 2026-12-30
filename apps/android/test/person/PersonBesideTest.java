@@ -116,7 +116,7 @@ public class PersonBesideTest {
             () -> OffersTest.main(new String[0]), () -> LeaveTellerTest.main(new String[0]))) test.run();
         List<String> heard = CompanyHeard.end();
         check(heard.size() > 50, "the companies' servers heard the phone: " + heard.size());
-        check(heard.stream().anyMatch(one -> one.contains("\"pub\"")), "keys among it");
+        check(new ArrayList<>(heard).stream().anyMatch(one -> one.contains("\"pub\"")), "keys among it");
         return heard;
     }
 

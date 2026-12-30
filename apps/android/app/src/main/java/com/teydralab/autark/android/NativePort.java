@@ -23,9 +23,9 @@
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕), 'bubble.back' (the icon tapped while the bubble is out: it goes back in)
 // (CSS px of the page; a pull without x is a press without a finger) go to phoneuse/BubblePull in screen px, and
 // 'bubble.state' {available, out} goes to every new page and on every change, so its header icon knows. 25.12.2026 (2.1.263, phoneuse/BubbleTasks):
-// 'bubble.tasks' {list, away?, gone?} – the bubble's unsent tasks – goes to every new page and on every change; the page's 'bubble.task'
-// {id, act: 'send'|'delete'|'text', text?} acts on one, its 'bubble.took' {store, rev} says it made a task of the line's agreed state,
-// its 'bubble.gone' {store, rev, text?, files?} – as `gone` in the list – what he deleted of it there, and 'status' says bubbleTasks:true. STIMME 21.11.2026
+// 'bubble.tasks' {list, away?} – the bubble's unsent tasks – goes to every new page and on every change; the page's 'bubble.task'
+// {id, act: 'send'|'delete'|'text', text?} acts on one ('bubble.took' and 'bubble.gone', the old shared line's, come from an older PC's page
+// only and do nothing), and 'status' says bubbleTasks:true. STIMME 21.11.2026
 // (the phone hears dictation itself): the page's 'hear' {id, data (base64), mime, language} – a dictation piece – goes to
 // the person's ChatGPT plan from here (phoneuse/PlanHearing over the company's UseLink, on a thread of its own) and is
 // answered 'heard' {id, text} or {id, error} (the page then sends it to the PC as before); 'status' says hear:true so
@@ -34,6 +34,7 @@
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
+// 29.12.2026: the page's 'moon' {} is a tap on its header's moon (BubblePull.moon); 'status' says moon:true.
 // 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
@@ -102,8 +103,6 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
@@ -121,6 +120,7 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
+import com.teydralab.autark.android.relay.PageTexts;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.shell.FullAccess;
 import com.teydralab.autark.android.usage.UsageCount;
@@ -158,6 +158,8 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up;
          *  starting: a call was tapped and has no voice yet (7.1.13; a page before it never says so). */
         void voiceLive(boolean on, String kind, boolean connected, boolean starting);
+        /** A call with a friend by My ID has its sound in the page now, or no longer. It belongs to no company. */
+        void friendTalk(boolean on);
         void updateIdle(long request, boolean ready);
         boolean inFront();
         /** The company on the screen, null without one, and this phone's device id in it. */
@@ -539,7 +541,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("moon", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -572,8 +574,8 @@ final class NativePort {
         boolean on = myId.ready();
         if (status.optBoolean("myId") == on) return false;
         try {
-            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true);
-            else for (String name : new String[] { "myId", "myIdPad", "myIdFour" }) status.remove(name);
+            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true).put("myIdFriends", true);
+            else for (String name : new String[] { "myId", "myIdPad", "myIdFour", "myIdFriends" }) status.remove(name);
         } catch (JSONException ignored) { /* only booleans */ }
         return true;
     }
@@ -623,6 +625,13 @@ final class NativePort {
     private void syncReady(int probe) {
         if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
         attached.pageState(syncGeneration, listener.inFront(), true);
+    }
+
+    private boolean friendTalk;
+    private void friendTalk(boolean on) {
+        if (friendTalk == on) return;
+        friendTalk = on;
+        listener.friendTalk(on);
     }
 
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
@@ -679,6 +688,7 @@ final class NativePort {
         sink = null;
         ridden = null;
         if (voice) voice(false, null, false, false, null);
+        friendTalk(false);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -706,7 +716,9 @@ final class NativePort {
         switch (in.optString("t")) {
             case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
+            case "myId.friendTalk": friendTalk(myId != null && in.optBoolean("on")); break;
             case "link": linkFrame(data); break;
+            case "texts": texts(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
             case "frame": frame(text(in, "key"), text(in, "html"), text(in, "policy")); break;
@@ -776,6 +788,7 @@ final class NativePort {
             case "screen.next": screen.next(text(in, "id")); break;
             case "screen.stop": screen.stop(text(in, "id")); break;
             case "bubble.gear": BubblePull.gear(activity); break;
+            case "moon": BubblePull.moon(activity); break;
             case "bubble.hey": {
                 if (!com.teydralab.autark.android.phoneuse.Hotword.available(activity)) break;
                 try { send(new JSONObject().put("t", "bubble.hey").put("ready", com.teydralab.autark.android.phoneuse.Hotword.ready(activity))); }
@@ -786,8 +799,7 @@ final class NativePort {
             case "bubble.park": BubblePull.park(); break;
             case "bubble.back": BubblePull.back(); break;
             case "bubble.task": BubbleTasks.act(text(in, "id"), text(in, "act"), text(in, "text")); break;
-            case "bubble.took": BubbleTasks.took(text(in, "store"), in.optLong("rev", -1)); break;
-            case "bubble.gone": BubbleTasks.gone(text(in, "store"), in.optLong("rev", -1), in.optBoolean("text"), texts(in.optJSONArray("files"))); break;
+            case "bubble.took": case "bubble.gone": break;
             case "bubble.home": { int[] at = onScreen(in); BubblePull.home(at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.move": case "bubble.drop": { int[] at = onScreen(in); if (at != null) BubblePull.move(at[0], at[1], "bubble.drop".equals(in.optString("t"))); break; }
             default: Log.w(TAG, "unknown message " + in.optString("t"));
@@ -818,6 +830,8 @@ final class NativePort {
             }
         };
         attached.attach(sink);
+        PageTexts texts = current.texts();
+        if (texts != null) texts.page(said -> sendText(mine, Json.write(said)));
     }
 
     /** A press in the app's window, on its way to the page (MainActivity). Of the keys only those that press what has the focus. */
@@ -852,6 +866,14 @@ final class NativePort {
             if (by != null) map.put("tap", by); else map.remove("tap");
             target.fromPage(map);
         }
+    }
+
+    /** The page's chat lines while no link stands, and what it took of those that came so (relay/PageTexts). */
+    private void texts(String data) {
+        PhoneConnection current = connection.get();
+        PageTexts texts = current == null ? null : current.texts();
+        if (texts == null) return;
+        try { texts.said(Json.object(data)); } catch (IllegalArgumentException error) { /* not a word of the page */ }
     }
 
     /** P8: an ```app frame the page fetched over the link: the entrance keeps it; the page hears where. */
@@ -952,12 +974,6 @@ final class NativePort {
     }
 
     private static String text(JSONObject in, String key) { return in.isNull(key) ? null : in.optString(key, null); }
-
-    private static List<String> texts(JSONArray in) {
-        List<String> out = new ArrayList<>();
-        for (int i = 0; in != null && i < in.length(); i++) out.add(in.optString(i));
-        return out;
-    }
 
     private static JSONObject message(String type, String... pairs) {
         JSONObject out = new JSONObject();

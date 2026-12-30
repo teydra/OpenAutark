@@ -3,6 +3,8 @@
 // stores the agreement (UseConsent) and opens Accessibility settings unless the service is already on; "Not now" stores nothing, and if the service is
 // already on it is switched off again. Someone who agreed before (the service off again, e.g. the app's pull) goes
 // straight on to the settings with a toast that says what to switch there (S9 check 27.11.2026: no silent jump).
+// Opened by a tapped moon (MOON; 29.12.2026) it always stands, short for someone who agreed before: why Moonwalk needs it, what to
+// switch, one button – which also gives agents the phone back where the person had taken it (AgentsHere), as it says. "Not now" there changes nothing.
 // Wording: DisclosureText. Never: opens settings without the tap, or reads anything.
 package com.teydralab.autark.android.phoneuse;
 
@@ -24,13 +26,20 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.teydralab.autark.android.AgentsHere;
 import java.util.Locale;
 
 public final class UseDisclosure extends Activity {
+    /** A tapped moon opened it, and starts once everything is on (BubblePull.askMoon). */
+    static final String MOON = "moon";
+    private boolean moon, turnsOn;
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (UseConsent.agreed(this)) { // agreed before, the service is off: settings with one line of what to do there
-            String section = DisclosureText.section(android.os.Build.MANUFACTURER, android.os.Build.VERSION.SDK_INT);
+        moon = getIntent().getBooleanExtra(MOON, false);
+        boolean agreed = UseConsent.agreed(this), off = UseService.current() == null;
+        String section = DisclosureText.section(android.os.Build.MANUFACTURER, android.os.Build.VERSION.SDK_INT);
+        if (agreed && !moon) { // agreed before, the service is off: settings with one line of what to do there
             Toast.makeText(getApplicationContext(), DisclosureText.turnOn(section), Toast.LENGTH_LONG).show();
             openSettings();
             finish();
@@ -42,19 +51,19 @@ public final class UseDisclosure extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText(DisclosureText.title());
+        title.setText(moon ? DisclosureText.moonTitle() : DisclosureText.title());
         title.setTextSize(22);
         title.setTextColor(Color.BLACK);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         column.addView(title);
         TextView body = new TextView(this);
-        body.setText(DisclosureText.body());
+        body.setText(moon ? moonWords(section, agreed, off) : DisclosureText.body());
         body.setTextSize(15);
         body.setTextColor(Color.rgb(0x22, 0x22, 0x22));
         body.setLineSpacing(0, 1.15f);
         body.setPadding(0, pad / 2, 0, pad / 2);
         column.addView(body);
-        if (android.os.Build.VERSION.SDK_INT >= 33) { // Android 13+ greys the switch out for an app from outside the store
+        if (android.os.Build.VERSION.SDK_INT >= 33 && (off || !moon)) { // Android 13+ greys the switch out for an app from outside the store
             TextView restricted = new TextView(this);
             restricted.setText(DisclosureText.restricted());
             restricted.setTextSize(14);
@@ -70,15 +79,25 @@ public final class UseDisclosure extends Activity {
         buttons.setPadding(pad, pad / 2, pad, pad / 2);
         buttons.setBackgroundColor(Color.rgb(0xF4, 0xF4, 0xF4));
         Button agree = new Button(this);
-        agree.setText(DisclosureText.agree());
+        agree.setText(agreed ? DisclosureText.moonOn() : DisclosureText.agree());
         agree.setAllCaps(false);
         // the service already on (switched on by hand, then here): agreeing is all – no settings jump
-        agree.setOnClickListener(view -> { UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish(); });
+        agree.setOnClickListener(view -> {
+            turnsOn = true;
+            if (moon) AgentsHere.allowMoon(this);
+            UseConsent.agree(this);
+            UseService.notifyChanged();
+            if (UseService.current() == null) {
+                if (moon) Toast.makeText(getApplicationContext(), DisclosureText.moonSwitch(section), Toast.LENGTH_LONG).show();
+                openSettings();
+            }
+            finish();
+        });
         buttons.addView(agree, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
         Button decline = new Button(this);
         decline.setText(DisclosureText.decline());
         decline.setAllCaps(false);
-        decline.setOnClickListener(view -> { UseService.turnOff(); finish(); });
+        decline.setOnClickListener(view -> { if (!agreed) UseService.turnOff(); finish(); });
         buttons.addView(decline, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);
@@ -93,6 +112,20 @@ public final class UseDisclosure extends Activity {
         screen.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
         clearOfBars(screen);
+    }
+
+    /** Why, what comes back with it, what to switch; and the whole disclosure for someone who never agreed. */
+    private String moonWords(String section, boolean agreed, boolean off) {
+        String words = DisclosureText.moonWhy();
+        if (!AgentsHere.screen(this)) words += "\n\n" + DisclosureText.moonAgents();
+        if (off) words += "\n\n" + DisclosureText.moonSwitch(section);
+        return agreed ? words : words + "\n\n" + DisclosureText.body();
+    }
+
+    /** Closed without "Turn on": the moon waits no more. */
+    @Override protected void onDestroy() {
+        if (moon && isFinishing() && !turnsOn) BubblePull.moonStays();
+        super.onDestroy();
     }
 
     /** Its heading and its buttons beside the clock, the cutout and the gesture pill, not under them: from Android 15 a

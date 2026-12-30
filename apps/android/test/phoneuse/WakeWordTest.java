@@ -55,7 +55,7 @@ public final class WakeWordTest {
         check(later.contains("if (closed || epoch != draftEpoch || link == null || !company.equals(link.origin())) { round.leave(); laterDue.more(); hearLater(); return; }"), "never into another company's line");
         check(part(button, "    private void hearLater() {", "\n    }").indexOf("laterDue.begins();") < part(button, "    private void hearLater() {", "\n    }").indexOf("LaterTake.hear(") && part(button, "    private void hearLater() {", "\n    }").contains("laterDue.begins();")
                 && later.contains("laterDue.ended(round.waits);"), "a sentence that ends while an earlier one is heard gets its own round (LaterTakeTest)");
-        check(later.contains("one.take::taken, one.take::leave,"), "a take goes only once its words are written down (waitAlone, DraftSyncTest)");
+        check(later.contains("one.take::taken, one.take::leave,"), "a take goes only once its words are written down (waitAlone, DraftHomeTest)");
         check(later.contains("\"Hey Autark: \" + round.said.size()") && !part(later, "android.util.Log.i(", ");").contains("words"), "the log counts them and holds none of his words");
         check(follow.contains("hearLater();") && button.contains("main.removeCallbacks(later);"), "each look comes by – the PC's return and the unlock are two – until the service ends");
         check(part(button, "    private void dropDictation() {", "    // ----").contains("boolean waits = dictation != null && (dictation == darkTake || dictation.later());")
@@ -395,15 +395,15 @@ public final class WakeWordTest {
                 && wakeHost.contains("private final MicDraft visibleDraft;")
                 && wakeHost.contains("visibleDraft = wakeFieldVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;"),
                 "the field already in sight gets a snapshot, even an empty chat, never a later panel");
-        String foreign = part(sends, "if (!shared.maySubmit(link.origin()) && visibleDraft != null && !dark()) {", "\n            }");
+        String foreign = part(sends, "if (!home.maySubmit(link.origin()) && visibleDraft != null && !dark()) {", "\n            }");
         check(foreign.contains("mayUseDraft(link);") && foreign.contains("waitAlone(link.origin(), request.text,") && foreign.contains("return;")
                 && !foreign.contains("putWords(") && !foreign.contains("submit("), "a foreign draft stays put and only the new spoken words wait with their own company");
         String fieldSend = part(sends, "BubbleNow.Row before = visibleDraft", "handsFree = false;");
         check(snapshot.contains("final String text = currentText();") && snapshot.contains("final List<TodoPost.Item> files = post.files();")
                 && snapshot.contains("final List<TodoPost.Shot> shots = post.shots();") && snapshot.contains("return matches(currentText())")
-                && snapshot.contains("!shared.maySubmit(link.origin())") && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
+                && snapshot.contains("!home.maySubmit(link.origin())") && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
                 && sends.contains("boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();")
-                && sends.contains("boolean mayUseField = shared.maySubmit(link.origin()) && words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
+                && sends.contains("boolean mayUseField = home.maySubmit(link.origin()) && words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
                 && fieldSend.indexOf("visibleDraft.current()") < fieldSend.indexOf("wakeEnded();"),
                 "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
         String draftOrder = part(button, "        private void sendDraft(", "\n        }");
