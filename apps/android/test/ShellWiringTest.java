@@ -236,7 +236,7 @@ public final class ShellWiringTest {
                 && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)") && notices.contains("setRemoteInputHistory("), "it goes with the displayed chat and audience; not taken, the notice stays and shows the typed words");
         check(reply.contains("setAction(\"autark.reply.\" + instance)") && notices.contains("builder.getExtras().putString(NoticeReply.INSTANCE, instance)")
                 && notices.contains("!instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))")
-                && notices.contains("manager.notify(UUID.randomUUID().toString(), FAILED_REPLY,"),
+                && notices.contains("String id = UUID.randomUUID().toString();") && notices.contains("manager.notify(id, FAILED_REPLY,"),
                 "an old action cannot change targets or touch the new notice; failures have a separate home");
         // Volume up + down together on the page: feedback, one key alone the volume.
         check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");

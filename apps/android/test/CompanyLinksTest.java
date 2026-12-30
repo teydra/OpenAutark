@@ -83,6 +83,8 @@ public final class CompanyLinksTest {
         check(part(wake, "private static void wake() {", "\n    }\n").contains("for (PhoneConnection connection : TARGETS) connection.check();"), "a new network reaches all of them");
         check(open.contains("through("), "one with the device key of another uses its link");
         check(notices.contains("NoticeTag.of(company, "), "a notice carries its company");
+        check(notices.split("new Intent\\(app, MainActivity.class\\)", -1).length == 3 && notices.split("OwnIntent.mark\\(app, new Intent\\(app, MainActivity.class\\)", -1).length == 3, "both notices carry the app's mark: without it a tap opens the chat of the same number in the company on screen");
+        check(part(main, "private boolean arrive(", "\n    }\n").contains("if (route != null && !own && AppNotices.company(intent) != null && !AppNotices.company(intent).equals(companies.currentId())) route = null;"), "a used one opens no place of another company");
         check(part(main, "private boolean arrive(", "\n    }\n").contains("if (route != null && own && !brought(AppNotices.company(intent), accepted != null)) return true;"), "a tap opens its company first, and never its place in another one");
         String use = source("phoneuse/UseLink.java");
         check(use.contains("OneScreen.HERE.begins(this, ") && use.contains("OneScreen.HERE.ends(this, ") && use.contains("OneScreen.HERE.gone(this)"), "a step asks for the one screen as its own company's");

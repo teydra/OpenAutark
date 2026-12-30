@@ -93,7 +93,8 @@ public final class AppNotices {
         Context app = context.getApplicationContext();
         String line = text == null ? "" : text.length() > 600 ? text.substring(0, 600) + "…" : text;
         String tag = NoticeTag.of(company, own);
-        Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route).putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // With this app's mark, else MainActivity would open the place without its company. The route never carries a query (forNotice), so no tap calls.
+        Intent open = OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route).putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         PendingIntent tap = PendingIntent.getActivity(app, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Sound and banner are the channel's, not the notification's (minSdk 26): a silent notice needs its own.
         NotificationChannel channel = silent ? new NotificationChannel(QUIET, "Quiet messages", NotificationManager.IMPORTANCE_LOW)
@@ -168,9 +169,10 @@ public final class AppNotices {
         // The original was dismissed, read elsewhere, or replaced. No Reply action or old chat number here.
         try {
             String company = NoticeTag.company(tag);
-            Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, "#/chats").putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            PendingIntent tap = PendingIntent.getActivity(app, FAILED_REPLY, open.setAction("autark.failedReply" + (company == null ? "" : "." + company)), PendingIntent.FLAG_IMMUTABLE);
-            manager.notify(UUID.randomUUID().toString(), FAILED_REPLY, branded(new Notification.Builder(app, CHANNEL))
+            String id = UUID.randomUUID().toString(); // each notice its own tap: a mark counts once
+            Intent open = OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, "#/chats").putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            PendingIntent tap = PendingIntent.getActivity(app, id.hashCode(), open.setAction("autark.failedReply" + (company == null ? "" : "." + company)), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(id, FAILED_REPLY, branded(new Notification.Builder(app, CHANNEL))
                     .setContentTitle("Autark").setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line))
                     .setContentIntent(tap).setAutoCancel(true).build());
         } catch (RuntimeException error) { /* notifications not allowed */ }

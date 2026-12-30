@@ -449,6 +449,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
         String accepted = own ? intent.getStringExtra(CallSession.EXTRA_ACCEPT) : null;
         if (route != null && own && !brought(AppNotices.company(intent), accepted != null)) return true;
+        // Its mark is used up (a start from Recents): it moves no company, and its chat number means another chat in the one that is open.
+        if (route != null && !own && AppNotices.company(intent) != null && !AppNotices.company(intent).equals(companies.currentId())) route = null;
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
             intent.removeExtra(CallSession.EXTRA_ACCEPT);
             CallNotice.Incoming ring = CallNotice.active(accepted);
