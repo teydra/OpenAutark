@@ -104,17 +104,44 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.doesNotMatch(JSON.stringify([r.states(), r.lines, r.notices()]), /test-marker/);
 });
 
+/** They named Mail while they spoke: the phone was told to open it. */
+async function mailAhead(services: RuntimeServices): Promise<void> {
+  const accounts = services.accounts as unknown as { upsert(one: unknown, loud: boolean): void; remove(id: string): void };
+  accounts.upsert(entered('acc_openai', 'openai'), false);
+  keepApps(services, MINE.id, ['Mail']);
+  assert.equal(await appAhead(services, MINE.id, 'open Mail and', async () => Response.json({ answers: [{ type: 'choice', choice: '0', confidence: 0.97 }], usage: { input_tokens: 200 } })), 'Mail');
+  accounts.remove('acc_openai'); // the job itself runs on the key it has
+}
+
 test('a job whose app opened while they still spoke begins there, without the way over the home screen', async () => {
   const r = await rig({ worker: [ANSWER] });
-  const accounts = r.services.accounts as unknown as { upsert(one: unknown, loud: boolean): void; remove(id: string): void };
-  accounts.upsert(entered('acc_openai', 'openai'), false);
-  keepApps(r.services, MINE.id, ['Mail']);
-  assert.equal(await appAhead(r.services, MINE.id, 'open Mail and', async () => Response.json({ answers: [{ type: 'choice', choice: '0', confidence: 0.97 }], usage: { input_tokens: 200 } })), 'Mail');
-  accounts.remove('acc_openai'); // the job itself runs on the key it has
+  await mailAhead(r.services);
   await r.start('Open Mail and see if Anna wrote');
   assert.ok(!r.order.includes('key home'), r.order.join());
   assert.deepEqual(r.driver.opened, ['Mail']);
   assert.equal(r.end()!.kind, 'answer');
+});
+
+test('an app that does not come up does not end their job: it goes on from what is in front, and out of Autark first', async () => {
+  const slow = (step: number) => (step === 2 ? new WorkforceError('unavailable', 'Mail did not come to the front.') : undefined); // 1 is the look, 2 the opening
+  const r = await rig({ worker: ['u "Mail"', ANSWER], refuses: slow });
+  await mailAhead(r.services);
+  await r.start('Open Mail and see if Anna wrote');
+  assert.deepEqual(r.order.slice(0, 3), ['look Autark', 'look Autark', 'key home']);
+  assert.deepEqual(r.driver.opened, ['Mail'], 'the job opens it itself, now that it can');
+  assert.equal(r.end()!.kind, 'answer');
+
+  const there = await rig({ worker: [ANSWER], refuses: slow });
+  there.phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 });
+  await mailAhead(there.services);
+  await there.start('Open Mail and see if Anna wrote');
+  assert.ok(!there.order.includes('key home'), 'an app of theirs stays in front');
+  assert.equal(there.end()!.kind, 'answer');
+
+  const stop = await rig({ refuses: (step) => (step === 2 ? new WorkforceError('conflict', 'The person ended this on the phone.', { details: { ended: true } }) : undefined) });
+  await mailAhead(stop.services);
+  await stop.start('Open Mail and see if Anna wrote');
+  assert.deepEqual([stop.end()!.kind, stop.order], ['stopped', ['look Autark']], '✕ while it opens still ends it');
 });
 
 test('words in the instant the job ends become its next order on the same screen, and one notice tells both', async () => {

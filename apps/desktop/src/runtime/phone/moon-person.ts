@@ -88,12 +88,16 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const { signal } = live;
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
-  const first = await phone.moon!(id, {}, step) as { screen?: unknown };
+  const look = () => phone.moon!(id, {}, step) as Promise<{ screen?: unknown }>;
   // A start from the floating bubble or by voice keeps the person's app, unlike the sheet in Autark.
-  if (!app && OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
+  const aside = async (now: { screen?: unknown }): Promise<void> => {
+    if (OWN_APP.test(readScreen(now?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
+  };
+  const first = await look();
+  if (!app) await aside(first);
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
-    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, app, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, app, without: async () => aside(await look()), step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
     onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
