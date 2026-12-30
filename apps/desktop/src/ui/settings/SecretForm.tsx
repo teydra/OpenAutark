@@ -121,6 +121,8 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
   const [kind, setKindNow] = useState<NewKind>(single?.kind ?? group?.group.kind ?? fileKind ?? 'login');
   const [label, setLabel] = useState(single?.label ?? group?.group.label ?? file?.name ?? '');
   const [purpose, setPurpose] = useState(single?.description ?? group?.group.description ?? file?.purpose ?? '');
+  const savedSite = single?.source ?? group?.group.source ?? '';
+  const [site, setSite] = useState(savedSite);
   const [value, setValue] = useState('');
   const [fields, setFields] = useState<FieldDraft[]>(() => (isGroupKind(kind) ? draftFields(kind, group?.fields) : []));
   const [removed, setRemoved] = useState<string[]>([]);
@@ -128,7 +130,9 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
   const choosesType = !single && !group;
   const grouped = !single && isGroupKind(kind);
   const setKind = (next: NewKind) => { setKindNow(next); setFields(isGroupKind(next) ? draftFields(next) : []); };
-  const draft: GroupDraft = { kind: grouped ? kind : 'other', label, description: purpose, fields, removed };
+  const hasSite = kind === 'login' || kind === 'password';
+  const newSite = hasSite && site.trim() !== savedSite ? site : undefined; // an unchanged one stays as it was noted
+  const draft: GroupDraft = { kind: grouped ? kind : 'other', label, description: purpose, ...(newSite !== undefined ? { site: newSite } : {}), fields, removed };
   const blocked = grouped ? groupBlocked(draft, Boolean(group))
     : !label.trim() ? 'Enter a name to save' : !single && !value ? 'Enter the value to save' : '';
   const submit = () => void form.submit(async () => {
@@ -139,6 +143,7 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
       const id = single?.id ?? file?.id;
       await rpc.call('secrets.save', {
         ...(id ? { id } : {}), label: label.trim(), kind: kind as SecretInfo['kind'], description: purpose.trim(), ...(value ? { value } : {}), ...(file ? { route: file.route } : {}),
+        ...(newSite !== undefined ? { source: newSite.trim() } : {}),
       });
     }
     props.onDone();
@@ -154,6 +159,13 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
           <>
             <span class="field-label">Type</span>
             <Select label="Type" value={kind} options={NEW_KINDS} onChange={setKind} />
+          </>
+        )}
+        {hasSite && (
+          <>
+            <label class="field-label" for="secret-site">Website</label>
+            <input id="secret-site" class="input" inputMode="url" autocomplete="off" maxLength={300} placeholder="shop.example.com" value={site} onInput={(event) => setSite(valueOf(event))} />
+            <p class="secret-field-hint">Moonwalk fills it in by itself only there</p>
           </>
         )}
         {single?.kind === 'input-sequence'

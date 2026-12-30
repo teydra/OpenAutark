@@ -28,6 +28,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
+import { siteToSave } from '../../secrets/hosts.ts';
 import { securityOf } from '../../../shared/model/system.ts';
 import { browserTmpDir } from '../../secrets/browser-copy.ts';
 import { findSource, listBrowserSources, readSource, thisPc } from '../../secrets/browser-import.ts';
@@ -78,6 +79,12 @@ function publicGroup(group: SecretGroup, held?: ReadonlySet<string>): SecretGrou
   return out;
 }
 
+/** The site of an entry as it is saved; absent: kept, '': taken off. */
+function siteOf(o: Obj): string | undefined {
+  const given = optText(o, 'source', { max: 300, allowEmpty: true });
+  return given === undefined ? undefined : siteToSave(given);
+}
+
 /** X05: the fields of secrets.saveGroup (shape checks; names, kinds and keys are the vault's job). */
 function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
   if (o.fields === undefined || o.fields === null) return undefined;
@@ -116,6 +123,7 @@ export function register(table: HandlerTable): void {
       route: { type: ['string', 'null'], maxLength: 40 },
       tags: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 12 },
       description: { type: ['string', 'null'], maxLength: 4000 },
+      source: { type: ['string', 'null'], maxLength: 300 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -135,7 +143,7 @@ export function register(table: HandlerTable): void {
       value: o.value === undefined || o.value === null ? undefined : text(o, 'value', { max: 16_384, multiline: true }),
       hint: optText(o, 'hint', { max: 40, allowEmpty: true }),
       route: optText(o, 'route', { max: 40 }), tags: optStrings(o, 'tags', { maxItems: 12, max: 120 }),
-      description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }),
+      description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }), source: siteOf(o),
     }));
     return publicSecret(saved);
   });
@@ -227,6 +235,7 @@ export function register(table: HandlerTable): void {
       label: { type: ['string', 'null'], maxLength: 120 },
       kind: { type: 'string', enum: ['card', 'login', 'other', null] },
       description: { type: ['string', 'null'], maxLength: 500 },
+      source: { type: ['string', 'null'], maxLength: 300 },
       route: { type: ['string', 'null'], maxLength: 40 },
       tags: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 12 },
       fields: { type: ['array', 'null'] },
@@ -238,7 +247,7 @@ export function register(table: HandlerTable): void {
     const fields = groupFields(o);
     const saved = await keepYes(ctx, fields?.map((field) => field.id) ?? [], () => ctx.services.secrets.saveGroup({
       id: optId(o, 'id'), label: optText(o, 'label', { max: 120 }), kind: optOneOf(o, 'kind', GROUP_KINDS),
-      description: optText(o, 'description', { max: 500, multiline: true, allowEmpty: true }),
+      description: optText(o, 'description', { max: 500, multiline: true, allowEmpty: true }), source: siteOf(o),
       route: optText(o, 'route', { max: 40 }), tags: optStrings(o, 'tags', { maxItems: 12, max: 120 }), fields,
       remove: o.remove === undefined || o.remove === null ? undefined : ids(o, 'remove', 20),
     }));

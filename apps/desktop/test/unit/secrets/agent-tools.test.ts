@@ -201,3 +201,29 @@ function fakeBrowser(page: { host: string }) {
   } as unknown as BrowserService;
   return { act: browserTools(browser).find((entry) => entry.name === 'browser.act')!, filled };
 }
+
+test('secrets.set_site sets, changes and takes off the website of a login without its value', async () => {
+  const t = setup();
+  const { group, fields } = await t.vault.saveGroup({ label: 'Shop', kind: 'login', fields: [{ field: 'username', kind: 'text', value: 'mia' }, { field: 'password', kind: 'password', value: 'hunter2-shop' }] });
+  const single = await t.vault.save({ label: 'Router', kind: 'password', description: 'in the hall', value: 'hunter2-router', source: 'old.example' });
+  const site = () => t.vault.groups().find((entry) => entry.id === group.id)?.source;
+  const run = async (id: string, value: string) => tool('secrets.set_site').run({ id, site: value }, t.ctx());
+
+  const first = await run(group.id, 'https://Shop.example.com/login?next=1');
+  assert.deepEqual(first.structured, { ok: true, id: group.id, name: 'Shop', site: 'shop.example.com', before: null });
+  assert.equal(site(), 'shop.example.com');
+  const password = fields.find((entry) => entry.field === 'password')!;
+  assert.equal(((await run(`secret://${password.id}`, 'android app com.example.shop')).structured as { before: string }).before, 'shop.example.com', 'a field stands for its login');
+  assert.equal(site(), 'android app com.example.shop');
+  await run(group.id, '');
+  assert.equal(site() ?? '', '', 'taken off');
+  assert.equal(await t.vault.use(password.id, 'human'), 'hunter2-shop', 'the value stays');
+
+  await run(single.id, 'router.example');
+  const after = t.vault.list().find((entry) => entry.id === single.id)!;
+  assert.deepEqual([after.source, after.label, after.description], ['router.example', 'Router', 'in the hall']);
+  assert.equal(await t.vault.use(single.id, 'human'), 'hunter2-router');
+
+  for (const [id, value] of [[group.id, 'not an address'], ['sec_none', 'shop.example.com']]) assert.equal((await run(id, value)).isError, true, value);
+  assert.equal(all(first).includes('hunter2'), false);
+});

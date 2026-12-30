@@ -74,6 +74,8 @@ export interface GroupDraft {
   kind: SecretGroupKind;
   label: string;
   description: string;
+  /** The website, only when it was changed ('' takes it off). */
+  site?: string;
   fields: FieldDraft[];
   /** Stored field ids to delete on save. */
   removed: string[];
@@ -94,6 +96,7 @@ export function groupPayload(draft: GroupDraft, target?: { id: string; stored: b
     ...(target?.stored ? {} : { kind: draft.kind }),
     label: draft.label.trim(),
     description: draft.description.trim(),
+    ...(draft.site !== undefined ? { source: draft.site.trim() } : {}),
     fields,
     ...(target?.route ? { route: target.route } : {}),
     ...(target?.stored && draft.removed.length ? { remove: [...draft.removed] } : {}),
