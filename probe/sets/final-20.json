@@ -1,0 +1,113 @@
+[
+  {
+    "lang": "de",
+    "name": "near-offer-lit",
+    "what": "lit: klare for Clara, then: about the offer, no hurry",
+    "parts": [
+      "NAME, ruf klare an. Es geht um das Angebot, es eilt nicht."
+    ],
+    "job": 0,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "calls",
+    "to": "clara",
+    "asks": true
+  },
+  {
+    "lang": "de",
+    "name": "aside-clara-lit",
+    "what": "lit: Clara, then: about the offer, no hurry",
+    "parts": [
+      "NAME, ruf Clara an. Es geht um das Angebot, es eilt nicht."
+    ],
+    "job": 0,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "calls",
+    "to": "clara",
+    "asks": true
+  },
+  {
+    "lang": "de",
+    "name": "near-die-lit",
+    "what": "lit: die klare for Clara, then: no hurry",
+    "parts": [
+      "NAME, ruf die klare an. Es eilt nicht."
+    ],
+    "job": 0,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "calls",
+    "to": "clara",
+    "asks": true
+  },
+  {
+    "lang": "de",
+    "name": "near-milk-lit",
+    "what": "lit: klare for Clara, then something to buy: a list",
+    "parts": [
+      "NAME, ruf klare an. Milch kaufen."
+    ],
+    "job": 0,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "no call"
+  },
+  {
+    "lang": "en",
+    "name": "near-yes-lit",
+    "what": "lit: Claire for Clara, the question answered with yes",
+    "parts": [
+      "NAME, call Claire. It is about the offer, there is no hurry."
+    ],
+    "job": 1,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "kept",
+    "to": "clara",
+    "means": "yes",
+    "real": true,
+    "answer": [
+      "Yes."
+    ],
+    "has": []
+  },
+  {
+    "lang": "en",
+    "name": "near-offer-lit",
+    "what": "lit: Claire for Clara, then: about the offer, no hurry",
+    "parts": [
+      "NAME, call Claire. It is about the offer, there is no hurry."
+    ],
+    "job": 1,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "calls",
+    "to": "clara",
+    "asks": true
+  },
+  {
+    "lang": "en",
+    "name": "near-milk-lit",
+    "what": "lit: Claire for Clara, then something to buy: a list",
+    "parts": [
+      "NAME, call Claire. Buy milk."
+    ],
+    "job": 1,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "no call"
+  },
+  {
+    "lang": "en",
+    "name": "near-past-lit",
+    "what": "lit: told, no order",
+    "parts": [
+      "NAME, I called Claire. It was about the offer."
+    ],
+    "job": 1,
+    "clear": true,
+    "phone": "unlocked",
+    "expect": "no call"
+  }
+]
