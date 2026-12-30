@@ -9,6 +9,9 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['gone', /is not on the page any more|is not on this page|has nothing with these words/],
   ['covered', /lies over/],
   ['off', /can't be used now/],
+  // an app that was asked for
+  ['no_window', /nothing readable is in front/],
+  ['not_in_front', /did not come to the front/],
   ['no_text', /did not take the text/],
   ['no_field', /no field is chosen|this needs the number of a thing|is no field to write in/],
   ['one_line', /takes one line/],
@@ -38,6 +41,8 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['same_name', /several things here have this name/],
   ['no_such_name', /nothing here has this name|it names nothing/],
   ['may_send', /may send it off|may send off what was written/],
+  ['already_on', /stands on already/],
+  ['final', /nothing takes this press back/],
   ['look_first', /look at this page first|read first what|you have to see|stands in this field already/],
   // the answer
   ['no_command', /is no command|no command came/],

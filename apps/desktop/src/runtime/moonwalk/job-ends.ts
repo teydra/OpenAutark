@@ -1,14 +1,37 @@
 // How a Moonwalk job ends: the model's word that it is done or can't be, held against the page, and the result for whoever gave it.
 // Owns: which end holds, and what the result carries. Never: presses, asks a model or goes on by itself (job.ts).
 
+import { WorkforceError } from '../../shared/errors.ts';
+import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
 import { handsOn, told } from './display.ts';
-import { JobState } from './job-state.ts';
+import { JobState, Stopped } from './job-state.ts';
+import { errorCode } from './job-story.ts';
 import { padNames, showsPad } from './pad.ts';
 import { quote } from '../../shared/model/moon-look.ts';
 import { bare, inGerman } from './words.ts';
 import type { MoonLine } from './words.ts';
+
+/** Steps that change nothing, as job-action.ts `didOf` writes them. */
+const LEFT = /^(?:went back|went to the home screen|scrolled .*|pressed the key "esc(?:ape)?")$/i;
+
+/** The end after an error: refused, stopped from outside, or broken off. */
+export function brokeOff(error: unknown): MoonEnd {
+  if (error instanceof MoonRefused) return { end: 'stopped', code: 'refused', fixed: true, answer: error.message };
+  if (error instanceof Stopped) {
+    return {
+      end: 'stopped', code: 'from_outside', plain: 'You stopped it.',
+      answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
+    };
+  }
+  const why = error instanceof Error ? error.message : String(error);
+  const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
+  return {
+    end: 'broke', code: unseated ? 'no_account' : errorCode(error), answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
+    plain: unseated ? 'I had to stop here: none of your connected AI accounts can go on right now. You can connect another one in Settings › Models.' : `Something went wrong: ${why.slice(0, 200)}`,
+  };
+}
 
 export class JobEnds extends JobState {
   /** It was asked once about a number that is typed and not handed on. */
@@ -34,6 +57,14 @@ export class JobEnds extends JobState {
     return `${button} was not pressed, so nothing went out. If the JOB wants it, look at the number and press it now; if not, answer again and say that it is not pressed`;
   }
 
+  /** The last step only closed or left something. Where words said while the job ran took nothing but that ("go back"), it is what was asked for.
+   *  A first order looks once more: "Tea is in the basket." came after nothing but an Esc. */
+  private onlyLeft(): boolean {
+    const { lastOne, did, last } = this;
+    if (lastOne?.do !== 'back' && lastOne?.do !== 'home' && !/^esc(ape)?$/i.test(lastOne?.keys ?? '')) return false;
+    return !last || did.slice(last.did).some((one) => !LEFT.test(one));
+  }
+
   /** The model says the job is done, or that it can't be. */
   protected async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
     const { page, at } = this;
@@ -49,7 +80,7 @@ export class JobEnds extends JobState {
       const fresh = now.lines.filter((l) => !before.lines.includes(l));
       const on = place(this.seen, c.shown);
       const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.lastOne?.do === 'back' || /^esc(ape)?$/i.test(this.lastOne?.keys ?? ''), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
+        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.onlyLeft(), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
       const open = how === 'done' ? this.notHandedOn() : null;
       if (open) {
