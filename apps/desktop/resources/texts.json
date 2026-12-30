@@ -647,10 +647,12 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 19,
-   "sha256": "21f8c8349716d0be6c672546c9b477cad1cd53700da40591118b32cd624a8d98",
-   "minApp": "0.3.77",
+   "v": 20,
+   "sha256": "5914b0855b6fcfcea43932b1fd53ec7d0134242323040894ec09282a335236e4",
+   "minApp": "0.3.78-beta.1",
    "uses": [
+    "browser.act",
+    "computer.act",
     "knowledge.open",
     "phone.act",
     "phone.code",
