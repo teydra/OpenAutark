@@ -1,6 +1,7 @@
 // The calendar beside the to-do list: day, week or month of the person's own calendar, the company's and the connected
-// ones, each switched on or off by its chip. To-dos with a time stand in it. A click opens a to-do's chat or an entry's
-// form (EventPane.tsx), a click on a free time starts a new entry there, a drag moves an own entry.
+// ones, each switched on or off by its chip. Stanislaus 30.12.2026: alone in a company, its calendar is the person's own.
+// To-dos with a time stand in it. A click opens a to-do's chat or an entry's form (EventPane.tsx), a click on a free time
+// starts a new entry there, a drag moves an own entry.
 // Owns: the grid's markup, the click and the drag. Never: the entries' data (lib/day-store.ts) or the calls
 // (page-actions.ts).
 
@@ -8,6 +9,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
+import { isShared } from '../lib/people.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
 import { openMeeting } from '../meeting/open-meeting.ts';
 import {
@@ -17,7 +19,7 @@ import { setSourceVisible, sources, watchSources } from './calendar-sources.ts';
 import { openTask } from './jump.ts';
 import { moveRow } from './page-actions.ts';
 import type { useCalendar } from './page-data.ts';
-import { calendarDate, calendarMode, calendarOff, type Draft } from './page-state.ts';
+import { calendarDate, calendarMode, calendarOff, oneColumn, type Draft } from './page-state.ts';
 
 const HOUR_PX = 40;
 const px = (minute: number) => (minute / 60) * HOUR_PX;
@@ -25,6 +27,7 @@ const DRAG_TYPE = 'application/x-autark-entry';
 
 interface View {
   rows: CalendarEvent[];
+  shared: boolean;
   edit: (draft: Draft) => void;
   zone: string;
   titleOf: (row: CalendarEvent) => string;
@@ -42,8 +45,9 @@ function open(view: View, row: CalendarEvent): void {
 function Entry(props: { view: View; row: CalendarEvent; time?: string; style?: Record<string, string>; short?: boolean }) {
   const { view, row } = props;
   const title = view.titleOf(row);
+  const chip = chipOf(row, view.shared);
   return (
-    <button type="button" class={`cal-entry ${row.kind}${row.ownerId === 'company' ? ' company' : ''}${chipOf(row) !== 'mine' && row.ownerId !== 'company' ? ' connected' : ''}${row.state === 'done' ? ' done' : ''}${props.short ? ' short' : ''}`}
+    <button type="button" class={`cal-entry ${row.kind}${chip === 'mine' ? '' : chip === 'company' ? ' company' : ' connected'}${row.state === 'done' ? ' done' : ''}${props.short ? ' short' : ''}`}
       style={props.style} title={props.time ? `${props.time} ${title}` : title} draggable={movable(row)}
       onDragStart={(event) => {
         const grab = event.clientY - (event.currentTarget as HTMLElement).getBoundingClientRect().top;
@@ -112,7 +116,8 @@ function Column(props: { view: View; date: string; items: Placed[]; nowMinute?: 
 function Hours(props: { view: View; days: string[]; today: string; now: number }) {
   const { view, days } = props;
   const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = px(7 * 60); }, [days.length]);
+  // Also when the one column of a phone turns to the calendar: hidden until then, it had nothing to scroll.
+  useEffect(() => { if (scroller.current) scroller.current.scrollTop = px(7 * 60); }, [days.length, oneColumn.value]);
   const entries = days.map((date) => dayEntries(view.rows, date, view.zone));
   const columns = { gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))` };
   return (
@@ -138,8 +143,10 @@ function Hours(props: { view: View; days: string[]; today: string; now: number }
   );
 }
 
-/** Mine · Company · each connected calendar: a chip shows or hides its entries. */
-function Chips() {
+/** Mine · Company · each connected calendar: a chip shows or hides its entries. With one calendar there is nothing to choose
+ *  – unless it was switched off before: then its chip is the way back. */
+function Chips(props: { shared: boolean }) {
+  if (!props.shared && !sources.value.length && !calendarOff.value.has('mine')) return null;
   const toggle = (id: string) => {
     const next = new Set(calendarOff.peek());
     if (!next.delete(id)) next.add(id);
@@ -147,7 +154,7 @@ function Chips() {
   };
   return (
     <div class="cal-chips">
-      {[['mine', 'Mine'], ['company', 'Company']].map(([id, label]) => (
+      {[['mine', 'Mine'], ...(props.shared ? [['company', 'Company']] : [])].map(([id, label]) => (
         <button key={id} type="button" class={`cal-chip ${id}`} aria-pressed={!calendarOff.value.has(id)} onClick={() => toggle(id)}>{label}</button>
       ))}
       {sources.value.map((source) => (
@@ -166,6 +173,7 @@ export function Calendar(props: { calendar: ReturnType<typeof useCalendar>; now:
   useEffect(() => watchSources(), []);
   const view: View = {
     rows,
+    shared: isShared(),
     edit: (draft) => { editing.value = draft; },
     zone,
     titleOf: (row) => (row.kind === 'todo' ? props.lookup(row.id)?.title ?? list?.tasks.find((task) => task.id === row.id)?.title ?? 'To-do' : row.title || '(no title)'),
@@ -189,7 +197,7 @@ export function Calendar(props: { calendar: ReturnType<typeof useCalendar>; now:
         </div>
         <IconButton icon="plus" size="small" label="New entry" onClick={() => view.edit({ date, minute: 9 * 60 })} />
       </div>
-      <Chips />
+      <Chips shared={view.shared} />
       {mode === 'month' ? <Month view={view} days={days} month={date.slice(0, 7)} today={today} /> : <Hours view={view} days={days} today={today} now={now} />}
     </div>
   );

@@ -296,6 +296,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       put: (patch) => page.evaluate((one) => window.put(one), patch),
       answer: (method, ...said) => page.evaluate(([one, list]) => { window.answers[one] = list; }, [`myId.${method}`, said]),
       open: async () => { await button('Profile menu').click(); await popover.waitFor({ timeout: 5000 }); await settled(); },
+      /** The first view's button of this number: the small code, or the number where there is none. */
+      stands: (digits) => popover.getByRole('button', { name: new RegExp(`^(My ID|Device code) ${grouped(digits)}\\.`) }).waitFor({ timeout: 5000 }),
       see: (words) => popover.getByText(words, { exact: typeof words === 'string' }).first().waitFor({ timeout: 5000 }),
       /** No pop-up, nothing past the menu's edge, nothing past the window's; measured once the menu has slid in. */
       fits: async (what) => {
@@ -360,7 +362,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await askedFor(page, 'remote.state', 1); // with the code a device can join
     await fits('the small code');
     const [name, box] = [await popover.getByText('Alex Berger', { exact: true }).first().boundingBox(), await small.boundingBox()];
-    assert.ok(box.y >= name.y + name.height, 'under the name');
+    assert.ok(box.x >= name.x + name.width && box.y < name.y + name.height, 'beside the name');
     await shoot(`${at}-company-code`);
     await shoot(`${at}-company-code-dark`, 'dark');
 
@@ -575,7 +577,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const { page, errors, popover, open, text } = await start({ phone, on: false });
     await link(page, phone ? 'device' : 'owner', null);
     await open();
-    await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+    await popover.locator('.my-id-small-code').waitFor({ state: 'detached', timeout: 5000 });
     assert.doesNotMatch(await text(), /My ID/);
     assert.deepEqual(errors, []);
   });
@@ -603,12 +605,12 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await askedFor(page, 'remote.qr', 2);
       await nothing('the next answer waits');
       await page.evaluate(() => { window.release(); delete window.holds['remote.qr']; });
-      await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+      await popover.locator('.my-id-small-code').waitFor({ state: 'detached', timeout: 5000 });
       await nothing('the next answer failed');
       // The PC says something changed: the new link's own code comes.
       await page.evaluate(() => { window.failQr = false; window.say('remote.updated', { self: {}, hosts: [], incoming: [] }); });
-      await see(grouped(COMPANY));
-      assert.doesNotMatch(await text(), new RegExp(grouped(OWN)));
+      await button(shownAs(COMPANY)).waitFor({ timeout: 5000 });
+      assert.equal(await button(shownAs(OWN)).count(), 0);
       assert.deepEqual(errors, []);
     }
   });
@@ -618,7 +620,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await link(page, phone ? 'device' : 'owner', OWN, { failQr: true });
     await open();
     await askedFor(page, 'remote.qr', 1);
-    await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+    await popover.locator('.my-id-small-code').waitFor({ state: 'detached', timeout: 5000 });
     assert.doesNotMatch(await text(), /My ID/);
     assert.equal(await asked(page, 'remote.state'), 0, 'no code, so no device is let in');
     await page.keyboard.press('Escape');
@@ -669,7 +671,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await link(page, phone ? 'device' : 'owner', null);
     await open();
     await askedFor(page, 'remote.qr', 2);
-    await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+    await popover.locator('.my-id-small-code').waitFor({ state: 'detached', timeout: 5000 });
     await later();
     await count(5, 'no code stands there');
     assert.deepEqual(errors, []);
@@ -730,17 +732,17 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     }
   });
 
-  await both('the name with the gear, then the QR code with the number under it, small and large', async (phone, at) => {
+  await both('the QR code small beside the name, and large with the number under it', async (phone, at) => {
     const { page, errors, button, popover, item, open, text, see, fits, shoot, put, calls, waitCalls } = await start({ phone, mine: inOne() });
     await open();
-    const small = button(SMALL); // code and number are one button, and its name says the number and what a press does
+    const small = button(SMALL); // its name says the number and what a press does
     await small.locator('img').waitFor({ timeout: 5000 });
     await fits('the rows');
-    const [name, code, number, gear] = await Promise.all([popover.locator('.profile-name').first(), small.locator('.my-id-small-code'), small.locator('.my-id-number'), button('Your account')].map((one) => one.boundingBox()));
-    assert.ok(code.width === 88 && code.height === 88, `a small square code (${code.width}×${code.height})`);
-    assert.ok(name.y + name.height <= code.y && gear.y + gear.height <= code.y, 'first the person, with the gear');
-    assert.ok(code.y + code.height <= number.y, 'then the code, and the number under it');
-    assert.equal(await small.innerText().then((said) => said.replace(/\s+/g, ' ').trim()), `My ID ${grouped(MINE)}`, 'the number stands there as text');
+    const [name, code, gear] = await Promise.all([popover.locator('.profile-name').first(), small, button('Your account')].map((one) => one.boundingBox()));
+    assert.ok(code.width === 44 && code.height === 44, `a small square code (${code.width}×${code.height})`);
+    assert.ok(name.x + name.width <= code.x && code.x + code.width <= gear.x, 'the name, the code, the gear');
+    assert.ok(code.y < name.y + name.height && name.y < code.y + code.height, 'in one row');
+    assert.equal((await text()).includes(grouped(MINE)), false, 'the number stands in the large view');
     await shoot(`${at}-rows`);
     await shoot(`${at}-rows-dark`, 'dark');
     assert.deepEqual((await calls('qr')).map(({ params }) => params), [{ size: 'small' }], 'asked for once');
@@ -789,15 +791,16 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   });
 
   for (const code of [true, false]) await both(`a long name and a narrow window shorten the name, never the number or the gear (${code ? 'with' : 'without'} a QR code)`, async (phone, at) => {
-    const { page, button, open, see, fits, shoot } = await start({ phone, code, mine: inOne(), name: 'Maximiliana Hohenberger-Winterfeld von der Sonnenalm', width: phone ? 280 : 420 });
+    const { page, button, open, stands, text, fits, shoot } = await start({ phone, code, mine: inOne(), name: 'Maximiliana Hohenberger-Winterfeld von der Sonnenalm', width: phone ? 280 : 420 });
     await open();
-    await see(grouped(MINE));
+    await stands(MINE);
     await fits('the long name');
     for (const label of [code ? SMALL : PLAIN, 'Your account']) {
       const box = await button(label).boundingBox();
       assert.ok(box.width >= 28 && box.height >= 28, `${label} keeps its size (${box.width}×${box.height})`);
     }
-    const cut = await page.evaluate(() => {
+    if (code) assert.equal((await text()).includes(grouped(MINE)), false, 'the code alone');
+    const cut = code ? undefined : await page.evaluate(() => {
       const line = document.querySelector('.popover .my-id-show .my-id-number');
       const words = document.createRange();
       words.selectNodeContents(line);
@@ -809,7 +812,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       }
       return { drawn: right > left, over };
     });
-    assert.deepEqual(cut, { drawn: true, over: [] }, 'the number stands there whole');
+    if (cut) assert.deepEqual(cut, { drawn: true, over: [] }, 'the number stands there whole');
     await shoot(`${at}${code ? '' : '-plain'}-long-name`);
   });
 
@@ -1021,7 +1024,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see('My ID appears soon');
     assert.doesNotMatch(await text(), /first device|left|removed/);
     await put(inOne());
-    await see(grouped(MINE));
+    await page.getByRole('button', { name: SMALL, exact: true }).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
@@ -1034,7 +1037,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-first`);
     await shoot(`${at}-first-dark`, 'dark');
     await page.evaluate(() => { const yes = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Yes'); yes.click(); yes.click(); });
-    await see(grouped(MINE));
+    await page.getByRole('button', { name: SMALL, exact: true }).waitFor({ timeout: 5000 });
     await waitCalls('get', 2);
     assert.deepEqual((await calls('first')).map(({ params }) => params ?? {}), [{}], 'once, and it gives up nothing');
     assert.equal(await button('Yes').count(), 0);
@@ -1256,7 +1259,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('Yes').click();
     await waitCalls('first', 1);
     assert.deepEqual((await calls('first')).map(({ params }) => params), [{ instead: true }]);
-    await see(grouped(MINE));
+    await button(SMALL).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
@@ -2390,7 +2393,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await hold();
     await put({ number: OTHER });
     await waitCalls('qr', 2);
-    await see(grouped(OTHER));
+    await page.getByRole('button', { name: `My ID ${grouped(OTHER)}. Show My ID large`, exact: true }).waitFor({ timeout: 5000 });
     await see('Requests no longer ring here. They still show in this menu.');
     assert.equal(await page.locator('.my-id-small-code img').count(), 0);
     await item(/A new device of yours/).click();
@@ -2791,7 +2794,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       };
       const bar = await start({ ...size, mine: inOne() });
       await bar.open();
-      await bar.see(grouped(MINE));
+      await bar.stands(MINE);
       await look(bar, 'rows');
       await bar.button(SMALL).click();
       await bar.page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });

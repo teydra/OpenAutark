@@ -1,7 +1,7 @@
-// My ID at the top of the profile menu (ProfileMenu.tsx). 26.12.2026: first the name and the picture, then a small
-// QR code, and under it the number as text. Code and number are one button, which shows both large (qr.tsx). They stand below
-// the name, so a long name may shorten and never touches the number. While there is no QR code in this build (door.ts qrOn) the
-// number stands there alone. Where this device has no My ID to show: what is the case, with its question or button.
+// My ID at the top of the profile menu (ProfileMenu.tsx). Stanislaus 30.12.2026: a small QR code beside the name, without the
+// number; a press shows both large (qr.tsx). Small it is a button, not a code to scan. While no code can come (door.ts qrOn, or
+// it failed) the number stands under the name in its place, so My ID is always one press away.
+// Where this device has no My ID to show: what is the case, with its question or button.
 // Owns: these parts and the pieces the My ID views share (Back, Show, the older code's row, the two choices, a sentence). Never: which view stands (menu.tsx).
 
 import type { ComponentChildren, RefObject } from 'preact';
@@ -49,18 +49,33 @@ export function WaitsLine(props: { state: MyId | null }) {
   return line ? <span class="profile-company my-id-under">{line}</span> : null;
 }
 
-/** The small code with the number under it, one button. The code keeps its place while it loads, and has none when it can't come. */
-export function MyIdButton(props: { state: MyId | null; button: RefObject<HTMLButtonElement>; onPress: () => void }) {
-  if (props.state?.is !== 'in' || !props.state.number) return null;
-  const { number } = props.state;
+interface Pressed { state: MyId | null; button: RefObject<HTMLButtonElement>; onPress: () => void }
+
+/** The small QR code beside the name; without a `picture` its place stands empty. */
+export function CodeButton(props: { label: string; title: string; picture?: string; disabled?: boolean; button?: RefObject<HTMLButtonElement>; onPress: () => void }) {
+  return <button ref={props.button} type="button" class="my-id-small-code" aria-label={props.label} title={props.title} disabled={props.disabled} onClick={props.onPress}>{props.picture && <img src={props.picture} alt="" />}</button>;
+}
+
+/** My ID's code: its picture, '' while it is on its way, undefined where none comes. */
+function codeOf(state: MyId | null): string | undefined {
+  if (state?.is !== 'in' || !state.number || !qrOn.value) return undefined;
   const code = myIdQr.value;
-  const here = code?.number === number ? code : undefined;
-  const line = numberLine(props.state);
+  return code?.number === state.number ? code.qrDataUrl : qrFailed.value ? undefined : '';
+}
+
+export function MyIdCode(props: Pressed) {
+  const picture = codeOf(props.state);
+  if (picture === undefined) return null;
+  return <CodeButton label={`${numberLine(props.state)}. ${picture ? 'Show the QR code large' : 'Show My ID large'}`} title="My ID" picture={picture} button={props.button} onPress={props.onPress} />;
+}
+
+/** The number under the name, where no code stands beside it. */
+export function MyIdButton(props: Pressed) {
+  if (props.state?.is !== 'in' || !props.state.number || codeOf(props.state) !== undefined) return null;
   return (
-    <button ref={props.button} type="button" class={`my-id-show${qrOn.value ? ' coded' : ''}`} aria-label={`${line}. ${qrOn.value && here ? 'Show the QR code large' : 'Show My ID large'}`} onClick={props.onPress}>
-      {qrOn.value && (here || !qrFailed.value) && <span class="my-id-small-code">{here && <img src={here.qrDataUrl} alt="" />}</span>}
-      <span class="my-id-line-number"><span>My ID</span><span class="my-id-number">{groupDigits(number)}</span></span>
-      {!qrOn.value && <Icon name="caret-right" size={14} />}
+    <button ref={props.button} type="button" class="my-id-show" aria-label={`${numberLine(props.state)}. Show My ID large`} onClick={props.onPress}>
+      <span class="my-id-line-number"><span>My ID</span><span class="my-id-number">{groupDigits(props.state.number)}</span></span>
+      <Icon name="caret-right" size={14} />
     </button>
   );
 }

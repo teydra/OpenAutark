@@ -54,7 +54,7 @@ test('company selection, My ID and Settings stay in their own places', () => {
   const devices = readFileSync(path.join(UI, 'settings', 'DevicesGroup.tsx'), 'utf8');
   assert.doesNotMatch(devices, /ConnectCompany|ProfileForm/, 'Devices joins no other company');
   assert.match(devices, /own && addOwnHint\(myIdHere\(\)\), self\?\.companyId && ADD_PERSON_HINT\][\s\S]*!invites && !where\) return null;[\s\S]*hint=\{<>\{where\}/, 'and says where the own code stands');
-  assert.match(source, /<\/?UserBar[\s\S]*\{my\.small\}/, 'My ID under the person’s own name');
+  assert.match(source, /<UserBar [^\n]* code=\{my\.code\} \/>\n\s*\{my\.small\}/, 'My ID beside the person’s own name, its number under it');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
   assert.match(source, /const here = phone \? phoneItems\(once\(phoneCompanies\.value\), current\?\.person \|\| name, setPhoneActing, !!editor\) : companyItems\(once\(mine\?\.companies \?\? \[\]\), name, setActing\);/, 'the app lists paired companies with editing gated by the editor; the PC first those of this user');

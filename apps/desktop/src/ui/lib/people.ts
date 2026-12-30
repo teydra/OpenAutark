@@ -9,7 +9,7 @@
 // people.* itself) or polls.
 
 import { computed, signal } from '@preact/signals';
-import type { Person } from '../../shared/model/people.ts';
+import { hasJoined, type Person } from '../../shared/model/people.ts';
 import { thingGone } from './router.ts';
 import { rpc } from './rpc.ts';
 import { can, session } from './session.ts';
@@ -34,6 +34,9 @@ export function personName(id: string): string | undefined {
 export function colleagues(): Person[] {
   return people.value.filter((person) => person.status !== 'revoked' && person.id !== 'human' && !person.fromEmployer).sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Whether anybody else is in this company. Alone, "the company's" and "mine" are the same, so nothing offers the difference. */
+export const isShared = (): boolean => isPersonSession() || colleagues().some(hasJoined);
 
 /** True once a phone app's local store gave the people (pwa/local-page.ts): then they are its, not a call's or an event's. */
 let fromStore = false;
