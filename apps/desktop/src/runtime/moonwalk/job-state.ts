@@ -94,6 +94,8 @@ export class JobState {
   private readonly loginsOf: LoginsOf;
   protected names: string[] = [];
   private readonly tried = new Set<string>();
+  /** An app the job names was just opened: the next one in front is it. */
+  private expected = false;
   /** How often a password went into a site: twice at most, a third try may lock the account. */
   readonly put = new Map<string, number>();
 
@@ -142,7 +144,7 @@ export class JobState {
     else signal?.addEventListener('abort', this.stop, { once: true });
 
     const mine = new Set([siteOf(this.start ?? ''), ...sitesIn(job)].filter(Boolean));
-    if (!this.start && this.host()) mine.add(this.host());
+    if (!this.start && this.place()) mine.add(this.place());
     this.at = { page, last: { head: '', lines: [], url: '', login: false }, mine };
     this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
     this.listen = listen;
@@ -223,6 +225,11 @@ export class JobState {
     return siteOf(this.page.url ?? '');
   }
 
+  /** Where a login would go: the site, and on a phone or a PC the app where none is shown. '' is no place for one. */
+  place(): string {
+    return this.page.apps ? this.page.site ?? '' : this.host();
+  }
+
   protected spent(): number {
     return this.bill.reduce((sum, b) => sum + (b.dollars ?? 0), 0);
   }
@@ -248,7 +255,14 @@ export class JobState {
 
   /** The names of the logins for this site. They are looked up beside the first step already, so that they are there when a login page comes. */
   protected loginsHere(): Promise<string[]> {
-    return loginsFor(this.host(), this.loginsOf);
+    return loginsFor(this.place(), this.loginsOf);
+  }
+
+  /** On a phone or a PC: an app was opened by its name. Only one that the job itself names may get a login not noted for it. */
+  opened(name: string): void {
+    const plain = (text: string): string => ` ${text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+    const app = plain(name);
+    this.expected = app.length > 3 && plain(this.job).includes(app);
   }
 
   async look(): Promise<Read> {
@@ -256,6 +270,8 @@ export class JobState {
     this.alive();
     const read = await this.wait(page.look());
     at.last = { ...read, login: asksLogin(page) };
+    if (this.expected && /^(?:app|pc):/.test(this.place())) at.mine.add(this.place());
+    this.expected = false;
     void this.loginsHere();
     this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), head: read.head, lines: read.lines });
     return at.last;
@@ -269,7 +285,7 @@ export class JobState {
   // ---- signing in ----
 
   often(ref: string): void {
-    const key = `${this.host()} ${ref}`;
+    const key = `${this.place()} ${ref}`;
     this.put.set(key, (this.put.get(key) ?? 0) + 1);
   }
 
@@ -280,9 +296,9 @@ export class JobState {
   protected async signIn(): Promise<void> {
     const { page, at, logins } = this;
     if (page.pending) return; // A new input would lose track of the unanswered write.
-    const host = this.host();
+    const host = this.place();
     const pass = passwordField(page);
-    if (pass === null || !logins || this.tried.has(host)) return;
+    if (pass === null || !logins || !host || this.tried.has(host)) return;
     this.names = await this.wait(this.loginsHere());
     if (this.names.length !== 1) return;
     const [name] = this.names;
@@ -294,18 +310,27 @@ export class JobState {
     this.step(signingInStep(host));
     const before = at.last;
     const steps: MoonCommand[] = [
-      { do: 'type', n: form.user, text: user.value },
+      { do: 'secret', n: form.user, text: user.value, host, open: true },
       { do: 'secret', n: pass, text: password.value, host },
       { do: 'press', n: form.go },
     ];
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       this.alive();
+      // A phone or a PC takes each step on a fresh look only, and its keyboard may have moved everything.
+      if (page.apps && i) {
+        await this.settle();
+        await this.look();
+        if (this.place() !== host || !page.order.includes(step.n ?? -1) || (step.do === 'secret' && passwordField(page) !== pass)) {
+          this.failed.push('signing in by itself: the screen changed, go on from here');
+          return;
+        }
+      }
       const why = await page.do(step);
       if (why) {
         this.failed.push(`signing in by itself: ${why}`);
         return;
       }
-      if (step.do === 'secret') this.often(`@${name}.password`);
+      if (step.n === pass) this.often(`@${name}.password`);
     }
     await this.settle();
     const now = await this.look();

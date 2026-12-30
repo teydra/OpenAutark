@@ -7,7 +7,7 @@ const VALUE = 'geheim!7k';
 
 interface Given { id: string; label: string; source?: string; kind?: string; createdBy?: string; user?: boolean }
 
-function stage(groups: Given[], held: string[] = [], broken = false) {
+function stage(groups: Given[], held: string[] = [], broken = false, owns = async (_site: string, _app: string) => false) {
   const used: string[] = [];
   const ref = (g: Given) => ({ id: g.id, label: g.label, kind: g.kind ?? 'login' });
   const services = {
@@ -26,14 +26,14 @@ function stage(groups: Given[], held: string[] = [], broken = false) {
       },
     },
   };
-  return { logins: savedLogins(services as unknown as Parameters<typeof savedLogins>[0], '2.1.10'), used };
+  return { logins: savedLogins(services as unknown as Parameters<typeof savedLogins>[0], '2.1.10', owns), used };
 }
 
 test('a login saved for a site is offered there and filled there only', async () => {
   const { logins, used } = stage([{ id: 'a', label: 'My Shop', source: 'https://shop.example' }]);
   assert.deepEqual(logins.noted('shop.example'), ['my-shop']);
   assert.deepEqual(logins.noted('shop.example.evil.test'), []);
-  assert.deepEqual(logins.open(), []);
+  assert.deepEqual(logins.open('shop.example'), []);
   assert.deepEqual(await logins.value('@my-shop.user', 'shop.example'), { value: 'mara.lind' });
   assert.deepEqual(await logins.value('@my-shop.password', 'shop.example'), { value: VALUE });
   assert.deepEqual(await logins.value('@my-shop.password', 'evil.test'), { why: '@my-shop does not belong to evil.test' });
@@ -43,30 +43,30 @@ test('a login saved for a site is offered there and filled there only', async ()
 
 test('a login saved for a site cannot be allowed onto another one', async () => {
   const { logins } = stage([{ id: 'a', label: 'Shop', source: 'shop.example' }]);
-  logins.allow('shop', 'evil.test');
+  assert.equal(await logins.allow('shop', 'evil.test'), false);
   assert.ok('why' in await logins.value('@shop.password', 'evil.test'));
 });
 
 test('a login without a site needs the choice, and goes to one site only', async () => {
   const { logins } = stage([{ id: 'a', label: 'Forum' }]);
-  assert.deepEqual(logins.open(), [{ name: 'forum', about: 'Forum' }]);
+  assert.deepEqual(logins.open('forum.example'), [{ name: 'forum', about: 'Forum' }]);
   assert.ok('why' in await logins.value('@forum.password', 'forum.example'));
-  logins.allow('forum', 'forum.example');
-  logins.allow('forum', 'other.example');
+  assert.equal(await logins.allow('forum', 'forum.example'), true);
+  assert.equal(await logins.allow('forum', 'other.example'), false);
   assert.deepEqual(await logins.value('@forum.password', 'forum.example'), { value: VALUE });
   assert.ok('why' in await logins.value('@forum.password', 'other.example'));
 });
 
 test('two logins with one label get two names', () => {
   const { logins } = stage([{ id: 'a', label: 'Café Müller' }, { id: 'b', label: 'Cafe Muller' }]);
-  assert.deepEqual(logins.open().map(({ name }) => name), ['cafe-muller', 'cafe-muller-2']);
+  assert.deepEqual(logins.open('a.example').map(({ name }) => name), ['cafe-muller', 'cafe-muller-2']);
 });
 
 test("cards and the app's own logins are never offered", () => {
   const { logins } = stage([
     { id: 'a', label: 'Visa', kind: 'card' }, { id: 'b', label: 'Account' }, { id: 'c', label: 'Forum' },
   ], ['b-p']);
-  assert.deepEqual(logins.open().map(({ name }) => name), ['forum']);
+  assert.deepEqual(logins.open('a.example').map(({ name }) => name), ['forum']);
 });
 
 test('what is missing or unreadable is told without a value', async () => {
@@ -82,6 +82,41 @@ test('a store that cannot be read gives no logins and breaks no job', async () =
   const services = { db: { all: () => { throw new Error('locked'); } }, secrets: {}, settings: {} };
   const logins = savedLogins(services as unknown as Parameters<typeof savedLogins>[0], '2.1.10');
   assert.deepEqual(logins.noted('shop.example'), []);
-  assert.deepEqual(logins.open(), []);
+  assert.deepEqual(logins.open('shop.example'), []);
   assert.ok('why' in await logins.value('@shop.password', 'shop.example'));
+});
+
+test("an app gets a site's login only when that site names the app as its own", async () => {
+  const asked: string[] = [];
+  const owns = async (site: string, app: string) => { asked.push(`${site} ${app}`); return app === 'com.shop.app'; };
+  const { logins } = stage([{ id: 'a', label: 'Shop', source: 'https://shop.example' }], [], false, owns);
+  assert.deepEqual(logins.noted('app:com.shop.app'), []);
+  assert.deepEqual(logins.open('app:com.shop.app').map(({ name }) => name), ['shop']);
+  assert.equal(await logins.allow('shop', 'app:com.evil.app'), false);
+  assert.ok('why' in await logins.value('@shop.password', 'app:com.evil.app'));
+  assert.equal(await logins.allow('shop', 'app:com.shop.app'), true);
+  assert.deepEqual(await logins.value('@shop.password', 'app:com.shop.app'), { value: VALUE });
+  assert.deepEqual(asked, ['shop.example com.evil.app', 'shop.example com.shop.app']);
+});
+
+test('an app whose package looks like a site gets no login of that site', async () => {
+  const { logins } = stage([{ id: 'a', label: 'Shop', source: 'shop.example' }]);
+  assert.deepEqual(logins.noted('app:shop.example'), []);
+  assert.ok('why' in await logins.value('@shop.password', 'app:shop.example'));
+});
+
+test('a login saved for an app belongs to that app', () => {
+  const { logins } = stage([{ id: 'a', label: 'Bank', source: 'android://c2lnbmF0dXJl@com.bank.app/' }]);
+  assert.deepEqual(logins.noted('app:com.bank.app'), ['bank']);
+  assert.deepEqual(logins.noted('app:com.bank.app.fake'), []);
+});
+
+test("a PC program never gets a site's login, and an unknown place gets none", async () => {
+  const { logins } = stage([{ id: 'a', label: 'Shop', source: 'shop.example' }, { id: 'b', label: 'Till' }]);
+  assert.deepEqual(logins.noted('pc:shop example'), []);
+  assert.deepEqual(logins.open('pc:till').map(({ name }) => name), ['till']);
+  assert.equal(await logins.allow('shop', 'pc:till'), false);
+  assert.equal(await logins.allow('till', ''), false);
+  assert.equal(await logins.allow('till', 'pc:till'), true);
+  assert.deepEqual(await logins.value('@till.password', 'pc:till'), { value: VALUE });
 });

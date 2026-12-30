@@ -11,6 +11,7 @@ import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
 import { BREAKS, held, said } from './moon-words.ts';
 import { readScreen, type ScreenRead } from './moon-screen.ts';
+import { barOn, siteOn, takesLogin } from './moon-site.ts';
 import { coverAt, listOf, middleOf, pointOf, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
 /** One step `moon` for the app. `seen` and `row` name a reading the app still holds, so the thing itself never travels back. */
@@ -29,6 +30,10 @@ export interface MoonPhoneStep {
   text?: string;
   /** text: in place of what stands there, behind it, or in place of the words `old`. */
   mode?: 'set' | 'add' | 'change';
+  /** text: the password of a saved login. Only with it a password field is written in, and what it holds is never told back. */
+  secret?: true;
+  /** text, from a saved login: the row of the browser's address field. It has to say what it said at the look, or nothing goes in. */
+  bar?: number;
   old?: string;
   /** scroll: towards the beginning. */
   up?: boolean;
@@ -49,7 +54,7 @@ export interface MoonPhoneSide {
 
 const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
-const SECRET = 'a secret field, only the person fills it: stop with x and say so';
+const SECRET = 'a secret field: only a saved login goes in there, with p. Without one stop with x and say so';
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
 const NOT_HERE = 'this can\'t be done here: take another way or stop with x';
@@ -59,7 +64,7 @@ const LONG_TEXT = 4000;
 const HIDDEN = '••••••••';
 /** The app's name for the keyboard among what lies over the app. */
 export const KEYBOARD = 'keyboard';
-/** Nothing secret is typed on a phone, and what its password fields hold never leaves it. */
+/** What a phone's password fields hold never leaves it, so there is nothing to learn; what a login put in is under the veil. */
 const NOTHING: MoonHidden = { learn: () => {}, typed: () => {}, known: () => [], redact: (text) => text };
 
 interface Now { screen: MoonScreen; read: ScreenRead }
@@ -79,7 +84,7 @@ function really(text: string, old: string): string {
 
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
-  const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
+  const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up', 'login'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
   const long = raw.long === true && raw.edit === true ? words(raw.text, LONG_TEXT) : '';
   return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
@@ -95,7 +100,7 @@ export function screenOf(value: unknown): MoonScreen | null {
       ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: said(words(name, 80)), ...(typeof from === 'number' ? { from: whole(from) } : {}) }] : [];
   });
   return {
-    id: whole(raw.id), nodes: raw.nodes.slice(0, 3000).map(nodeOf), pkg: words(raw.pkg, 200), title: words(raw.title, 300), window: whole(raw.window),
+    id: whole(raw.id), nodes: raw.nodes.slice(0, 3000).map(nodeOf), pkg: words(raw.pkg, 200), title: words(raw.title, 300), ...(typeof raw.site === 'string' ? { site: words(raw.site, 300) } : {}), window: whole(raw.window),
     width: whole(raw.width), height: whole(raw.height), covers, ...(raw.front === true ? { front: true } : {}), ...(raw.locked === true ? { locked: true } : {}),
   };
 }
@@ -143,7 +148,9 @@ export class MoonPhone {
     const screen = this.last?.screen;
     if (!screen || screen.locked || this.side.closed?.(screen.pkg)) return null;
     const { secrets } = screen === this.now?.screen ? this.now.read : readScreen(screen);
-    return { ...screen, nodes: screen.nodes.map((node, row) => (secrets.has(row) && node.text ? { ...node, text: HIDDEN } : node)) };
+    // "Show password" makes an ordinary field of it: what a login put in stays hidden there too.
+    const shown = (node: MoonNode): MoonNode => ({ ...node, ...(node.text ? { text: this.veil.safe(node.text) } : {}), ...(node.desc ? { desc: this.veil.safe(node.desc) } : {}) });
+    return { ...screen, nodes: screen.nodes.map((node, row) => (secrets.has(row) && node.text ? { ...node, text: HIDDEN } : shown(node))) };
   }
 
   // ---- reading ----
@@ -169,7 +176,13 @@ export class MoonPhone {
     if (closed) read.read.lines = [[closed]];
     this.now = { screen, read };
     if (this.last) this.last.looked = true;
-    return this.looks.view(read.read, null, NOTHING, { pending: false });
+    return { ...this.looks.view(read.read, null, NOTHING, { pending: false }), site: this.siteOf(screen) };
+  }
+
+  /** Where a saved login would go on this screen; '' where that can't be told for sure, or where no job works. */
+  private siteOf(screen: MoonScreen): string {
+    if (screen.locked || this.side.closed?.(screen.pkg)) return '';
+    return this.side.pc ? screen.site ?? '' : siteOn(screen);
   }
 
   private async send(step: MoonPhoneStep): Promise<Reply> {
@@ -204,7 +217,10 @@ export class MoonPhone {
     this.typed = undefined;
     const reply = await this.send({ ...ask, seen: screen.id });
     if (reply.done && ask.act === 'text' && ask.row === undefined) this.typed = screen.window;
-    if (!reply.done) return this.whyNot(reply, n);
+    if (!reply.done) {
+      const why = this.whyNot(reply, n);
+      return ask.secret && reply.why === 'text' && !this.side.pc ? `${why}, perhaps the Autark app on this phone is too old to fill a login` : why;
+    }
     return ask.act === 'scroll' && reply.screen && !reply.changed ? NO_MORE : null;
   }
 
@@ -281,6 +297,7 @@ export class MoonPhone {
         const mode = step.do === 'type' ? 'set' : step.do;
         return { act: 'text', row, mode, text, ...(mode === 'change' ? { old: really(node.text ?? '', step.old ?? '') } : {}) };
       }
+      case 'secret': return this.login(step, { screen, read }, row, n);
       case 'drag': {
         const to = step.to;
         if (to === undefined || !this.looks.thing(to)) return `${to ?? 'the target'} is not on this page`;
@@ -295,6 +312,21 @@ export class MoonPhone {
       }
       default: return NOT_HERE;
     }
+  }
+
+  /** A value of a saved login: only on the place it was given out for, a password only into a real password field, a user name never into one. */
+  private login({ host, open, text = '' }: MoonStep, { screen, read }: Now, row: number, n: number): MoonPhoneStep | string {
+    const node = screen.nodes[row];
+    const it = `${n} "${this.looks.thing(n)?.name ?? ''}"`;
+    if (!node?.edit) return `${it} is no field to write in`;
+    if (!host || host !== this.siteOf(screen)) return CHANGED;
+    if (!(this.side.pc ? node.login : takesLogin(screen, row))) return `${it} takes no saved login, it can't be told whose field it is: stop with x and say so`;
+    if (open && read.secrets.has(row)) return `${it} is a secret field, no user name goes in there`;
+    if (!open && !node.password) return `${it} is no password field, everybody could read it there`;
+    if (!text || BREAKS.test(text)) return 'this saved login can\'t be typed into a field: stop with x and say so';
+    if (!open) this.veil.conceal(text);
+    const bar = this.side.pc ? -1 : barOn(screen);
+    return { act: 'text', row, mode: 'set', text, ...(open ? {} : { secret: true as const }), ...(bar < 0 ? {} : { bar }) };
   }
 
   // ---- why not ----

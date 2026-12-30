@@ -25,7 +25,7 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
   const command = commandOf(c);
   if (c.do === 'secret' && c.n !== undefined) {
     const ref = c.ref ?? '';
-    const host = walk.host();
+    const host = walk.place();
     const v = walk.logins ? await walk.wait(walk.logins.value(ref, host)) : { why: 'no logins were handed over' };
     if ('why' in v) return v.why;
     command.open = isUser(ref);
@@ -95,6 +95,7 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
   walk.dirty = !writes || !!c.enter;
+  if (c.do === 'address' && page.apps) walk.opened(c.text ?? '');
   if (writes && n !== undefined) walk.written.add(n);
   if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) walk.wrote = true;
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));

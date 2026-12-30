@@ -35,6 +35,10 @@ export class PretendPhone {
   /** Something happens on the phone between the reading and the step. */
   before: (() => void) | null = null;
   late = false;
+  /** What a login put into the password field. */
+  filled = '';
+  /** An Autark app from before saved logins refuses every password field. */
+  old = false;
   private last: MoonScreen | null = null;
   private count = 0;
 
@@ -59,7 +63,10 @@ export class PretendPhone {
     if (why) return { done: false, ...why, screen: this.read() };
     const node = step.row === undefined ? undefined : this.now.nodes[step.row];
     this.did.push([act, node && (node.text ?? node.desc ?? node.hint ?? node.cls), step.up && 'up'].filter(Boolean).join(' ') + (act === 'text' ? `=${step.mode} ${step.text ?? ''}` : ''));
-    if (act === 'text' && node) {
+    if (act === 'text' && node?.password) {
+      this.filled = step.text ?? '';
+      this.now = { ...this.now, nodes: this.now.nodes.map((at) => ({ ...at, focused: at === node, ...(at === node ? { text: '•'.repeat(this.filled.length) } : {}) })) };
+    } else if (act === 'text' && node) {
       const text = step.mode === 'set' ? step.text : step.mode === 'add' ? (node.text ?? '') + (step.text ?? '') : (node.text ?? '').replace(step.old ?? '', step.text ?? '');
       this.now = { ...this.now, nodes: this.now.nodes.map((at) => ({ ...at, focused: at === node, ...(at === node ? { text } : {}) })) };
     }
@@ -80,6 +87,8 @@ export class PretendPhone {
     if (now.locked) return { why: 'locked' };
     if (!old || old.id !== step.seen || old.pkg !== now.pkg || old.window !== now.window) return { why: 'changed' };
     if (step.act === 'back') return null;
+    if (step.act === 'text' && now.nodes[step.row ?? -1]?.password && (this.old || !step.secret || step.mode !== 'set')) return { why: 'text' };
+    if (step.bar !== undefined && now.nodes[step.bar]?.text !== old.nodes[step.bar]?.text) return { why: 'changed' };
     const same = (row: number, x?: number, y?: number): { why: string; over?: string } | null => {
       if (x !== undefined && y !== undefined) {
         const over = coverAt(now, x, y, row);

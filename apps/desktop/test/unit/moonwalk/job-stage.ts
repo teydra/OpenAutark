@@ -106,7 +106,7 @@ export class StagePage implements MoonPage {
   what: Record<number, string> = {};
   to: Record<number, string> = {};
   files: Record<string, string> = {};
-  private readonly site: Site;
+  private readonly shop: Site;
   private readonly human: boolean;
   private readonly veil = new MoonVeil();
   private readonly looks = new MoonLooks(this.veil);
@@ -117,7 +117,7 @@ export class StagePage implements MoonPage {
   private reply = '';
 
   constructor(site: Site, human = false) {
-    this.site = site;
+    this.shop = site;
     this.human = human;
     this.raw = site.cur.url;
     this.url = site.cur.url;
@@ -125,11 +125,11 @@ export class StagePage implements MoonPage {
   }
 
   get pending(): boolean {
-    return this.site.pending;
+    return this.shop.pending;
   }
 
   async look(): Promise<MoonLook> {
-    const { site } = this;
+    const { shop: site } = this;
     const { url, title, items, text = [], front } = site.cur;
     this.was = items.map((x) => ({ ...x }));
     this.gen = site.gen;
@@ -152,7 +152,7 @@ export class StagePage implements MoonPage {
   }
 
   async do(c: MoonCommand): Promise<string | null> {
-    const { site } = this;
+    const { shop: site } = this;
     this.mark = site.stamp;
     site.pending = false;
     if (site.dialog) return this.answer(c);
@@ -195,14 +195,14 @@ export class StagePage implements MoonPage {
   }
 
   async settle(): Promise<boolean> {
-    this.site.settles += 1;
-    return this.site.stamp !== this.mark;
+    this.shop.settles += 1;
+    return this.shop.stamp !== this.mark;
   }
 
   async go(url: string): Promise<string | undefined> {
-    this.mark = this.site.stamp;
+    this.mark = this.shop.stamp;
     this.open(url);
-    this.raw = this.site.cur.url;
+    this.raw = this.shop.cur.url;
     this.url = this.safe(this.raw);
     return undefined;
   }
@@ -215,12 +215,12 @@ export class StagePage implements MoonPage {
   // ---- the hands ----
 
   private open(url: string): void {
-    this.site.done.push(`open ${url}`);
-    this.site.to({ ...this.site.cur, url: URL.canParse(url) ? url : this.site.cur.url });
+    this.shop.done.push(`open ${url}`);
+    this.shop.to({ ...this.shop.cur, url: URL.canParse(url) ? url : this.shop.cur.url });
   }
 
   private answer(c: MoonCommand): string | null {
-    const { site } = this;
+    const { shop: site } = this;
     const i = this.index[c.n ?? -1];
     if (c.do === 'type' && i === 2) {
       this.reply = c.text ?? '';
@@ -237,14 +237,14 @@ export class StagePage implements MoonPage {
   private gone(n: number): string | null {
     const i = this.index[n];
     if (i === undefined) return `${n} is not on this page`;
-    const now = this.site.cur.items[i];
-    if (this.gen !== this.site.gen || !now) return `${n} is not on the page any more`;
+    const now = this.shop.cur.items[i];
+    if (this.gen !== this.shop.gen || !now) return `${n} is not on the page any more`;
     if (now.name === this.was[i]?.name && now.about === this.was[i]?.about) return null;
     return `${n} "${this.what[n]}" is not on the page any more, something else stands in its place`;
   }
 
   private press(i: number): void {
-    const { site } = this;
+    const { shop: site } = this;
     const item = site.cur.items[i];
     site.focus = i;
     site.done.push(`pressed "${item?.name}"${item?.about ? ` of ${item.about}` : ''} on ${site.host}`);
@@ -252,12 +252,12 @@ export class StagePage implements MoonPage {
   }
 
   private key(name: string): void {
-    this.site.done.push(`key ${name}`);
-    this.site.cur.onKey?.(this.site, name);
+    this.shop.done.push(`key ${name}`);
+    this.shop.cur.onKey?.(this.shop, name);
   }
 
   private type(text: string): void {
-    const { site } = this;
+    const { shop: site } = this;
     const at = site.focus ?? -1;
     const item = site.cur.items[at];
     site.done.push(`typed ${text} into "${item?.name}" on ${site.host}`);
@@ -266,7 +266,7 @@ export class StagePage implements MoonPage {
   }
 
   private write(c: MoonCommand, i: number): string | null {
-    const { site } = this;
+    const { shop: site } = this;
     const item = site.cur.items[i];
     const text = c.text ?? '';
     if (c.do === 'secret' && c.host !== site.host) return `${c.n} is not on ${c.host} any more, nothing was written`;
@@ -305,7 +305,7 @@ export function logins(...all: StageLogin[]): MoonLogins {
   return {
     noted: (host) => all.filter((x) => x.sites.some((site) => fits(host, site))).map((x) => x.name),
     open: () => all.filter((x) => !x.sites.length).map(({ name, about }) => ({ name, about })),
-    allow: (name, host) => { if (!chosen.has(name)) chosen.set(name, host); },
+    allow: async (name, host) => { if (!chosen.has(name)) chosen.set(name, host); return chosen.get(name) === host; },
     about: (name) => all.find((x) => x.name === name)?.about ?? '',
     value: async (ref, host) => {
       const [, name, part] = /^@([\w-]+)\.(user|password)$/.exec(ref) ?? [];

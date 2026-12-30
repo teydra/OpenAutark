@@ -10,8 +10,9 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
+import { fillPassword, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
-import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
+import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer } from './moon-pc-steps.ts';
 import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
@@ -65,8 +66,6 @@ const TYPE_MAX = 4000;
 /** The helper clips a longer value: a piece of it can't be exchanged without losing the rest. */
 const WHOLE_VALUE = 3900;
 const KEPT = 4;
-
-interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
 
 export class MoonPcSide implements MoonPhoneSide {
   readonly pc = true as const;
@@ -295,6 +294,7 @@ export class MoonPcSide implements MoonPhoneSide {
         return;
       }
       case 'text':
+        if (step.secret) return fillPassword(need(row), step.text ?? '', { site: before.screen.site, process: before.screen.pkg }, this.hands);
         if (step.row !== undefined) return this.write(need(row), step);
         await this.front(); // no field: the window itself takes the keys
         return this.type(step.text ?? '');
@@ -314,6 +314,8 @@ export class MoonPcSide implements MoonPhoneSide {
       default: throw new Refused('changed');
     }
   }
+
+  private readonly hands: LoginHands = { nodes: (window) => this.deps.computer.nodes({ window, signal: this.deps.signal, caller: this.deps.caller }), element: (...a) => this.element(...a), front: () => this.front(), cursor: (row) => this.cursor(row), keys: (combo) => this.keys(combo), type: (text) => this.type(text) };
 
   private how(): { caller: ComputerCaller; signal: AbortSignal; motion?: MotionStyle; asked?: boolean } {
     const { caller, signal, motion, asked } = this.deps;

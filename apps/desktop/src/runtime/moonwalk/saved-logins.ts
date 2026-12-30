@@ -1,13 +1,14 @@
 // The logins a Moonwalk job may use: the company's saved ones, by name.
-// Owns: the name each gets for the job, which site it was saved for, and that its value leaves the vault only for that site
-// or for the one the choice allowed (logins.ts). Never: hands a value to a model, a log or an error, or uses what the app holds
+// Owns: the name each gets for the job, which site or app it was saved for, and that its value leaves the vault only for that
+// one or for the place the choice allowed (logins.ts). A place is a site's host, `app:<package>` or `pc:<program>`. Never: hands a value to a model, a log or an error, or uses what the app holds
 // for itself.
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { SecretGroup, SecretInfo } from '../../shared/model/security.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { secretHostRank } from '../secrets/hosts.ts';
+import { secretHostRank, secretWebHost } from '../secrets/hosts.ts';
 import { heldByApp } from '../secrets/units.ts';
+import { siteOwnsApp } from './app-links.ts';
 import type { MoonLogins } from './types.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'secrets' | 'settings'>;
@@ -55,32 +56,53 @@ function readable(services: Services): Map<string, Saved> {
   try { return read(services); } catch { return new Map(); }
 }
 
+/** How well a login's source fits a place; 0: not at all. An app's package never counts as a site, however much it looks like one. */
+function rankOf(place: string, source?: string): number {
+  if (!place || !source) return 0;
+  if (place.startsWith('pc:')) return 0;
+  if (!place.startsWith('app:')) return secretHostRank(place, source);
+  const pkg = place.slice(4);
+  // Only as password managers note an app: android://<signature>@<package>/. A bare name could be a site's, and an app can call itself like one.
+  return /^android:\/\/(?:[^@/\s]*@)?([\w.]+)\/?$/.exec(source.trim())?.[1] === pkg ? 2 : 0;
+}
+
 /** The saved logins for one job of this agent, read once in it. */
-export function savedLogins(services: Services, agentId: string): MoonLogins {
+export function savedLogins(services: Services, agentId: string, owns = siteOwnsApp): MoonLogins {
   let all: Map<string, Saved> | undefined;
   const logins = (): Map<string, Saved> => all ??= readable(services);
-  /** A login without a site goes to one site at most in a job. */
+  /** A login that was picked goes to one place at most in a job, besides the site it was saved for. */
   const allowed = new Map<string, string>();
   return {
-    noted: (host) => [...logins().values()]
-      .map(({ name, source }) => ({ name, rank: source ? secretHostRank(host, source) : 0 }))
+    noted: (place) => [...logins().values()]
+      .map(({ name, source }) => ({ name, rank: rankOf(place, source) }))
       .filter(({ rank }) => rank > 0).sort((a, b) => b.rank - a.rank).map(({ name }) => name),
-    open: () => [...logins().values()].filter(({ source }) => !source).map(({ name, about }) => ({ name, about })),
-    allow(name, host) {
+    // An app is mostly one of a site, and its login was saved there: those can be picked too, and allow() asks the site.
+    open: (place) => [...logins().values()].filter(({ source }) => !source || (place.startsWith('app:') && !!secretWebHost(source)))
+      .map(({ name, about }) => ({ name, about })),
+    async allow(name, place) {
       const login = logins().get(name);
-      if (login && !login.source && host && !allowed.has(name)) allowed.set(name, host);
+      if (!login || !place) return false;
+      const known = allowed.get(name);
+      if (known !== undefined) return known === place;
+      if (login.source) {
+        const site = place.startsWith('app:') ? secretWebHost(login.source) : undefined;
+        if (!site || !(await owns(site, place.slice(4)))) return false;
+      }
+      if (allowed.has(name)) return allowed.get(name) === place; // another place was quicker while the site was asked
+      allowed.set(name, place);
+      return true;
     },
     about: (name) => logins().get(name)?.about ?? '',
-    async value(ref, host) {
+    async value(ref, place) {
       const [, name = '', part] = REF.exec(ref) ?? [];
       const login = logins().get(name);
       if (!login) return { why: `there is no login ${ref}` };
-      const fits = !!host && (login.source ? secretHostRank(host, login.source) > 0 : allowed.get(name) === host);
-      if (!fits) return { why: `@${name} does not belong to ${host || 'this place'}` };
+      const fits = !!place && (rankOf(place, login.source) > 0 || allowed.get(name) === place);
+      if (!fits) return { why: `@${name} does not belong to ${place.replace(/^(?:app|pc):/, '') || 'this place'}` };
       const id = part === 'user' ? login.user : login.password;
       if (!id) return { why: `@${name} has no user name saved` };
       try {
-        return { value: await services.secrets.use(id, agentId, host) };
+        return { value: await services.secrets.use(id, agentId, place) };
       } catch {
         return { why: `@${name} could not be read from the saved logins` }; // the vault's own words may name more than the worker needs
       }

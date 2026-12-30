@@ -1,0 +1,84 @@
+// A saved login on this PC: whose window it is, which fields may take one, and the way a password gets into its field.
+// Owns: reading the site from the browser's own address field – never from the page, which can write any address it likes – and
+// that a password goes only into a real password field that still stands where it stood. In doubt: no login.
+// Never: picks a login (moonwalk/saved-logins.ts), or tells back what a password field holds: only whether something is in it.
+
+import { WorkforceError } from '../../shared/errors.ts';
+import { hostInBar } from '../phone/moon-site.ts';
+import type { ElementAction } from './element-act.ts';
+import type { PcRow } from './moon-pc-screen.ts';
+import { has, Refused } from './moon-pc-steps.ts';
+import { BROWSERS, plain } from './moon-windows.ts';
+import type { WindowNodes } from './service.ts';
+import type { UiNode } from './tree.ts';
+
+/** The pages an element lies in, from the inside out: a frame in a page is a document in a document. */
+function pagesOf(nodes: readonly UiNode[], at: number): number[] {
+  const pages: number[] = [];
+  for (let i = at; i >= 0 && nodes[i]; i = nodes[i]!.p < i ? nodes[i]!.p : -1) if (nodes[i]!.role === 'document') pages.push(i);
+  return pages;
+}
+
+/** The host a browser's window shows, `pc:<program>` for any other program, '' where it can't be told for sure. */
+export function pcSite({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): string {
+  const program = plain(process);
+  if (!program) return '';
+  if (!BROWSERS.has(program)) return `pc:${program}`;
+  const bars = nodes.flatMap((node, i) => {
+    const host = node.role === 'edit' && !node.password && !pagesOf(nodes, i).length ? hostInBar(String(node.value ?? '')) : '';
+    return host ? [{ host, focused: !!node.focused }] : [];
+  });
+  // While it is written in, it holds what is typed and not where the page is.
+  return bars.length === 1 && !bars[0]!.focused ? bars[0]!.host : '';
+}
+
+/** Which elements may take a login: in a browser only those of the one page it shows, nowhere those of a frame in a page, which can be any site's. */
+export function pcTakesLogin({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): (at: number) => boolean {
+  const web = BROWSERS.has(plain(process));
+  const shown = nodes.flatMap((node, i) => (node.role === 'document' && !node.offscreen && pagesOf(nodes, i).length === 1 ? [i] : []));
+  return (at) => {
+    const pages = pagesOf(nodes, at);
+    return web ? pages.length === 1 && shown.length === 1 && shown[0] === pages[0] : pages.length <= 1;
+  };
+}
+
+/** What filling needs from the hands of a job (moon-side.ts). */
+export interface LoginHands {
+  nodes: (hwnd: number) => Promise<WindowNodes>;
+  element: (row: PcRow, action: ElementAction, value?: string) => Promise<UiNode | undefined>;
+  front: () => Promise<void>;
+  cursor: (row: PcRow) => Promise<void>;
+  keys: (combo: string) => Promise<void>;
+  type: (text: string) => Promise<void>;
+}
+
+/** Puts a password into its field. By itself where the field takes it: typed keys go wherever the cursor is at that moment. */
+export async function fillPassword(row: PcRow, text: string, was: { site?: string; process: string }, hands: LoginHands): Promise<void> {
+  /** The field as it is right now, while it is still a password field of the same site. */
+  const now = async (): Promise<UiNode> => {
+    const read = await hands.nodes(row.hwnd);
+    const at = read.nodes.findIndex((node) => !!node.rid && node.rid === row.node.rid);
+    if (at < 0) throw new Refused('gone');
+    if (!was.site || pcSite(read, was.process) !== was.site) throw new Refused('changed');
+    if (!read.nodes[at]!.password || !pcTakesLogin(read, was.process)(at)) throw new Refused('forbidden');
+    return read.nodes[at]!;
+  };
+  const field = await now();
+  if (!text || field.readonly || field.disabled) throw new Refused('text');
+  if (has(field, 'value')) {
+    try {
+      await hands.element(row, 'set_value', text);
+      if ((await now()).value) return;
+    } catch (error) {
+      if (!(error instanceof WorkforceError) || (error.code !== 'bad_request' && error.code !== 'unavailable')) throw error;
+    }
+  }
+  await hands.front();
+  await hands.cursor(row);
+  await hands.keys('ctrl+a');
+  if (!(await now()).focused) throw new Refused('text');
+  await hands.type(text);
+  // A field that doesn't tell what it holds can't be asked; one that does and is empty took nothing.
+  const after = await now().catch((error: unknown) => { if (error instanceof Refused) return undefined; throw error; });
+  if (after && has(after, 'value') && !after.value) throw new Refused('text');
+}

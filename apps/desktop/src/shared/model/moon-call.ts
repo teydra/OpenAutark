@@ -61,6 +61,8 @@ export interface MoonView {
   url: string;
   /** The address with its site as it is; a hidden value is taken out of the rest here too. */
   raw: string;
+  /** On a phone or a PC: where a saved login would go (phone/moon-site.ts). '' where that can't be told for sure. */
+  site?: string;
   focus: number | null;
   ask: boolean;
   dialog: { id?: number; type: string; text: string; value?: string } | null;

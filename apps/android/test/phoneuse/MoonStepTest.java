@@ -21,7 +21,7 @@ public final class MoonStepTest {
         Runnable onTouch = () -> { }, onReady = () -> { };
         int window = 7, ids, reads, keyboard;
         long clock;
-        boolean locked, guarded, paused, broke, none, deaf, noAction, missing, focuses = true;
+        boolean locked, guarded, paused, broke, none, deaf, noAction, missing, sealed, focuses = true;
         MoonFake popup;
         String pkg = "com.mail";
         MoonScreen.Shot last;
@@ -57,7 +57,7 @@ public final class MoonStepTest {
         @Override public boolean back() { return touch("back"); }
         @Override public boolean enter(MoonScreen.Node field) { return !noAction && touch("enter " + ((MoonFake) field).hint); }
         @Override public boolean focus(MoonScreen.Node field) { did.add("focus"); return focuses; }
-        @Override public String held(MoonScreen.Node field, boolean clear) { String text = ((MoonFake) field).text; return text == null ? "" : text; }
+        @Override public String held(MoonScreen.Node field, boolean clear) { check(!sealed); String text = ((MoonFake) field).text; return text == null ? "" : text; }
         @Override public boolean write(MoonScreen.Node field, String text) {
             did.add("write " + text);
             if (!deaf) ((MoonFake) field).text = text;
@@ -283,6 +283,24 @@ public final class MoonStepTest {
         Phone secret = new Phone(MoonFake.field("PIN", null, 0, 0, 1000, 100));
         secret.page.get(0).password = true;
         refused("text", secret, () -> { }, "act", "text", "row", 1, "mode", "set", "text", "1234");
+        refused("text", secret, () -> { }, "act", "text", "row", 1, "mode", "add", "text", "1234", "secret", true); // only as a whole
+        secret.sealed = true;
+        Map<String, Object> filled = secret.after(() -> { }, "act", "text", "row", 1, "mode", "set", "text", "1234", "secret", true);
+        equal(true, filled.get("done"));
+        equal("1234", secret.page.get(0).text);
+        check(!Json.write(filled).contains("1234")); // the answer to the PC says only that something stands in it
+        Phone plain = new Phone(MoonFake.field("Search", null, 0, 0, 1000, 100));
+        refused("text", plain, () -> { }, "act", "text", "row", 1, "mode", "set", "text", "1234", "secret", true); // everybody could read it there
+
+        MoonFake bar = MoonFake.field("Address", "shop.test/login", 0, 0, 1000, 100), user = MoonFake.field("User name", null, 0, 200, 1000, 300);
+        bar.id = "com.android.chrome:id/url_bar";
+        Phone site = new Phone(bar, user);
+        Object[] login = { "act", "text", "row", 2, "mode", "set", "text", "mara", "bar", 1 };
+        refused("changed", site, () -> bar.text = "evil.test/login", login);
+        refused("changed", site, () -> site.show(user), login);
+        site.show(bar, user);
+        equal(true, site.after(() -> { }, login).get("done"));
+        equal("mara", user.text);
 
         for (String end : List.of("\n", "\r", "\u000B", "\u0085", "\u2028", "\u2029")) { // in a field of one line a break is Enter
             Phone line = new Phone(MoonFake.field("Message", null, 0, 0, 1000, 100));

@@ -24,7 +24,8 @@ export function typesText(keys = ''): boolean {
 export const openingStep = (address: string): string => `opening ${said(siteOf(address)) || 'the page'}`;
 export const readingStep = (host: string): string => `reading ${said(host) || 'the page'}`;
 export const LISTENING_STEP = 'listening for the rest';
-export const signingInStep = (host: string): string => `signing in on ${said(host)}`;
+/** An app's package or a program's file name says nothing to a person, so there it stays at "signing in". */
+export const signingInStep = (place: string): string => (/^(?:app|pc):/.test(place) ? 'signing in' : `signing in on ${said(place)}`);
 
 /** Said just before the hands move. The names are those on the page; what goes into a field is not named. */
 export function stepOf(c: MoonLine, name: string, onto = ''): string {

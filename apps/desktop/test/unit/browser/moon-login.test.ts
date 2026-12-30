@@ -8,12 +8,11 @@ import { moonTool } from '../../../src/runtime/browser/moon-tool.ts';
 import { Places } from '../../../src/runtime/browser/place.ts';
 import { entered } from '../models/harness.ts';
 import { answered, company, noPause, provider } from '../moonwalk/ask-company.ts';
+import { PASSWORD, USER, vault } from '../moonwalk/saved-shop.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from './b055-fakes.ts';
 
 after(cleanupB055);
 
-const USER = 'mara.lind';
-const PASSWORD = 'geheim!7k';
 const url = 'https://shop.test/login';
 const thing = (n: number, i: number, kind: string, name: string, state = ''): MoonThing => ({ n, i, kind, state, name, what: name, to: '' });
 const base = { focus: null, ask: false, dialog: null, pending: false };
@@ -37,19 +36,10 @@ async function signInJob(source: string) {
     return { ok: true, tab: 'web-1', moon: ['look', 'go', 'settle'].includes(call.op) ? { view, changed: true } : {} };
   } });
   const h = await company([entered('acc_key', 'anthropic')]);
-  const group = { id: 'g1', label: 'Shop', kind: 'login' };
-  const used: string[] = [];
+  const { secrets, used } = vault(source);
   Object.assign(h.services, {
     host: t.services.host,
-    secrets: {
-      redact: (s: string) => s, // the vault's own masking is left out: the job itself has to keep the values back
-      groups: () => [{ ...group, source, createdAt: 1 }],
-      list: () => [
-        { id: 'u1', label: 'Shop', kind: 'text', field: 'username', group, createdAt: 1 },
-        { id: 'p1', label: 'Shop', kind: 'password', field: 'password', group, createdAt: 1 },
-      ],
-      use: async (id: string, _agent: string, host?: string) => { used.push(`${id} ${host}`); return id === 'u1' ? USER : PASSWORD; },
-    },
+    secrets,
   });
   const told: string[] = [];
   const ctx = { ...t.ctx, services: h.services, status: (note: string) => { told.push(note); }, doing: (line: string | undefined) => { told.push(line ?? ''); } };
@@ -62,10 +52,10 @@ async function signInJob(source: string) {
 
 test('it signs in with the login saved for the site, and only the tab gets the values', async () => {
   const { steps, used, seen, report } = await signInJob('https://shop.test');
-  assert.deepEqual(steps.map((s) => [s.do, s.n]), [['type', 100], ['secret', 101], ['press', 102]]);
+  assert.deepEqual(steps.map((s) => [s.do, s.n]), [['secret', 100], ['secret', 101], ['press', 102]]);
   assert.equal(steps[0]!.text, USER);
   assert.equal(steps[1]!.text, PASSWORD);
-  assert.equal(steps[1]!.host, 'shop.test', 'the tab checks the site again as it writes');
+  for (const step of steps.slice(0, 2)) assert.equal(step.host, 'shop.test', 'the tab checks the site again as it writes');
   assert.deepEqual(used.sort(), ['p1 shop.test', 'u1 shop.test']);
   assert.match(report, /Three orders/);
   assert.ok(!seen.includes(PASSWORD), 'the password went somewhere else');

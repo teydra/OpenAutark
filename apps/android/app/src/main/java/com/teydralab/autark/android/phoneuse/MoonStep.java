@@ -5,7 +5,9 @@
 // (with what lies there), locked, words, text, enter, end – or person: Android broke the touch off, it may have had an effect.
 // Pure Java over Hands, which MoonHands is on the phone (test/phoneuse/MoonStepTest.java).
 // An app opens the same way: one request opens it and brings its first screen.
-// Never: decides what may be pressed (the PC's guard does), touches a second time by itself, writes into a password field.
+// A saved login: the PC says `secret` for a password, and `bar`, the row of the browser's address, which still has to say the same.
+// Never: decides what may be pressed (the PC's guard does), touches a second time by itself, writes into a password field
+// without that word, reads what one holds.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Json;
@@ -190,11 +192,24 @@ final class MoonStep<E extends Exception> {
         return at;
     }
 
+    /** A password from a saved login: it goes into a password field, as a whole, and nowhere else. */
+    private boolean secret() { return Boolean.TRUE.equals(args.get("secret")) && "text".equals(args.get("act")) && "set".equals(args.get("mode")); }
+
+    /** The browser still shows the address the login was chosen for. Without `bar` there is none to compare. */
+    private boolean there() {
+        if (!args.containsKey("bar")) return true;
+        int row = MoonScreen.whole(args, "bar");
+        Object id = row < 0 || row >= last.rows.size() ? null : last.rows.get(row).get("id"), says = id == null ? null : last.rows.get(row).get("text");
+        int same = 0;
+        for (Map<String, Object> one : now.rows) if (id != null && id.equals(one.get("id"))) same += says != null && says.equals(one.get("text")) ? 1 : 2;
+        return same == 1 || no("changed");
+    }
+
     /** The field of the reading where it stands now; -1 with the reason. */
     private int field() {
         int row = MoonScreen.whole(args, "row"), at = row < 0 || row >= last.rows.size() ? -1 : last.fieldIn(row, now);
         if (at < 0 || !is(at, "edit")) { no("changed"); return -1; }
-        if (is(at, "password")) { no("text"); return -1; }
+        if (is(at, "password") != secret()) { no("text"); return -1; }
         if (off(at)) { no("off"); return -1; }
         if (!now.fresh(at)) { no("changed"); return -1; }
         return at;
@@ -206,7 +221,7 @@ final class MoonStep<E extends Exception> {
 
     private boolean text() throws E {
         int at = field();
-        if (at < 0 || !still()) return false;
+        if (at < 0 || !there() || !still()) return false;
         if (!is(at, "lines") && breaks(Json.str(args, "text"))) return no("text"); // in one line a break is Enter, and nobody asked for that
         MoonScreen.Node field = now.node(at);
         if (!is(at, "focused") && !hands.focus(field)) {
@@ -223,6 +238,7 @@ final class MoonStep<E extends Exception> {
         String text = Json.str(args, "text") == null ? "" : Json.str(args, "text"), old = Json.str(args, "old"), mode = Json.str(args, "mode");
         boolean add = "add".equals(mode);
         if (!still()) return false;
+        if (secret()) return hands.write(field, text) || no("text"); // what stands in it is never read, not even to compare
         String was = hands.held(field, add), want = add ? was + text : text; // nothing between this and the writing: the field may be empty now
         if ("change".equals(mode)) {
             int from = old == null || old.isEmpty() ? -1 : was.indexOf(old);
