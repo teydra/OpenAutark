@@ -84,7 +84,7 @@ public final class MoonFluxTest {
             asks++;
             meanwhile.run();
             if (url == null) throw new PlanHearing.Missed("no key here");
-            return Json.map("url", url, "token", "pass-" + asks, "expiresAt", NOW + 600_000);
+            return Json.map("url", url, "token", "pass-" + asks, "expiresAt", (double) (NOW + 600_000));
         }
         @Override public String place() { return PLACE; }
         @Override public String id() { return "pc-a"; }
