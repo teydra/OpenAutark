@@ -76,7 +76,9 @@ function run(argv) {
     seen = board.changeCount;
     const types = ObjC.deepUnwrap(board.types) || [];
     if (types.includes(OURS)) continue;
-    const type = [TEXT, ...PICTURES].find((one) => types.includes(one));
+    // A copied file stays here: its text is only the file's name, its TIFF only the icon. A real PNG beside it goes.
+    const wanted = types.includes('public.file-url') ? ['public.png'] : [TEXT, ...PICTURES];
+    const type = wanted.find((one) => types.includes(one));
     if (!type || types.some((one) => SECRET.includes(one))) { say('-'); continue; }
     if (guarded && board.accessBehavior === 3) { say('x'); return; }
     const data = board.dataForType(type);
