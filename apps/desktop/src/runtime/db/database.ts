@@ -111,6 +111,17 @@ export class Db {
   }
 
   /**
+   * tx() whose rows are on the disk when it returns: NORMAL (above) flushes a commit only at the next checkpoint, so a power
+   * cut could take it back. For a commit that a file written right after it relies on. Inside another tx() it is that one's.
+   */
+  txOnDisk<T>(fn: () => T): T {
+    if (this.depth) return this.tx(fn);
+    const { synchronous } = this.raw.prepare('PRAGMA synchronous').get() as { synchronous: number };
+    this.raw.exec('PRAGMA synchronous = FULL');
+    try { return this.tx(fn); } finally { this.raw.exec(`PRAGMA synchronous = ${synchronous}`); }
+  }
+
+  /**
    * Runs `act` once the rows written up to here are kept: at once without an open transaction, else right after the outer
    * COMMIT, in the order asked. A rollback, also of the nested tx() it was asked in, drops it. For whatever leaves the
    * database because of a row (a run that starts, an event): begun before the COMMIT, it stays when the row does not.
