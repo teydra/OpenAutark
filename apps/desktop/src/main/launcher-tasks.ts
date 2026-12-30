@@ -14,6 +14,8 @@
 // item stays the first company's. Linux (3.1.102): an AppImage whose .deb has taken over registers the package.
 // 27.12.2026, Linux: one program killed for memory took the whole app with it, and nothing started it again (linux-service.ts says why).
 // Now systemd leaves the rest alone (OOMPolicy), and starts our service once it did end the app after all (OnFailure).
+// 30.12.2026, Linux: started by hand the app runs in a scope, and a scope does not see its main process end: killed, the app stayed off.
+// So each run gets a small watcher, a service of its own, that starts ours when the process went without a quit (WATCH).
 // Owns: applying the two switches, the macOS/Linux unit texts and the login item. Never: decides a launch
 // (launcher.ts) or imports electron at runtime (types only).
 
@@ -27,6 +29,7 @@ import { companyArgs } from './companies.ts';
 import { BACKGROUND_FLAG, SIGN_IN_FLAG, type LaunchMode } from './launcher.ts';
 import { linuxPackageDeps, signInProgram } from './linux-package.ts';
 import { ownScope } from './linux-service.ts';
+import { RUN_STATE_FILE } from '../shared/model/launch.ts';
 import { launcherArgs, windowsTask, type RunCommand, type WindowsTaskDeps } from './launcher-windows.ts';
 
 export const MAC_LABEL = 'com.teydralab.workforce.launcher';
@@ -43,6 +46,7 @@ export interface LauncherDeps extends WindowsTaskDeps {
   home: string;
   configHome: string; // $XDG_CONFIG_HOME or ~/.config
   scope?: string | undefined; // Linux: what the names of this app's systemd scopes begin with
+  pid?: number | undefined; // Linux: the app's main process, which the watcher waits for
 }
 
 const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -172,6 +176,23 @@ async function linuxScope(launcher: boolean, deps: LauncherDeps): Promise<void> 
   if (changed) await deps.run('systemctl', ['--user', 'daemon-reload']); // the scope that runs gets them too
 }
 
+/** What the watcher does: `$1` the app's main process, `$2` its run-state.json, `$3` our service. It waits until the process is gone (a dead one
+ *  its parent never collected counts as gone), leaves what it had started 10 s to end, and starts the service only when the last word is still
+ *  that this very process runs: a quit says so there, and a newer run has another pid. Whether the app then stays is launcher.ts's decision. */
+const WATCH = 'while read -r s 2>/dev/null <"/proc/$1/stat"; do case "$s" in *") Z "*) break;; esac; sleep 5; done; sleep 10; '
+  + 'if grep -q \'"state":"running"\' "$2" && grep -Eq "\\"pid\\":$1[,}]" "$2"; then exec systemctl --user --no-block start "$3"; fi';
+
+/** The watcher of this run, one per process: its name holds the pid, so asking again changes nothing. Switched off meanwhile, our service is gone
+ *  and its start fails. Not serviceArgs (linux-service.ts): at a sign-out this one ends as a whole. */
+async function linuxWatch(deps: LauncherDeps): Promise<void> {
+  if (!deps.pid) return;
+  const { serviceName } = linuxUnits(deps);
+  const args = ['/bin/sh', '-c', WATCH, 'sh', String(deps.pid), path.join(deps.dataDir, RUN_STATE_FILE), serviceName];
+  const result = await deps.run('systemd-run', ['--user', '--quiet', '--collect', `--unit=${serviceName.replace(/\.service$/, '')}-watch-${deps.pid}`,
+    '--', ...args.map((arg) => arg.replaceAll('$', '$$$$'))]); // systemd: `$` doubled
+  if (result.code !== 0 && !/already/.test(result.stderr)) deps.log?.(`no watcher: after a crash the app stays off until the next start: ${result.stderr.trim()}`);
+}
+
 async function loginItem(enabled: boolean, deps: LauncherDeps): Promise<void> {
   if (deps.platform === 'linux') {
     const file = autostartFile(deps.configHome, deps.name);
@@ -191,7 +212,8 @@ export async function applyLauncher(mode: LaunchMode, deps: LauncherDeps): Promi
   const parts: Array<[string, () => Promise<void>]> = [];
   if (deps.platform === 'win32') parts.push(['task', () => windowsTask(mode, deps)]); // its sign-in trigger is the login item
   else if (deps.platform === 'darwin') parts.push(['login item', () => loginItem(signIn, deps)], ['launch agent', () => macAgent(launcher, deps)]);
-  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(signIn, deps)], ['timer', () => linuxTimer(launcher, deps)], ['scope', () => linuxScope(launcher, deps)]);
+  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(signIn, deps)], ['timer', () => linuxTimer(launcher, deps)], ['scope', () => linuxScope(launcher, deps)],
+    ['watcher', async () => { if (launcher) await linuxWatch(deps); }]);
   for (const [part, apply] of parts) {
     try { await apply(); } catch (error) { deps.log?.(`launcher ${part} not updated: ${(error as Error)?.message ?? 'error'}`); }
   }
@@ -237,6 +259,7 @@ export function launcherDeps(app: App, input: { platform: string; testMode: bool
     home: os.homedir(),
     configHome: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
     get scope() { return input.platform === 'linux' ? ownScope() : undefined; }, // asked each time: Electron makes it while the app starts
+    pid: input.platform === 'linux' ? process.pid : undefined,
     dataDir: input.dataDir,
     run: runCommand,
     log: input.log,
