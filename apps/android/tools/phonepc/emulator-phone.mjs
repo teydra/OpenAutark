@@ -7,7 +7,7 @@
 // Owns: installing, pairing, tapping, the pictures, reading the phone's Linux as root. Never: what must hold (they say that).
 
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, screenSize, shell } from './emulator-page.mjs';
 import { lastHang, mainThread, ownThreads } from './emulator-anr.mjs';
@@ -25,7 +25,8 @@ const MAIN = 'Agents may work on this phone'; // the phone's own switch, and one
 export const TITLE = 'Use this phone as a PC';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
 export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
-const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
+const HAND = 'com.teydralab.autark.hand.phonepc'; // Autark Control, the add-on that holds Android's switch; its file lies beside the app's
+const SERVICE = `${HAND}/com.teydralab.autark.hand.Hand`;
 
 export class EmulatorPhone {
   constructor({ apk, out, log, fact, until, relayPort }) {
@@ -161,7 +162,7 @@ export class EmulatorPhone {
     await adb('install', '-r', apk);
     await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`).catch(() => undefined);
   }
-  async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', APP); }
+  async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', HAND).catch(() => undefined); await adb('uninstall', APP); }
   /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. `then`: shell words that run before it is back. */
   async killed(then = '') { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})${then && `; ${then}`}`); await sleep(3000); }
   /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
@@ -526,9 +527,17 @@ export class EmulatorPhone {
   }
   /** Android's own switch for the app's phone use. */
   async serviceOn() { return (await shell('settings get secure enabled_accessibility_services')).includes(SERVICE); }
-  /** The app's phone use, as a person has it who agreed to its notice and switched it on under Accessibility – and off again. */
+  /** The app's phone use, as a person has it who agreed to its notice, got Autark Control and switched it on under Accessibility – and off again. */
   async screenUse(on) {
-    if (on) await this.tell('agree');
+    if (on) {
+      const hand = path.join(path.dirname(this.apk), 'hand.apk');
+      if (!(await shell(`pm list packages ${HAND}`)).includes(HAND)) {
+        if (!existsSync(hand)) throw new Error(`${hand} is missing: Autark Control belongs beside the app's file`);
+        await adb('install', hand);
+        await shell(`pm grant ${HAND} android.permission.RECORD_AUDIO; appops set ${APP} SYSTEM_ALERT_WINDOW allow`);
+      }
+      await this.tell('agree');
+    }
     await shell(on ? `settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`
       : 'settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
     if (!on) await this.openSettings();
