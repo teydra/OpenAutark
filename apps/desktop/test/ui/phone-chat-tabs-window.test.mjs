@@ -102,7 +102,8 @@ test('phone: the browser tab of a chat is the whole chat, the composer works bes
   assert.ok(Math.abs(areaBox.y - bodyBox.y) <= 1 && areaBox.height >= listAlone.height - 1, `the tab has all the messages' room (${areaBox.height} px)`);
   assert.ok(Math.abs(composerBox.y - composerAlone.y) <= 1 && Math.abs(composerBox.height - composerAlone.height) <= 1, 'the composer stays where it was');
   await area.getByRole('button', { name: 'Browser menu' }).click();
-  await page.getByRole('menuitem', { name: 'All tabs' }).waitFor();
+  await page.getByRole('menu', { name: 'Browser menu' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'All tabs' }).count(), (await area.locator('.browser-strip-tab').count()) > 1 ? 1 : 0, 'All tabs from two tabs on');
   assert.equal(await page.getByRole('menuitem', { name: /full view/i }).count(), 0, 'nothing to switch');
   await page.keyboard.press('Escape');
 

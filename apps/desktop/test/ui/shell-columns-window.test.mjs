@@ -258,13 +258,10 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();
   // Closing the last website tab releases its renderer.
   for (let i = 0; i < 5 && (await nativeState()); i += 1) {
-    await page.locator('.global-pane .browser-bar').getByRole('button', { name: 'Browser menu' }).click();
-    await page.getByRole('menuitem', { name: 'All tabs' }).click();
-    await tabsMenu.waitFor();
-    const close = tabsMenu.getByRole('button', { name: /^Close / }).first();
-    if (!(await close.count())) { await page.keyboard.press('Escape'); break; }
-    await close.click();
-    await page.keyboard.press('Escape').catch(() => undefined);
+    const tab = strip.locator('.browser-strip-tab').first();
+    if (!(await tab.count())) break;
+    await tab.hover();
+    await tab.locator('.browser-strip-close').click();
     await page.waitForTimeout(300);
   }
   assert.equal(await nativeState(), null, 'closing the tabs releases their renderers');
