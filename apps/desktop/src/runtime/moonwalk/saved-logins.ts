@@ -1,6 +1,7 @@
 // The logins a Moonwalk job may use: the company's saved ones, by name.
 // Owns: the name each gets for the job, which site or app it was saved for, and that its value leaves the vault only for that
-// one or for the place the choice allowed (logins.ts). A place is a site's host, `app:<package>` or `pc:<program>`. Never: hands a value to a model, a log or an error, or uses what the app holds
+// one or for the place the choice allowed (logins.ts). A place is a site's host, `app:<package>` or `pc:<program>`.
+// Never: hands a value to a model, a log or an error, or uses what the app holds
 // for itself.
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
