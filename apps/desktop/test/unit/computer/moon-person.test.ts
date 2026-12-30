@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { callerOf } from '../../../src/runtime/computer/lease.ts';
+import { hearAhead, listPrograms } from '../../../src/runtime/computer/moon-ahead.ts';
 import { startPcMoon } from '../../../src/runtime/computer/moon-person.ts';
 import { beginsIn } from '../../../src/runtime/computer/moon-place.ts';
 import { workPcMoon, type PcMoonComputer } from '../../../src/runtime/computer/moon-work.ts';
@@ -21,12 +22,13 @@ const window = (hwnd: number, process: string, foreground: boolean) =>
   ({ hwnd, title: `Untitled - ${process}`, process, pid: hwnd, rect: [0, 0, 800, 600], minimized: false, foreground, app: false });
 
 /** Paint stands in front; Notepad opens when this PC has it. Both hold one line. */
-async function rig(options: { programs?: string[]; says?: (sent: Sent) => string; onText?: (text: string) => void } = {}) {
+async function rig(options: { quick?: boolean; programs?: string[]; says?: (sent: Sent) => string; onText?: (text: string) => void } = {}) {
   const windows = [window(PAINT, 'Paint', true)];
   const read: number[] = [];
   const launched: string[] = [];
   const computer = {
     canControl: () => true,
+    programNames: async () => ['Notepad', 'Paint'],
     windows: async () => windows.map((w) => ({ ...w })),
     launch: async (name: string) => {
       launched.push(name);
@@ -44,7 +46,7 @@ async function rig(options: { programs?: string[]; says?: (sent: Sent) => string
       ] };
     },
   } as unknown as PcMoonComputer;
-  const h = await company([entered('acc_key', 'anthropic')]);
+  const h = await company([entered('acc_key', 'anthropic'), ...(options.quick ? [entered('acc_openai', 'openai')] : [])]);
   Object.assign(h.services, {
     host: toolCtx({}).services.host, spend: { record() {} },
     secrets: { redact: (text: string) => { options.onText?.(text); return text; } },
@@ -66,6 +68,21 @@ test('the program a job says to begin with, as they wrote it', () => {
 test('a job that names its program begins there and never reads what stands in front', async () => {
   const r = await rig();
   await r.start('Open Notepad and tell me what it says');
+  assert.deepEqual(r.launched, ['Notepad']);
+  assert.deepEqual([...new Set(r.read)], [NOTEPAD]);
+  assert.equal(r.live.state().jobs[0]!.end!.kind, 'answer');
+});
+
+test('a program opened while they still spoke is where the job begins, whatever its words say, and is not started again', async () => {
+  const r = await rig({ quick: true });
+  const settled = async () => { for (let i = 0; i < 50; i += 1) await new Promise((go) => setImmediate(go)); };
+  const computer = r.computer as never;
+  listPrograms(r.services, computer);
+  await settled();
+  hearAhead(r.services, 'I need Notepad for this', { computer, fetch: async () => Response.json({ answers: [{ choice: '0', confidence: 0.97 }] }) });
+  await settled();
+  assert.deepEqual(r.launched, ['Notepad']);
+  await r.start('I need Notepad for this: what does it say?');
   assert.deepEqual(r.launched, ['Notepad']);
   assert.deepEqual([...new Set(r.read)], [NOTEPAD]);
   assert.equal(r.live.state().jobs[0]!.end!.kind, 'answer');

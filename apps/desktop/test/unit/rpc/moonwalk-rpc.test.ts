@@ -92,6 +92,12 @@ test('a start is checked before anything runs, and one job of theirs runs at a t
   assert.equal(live.state().jobs.length, 1);
 });
 
+test('words that are still being said are taken, and refused only when they are none', async () => {
+  const { run } = rig();
+  assert.deepEqual(await run('moonwalk.warm', { pc: true, words: 'Open Paint and' }), await run('moonwalk.warm', { pc: true }));
+  await assert.rejects(run('moonwalk.warm', { pc: true, words: 7 }), { code: 'bad_request' });
+});
+
 test('a job for the phone works the phone the call comes from, never one that is named or guessed', async () => {
   const asked: string[] = [];
   const devices = { list: () => ['dev_phone', 'dev_own'].map((id) => ({ id, name: `Name of ${id}`, kind: 'phone' })) };

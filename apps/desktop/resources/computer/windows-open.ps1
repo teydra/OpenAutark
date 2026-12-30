@@ -6,6 +6,7 @@
 # German PC calls Notepad "Editor"). Every other name is looked for in the Start menu, then among Windows' own programs in
 # another spelling, then in the list of installed programs (App Paths).
 # It writes one JSON line (ASCII) and exits: {"opened":true} or {"opened":false}; a failure is {"opened":false,"message":"..."}.
+# With {"list":true} it starts nothing and writes the names it could start: {"names":"<base64 of a JSON list, UTF-8>"}.
 # Never: runs a command line, a path or a file somebody names, passes arguments, or starts anything as administrator by itself.
 
 param([string]$Request = '')
@@ -39,6 +40,12 @@ function Start-WindowsOwn([string]$name) {
 
 try {
   $ask = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+  if ($ask.list) {
+    $own = @($windowsOwn.Keys | Where-Object { Test-Path -LiteralPath (Join-Path $env:SystemRoot $(if ($_ -like '*explorer') { 'explorer.exe' } else { 'System32\' + $windowsOwn[$_] })) })
+    $names = @(@(Get-StartApps | Where-Object { $_.Name -and $_.AppID } | ForEach-Object { [string]$_.Name }) + $own)
+    [Console]::Out.WriteLine('{"names":"' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $names -Compress))) + '"}')
+    exit 0
+  }
   $want = Get-Plain ([string]$ask.name)
   if (-not $want) { Write-Answer $false; exit 0 }
   # As it was written: "Notepad++" is another program.

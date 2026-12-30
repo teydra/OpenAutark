@@ -36,9 +36,14 @@ export interface PcSideDeps {
   mark?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** The window in front as it was read while the person still spoke (moon-early.ts), for the first look of a job. */
   early?: () => Promise<PcGlance | undefined>;
+  /** The program that was opened while the person still spoke (moon-ahead.ts): it is not started a second time. */
+  ahead?: PcAhead;
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
+
+/** A program opened before a job began: the windows that stood there before it, and whether this PC has it. */
+export interface PcAhead { name: string; windows: readonly WindowInfo[]; opened: Promise<boolean> }
 
 /** The window in front, read before a job began: `at` is when it stood still. */
 export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
@@ -161,16 +166,19 @@ export class MoonPcSide implements MoonPhoneSide {
 
   private async open(name: string): Promise<Answer> {
     const { computer, signal, caller } = this.deps;
-    const windows = await computer.windows(signal);
+    const ahead = this.deps.ahead?.name === name ? this.deps.ahead : undefined;
+    const now = await computer.windows(signal);
+    const windows = ahead?.windows ?? now;
     const had = new Set(windows.map((w) => w.hwnd));
-    let found = windowNamed(windows, name);
+    let found = windowNamed(now, name);
     if (found) {
       // Read and pressed by itself, a window works in the background too; only a minimized one shows nothing.
       if (found.minimized) await this.politely(() => computer.focusWindow(found!.hwnd, signal, caller));
     } else {
-      if (!(await this.deps.launch(name, signal))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
-      for (const until = this.time() + OPEN_MS; !found && this.time() < until;) {
-        await this.pause(STEP_MS * 2);
+      if (!(await (ahead?.opened ?? this.deps.launch(name, signal)))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
+      let up = !!ahead; // opened earlier, it may stand there already
+      for (const until = this.time() + OPEN_MS; !found && this.time() < until; up = false) {
+        if (!up) await this.pause(STEP_MS * 2);
         const now = await computer.windows(signal);
         // A program that runs already brings its old window to the front instead of a new one.
         found = now.find((w) => worked(w) && !had.has(w.hwnd)) ?? windowNamed(now, name) ?? now.find((w) => worked(w) && w.foreground && !windows.find((o) => o.hwnd === w.hwnd)?.foreground);
