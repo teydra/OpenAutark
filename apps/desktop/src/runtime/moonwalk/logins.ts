@@ -69,7 +69,7 @@ export function passwordField(page: MoonPage): number | null {
 export function signInForm(page: MoonPage, last: MoonLook, pass: number): { user: number; go: number } | null {
   const at = page.order.indexOf(pass);
   const name = (n: number): string => page.names[n] ?? '';
-  const free = page.order.slice(0, at).filter((n) => page.kinds[n] === 'field' && page.state[n] === '""' && !/search|such/i.test(name(n)));
+  const free = page.order.slice(0, at).filter((n) => page.kinds[n] === 'field' && (page.state[n] === '""' || page.state[n] === 'empty') && !/search|such/i.test(name(n)));
   const says = [last.head, ...last.lines.filter((l) => l.startsWith('# '))].some((l) => SAYS_SIGN_IN.test(l));
   const go = page.order.slice(at).find((n) => page.kinds[n] === '' && (SIGN_IN.test(name(n)) || (says && GOES_ON.test(name(n)))));
   return free.length === 1 && go !== undefined ? { user: free[0], go } : null;

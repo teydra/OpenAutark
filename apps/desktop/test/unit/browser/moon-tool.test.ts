@@ -282,7 +282,7 @@ test('the preview leaves the clipboard alone, including copy and cut in the agen
     const { workers, inputs } = await composer('k ' + keys);
     assert.deepEqual(inputs, [], keys);
     assert.equal(workers.length, 2, keys);
-    assert.match(workers[1]!, /NOT DONE: No files, logins or clipboard shortcuts/, keys);
+    assert.match(workers[1]!, /NOT DONE: No files or clipboard shortcuts/, keys);
   }
 });
 
