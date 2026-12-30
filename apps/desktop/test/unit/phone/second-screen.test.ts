@@ -12,7 +12,8 @@ import { parseAdbState, parseFrontApp } from '../../../src/runtime/phone/adb-sta
 import type { PhoneDriver, PhoneEntry, PhoneOpenTarget, PhoneState, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
 import type { PhoneAdbLink } from '../../../src/runtime/phone/drivers.ts';
 import { pressedLine } from '../../../src/runtime/phone/lock-words.ts';
-import { companySign, secondScreens } from '../../../src/runtime/phone/second-screen.ts';
+import { secondScreens } from '../../../src/runtime/phone/second-screen.ts';
+import { companySign } from '../../../src/runtime/phone/second-screen-words.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { fakeSpawn, testSupervisor, tick, type FakeChild } from '../engines/fakes.ts';
