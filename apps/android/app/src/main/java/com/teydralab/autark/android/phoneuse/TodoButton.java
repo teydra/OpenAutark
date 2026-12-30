@@ -86,7 +86,7 @@
 // The locked phone (BubbleLock, the owner, 30.12.2026: one choice, Autark works on the lock screen or it doesn't): the bubble
 // stays, shows nothing of an agent – no message, name or count – and no picture of the gallery (only an earlier app's Off hides
 // it there: the screen and unlock broadcasts and BubbleSettings' change call sync). Works: everything goes from there as
-// unlocked. Unlock first: what he says or types is written down, and nothing goes. Send there, or "Hey Autark" asking for
+// unlocked. Unlock first: what he says or types is written down, and nothing goes. Send there asks for the unlock. "Hey Autark" asking for
 // something, keeps his words in the bubble and asks whether Autark may work on the lock screen too (askLockScreen). There is
 // no waiting list: what finally did not go out comes back into the empty field as his words with their files (giveBack).
 // "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens until the person
@@ -5507,7 +5507,7 @@ final class TodoButton {
             if (dictation != null) { if (talk != null) talk.meant(); finishDictation(); }
             stopAudio(true); // what records goes along
             if (dictation == null && draftEmpty()) say("Type or say something.");
-            else askLockScreen(null, () -> UnlockThen.ask(service));
+            else UnlockThen.ask(service);
             return;
         }
         UseLink pc = UseLink.linked();
@@ -5630,6 +5630,7 @@ final class TodoButton {
      * both sides agreed on that goes with it, or null; `same`: `text` is that line word for word (only so, and with nothing added, it has the line's one client id).
      */
     private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, boolean held, BubbleNow.Row to, long at, Map<String, Object> state, boolean same) throws Failed, IOException {
+        if (!held && !mayActNow()) throw new Failed("Unlock the phone and tap Send again.");
         boolean whole = BubbleChat.tooLong(text);
         String body = whole ? BubbleChat.beginning(text) : text;
         if (currentPage == null && Build.VERSION.SDK_INT < 30 && (to == null || !to.people)) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
@@ -5873,6 +5874,7 @@ final class TodoButton {
     private Runnable onYes, onNo; // set while the question stands
     private String asked;
     private boolean returning; // giveBack is reading an entry
+    private boolean filling; // do not persist a half-restored draft
 
     /** Whether what he says or sends may act now: unlocked, or the one setting says Autark works on the lock screen. */
     private boolean mayActNow() { return !locked() || BubbleLock.works(lockChoiceNow()); }
@@ -5943,13 +5945,14 @@ final class TodoButton {
         BubbleNow.Row row = chat == null || ref == null ? null : new BubbleNow.Row(Boolean.TRUE.equals(to.get("task")), chat,
                 name == null ? "" : name, "", 0, false, 0, false, false, true, false, ref, 0, Json.str(to, "roomPublished"));
         boolean panel = root != null && look == Look.PANEL;
-        if (!draftEmpty() || takeRuns() || !canAppend(first.place) || openRow != null && (row == null || !openRow.id.equals(row.id))) {
+        if (!draftEmpty() || takeRuns() || !canAppend(first.place) || openRow != null && (row == null || !openRow.id.equals(row.id) || !java.util.Objects.equals(openRow.chatRef, ref)
+                || !java.util.Objects.equals(openRow.roomPublished, row.roomPublished))) {
             if (panel && !draftEmpty() && (line == null || line.length() == 0)) say("Words that did not go out come back when the field is empty.");
             return;
         }
         if (row != null && !panel) return; // its chat opens with the panel
         returning = true;
-        int epoch = draftEpoch;
+        int epoch = draftEpoch, choice = rowChoice;
         run(() -> {
             Outbox.Back back = null;
             try { back = outbox.giveBack(first.id); }
@@ -5957,16 +5960,22 @@ final class TodoButton {
             Outbox.Back got = back;
             main.post(() -> {
                 returning = false;
-                if (closed || got == null || epoch != draftEpoch || !draftEmpty() || takeRuns() || guarded() || !canAppend(first.place)) return;
+                if (closed || got == null || epoch != draftEpoch || choice != rowChoice || !draftEmpty() || takeRuns() || guarded() || !canAppend(first.place)) return;
                 if (row != null) {
                     if (root == null || look != Look.PANEL) return;
                     if (openRow == null) { showingSettings = false; grow(quick, true); enter(row, first.place); renderArrow(); }
                 }
-                if (!got.text.isEmpty()) putWords(got.text);
-                for (Outbox.BackFile one : got.files) keepBack(one);
-                if (strip != null) renderStrip();
-                keepDraft();
-                afterDraft(() -> outbox.drop(first.id)); // the next one follows when this one has left the field
+                if (row != null && openRow == null) return;
+                filling = true;
+                try {
+                    if (!got.text.isEmpty()) putWords(got.text);
+                    for (Outbox.BackFile one : got.files) keepBack(one);
+                    if (strip != null) renderStrip();
+                } finally { filling = false; }
+                synchronized (outbox) {
+                    outbox.returning(first.id);
+                    keepDraft();
+                }
                 String note = first.why() == null ? "Not sent. Your words are back here."
                         : "Not sent" + (name == null ? ". " : " to “" + name + "”. ") + first.why();
                 if (root != null && look == Look.PANEL) say(note);
@@ -5979,7 +5988,11 @@ final class TodoButton {
         if (one.file == null) { post.keep(TodoPost.Item.onPc(Json.map("fileId", one.fileId, "name", one.name, "mime", one.mime))); return; }
         String mime = one.mime == null ? "" : one.mime;
         String kind = one.recording || mime.startsWith("audio/") ? TodoPost.Item.AUDIO : mime.startsWith("image/") ? TodoPost.Item.PHOTO : TodoPost.Item.FILE;
-        TodoPost.Item item = new TodoPost.Item(kind, one.file.getPath(), one.name, one.mime, one.file.length(), 0);
+        BubbleNow.Row row = openRow;
+        TodoPost.Item item = one.recording ? new TodoPost.Item(kind, one.file.getPath(), one.name, one.mime, one.file.length(), 0)
+                : new TodoPost.Item(kind, one.file.getPath(), one.name, one.mime, one.file.length(), 0,
+                        row == null ? "" : row.id, row != null && row.task, row == null ? "" : BubbleNow.title(row), null,
+                        row == null ? null : row.chatRef, row == null ? null : row.roomPublished);
         if (one.recording) item.pc = home.known(one.file.getName());
         post.keep(item);
     }
@@ -6132,7 +6145,7 @@ final class TodoButton {
      *  text kept while the window is gone; with the recipient it keeps and its company (DraftHome). Nothing of all that: the file
      *  goes. Not once the bubble closed – its teardown must not overwrite the words kept for the next start. */
     private void keepDraft() {
-        if (closed) return;
+        if (closed || filling) return;
         String text = field != null ? field.getText().toString() : draft;
         int caret = field != null ? field.getSelectionEnd() : draftCaret;
         if (micDraft != null && !micDraft.matches(text)) micDraft = null;

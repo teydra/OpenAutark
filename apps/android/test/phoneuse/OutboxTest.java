@@ -237,7 +237,15 @@ public final class OutboxTest {
         check(Arrays.equals(new byte[] {7, 7, 7}, Files.readAllBytes(new File(new File(new File(folder, "box"), held.id), held.files.get(0).stored).toPath())), "its recording is whole");
         Outbox.Back back = after.giveBack(held.id);
         check("with a voice".equals(back.text) && back.files.size() == 2 && Arrays.equals(new byte[] {7, 7, 7}, Files.readAllBytes(voice.toPath())), "back as his words with both files, the recording in its own place");
-        check(after.drop(held.id) && after.isEmpty() && voice.isFile(), "the entry goes once the draft has them");
+        // Stop between the draft rename and removal of the held entry.
+        File box = new File(folder, "box");
+        after.keepDraft(new Outbox.Draft(back.text, 0, null, null, Json.map("place", HERE)));
+        File draft = new File(box, Outbox.DRAFT);
+        Map<String, Object> saved = Json.object(Files.readString(draft.toPath()));
+        saved.put("returned", held.id);
+        Files.writeString(draft.toPath(), Json.write(saved));
+        Outbox restarted = new Outbox(box);
+        check(back.text.equals(restarted.draft().text) && restarted.isEmpty() && voice.isFile(), "restart gives his words back only once");
     }
 
     /** What the line agreed on with the PC's stands in the same file as the words, also when the words are sent. */

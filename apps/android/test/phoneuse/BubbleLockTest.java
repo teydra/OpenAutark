@@ -57,7 +57,7 @@ public final class BubbleLockTest {
         // nothing of his goes from a locked phone that may not act: Send and Call ask instead
         check(button.contains("private boolean mayActNow() { return !locked() || BubbleLock.works(lockChoiceNow()); }"), "one rule");
         String submit = method(button, "private void submit(boolean omitPage, SpokenTurn.Request said)");
-        check(submit.indexOf("if (!mayActNow())") > 0 && submit.indexOf("askLockScreen(null, () -> UnlockThen.ask(service))") > submit.indexOf("if (!mayActNow())"), "Send asks");
+        check(submit.indexOf("if (!mayActNow())") > 0 && submit.indexOf("else UnlockThen.ask(service);") > submit.indexOf("if (!mayActNow())"), "Send asks for the unlock");
         check(button.contains("if (!mayActNow()) { askThenCall(() -> { autoOnce = skipAuto; if (root != null) call(); }); return; }")
                 && button.contains("if (!mayActNow()) { askThenCall(() -> { if (root != null) callPicked(link, chat); }); return; }"), "Call asks");
 

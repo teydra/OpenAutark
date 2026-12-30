@@ -225,7 +225,7 @@ final class Outbox {
                 else if (picked(part.file)) {
                     // Until entry.json commits, even a process kill must leave the draft's one copy intact.
                     linkOrCopy(part.file, target);
-                }                else if (!part.file.renameTo(target)) Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } else if (!part.file.renameTo(target)) Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             save(entry);
             return entry;
@@ -794,15 +794,24 @@ final class Outbox {
         return file.isFile() && file.length() == size ? file : null;
     }
 
+    private String returning;
+
+    /** Under the store lock, together with queuing the complete draft. Mark its source in the same rename as the words. */
+    synchronized void returning(String id) { returning = id; }
+
     /** The draft on the disk now, whole (temp file and rename); one without words and agreement removes it. */
     synchronized void keepDraft(Draft draft) throws IOException {
-        write(withoutSent(draft, null));
+        write(withoutSent(draft, null), returning);
+        if (returning != null) { drop(returning); returning = null; }
     }
 
-    private void write(Draft draft) throws IOException {
+    private void write(Draft draft) throws IOException { write(draft, null); }
+
+    private void write(Draft draft, String source) throws IOException {
         if (draft == null || (draft.text.isEmpty() && draft.sync == null)) { dropDraft(); return; }
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no outbox folder");
         Map<String, Object> json = Json.map("text", draft.text, "caret", draft.caret);
+        if (source != null) json.put("returned", source);
         if (draft.device != null) json.put("device", draft.device);
         if (draft.recipient != null) json.put("recipient", draft.recipient);
         if (draft.sync != null) json.put("sync", draft.sync);
@@ -890,7 +899,7 @@ final class Outbox {
         List<Entry> all = entries(); // a put cut off is settled here
         Draft before = kept();
         if (before == null) return null;
-        for (Entry entry : all) claim(entry);
+        for (Entry entry : all) if (new File(new File(folder, entry.id), ENTRY).exists()) claim(entry);
         Draft now = withoutSent(before, null);
         if (now != before) {
             try { write(now); } catch (IOException failed) { /* still never restore the queued copy */ }
@@ -906,6 +915,9 @@ final class Outbox {
             String text = Json.str(json, "text");
             @SuppressWarnings("unchecked") Map<String, Object> sync = json.get("sync") instanceof Map ? (Map<String, Object>) json.get("sync") : null;
             if (text == null || (text.isEmpty() && sync == null)) return null;
+            // Killed after committing the draft but before removing its source: finish that handover before claiming files.
+            String source = Json.str(json, "returned");
+            if (source != null) drop(source);
             return new Draft(text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))), Json.str(json, "device"), Json.str(json, "recipient"), sync);
         } catch (IOException | RuntimeException unreadable) {
             return null;
