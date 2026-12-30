@@ -1,17 +1,19 @@
 // The PC's own clipboard, through a small script per system (resources/clipboard/): it says each new copy, one line each, and
-// puts in what we give it. A line is the text as base64; "-": something else was copied; "x": the person does not let us read.
+// puts in what we give it. A line is the text as base64, or "*" and a PNG or JPEG as base64, already small enough to be sent;
+// "-": something else was copied; "x": the person does not let us read.
 // Owns: starting and ending those scripts. Never: decides what leaves this PC.
 
 import path from 'node:path';
 import { spawn, type ChildProcess } from '../../host/child-process.ts';
 
-export interface Watch { write(text: string): void; stop(): void }
+/** data: the text, or with `picture` the image file as base64. */
+export interface Watch { write(data: string, picture?: boolean): void; stop(): void }
 /** gone: the script ended; `listened`: it had come as far as looking at the clipboard. */
-export interface ClipEvents { copied(text: string | null): void; refused(): void; gone(listened: boolean): void }
+export interface ClipEvents { copied(data: string | null, picture?: boolean): void; refused(): void; gone(listened: boolean): void }
 /** deaf: only take what arrives, read nothing. */
 export type ClipSystem = (events: ClipEvents, deaf: boolean) => Watch;
 
-const encode = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+const encode = (data: string, picture?: boolean) => (picture ? `*${data}` : Buffer.from(data, 'utf8').toString('base64'));
 
 function run(command: string, args: string[], events: ClipEvents): ChildProcess {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
@@ -24,6 +26,7 @@ function run(command: string, args: string[], events: ClipEvents): ChildProcess 
       if (line === '-') events.copied(null);
       else if (line === 'x') events.refused();
       else if (line === '.') listened = true;
+      else if (line.startsWith('*')) events.copied(line.slice(1), true);
       else if (line) events.copied(Buffer.from(line, 'base64').toString('utf8'));
     }
   });
@@ -40,7 +43,7 @@ export function systemClipboard(platform: NodeJS.Platform, resources: string): C
   if (platform === 'win32') {
     return (events) => {
       const child = run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'windows.ps1')], events);
-      return { write: (text) => { child.stdin?.write(`${encode(text)}\n`); }, stop: () => { child.stdin?.end(); child.kill(); } };
+      return { write: (data, picture) => { child.stdin?.write(`${encode(data, picture)}\n`); }, stop: () => { child.stdin?.end(); child.kill(); } };
     };
   }
   if (platform === 'darwin') {
@@ -49,11 +52,11 @@ export function systemClipboard(platform: NodeJS.Platform, resources: string): C
       // The Mac says nothing about a new copy, so this one looks once a second; writing is a short run of its own.
       let watcher = deaf ? undefined : run('/usr/bin/osascript', script, { ...events, refused: () => { events.refused(); watcher?.kill(); watcher = undefined; }, gone: (listened) => { if (watcher) events.gone(listened); } });
       return {
-        write: (text) => {
+        write: (data, picture) => {
           const child = spawn('/usr/bin/osascript', [...script, 'write'], { stdio: ['pipe', 'ignore', 'ignore'] });
           child.on('error', () => undefined);
           child.stdin?.on('error', () => undefined);
-          child.stdin?.end(encode(text));
+          child.stdin?.end(encode(data, picture));
         },
         stop: () => { const old = watcher; watcher = undefined; old?.kill(); },
       };

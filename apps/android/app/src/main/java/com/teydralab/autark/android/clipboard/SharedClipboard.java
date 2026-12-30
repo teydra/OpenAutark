@@ -1,6 +1,6 @@
 // Shared clipboard (30.12.2026), the phone's side; the PC's is apps/desktop/src/runtime/clipboard/. What another device of this
-// person copied goes into the phone's own clipboard. Android lets no app read the clipboard from behind, so nothing here watches
-// it: from the phone, text leaves only by the "Autark" entry beside Cut/Copy/Select all (SendActivity).
+// person copied, a text or a picture, goes into the phone's own clipboard. Android lets no app read the clipboard from behind, so
+// nothing here watches it: from the phone, something leaves only by the person's own tap (SendActivity).
 // Owns: the switch, what is taken and what is sent. Never: a list of copies, a text in a log.
 package com.teydralab.autark.android.clipboard;
 
@@ -12,21 +12,27 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.net.Uri;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.util.Log;
 import android.widget.Toast;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.teydralab.autark.android.CaptureFiles;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.relay.Json;
 
 public final class SharedClipboard {
-    /** Longer texts stay where they are, as on the PC. */
-    private static final int MOST = 64 * 1024;
+    /** Longer texts stay where they are, and a picture arrives at most 360 KiB large (here as base64), as on the PC. */
+    private static final int MOST = 64 * 1024, MOST_PICTURE = 480 * 1024;
     /** How long a phone that was asleep may take to find its other devices. */
     private static final long WAIT_MS = 8_000, STEP_MS = 300;
 
@@ -36,7 +42,7 @@ public final class SharedClipboard {
 
     public static boolean on(Context context) { return saved(context).getBoolean("on", true); }
 
-    /** Off also takes "Autark" out of the menu of marked text. */
+    /** Off also takes "Autark" out of the menu of marked text and "My clipboard" out of the share sheet. */
     public static void set(Context context, boolean on) {
         saved(context).edit().putBoolean("on", on).apply();
         context.getPackageManager().setComponentEnabledSetting(new ComponentName(context, SendActivity.class),
@@ -47,22 +53,34 @@ public final class SharedClipboard {
 
     /** Another device of this person says what it copied; on My ID's thread. */
     public static void receive(Context app, Object body) {
-        if (!(body instanceof Map<?, ?> said) || !"text".equals(said.get("type")) || !(said.get("data") instanceof String text) || !fits(text)) return;
+        if (!(body instanceof Map<?, ?> said) || !(said.get("data") instanceof String data) || !on(app)) return;
+        boolean picture = "image".equals(said.get("type"));
+        if (picture ? data.length() > MOST_PICTURE : !"text".equals(said.get("type")) || !fits(data)) return;
+        ClipData clip;
+        try { clip = picture ? picture(app, data) : ClipData.newPlainText("Autark", data); }
+        catch (IOException | RuntimeException broken) { Log.w("Autark", "clipboard: picture: " + broken.getClass().getName()); return; }
         new Handler(Looper.getMainLooper()).post(() -> {
             ClipboardManager board = app.getSystemService(ClipboardManager.class);
             if (board == null || !on(app)) return;
-            try { board.setPrimaryClip(ClipData.newPlainText("Autark", text)); }
+            try { board.setPrimaryClip(clip); }
             catch (RuntimeException refused) { Log.w("Autark", "clipboard: refused: " + refused.getClass().getName()); }
         });
     }
 
-    /** The person pressed "Autark" on marked text. `done` runs on the main thread, once the text left or nobody could be found. */
-    static void send(Context app, String text, Runnable done) {
+    /** A clipboard holds a picture as a file's address; the file lies with the captures and goes with them after a day. */
+    private static ClipData picture(Context app, String data) throws IOException {
+        Uri uri = CaptureFiles.create(app, data.startsWith("iVBOR") ? "png" : "jpg");
+        try (OutputStream out = new FileOutputStream(CaptureFiles.fileOf(app, uri))) { out.write(Base64.decode(data, Base64.DEFAULT)); }
+        return ClipData.newUri(app.getContentResolver(), "Autark", uri);
+    }
+
+    /** The person sent a "text" or an "image" (base64). `done` runs on the main thread, once it left or nobody could be found. */
+    static void send(Context app, String type, String data, Runnable done) {
         Handler main = new Handler(Looper.getMainLooper());
         AtomicBoolean over = new AtomicBoolean();
         Consumer say = words -> { Toast.makeText(app, words, Toast.LENGTH_SHORT).show(); done.run(); };
-        if (!fits(text)) { say.accept("Too long to share"); return; }
-        Object body = Json.map("id", UUID.randomUUID().toString(), "type", "text", "data", text);
+        if ("text".equals(type) && !fits(data)) { say.accept("Too long to share"); return; }
+        Object body = Json.map("id", UUID.randomUUID().toString(), "type", type, "data", data);
         long until = SystemClock.elapsedRealtime() + WAIT_MS;
         Start.wake();
         new Runnable() {

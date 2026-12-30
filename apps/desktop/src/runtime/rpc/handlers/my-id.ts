@@ -204,7 +204,7 @@ export function register(table: HandlerTable): void {
 
   table.add('myId.clipboard', { agent: 'person', params: {
     type: 'object',
-    description: 'This PC\'s shared clipboard: copied text reaches this person\'s other connected devices. With on it is switched.',
+    description: 'This PC\'s shared clipboard: a copied text or picture reaches this person\'s other connected devices. With on it is switched.',
     properties: { on: { type: 'boolean' } },
   } }, (params, ctx) => {
     service(ctx);

@@ -35,7 +35,7 @@ function setup(t: TestContext) {
     system: (events) => {
       state.events = events;
       state.watching = true;
-      return { write: (text) => { written.push(text); }, stop: () => { state.watching = false; } };
+      return { write: (data, picture) => { written.push(picture ? `*${data}` : data); }, stop: () => { state.watching = false; } };
     },
   });
   t.after(() => { clipboard.stop(); rmSync(dir, { recursive: true, force: true }); });
@@ -44,8 +44,8 @@ function setup(t: TestContext) {
     clipboard, file, sent, written, state, settle,
     changed: () => devicesChanged(),
     /** Time passes, then something is copied on this PC; null is what the system side says for a password. */
-    async copy(text: string | null) { state.time += 5_000; state.events!.copied(text); await settle(); },
-    async arrive(data: string) { state.time += 5_000; take!({ from: 'phone', body: { id: data, type: 'text', data } }); await settle(); },
+    async copy(text: string | null, picture = false) { state.time += 5_000; state.events!.copied(text, picture); await settle(); },
+    async arrive(data: string, type = 'text') { state.time += 5_000; take!({ from: 'phone', body: { id: data, type, data } }); await settle(); },
     texts: async () => (await clipboard.kept.list()).map((one) => one.text),
   };
 }
@@ -68,6 +68,31 @@ test('a marked copy is neither sent nor kept, and the file never holds a text in
   assert.deepEqual(await pc.texts(), []);
   await pc.copy('plain words');
   assert.ok(!readFileSync(pc.file, 'utf8').includes('plain words'));
+});
+
+test('a picture travels like text and is not sent back; too large or no picture is not taken', async (t) => {
+  const pc = setup(t);
+  await pc.arrive('iVBORphone', 'image');
+  await pc.copy('iVBORphone', true);
+  assert.deepEqual(pc.written, ['*iVBORphone']);
+  assert.deepEqual(pc.sent, []);
+  await pc.copy('/9j/mine', true);
+  assert.deepEqual(pc.sent, ['/9j/mine']);
+  const large = `iVBOR${'A'.repeat(480 * 1024)}`;
+  await pc.copy(large, true);
+  await pc.arrive(large, 'image');
+  await pc.arrive('iVBOR\nsecond line', 'image'); // would be a text of its own on the script's stdin
+  await pc.arrive('plain words', 'image');
+  assert.deepEqual(pc.sent, ['/9j/mine']);
+  assert.deepEqual(pc.written, ['*iVBORphone']);
+});
+
+test('of the pictures only the newest stays kept', async (t) => {
+  const pc = setup(t);
+  await pc.copy('words');
+  await pc.copy('iVBORone', true);
+  await pc.arrive('iVBORtwo', 'image');
+  assert.deepEqual(await pc.texts(), ['iVBORtwo', 'words']);
 });
 
 test('the last 3 copied here stay, however much arrives', async (t) => {
@@ -116,7 +141,8 @@ test('without a connected device nothing watches', (t) => {
 });
 
 test('an agent reads it only when the owner asks in their own 1:1 with it', async () => {
-  const copies = [{ id: '1', text: 'x'.repeat(100_000), mine: true, at: 0 }, { id: '2', text: 'older words', mine: false, at: 0 }];
+  const copies = [{ id: '1', text: 'x'.repeat(100_000), mine: true, at: 0 }, { id: '2', text: 'older words', mine: false, at: 0 },
+    { id: '3', text: `iVBOR${'A'.repeat(100_000)}`, mine: true, at: 0, picture: true }];
   const read = async (change: { members?: string[]; settings?: object; asked?: boolean; on?: boolean } = {}) => {
     const agent = { id: 'agent' };
     const org = { get: () => agent };
@@ -134,7 +160,8 @@ test('an agent reads it only when the owner asks in their own 1:1 with it', asyn
   const said = (output: Awaited<ReturnType<typeof read>>) => (output.content[0] as { text: string }).text;
 
   const all = await read();
-  assert.ok(!all.isError && said(all).includes('older words') && said(all).length <= MAX_TEXT_CHARS);
+  assert.ok(!all.isError && said(all).includes('older words') && said(all).length <= MAX_TEXT_CHARS && !said(all).includes('iVBOR'));
+  assert.deepEqual(all.content.slice(1), [{ type: 'image', mime: 'image/png', dataBase64: copies[2]!.text }]);
   for (const refused of [{ asked: false }, { members: ['human', 'agent', 'other'] }, { members: ['per_guest', 'agent'] },
     { settings: { room: true } }, { settings: { ownOf: 'per_second' } }, { on: false }]) {
     const output = await read(refused);

@@ -127,13 +127,19 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
-        <!-- Shared clipboard: "Autark" beside Cut/Copy/Select all on marked text, in any app. Switched off, this entry is disabled. -->
+        <!-- Shared clipboard: "Autark" beside Cut/Copy/Select all on marked text, "My clipboard" in the share sheet of a picture,
+             in any app. Switched off, both are disabled. -->
         <activity android:name=".clipboard.SendActivity" android:exported="true" android:label="@string/app_label"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="@string/clipboard_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
         <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="remoteMessaging|microphone|mediaProjection|phoneCall" />

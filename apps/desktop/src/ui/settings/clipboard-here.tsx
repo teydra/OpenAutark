@@ -10,8 +10,8 @@ import { askNative } from '../pwa/native-port.ts';
 import { Group, Row, Toggle, useBusy } from './controls.tsx';
 
 const LABEL = 'Shared clipboard';
-const PC_HINT = 'Text you copy can be pasted on your other devices while they are connected. Passwords marked as secret stay here.';
-const PHONE_HINT = 'What you copy on your other devices can be pasted here. To send from this phone, mark text and tap Autark.';
+const PC_HINT = 'Text and pictures you copy can be pasted on your other devices while they are connected. Passwords marked as secret stay here.';
+const PHONE_HINT = 'What you copy on your other devices can be pasted here. To send from this phone, mark text and tap Autark, or share a picture to My clipboard.';
 
 /** The switch as it stands, after setting it if `value` is given; undefined: this device has none, or did not say. */
 function ask(value?: boolean): Promise<boolean | undefined> {

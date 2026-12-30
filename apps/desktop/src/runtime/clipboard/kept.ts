@@ -6,7 +6,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { Seal } from '../person/seal.ts';
 
-export interface Copy { id: string; text: string; mine: boolean; at: number }
+/** picture: `text` is a PNG or JPEG as base64. */
+export interface Copy { id: string; text: string; mine: boolean; at: number; picture?: boolean }
 /** deaf: the Mac's person said no to reading; it only takes what arrives until the switch is flipped. */
 interface Saved { on?: false; deaf?: true; key?: string; data?: string }
 interface Key { sealed: string; bytes: Buffer }
@@ -81,7 +82,10 @@ export class Kept {
       if (saved.on === false) return;
       const before = this.#entries(saved, key);
       const same = before.find((one) => one.text === copy.text);
-      const list = keepLast([{ ...copy, mine: copy.mine || !!same?.mine }, ...before.filter((one) => one !== same)]);
+      const all = [{ ...copy, mine: copy.mine || !!same?.mine }, ...before.filter((one) => one !== same)];
+      // Only the newest picture stays: the file is rewritten at every copy and stays under 1 MB this way.
+      const latest = all.find((one) => one.picture);
+      const list = keepLast(all.filter((one) => !one.picture || one === latest));
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key.bytes, iv);
       const body = Buffer.concat([cipher.update(JSON.stringify(list), 'utf8'), cipher.final()]);
