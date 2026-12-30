@@ -8,6 +8,8 @@
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
 // window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts), unless the app is quitting.
 // 08.12.2026: without a bubble (noBubble: Wayland) that close minimizes, and coming back to the window drops it.
+// 30.12.2026: a window maximizes only at its first show. maximize() shows it, and on Windows a page that starts in a shown
+// window behind another program's counts as hidden: it never painted, ready-to-show never came, and it stayed white in front.
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
@@ -54,7 +56,7 @@ export class MainWindow {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';
-  /** A window loaded hidden (load) maximizes at its first show – maximize() would show it at once. */
+  /** Maximizes at the first show: maximize() would show the window at once, before its page has painted (window behind). */
   private maximizeOnShow = false;
   private readonly pageGone = new Set<() => void>();
   private readonly voice: VoiceHold;
@@ -90,7 +92,7 @@ export class MainWindow {
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.
     if (window.webContents.isCrashed()) this.reload.run({ fresh: true });
     this.voice.shown(); // brought back: a close that waited for the voice is off
-    if (this.maximizeOnShow) { this.maximizeOnShow = false; window.maximize(); }
+    this.maximizeOnce(window);
     if (window.isMinimized()) window.restore();
     if (!window.isVisible()) window.show();
     window.focus();
@@ -183,8 +185,7 @@ export class MainWindow {
       },
     });
     this.window = window;
-    this.maximizeOnShow = !visible && this.state.maximized === true;
-    if (visible && this.state.maximized) window.maximize();
+    this.maximizeOnShow = this.state.maximized === true;
     const contents = window.webContents;
     deps.renderer.attach(contents);
 
@@ -220,7 +221,7 @@ export class MainWindow {
       });
     }
 
-    if (visible) revealWhenReady(window, deps.platform); // Linux: not on 'ready-to-show' alone (window-reveal.ts)
+    if (visible) revealWhenReady(window, deps.platform, () => { this.maximizeOnce(window); window.show(); }); // Linux: not on 'ready-to-show' alone (window-reveal.ts)
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
@@ -243,6 +244,12 @@ export class MainWindow {
       deps.onClosed();
     });
     this.reload.run({ fresh: true });
+  }
+
+  private maximizeOnce(window: BrowserWindow): void {
+    if (!this.maximizeOnShow) return;
+    this.maximizeOnShow = false;
+    window.maximize();
   }
 
   private goneNow(): void {
@@ -293,7 +300,7 @@ export class MainWindow {
   private saveNow(): void {
     const window = this.browserWindow;
     if (!window) return;
-    this.state = { ...this.state, bounds: window.getNormalBounds(), maximized: window.isMaximized() };
+    this.state = { ...this.state, bounds: window.getNormalBounds(), maximized: this.maximizeOnShow || window.isMaximized() };
     this.deps.saveState(this.state);
   }
 }

@@ -10,11 +10,10 @@ export const REVEAL_LIMIT_MS = 10_000;
 export interface Revealable {
   once(event: 'ready-to-show' | 'closed', listener: () => void): unknown;
   isDestroyed(): boolean;
-  show(): void;
   webContents: { once(event: 'did-finish-load' | 'did-fail-load', listener: () => void): unknown };
 }
 
-export function revealWhenReady(window: Revealable, platform: string): void {
+export function revealWhenReady(window: Revealable, platform: string, show: () => void): void {
   let done = false;
   let limit: ReturnType<typeof setTimeout> | null = null;
   const settle = (): void => {
@@ -24,7 +23,7 @@ export function revealWhenReady(window: Revealable, platform: string): void {
   const reveal = (): void => {
     if (done) return;
     settle();
-    if (!window.isDestroyed()) window.show();
+    if (!window.isDestroyed()) show();
   };
   window.once('ready-to-show', reveal);
   if (platform !== 'linux') return;

@@ -17,7 +17,7 @@ class FakeWindow extends EventEmitter {
 
 test('Linux: a loaded page shows the window without ready-to-show, and only once', () => {
   const window = new FakeWindow();
-  revealWhenReady(window, 'linux');
+  revealWhenReady(window, 'linux', () => window.show());
   assert.equal(window.shows, 0, 'still loading');
   window.webContents.emit('did-finish-load');
   assert.equal(window.shows, 1);
@@ -28,7 +28,7 @@ test('Linux: a loaded page shows the window without ready-to-show, and only once
 
 test('Linux: ready-to-show first shows it, the load after it does not show again', () => {
   const window = new FakeWindow();
-  revealWhenReady(window, 'linux');
+  revealWhenReady(window, 'linux', () => window.show());
   window.emit('ready-to-show');
   window.webContents.emit('did-finish-load');
   assert.equal(window.shows, 1);
@@ -37,12 +37,12 @@ test('Linux: ready-to-show first shows it, the load after it does not show again
 test('Linux: a failed load and a load that never ends still show the window', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const failed = new FakeWindow();
-  revealWhenReady(failed, 'linux');
+  revealWhenReady(failed, 'linux', () => failed.show());
   failed.webContents.emit('did-fail-load');
   assert.equal(failed.shows, 1);
 
   const silent = new FakeWindow();
-  revealWhenReady(silent, 'linux');
+  revealWhenReady(silent, 'linux', () => silent.show());
   t.mock.timers.tick(REVEAL_LIMIT_MS - 1);
   assert.equal(silent.shows, 0);
   t.mock.timers.tick(1);
@@ -52,7 +52,7 @@ test('Linux: a failed load and a load that never ends still show the window', t 
 test('Linux: a window closed before it was shown is left alone', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const window = new FakeWindow();
-  revealWhenReady(window, 'linux');
+  revealWhenReady(window, 'linux', () => window.show());
   window.destroyed = true;
   window.emit('closed');
   t.mock.timers.tick(REVEAL_LIMIT_MS);
@@ -64,7 +64,7 @@ test('Windows and macOS: only ready-to-show shows the window', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const platform of ['win32', 'darwin']) {
     const window = new FakeWindow();
-    revealWhenReady(window, platform);
+    revealWhenReady(window, platform, () => window.show());
     window.webContents.emit('did-finish-load');
     window.webContents.emit('did-fail-load');
     t.mock.timers.tick(REVEAL_LIMIT_MS);
