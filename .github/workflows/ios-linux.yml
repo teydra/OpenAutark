@@ -18,7 +18,7 @@ on:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40 # three rounds, both builds and App Store mode take about 25
     container: swift:6.4.3-noble
     steps:
       - uses: actions/checkout@v4
