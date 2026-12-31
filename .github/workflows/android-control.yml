@@ -1,0 +1,184 @@
+# Owns: the one signed file of the control add-on (apps/android/hand). It runs once, not per release: Google knows a file by its bytes,
+# and the app fetches exactly the file whose size and SHA-256 stand in apps/android/hand/release.json. One job builds it unsigned from
+# the tagged commit; a second one, behind the protected environment android-release, signs it with the app's own key (the add-on and
+# the app open their door only to that signature), wipes the key and adds it to the unpublished draft of the tag.
+# On pull requests android-release.yml builds and checks the same add-on, without a key.
+# Never: publishes a release, changes a published one, keeps the signed APK in a (public) Actions artifact, or runs repository code or
+# Gradle in a job that holds the key or a write token.
+#
+# Once, by the repository owner: Settings > Environments > android-release: one more tag rule, autark-control-*
+# The tag is autark-control-N, N the versionCode in hand/build.gradle; its commit is on main. A tag with v would start the desktop builds.
+#   gh release create autark-control-N --verify-tag --draft --prerelease --title "Autark Control N" --notes "..."
+#   gh workflow run android-control.yml --repo teydra/OpenAutark --ref autark-control-N
+# Approve the waiting "Sign" job after comparing its commit with the tag's, publish the draft still marked as a prerelease (it must never
+# become releases/latest), put size and SHA-256 from the run's summary into hand/release.json, and let Google look at the file once:
+#   gh workflow run android-first-scan.yml --ref main -f tag=autark-control-N
+# GitHub's feed names this tag first until the next version's tag: so long PCs with betas switched on are offered the official version only.
+name: Android control add-on
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-control-${{ github.ref }}
+
+env:
+  HAND_PACKAGE: com.teydralab.autark.hand
+  # SHA-256 of the release certificate, as in android-release.yml. It never changes.
+  ANDROID_SIGNER_SHA256: 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95
+
+jobs:
+  preflight:
+    name: Tag on main, draft and version
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # GitHub lists an unpublished draft only for a token that may write; this job only reads.
+    outputs:
+      release_id: ${{ steps.check.outputs.release_id }}
+      version_code: ${{ steps.check.outputs.version_code }}
+    steps:
+      - id: check
+        name: Check the tag ref, main, the existing draft and the version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:GITHUB_REF_NAME; $sha = $env:GITHUB_SHA
+          if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^autark-control-([1-9][0-9]*)$') { throw 'Run this from the tag: gh workflow run android-control.yml --ref autark-control-N' }
+          $code = [int]$Matches[1]
+          $compare = gh api "repos/$repo/compare/$sha...main" --jq '{status, base: .merge_base_commit.sha}' | ConvertFrom-Json
+          if ($compare.status -cnotin @('ahead', 'identical') -or $compare.base -cne $sha) { throw "The tagged commit is not on main ($($compare.status))." }
+          $releases = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | {id, draft, prerelease}" | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($releases.Count -ne 1 -or $releases[0].draft -ne $true) { throw "Needs exactly one release for $tag, an unpublished draft; found $($releases.Count)." }
+          if ($releases[0].prerelease -ne $true) { throw "Mark the draft of $tag as a prerelease: it must never become releases/latest." }
+          $gradle = (gh api "repos/$repo/contents/apps/android/hand/build.gradle?ref=$sha" -H 'Accept: application/vnd.github.raw') -join "`n"
+          if ($gradle -cnotmatch "(?m)^\s*versionCode = $code\s*$") { throw "hand/build.gradle does not have versionCode $code." }
+          "release_id=$($releases[0].id)", "version_code=$code" >> $env:GITHUB_OUTPUT
+
+  build:
+    name: Build the unsigned add-on
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.stage.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The add-on without a key
+        working-directory: apps/android
+        run: JAVA_HOME="$JAVA_HOME_17_X64" sh ./gradlew --no-daemon :hand:assembleRelease :hand:lintRelease
+      - id: stage
+        name: Stage it with its hash
+        run: |
+          mkdir "$RUNNER_TEMP/unsigned" && cp apps/android/hand/build/outputs/apk/release/hand-release-unsigned.apk "$RUNNER_TEMP/unsigned/autark-control-unsigned.apk"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/unsigned/autark-control-unsigned.apk" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: control-unsigned
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    name: Sign and add to the draft
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release # the key's secrets exist only here, after the reviewer's approval
+    permissions:
+      contents: write # for the upload alone: that step gets the token after the key is wiped; nothing is checked out
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: control-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - name: Check this is the file the build job made, and what it asks for
+        shell: pwsh
+        env:
+          UNSIGNED_SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION_CODE: ${{ needs.preflight.outputs.version_code }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = Join-Path $env:RUNNER_TEMP 'unsigned/autark-control-unsigned.apk'
+          $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+          if ($env:UNSIGNED_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:UNSIGNED_SHA256) { throw 'This is not the file the build job hashed.' }
+          $badging = @(& "$tools/aapt2" dump badging $apk)
+          if ($LASTEXITCODE) { throw 'aapt2 cannot read the add-on.' }
+          if (-not ($badging -cmatch "^package: name='$([regex]::Escape($env:HAND_PACKAGE))' versionCode='$([int]$env:VERSION_CODE)' ")) { throw 'Another package or versionCode.' }
+          if ($badging -cmatch '^application-debuggable') { throw 'The add-on is debuggable.' }
+          if ($badging -cmatch '^launchable-activity') { throw 'The add-on has an icon among the apps.' }
+          $manifest = @(& "$tools/aapt2" dump xmltree --file AndroidManifest.xml $apk)
+          if ($LASTEXITCODE) { throw 'aapt2 cannot read its manifest.' }
+          foreach ($service in 'BIND_ACCESSIBILITY_SERVICE', 'BIND_NOTIFICATION_LISTENER_SERVICE') { if (-not ($manifest -cmatch $service)) { throw "The add-on lacks $service." } }
+          if ($manifest -cmatch 'android\.permission\.INTERNET|REQUEST_INSTALL_PACKAGES') { throw 'The add-on must neither reach the internet nor install anything.' }
+          & "$tools/zipalign" -c -P 16 4 $apk
+          if ($LASTEXITCODE) { throw 'The add-on is not zip-aligned.' }
+          & "$tools/apksigner" verify $apk *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'The add-on already carries a signature.' }
+          exit 0
+      - name: Sign it with the release key
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($secret in 'ANDROID_KEYSTORE_B64', 'ANDROID_STORE_PASSWORD', 'ANDROID_KEY_PASSWORD', 'ANDROID_KEY_ALIAS') {
+            if (-not [Environment]::GetEnvironmentVariable($secret)) { throw "No $secret (a secret of the environment android-release)." }
+          }
+          $signed = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'signed')).FullName
+          $keystore = Join-Path $env:RUNNER_TEMP "release-$([guid]::NewGuid().ToString('N')).keystore"
+          try {
+            New-Item -ItemType File -Path $keystore | Out-Null
+            chmod 600 $keystore; if ($LASTEXITCODE) { throw 'chmod failed.' }
+            [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
+            Remove-Item Env:ANDROID_KEYSTORE_B64
+            # Passwords reach apksigner through the environment, never a command line. v2 alone, as the app.
+            & "$env:ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks $keystore --ks-key-alias $env:ANDROID_KEY_ALIAS --ks-pass env:ANDROID_STORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD `
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false `
+              --out "$signed/autark-control.apk" (Join-Path $env:RUNNER_TEMP 'unsigned/autark-control-unsigned.apk')
+            if ($LASTEXITCODE) { throw 'apksigner could not sign the add-on.' }
+          } finally {
+            if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
+          }
+      - name: Check the release certificate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $check = @(& "$env:ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$env:RUNNER_TEMP/signed/autark-control.apk" 2>&1 | ForEach-Object { "$_" })
+          if ($LASTEXITCODE) { throw 'The add-on fails apksigner verify.' }
+          foreach ($line in 'Number of signers: 1', "Signer #1 certificate SHA-256 digest: $env:ANDROID_SIGNER_SHA256", 'Verified using v2 scheme (APK Signature Scheme v2): true') {
+            if ($check -cnotcontains $line) { throw "apksigner does not say: $line" }
+          }
+      - name: Upload into the same unpublished draft and read the digest back
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.preflight.outputs.release_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:GITHUB_REF_NAME; $apk = "$env:RUNNER_TEMP/signed/autark-control.apk"
+          # The approval may have waited: tag and draft must still be the ones the preflight saw. A file already there stays: it may be the one an app names.
+          $object = (gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json).object
+          if ($object.type -ceq 'tag') { $object = (gh api "repos/$repo/git/tags/$($object.sha)" | ConvertFrom-Json).object }
+          if ($object.type -cne 'commit' -or $object.sha -cne $env:GITHUB_SHA) { throw "Tag $tag moved; nothing uploaded." }
+          $release = gh api "repos/$repo/releases/$env:RELEASE_ID" | ConvertFrom-Json
+          if ($release.draft -ne $true -or $release.tag_name -cne $tag) { throw "The draft of $tag changed or is published; nothing uploaded." }
+          gh release upload $tag --repo $repo $apk
+          $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          $asset = @(gh api "repos/$repo/releases/$env:RELEASE_ID/assets" | ConvertFrom-Json | Where-Object { $_.name -ceq 'autark-control.apk' })
+          if ($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$sha") { throw 'The draft does not hold the add-on as signed.' }
+          "For apps/android/hand/release.json: bytes $((Get-Item -LiteralPath $apk).Length), sha256 $sha" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append

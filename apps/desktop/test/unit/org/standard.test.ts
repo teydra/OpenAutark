@@ -42,7 +42,7 @@ test('How I work: the shipped areas in their order, the same for each mode and f
 
 // CEO 8-S5/S6/S8: "einen Systemraum für Agenten (workers) und einen für Manager" – delegate, turn a recurring ask into a lasting
 // fix, find out why a person declines, shield the team and the person.
-test('one who leads gets the shipped areas and then "## Leading"; a company\'s own copy from before stands as it is', () => {
+test('one who leads gets the shipped areas and then "## Leading"; a company\'s own copy from before stands without it', () => {
   const worker = standardHow(prompts, 'worker', {});
   for (const mode of ['trust', 'secure'] as const) {
     const manager = standardHow(prompts, 'manager', {}, mode);
@@ -50,8 +50,12 @@ test('one who leads gets the shipped areas and then "## Leading"; a company\'s o
     assert.doesNotMatch(manager, /\{\{|\n\n\n|<!--/);
     for (const thought of ['lasting fix', 'When a person declines, I find out why', 'I stand between the person and my team']) assert.ok(manager.includes(thought), thought);
   }
-  const companyCopy = { renderText: () => '# How I work\nOurs.', resolve: () => ({ text: '# How I work\nOurs.', level: 'company' as const }), standardText: () => '## Leading\nX.' };
-  assert.equal(standardHow(companyCopy, 'manager', {}), '# How I work\nOurs.');
+  const companyCopy = { renderText: () => '# How I work\nOurs.', resolve: () => ({ text: '# How I work\nOurs.', level: 'company' as const }), standardText: (name: Parameters<typeof prompts.standardText>[0]) => (name === 'work-leading' ? '## Leading\nX.' : prompts.standardText(name)) };
+  for (const [beta, line] of [[false, 'A line reaches someone only as a `<chat'], [true, 'A line reaches someone only through chat.send']] as const) {
+    const how = standardHow(companyCopy, 'manager', {}, 'trust', beta);
+    assert.ok(how.startsWith(`# How I work\nOurs.\n\n${line}`), how);
+    assert.equal(how.split('\n').length, 4, 'its text and the delivery line that is true now, no Leading');
+  }
 });
 
 test('a company\'s own copy from before keeps its parts for one who leads and for each mode', () => {
