@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -a }, { api: 36, proof: moon, more: --ahead 60, kind: -b }, { api: 36, proof: moon, more: --ahead 60, kind: -c }, { api: 36, proof: moon, more: --ahead 60, kind: -d }]
+        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -a }, { api: 36, proof: moon, more: --ahead 60, kind: -b }, { api: "37.2", proof: moon, more: --ahead 60, kind: -c }, { api: "37.2", proof: moon, more: --ahead 60, kind: -d }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

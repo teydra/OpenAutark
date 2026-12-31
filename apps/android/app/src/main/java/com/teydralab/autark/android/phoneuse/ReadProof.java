@@ -85,8 +85,8 @@ final class ReadProof {
         for (AccessibilityNodeInfo node : seen.nodes) {
             Rect at = new Rect();
             node.getBoundsInScreen(at);
-            if ("android.view.View".contentEquals(String.valueOf(node.getClassName())) && node.getChildCount() == 0 && node.getText() == null
-                && node.getContentDescription() == null && !node.isClickable() && node.getViewIdResourceName() == null && at.height() > 4) found.add(node);
+            if ("android.view.View".contentEquals(String.valueOf(node.getClassName())) && node.getChildCount() == 0 && (node.getText() == null || node.getText().length() == 0)
+                && (node.getContentDescription() == null || node.getContentDescription().length() == 0) && !node.isClickable() && node.getViewIdResourceName() == null && at.height() > 4) found.add(node);
         }
         return found;
     }
@@ -115,6 +115,19 @@ final class ReadProof {
             case "showOnScreen":
                 for (AccessibilityNodeInfo hole : holes)
                     did.append(' ').append(hole.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId()));
+                break;
+            case "scroll":
+                for (AccessibilityNodeInfo node : seen.nodes)
+                    if ("android.webkit.WebView".contentEquals(String.valueOf(node.getClassName()))) {
+                        did.append(" down ").append(node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
+                        SystemClock.sleep(300);
+                        did.append(" up ").append(node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD));
+                    }
+                break;
+            case "keyboard": // a field that is there: its keyboard makes the page smaller, so Chrome lays it out again
+                for (AccessibilityNodeInfo node : seen.nodes)
+                    if (node.isEditable() && node.getViewIdResourceName() == null) { did.append(' ').append(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)); break; }
+                SystemClock.sleep(1000);
                 break;
             case "focus": // the last control of the page that is there
                 AccessibilityNodeInfo control = null;
@@ -168,9 +181,9 @@ final class ReadProof {
             for (String line : first.lines) say("as read | " + line);
 
             // One nudge at a time in a random order, until the missing piece is there again; every try stands in the log.
-            List<String> order = new ArrayList<>(List.of("textData", "readerFocus", "showOnScreen", "focus", "quiet", "flags", "spoken"));
+            List<String> order = new ArrayList<>(List.of("textData", "readerFocus", "showOnScreen", "scroll"));
             Collections.shuffle(order);
-            order.add("recents"); // the only one a person would see
+            order.add("keyboard"); // a person would see it
             say("order " + order);
             for (String nudge : order) {
                 Seen now2 = see(service.front());
