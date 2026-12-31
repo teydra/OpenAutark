@@ -19,6 +19,7 @@ const stubs: Record<string, string> = {
   'tasks/line-sync.ts': 'export const activeLineSync = () => undefined;',
   'lib/field/auto-height.ts': 'export const fitHeight = () => {};',
   'tasks/TodoRow.tsx':'export const TodoRow = () => null;',
+  'tasks/TaskChat.tsx': 'export const TaskChat = () => null;',
   'tasks/jump.ts': 'export const openTask = () => {};',
   'meeting/open-meeting.ts': 'export const openMeeting = (id) => { globalThis.opened.push(id); };',
 };
