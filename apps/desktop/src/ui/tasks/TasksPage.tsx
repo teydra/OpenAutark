@@ -1,6 +1,6 @@
 // The Tasks page: on the left the person's own to-dos (and what an agent is waiting on them for) with the one input line,
-// on the right the calendar, or the form of the entry being looked at. What the agents do is on their pages and in the
-// chats, not here. A to-do opens as its chat. In a narrow place (phone, side pane) one column, switched at the top.
+// on the right the calendar, the form of the entry being looked at, or the chat of the to-do that is open. What the agents do
+// is on their pages and in the chats, not here. In a narrow place (phone, side pane) one column, switched at the top.
 // Owns: the page's layout and what it hands its parts. Never: data of its own (lib/task-map.ts, lib/day-store.ts).
 
 import { useEffect } from 'preact/hooks';
@@ -8,6 +8,7 @@ import { endOfToday } from '../../shared/model/todo-later.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { Header } from '../lib/header.tsx';
+import { route } from '../lib/router.ts';
 import { isMobile, todoClock } from '../lib/store.ts';
 import { finishedTasks, taskViews } from '../lib/task-map.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -17,6 +18,7 @@ import { EventPane } from './EventPane.tsx';
 import { useCalendar, watchFinished } from './page-data.ts';
 import { myLists } from '../../shared/model/person-lists.ts';
 import { doneOpen, lineOf, oneColumn, type PageScope } from './page-state.ts';
+import { TaskChat } from './TaskChat.tsx';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
 import { unsentTasks } from './unsent-tasks.ts';
@@ -33,7 +35,8 @@ function Switch() {
   );
 }
 
-export function TasksPage(props: { scope?: PageScope }) {
+/** `task`: the open to-do, whose chat stands in the calendar's place. */
+export function TasksPage(props: { scope?: PageScope; task?: string }) {
   const scope = props.scope ?? 'main';
   void todoClock.value; void dayClock.value; // re-read when either clock moves
   const now = Date.now();
@@ -43,12 +46,13 @@ export function TasksPage(props: { scope?: PageScope }) {
   const dayEnd = endOfToday(now, zone);
   useEffect(() => watchFinished(dayStart), [dayStart]);
   const index = taskViews.value;
+  const openId = route.value.view === 'tasks' ? route.value.task : undefined;
   const { todo, later, done } = myLists(index.values(), finishedTasks.value, now, dayStart, dayEnd);
-  const rows = (tasks: typeof todo, label: string) => <ul class="todo-rows" aria-label={label}>{tasks.map((task) => <TodoRow key={task.id} task={task} now={now} />)}</ul>;
+  const rows = (tasks: typeof todo, label: string) => <ul class="todo-rows" aria-label={label}>{tasks.map((task) => <TodoRow key={task.id} task={task} now={now} open={task.id === openId} />)}</ul>;
   const calendar = useCalendar(today, zone);
   const side = calendar.editing.value !== null;
   return (
-    <div class="tasks-page" data-view={side ? 'calendar' : oneColumn.value}>
+    <div class="tasks-page" data-view={props.task ? 'task' : side ? 'calendar' : oneColumn.value}>
       {scope === 'main' && !isMobile.value && <Header zone="main" class="tasks-header" title="Tasks" />}
       <Switch />
       <div class="tasks-cols">
@@ -68,10 +72,12 @@ export function TasksPage(props: { scope?: PageScope }) {
             </>
           )}
         </section>
-        <aside class="tasks-side" aria-label="Calendar">
-          <EventPane zone={zone} editing={calendar.editing} row={calendar.row} />
-          <Calendar calendar={calendar} now={now} zone={zone} lookup={(id) => index.get(id)} />
-        </aside>
+        {props.task ? <div class="tasks-side"><TaskChat taskId={props.task} /></div> : (
+          <aside class="tasks-side" aria-label="Calendar">
+            <EventPane zone={zone} editing={calendar.editing} row={calendar.row} />
+            <Calendar calendar={calendar} now={now} zone={zone} lookup={(id) => index.get(id)} />
+          </aside>
+        )}
       </div>
     </div>
   );

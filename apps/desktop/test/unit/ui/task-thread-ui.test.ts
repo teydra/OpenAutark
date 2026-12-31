@@ -169,7 +169,7 @@ test('a phone that may not read chats is never left without a way on: every scre
 
 test('#/tasks/<id> is the room as a chat; the chat itself has no right-click menu', () => {
   const views = read('shell/views.ts');
-  assert.match(views, /default: return current\.task \? taskBody\(current\.task\) : tasksBody\(\);/);
+  assert.match(views, /default: return current\.task && chatRouteAllowed\(\) \? \{ key: 'tasks', body: h\(TasksPage, \{ task: current\.task \}\) \}/, 'the desktop: beside the list');
   assert.match(views, /return \{ key: `task:\$\{room\}`, body: h\(TaskChat, \{ key: room, taskId: id \}\) \};/, 'keyed by the room: a part of the same task opens in place');
   assert.match(views, /case 'tasks': return pushed && current\.task\s*\? \{ \.\.\.taskBody\(current\.task\), pushed, title: '' \}/, 'the phone: pushed, the chat\'s own row with Back');
   const header = read('chat/ChatHeader.tsx');
