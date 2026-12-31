@@ -239,6 +239,19 @@ final class LiveTests: XCTestCase {
         XCTAssertNotNil(replies.value.last?["result"], "nobody stopped this one")
     }
 
+    /// Stop with steps of two jobs waiting behind a question: the stopped job's hear `ended` (its next question is not asked), the other job's are done.
+    func testStopLeavesTheOtherJobsWaitingSteps() {
+        let (r, replies, _, shown) = responder(ManualTime())
+        r.handle(say("1", "Darf ich?", ask: true))
+        r.handle(say("2", "Working", job: "run_2"))
+        r.handle(say("3", "Und das?", ask: true))
+        XCTAssertTrue(r.stop(job: "run_1"))
+        XCTAssertEqual(replies.value.map { Json.str($0, "id") }, ["1", "3", "2"])
+        XCTAssertEqual(replies.value.map { ($0["error"] as? JSONObject).flatMap { Json.str($0, "code") } }, ["ended", "ended", nil])
+        XCTAssertEqual(shown.value.last?.job, "run_2")
+        XCTAssertEqual(shown.value.last?.state, .working)
+    }
+
     /// Stop while a question runs out: the activity stays ended.
     func testNothingSaysWorkingAfterStop() {
         let time = ManualTime()

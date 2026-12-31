@@ -177,7 +177,7 @@ public final class PhoneUseResponder {
         return true
     }
 
-    /// The person's Stop: the PC's run ends for good; a waiting question and every queued step hear `ended`.
+    /// The person's Stop: the PC's run ends for good; a waiting question and its queued steps hear `ended`, another job's go on.
     @discardableResult
     public func stop(job: String?) -> Bool {
         lock.lock()
@@ -189,13 +189,14 @@ public final class PhoneUseResponder {
         question = nil
         opening = nil
         working = nil
-        let waiting = queue
-        queue = []
+        let waiting = queue.filter { PhoneUseResponder.same($0.job, live.job) }
+        queue.removeAll { PhoneUseResponder.same($0.job, live.job) }
         lock.unlock()
         control("stop")
         if let open = open { reply(PhoneUseResponder.refusal(open.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         for request in waiting { reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         tell()
+        drain()
         return true
     }
 
