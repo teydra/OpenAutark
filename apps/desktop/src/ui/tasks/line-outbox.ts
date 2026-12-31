@@ -1,7 +1,7 @@
 // Each Give has its own key. Typing in another tab can replace the shared draft but not a task
 // waiting for a connection, nor one that could not go out and waits for the person (`refused`).
 // Owns: durable handoff and recovery records, several changes at once where the storage can. Never: RPC, field state,
-// what a person does with one entry (line-entries.ts), or an in-memory acknowledgement.
+// claiming one entry (line-entries.ts), or an in-memory acknowledgement.
 
 import { pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { source, type PendingLine } from './line-delivery.ts';

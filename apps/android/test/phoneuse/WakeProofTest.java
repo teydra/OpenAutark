@@ -275,9 +275,8 @@ public final class WakeProofTest {
     }
 
     private static void question() {
-        Map<String, Object> asked = WakeProof.question("Autark, ruf an", true);
-        check("Autark, ruf an".equals(asked.get("words")) && Boolean.TRUE.equals(asked.get("doubt")) && Boolean.TRUE.equals(asked.get("final")) && Boolean.TRUE.equals(asked.get("locked")), "a take in doubt asks the same: " + asked);
-        check(!WakeProof.question("Autark", false).containsKey("locked"), "an open phone says nothing of a lock");
+        Map<String, Object> asked = WakeProof.question("Autark, ruf an");
+        check("Autark, ruf an".equals(asked.get("words")) && Boolean.TRUE.equals(asked.get("doubt")) && Boolean.TRUE.equals(asked.get("final")) && !asked.containsKey("locked"), "a take in doubt asks the same: " + asked);
         check("no".equals(WakeProof.meant(Map.of("meant", "no"))) && WakeProof.meant(Map.of()) == null && WakeProof.meant("no") == null && WakeProof.meant(null) == null, "only its judgement counts");
     }
 

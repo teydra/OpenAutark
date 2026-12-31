@@ -17,6 +17,8 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { coerce, validate } from '../tools/validate.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { seconds, waitLine, waitUntil, type Probe } from '../waits/engine.ts';
+import { changedProbe } from '../waits/probes.ts';
+import { createHash } from 'node:crypto';
 import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
 import { callerOf } from './lease.ts';
@@ -60,6 +62,18 @@ function screenProbe(computer: ComputerService, refLabels: RefLabels, apps: Wind
       return `\n${found.text}`;
     },
   };
+}
+
+/** The window in front (or the one named): its elements and words; where it has hardly any (a game draws itself), its picture too. */
+function windowChanged(computer: ComputerService, window: number | undefined): Probe {
+  return changedProbe(async (signal) => {
+    const tree = await computer.windowText({ window, signal }).catch((error) => { if (gone(error)) return undefined; throw error; });
+    if (!tree) return undefined;
+    const read = `${tree.window.hwnd}\n${tree.text}`;
+    if (tree.count >= 8) return read; // a frame and its three buttons alone are fewer
+    const shot = await computer.screenshot({ window: tree.window.hwnd, signal });
+    return `${read}\n${createHash('sha1').update(shot.data).digest('hex')}`;
+  }, POLL_MS);
 }
 
 /** Met once no element's name holds `text` any more, in the window that was in front when the looking began – or it closed. */
@@ -111,6 +125,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       probe: ({ kind, value }, { args }, ctx) => {
         const window = typeof args.window === 'number' ? args.window : undefined;
         if (kind === 'gone') return goneProbe(computer, ctx, value, window);
+        if (kind === 'changed') return windowChanged(computer, window);
         return screenProbe(computer, refLabels, apps, ctx, kind === 'window' ? { title: value } : { text: value, window });
       },
     },

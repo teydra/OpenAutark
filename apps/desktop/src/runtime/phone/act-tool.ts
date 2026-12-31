@@ -1,5 +1,5 @@
-// phone.act: the one tool that acts on the phone's screen – tap, swipe, type or press, one action or several as `steps` (each
-// with its own `waitFor`). Each action is done by the tool that always did it (phone.tap, swipe, type, key in tools.ts), which
+// phone.act: the one tool that acts on the phone's screen – tap, swipe, draw, type or press, one action or several as `steps` (each
+// with its own `waitFor`). Each action is done by the tool that always did it (phone.tap, swipe, draw, type, key in tools.ts), which
 // agents no longer see but may still call. So an action asks the gate, names its app for a kept yes, opens a stored secret and
 // answers exactly like the old call of the same kind.
 // Owns: the fields of an action, which of them belong to which action, which tool does it (`planOf`), and the form an older
@@ -18,13 +18,16 @@ import { isShow } from './adb-args.ts';
 import { SHOW_SINCE } from './old-app.ts';
 import { handlesIn, judgeHandles } from '../secrets/handles.ts';
 import { BOX_SCHEMA } from '../secrets/input-replay.ts';
+import { DRAW_WORDS } from '../tools/draw.ts';
 import type { Area } from '../secrets/input-place.ts';
 
 const NAME = 'phone.act';
 /** The version a linked PC needs for what its phone.* tools of before cannot say. */
 const SINCE = '0.3.70';
+/** …and for draw. */
+const DRAW_SINCE = '0.3.78-beta.2';
 
-const ACTIONS = ['tap', 'swipe', 'type', 'press'] as const;
+const ACTIONS = ['tap', 'swipe', 'draw', 'type', 'press'] as const;
 type Action = typeof ACTIONS[number];
 
 const STEP_PROPS = {
@@ -35,7 +38,7 @@ const STEP_PROPS = {
   toY: { type: 'number' },
   via: { type: 'array', items: { type: 'object' }, maxItems: 16, description: 'For swipe: points between start and end, each {x, y}, in order: one unlifted finger passes them, as a lock pattern needs (Autark app 0.3.21+; an older app swipes straight from start to end).' },
   durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For swipe; 300–500 ms scrolls a list.' },
-  value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter. The handle of an input recording alone enters its touches.' },
+  value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter. The handle of an input recording alone enters its touches. ' + DRAW_WORDS },
   box: { ...BOX_SCHEMA, description: 'For type with an input recording: the place it goes to, in phone pixels, when its field lies elsewhere now; default where the field shows, else where it was recorded.' },
   key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press. The phone may lie in public. So one I unlock through the Autark app stays under a black cover while I work: whoever is near it neither sees what I do nor gets at it. Is the person at the phone and wants it, show takes the cover off and leaves it open to them. Is nobody there, I press lock once my work is done.' },
   bubble: { type: 'boolean', description: "For tap: true lets Autark's to-do button or its panel take the tap; without it the tap passes through to the app. My own bubble never takes one." },
@@ -54,13 +57,13 @@ type Act = WithWait<Fields & { action?: Action }>;
 type ActCall = Act & { steps?: unknown[]; serial?: string };
 
 const TAKES: Record<Action, readonly (keyof Fields)[]> = {
-  tap: ['x', 'y', 'bubble'], swipe: ['x', 'y', 'toX', 'toY', 'via', 'durationMs'], type: ['value', 'box'], press: ['key'],
+  tap: ['x', 'y', 'bubble'], swipe: ['x', 'y', 'toX', 'toY', 'via', 'durationMs'], draw: ['value'], type: ['value', 'box'], press: ['key'],
 };
 const FIELDS = Object.keys(STEP_PROPS) as Array<keyof Fields | 'action'>;
 const bad = (message: string) => new WorkforceError('bad_request', message);
 
 /** Which tool does an action, and with what. */
-interface Plan { by: 'tap' | 'swipe' | 'type' | 'key'; args: Record<string, unknown> }
+interface Plan { by: 'tap' | 'swipe' | 'draw' | 'type' | 'key'; args: Record<string, unknown> }
 
 /** `args` without the fields nobody gave. */
 const given = (args: Record<string, unknown>) => Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
@@ -80,6 +83,10 @@ function planOf(step: Act): Plan {
   if (action === 'press') {
     if (!key) throw bad('press needs key, e.g. "back".');
     return { by: 'key', args: { key } };
+  }
+  if (action === 'draw') {
+    if (!value) throw bad('draw needs value, the shapes.');
+    return { by: 'draw', args: { shapes: value } };
   }
   if (action === 'type') {
     if (!value) throw bad('type needs value, the text.');
@@ -148,7 +155,7 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts on the phone's screen: tap, swipe, type into the focused field or press a key. Use @x,y from phone.ui_tree (phone pixels). press takes back, home, recents, enter, wakeup (screen on, lock stays) and lock (screen off too); on the phone with the Autark app also wake (under a black cover), show (cover off), notifications (read messages and codes with phone.ui_tree) and quick_settings; over ADB also delete, tab, escape, arrows, page_up, page_down. A swipe up scrolls. type takes any text through the Autark app, only ASCII over ADB; a secret as its handle (secret://<id>). An input recording's handle (pattern, PIN keypad, drawing) enters its touches once, on any screen, in Android's unlock prompt in apps up to Android 16. After several wrong ones Android makes all wait. For several taps use phone.moonwalk. A fixed sequence runs as steps, up to the first that fails.",
+    description: "Acts on the phone's screen: tap, swipe, draw (several fingers), type into the focused field or press a key. Use @x,y from phone.ui_tree (phone pixels). press takes back, home, recents, enter, wakeup (screen on, lock stays) and lock (screen off too); on the phone with the Autark app also wake (under a black cover), show (cover off), notifications (read messages and codes with phone.ui_tree) and quick_settings; over ADB also delete, tab, escape, arrows, page_up, page_down. A swipe up scrolls. type takes any text through the Autark app, only ASCII over ADB; a secret as its handle (secret://<id>). An input recording's handle (pattern, PIN keypad, drawing) enters its touches once, on any screen, in Android's unlock prompt in apps up to Android 16. After several wrong ones Android makes all wait. For several taps use phone.moonwalk. A fixed sequence runs as steps, up to the first that fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true, waitsOn: 'phone',
     replaces: { 'phone.click': (args) => ({ ...args, action: 'tap' }) },
@@ -185,8 +192,13 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
       };
     },
     wire(call) {
-      if (call.steps) return { name: NAME, args: { ...call }, since: actsOf(call).some(({ plan }) => plan?.by === 'key' && isShow(plan.args.key)) ? SHOW_SINCE : SINCE };
+      if (call.steps) {
+        const plans = actsOf(call).flatMap(({ plan }) => (plan ? [plan] : []));
+        const since = plans.some((plan) => plan.by === 'draw') ? DRAW_SINCE : plans.some((plan) => plan.by === 'key' && isShow(plan.args.key)) ? SHOW_SINCE : SINCE;
+        return { name: NAME, args: { ...call }, since };
+      }
       const { by, args } = planOf(call);
+      if (by === 'draw') return { name: NAME, args: { ...call }, since: DRAW_SINCE };
       return { name: `phone.${by}`, args: given({ ...args, serial: call.serial, waitFor: call.waitFor }), ...(by === 'key' && isShow(args.key) ? { since: SHOW_SINCE } : {}) };
     },
     run(call, ctx) {

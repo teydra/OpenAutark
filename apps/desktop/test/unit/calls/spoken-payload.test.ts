@@ -15,14 +15,14 @@ const read = (input: SpokenInput, done: boolean) => spokenCommand(services, { pl
   want: 'tell', sure: .99, place: ask.places.find((p) => p.id === 'Clara'), risk: 'none', done, ...(ask.doubt ? { meant: 'yes', called: 'Hey, order' } : {}),
 }));
 
-test('only the corrected message goes to Clara, also on a locked phone and before a longer pause', async () => {
+test('only the corrected message goes to Clara, before a longer pause too; from a locked phone of an older app it is held', async () => {
   for (const [start, locked, done] of [
     ['Tell Thomas? No, tell Clara', false, true], ['Hey, order tell Thomas no, tell Clara', false, false],
     ['Tell Thomas no tell Clara', true, true], ['Tell Thomas. No, tell Clara', true, true],
   ] as const) {
     const body = 'the tiles come on Monday.';
     const got = await read({ words: start + ' ' + body, locked, doubt: start.startsWith('Hey') }, done);
-    assert.ok(got.kind === 'note' && got.to?.id === 'Clara' && !got.hold, JSON.stringify(got));
+    assert.ok(got.kind === 'note' && got.to?.id === 'Clara' && !!got.hold === locked, JSON.stringify(got));
     assert.equal(got.text, body, start);
     assert.equal(got.done, done);
   }
@@ -48,7 +48,7 @@ test('keep the exact body, even quotes and names, but never send just a correcti
   const words = 'Tell Thomas no tell Clara it is ready.';
   const send = note(words);
   const outside = { ...send, to: { ...send.to, people: true as const } };
-  assert.deepEqual(inContext({ words, locked: true }, all, outside), { ...outside, hold: true, text: 'it is ready.' });
+  assert.deepEqual(inContext({ words, locked: true }, all, outside), { ...outside, text: 'it is ready.' });
 });
 
 test('picking a recipient after the correction cannot forward the discarded name', async () => {

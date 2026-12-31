@@ -12,7 +12,7 @@
 
 import { planDrag } from '../../shared/model/hold-human.ts';
 import { planWheel } from '../../shared/model/scroll-human.ts';
-import { dwellMs, freshSeed, planMotion, pressMs, thinSteps, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
+import { dwellMs, along, freshSeed, planMotion, pressMs, thinSteps, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
 import { resolvePace } from '../../shared/model/pointer-pace.ts';
 
 export const MAX_PATH_STEPS = 600;
@@ -173,6 +173,22 @@ export function dragPath(pointer: Point | undefined, from: Point, to: Point, sty
     dwellMs: dwell, downMs: DRAG_DOWN_MS, settleMs: DRAG_SETTLE_MS,
   };
   return { args, path: [...lead, ...held.map((step) => ({ ...step, t: step.t + pathMs(lead) + dwell + DRAG_DOWN_MS }))], ms: pathMs(lead) + dwell + DRAG_DOWN_MS + pathMs(held) + DRAG_SETTLE_MS };
+}
+
+/** A wait between arriving and pressing a drawn stroke. */
+const STROKE_DWELL_MS = 30;
+
+/** One drawn stroke (tools/draw.ts): to its first point, button down, along it at an even speed for `d` ms (one point: held that long). */
+export function strokePath(pointer: Point | undefined, stroke: { d: number; points: readonly Point[] }, style: MotionStyle, options: { button?: Button; pace?: number } = {}): PlannedPath {
+  const first = stroke.points[0]!;
+  const lead = approach(pointer, first, style, undefined, options.pace);
+  const d = Math.max(1, Math.round(stroke.d));
+  const held = along(stroke.points, d);
+  const args: PathArgs = {
+    steps: flatSteps(lead), end: 'drag', ...fromArg(pointer), button: options.button ?? 'left', drag: flatSteps(held),
+    dwellMs: STROKE_DWELL_MS, downMs: 0, settleMs: 0,
+  };
+  return { args, path: [...lead, ...held.map((step) => ({ ...step, t: step.t + pathMs(lead) + STROKE_DWELL_MS }))], ms: pathMs(lead) + STROKE_DWELL_MS + d };
 }
 
 function pathMs(path: readonly MotionStep[]): number {

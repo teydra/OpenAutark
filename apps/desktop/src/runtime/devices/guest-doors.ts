@@ -12,7 +12,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { Tries, type Try } from '../../shared/link/find/tries.ts';
 import type { Way } from '../../shared/link/find/way.ts';
-import { GUEST_DOOR_FOR, type GuestLook, type GuestOffer } from '../../shared/model/guest-door.ts';
+import { GUEST_DOOR_FOR, type GuestAnswer, type GuestLook, type GuestOffer } from '../../shared/model/guest-door.ts';
 import type { Finding } from './finding.ts';
 import type { Passage } from './pass.ts';
 
@@ -24,7 +24,7 @@ const PASSAGE_WAITS = 40_000;
 export interface GuestDoorsDeps {
   finding: Pick<Finding, 'way' | 'onChange'>;
   /** Tells the window or phone `to` of a guest, or that it no longer holds the door. */
-  offer(to: string, offer: GuestOffer | GuestLook): void;
+  offer(to: string, offer: GuestOffer | GuestLook | GuestAnswer): void;
   /** Two logins at a PC of the company that passes on; undefined: none can now. */
   through?(): Promise<Passage | undefined>;
   timers?: Timers;
@@ -71,6 +71,11 @@ export class GuestDoors {
   }
   /** The window's answer to an offer; without `sdp` it refuses. */
   answer(key: string, id: string, guest: string, sdp?: string): void { this.mine(key, id)?.asked.get(guest)?.answer(sdp); }
+  /** What another device answered for a guest, told to whoever holds the door. */
+  say(id: string, guest: string, accept: boolean): void {
+    const door = this.doors.get(id);
+    if (door) this.deps.offer(door.key, { door: id, answer: { guest, accept } });
+  }
   /** The guest proved the link. */
   met(key: string, id: string, guest: string): void {
     const door = this.mine(key, id), one = door?.asked.get(guest)?.one;

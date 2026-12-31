@@ -268,10 +268,8 @@ final class WakeProof {
     }
 
     /** What the PC is asked about the whole of it (calls.said, as SpokenRead asks for a take in doubt), and what it answered. It only reads there. */
-    static Map<String, Object> question(String text, boolean locked) {
-        Map<String, Object> asked = Json.map("words", text, "final", true, "places", true, "tasksDestination", true, "doubt", true);
-        if (locked) asked.put("locked", true);
-        return asked;
+    static Map<String, Object> question(String text) {
+        return Json.map("words", text, "final", true, "places", true, "tasksDestination", true, "doubt", true);
     }
 
     static String meant(Object answer) {

@@ -12,6 +12,8 @@ import type { Host } from '../../../src/runtime/host.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { SECRET_LABEL } from '../../../src/shared/secrets/secret-places.ts';
+import { drawing } from '../../../src/runtime/tools/draw.ts';
+import type { Shape } from '../../../src/runtime/moonwalk/shapes.ts';
 import { decodePng, encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -110,6 +112,20 @@ test('coordinates are validated with Number.isFinite before anything reaches the
   assert.equal(drag.op, 'path');
   assert.deepEqual([drag.args.end, drag.args.button, drag.args.steps], ['drag', 'left', [0, 0, 0]], 'an instant drag jumps to its start');
   assert.deepEqual((drag.args.drag as number[]).slice(-3, -1), [300, 0], 'and travels to its end held down');
+});
+
+test('a drawing is one held drag per stroke, in turn, with screenshot pixels placed on the screen', async () => {
+  const { computer, helper } = service();
+  helper.answers.screenshot = () => ({ data: Buffer.from('jpeg-bytes').toString('base64'), mime: 'image/jpeg', width: 1600, height: 900, x: 1920, y: 0, srcWidth: 3840, srcHeight: 2160 });
+  await computer.screenshot({ display: 1, agentId: 'ag_1' });
+  helper.calls.length = 0;
+  await computer.draw({ strokes: drawing('100,100 200,100 100ms\n300,300') as Shape[], coords: 'screenshot', motion: 'instant', agentId: 'ag_1' });
+  const paths = helper.calls.filter((call) => call.op === 'path').map((call) => call.args as { end: string; steps: number[]; drag: number[] });
+  assert.deepEqual(paths.map((args) => [args.end, args.steps.slice(0, 2), args.drag.slice(-3, -1)]), [
+    ['drag', [2161, 241], [2401, 241]], // the middle of each screenshot pixel
+    ['drag', [2641, 721], [2641, 721]],
+  ]);
+  assert.ok(paths[0]!.drag.length > 6, 'the pointer passes along the line, not only its ends');
 });
 
 test('screenshots report geometry; screenshot-pixel clicks are mapped to the screen', async () => {

@@ -105,18 +105,16 @@ test('a visible Tasks draft or attachment is not part of a Moonwalk order', asyn
   assert.deepEqual(await read('Send to Tasks', { draft: true }), { kind: 'note', text: '', tasks: true, done: true });
 });
 
-test('from a locked phone it is held unless the reading says it is harmless', async () => {
+test('from a locked phone of an older app it is held', async () => {
   const words = 'Moonwalk, open the page with the prices.';
   assert.deepEqual(await read(words, { locked: true }), { kind: 'note', text: words, tasks: true, hold: true });
-  assert.deepEqual(await read(words, { locked: true }, { risk: 'outside' }), { kind: 'note', text: words, tasks: true, hold: true });
-  assert.deepEqual(await read(words, { locked: true }, { risk: 'none' }), { kind: 'note', text: words, tasks: true });
 });
 
 test('only such an order tells the model what Moonwalk is; every other sentence is read by the measured text alone', () => {
   const [rule, ...more] = readingRules({ words: 'Click on the blue button, Moonwalk.' });
   assert.ok(rule?.startsWith('"Moonwalk"') && !more.length);
   assert.equal(readingSystem({ words: 'Moonwalk, open the prices' }), `${READING_SYSTEM}\n\n${rule}`);
-  assert.deepEqual(readingRules({ words: 'Moonwalk, open the prices', locked: true }).slice(0, 1), [rule], 'and before what a locked phone needs');
-  assert.equal(readingRules({ words: 'Moonwalk, open the prices', locked: true }).length, 2);
+  assert.deepEqual(readingRules({ words: 'Moonwalk, open the prices', doubt: true }).slice(0, 1), [rule], 'and before what a doubtful take needs');
+  assert.equal(readingRules({ words: 'Moonwalk, open the prices', doubt: true }).length, 2);
   for (const words of ['Open the page with the prices.', 'Write a post about Moonwalk.', 'Moonwalk']) assert.equal(readingSystem({ words }), READING_SYSTEM, words);
 });

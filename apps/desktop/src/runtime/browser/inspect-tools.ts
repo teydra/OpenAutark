@@ -11,7 +11,7 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { SIDE_TEXT_MAX, SIDE_WAIT_MAX_MS } from '../../shared/model/side-browser.ts';
 import type { BrowserService } from './service.ts';
 import { consoleOf, evaluate, networkOf, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
-import { pageProbe, waitOnPage } from './page-wait.ts';
+import { pageChanged, pageProbe, waitOnPage } from './page-wait.ts';
 import { sideCall } from './side.ts';
 import { PLACE_NAMES, sideOn, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
 
@@ -92,11 +92,12 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
     run: async (args, ctx) => (await waitOnPage(browser, places, ctx, args, { text: args.text, url: args.url, change: args.change, idle: args.idle, timeoutMs: args.timeoutMs ?? 10_000 })).output,
-    // `waitFor` text, gone and url after a page step, on the tab the step answered for.
+    // `waitFor` text, gone, url and changed after a page step, on the tab the step answered for.
     watches: {
       surface: 'page',
       probe: ({ kind, value }, { args, output }, ctx) => {
         const tab = (output.structured as { tab?: string } | undefined)?.tab ?? (args as On).tab;
+        if (kind === 'changed') return pageChanged(browser, places, ctx, { where: (args as On).where, tab });
         return pageProbe(browser, places, ctx, { where: (args as On).where, tab }, { [kind]: value }).probe;
       },
     },

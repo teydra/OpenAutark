@@ -32,6 +32,7 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { session } from '../lib/session.ts';
 import { conversationMap, settings } from '../lib/store.ts';
 import { cleanGuestName, guestId, guestPeople, hostGuests, MAX_GUEST_TEXT, type GuestHost, type GuestLine, type GuestPerson, type HostedGuest } from './guest-link.ts';
+import { awayAsk, awayAsks, decideGuest, watchGuestAsks } from './guest-asks.ts';
 import { guestRoster } from './guest-seats.ts';
 
 export interface GuestChatLine extends GuestLine { key: string; own: boolean }
@@ -57,9 +58,12 @@ export const guestKey = (id: string): string => `${GUEST_KEY}${id}`;
 
 const rooms = signal<ReadonlyMap<string, GuestRoom>>(new Map());
 export const guestRoom = (conversationId: string): GuestRoom => rooms.value.get(conversationId) ?? NONE;
-/** Everybody who waits for an answer, in any meeting of this window. */
-export const guestsAsking: ReadonlySignal<ReadonlyArray<HostedGuest & { conversationId: string }>> = computed(() =>
-  [...rooms.value].flatMap(([conversationId, room]) => room.asking.map((guest) => ({ ...guest, conversationId }))));
+/** Everybody who waits for an answer, in any meeting: at this window's guest links, else at one another window or PC holds. */
+export const guestsAsking: ReadonlySignal<ReadonlyArray<HostedGuest & { conversationId: string }>> = computed(() => [
+  ...[...rooms.value].flatMap(([conversationId, room]) => room.asking.map((guest) => ({ ...guest, conversationId }))),
+  // a window with guests of its own holds that link, and knows better than the runtime's row
+  ...awayAsks.value.filter(({ chat }) => !owns.get(chat)?.guests.length).map(({ id, name, chat }) => ({ id, name, state: 'asking' as const, conversationId: chat })),
+]);
 
 function patch(conversationId: string, part: Partial<GuestRoom>): void {
   const next = new Map(rooms.peek());
@@ -221,6 +225,11 @@ export async function startGuests(conversationId: string, make = true): Promise<
       },
       relay(login) { keepMediaRelay(login); bump(); },
       relays: (guests) => guestRelays(guests),
+      answered(guest, accept) {
+        if (!own.guests.some(({ id, state }) => id === guest && state === 'asking')) return;
+        if (accept) admitGuest(conversationId, guest);
+        else declineGuest(conversationId, guest);
+      },
       line(line) {
         addLine(conversationId, line, line.from === own.me);
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
@@ -256,12 +265,16 @@ export async function endGuests(conversationId: string): Promise<void> {
 
 /** Lets a guest in; before this device is in the call, they come in together with it (the caller joins). */
 export function admitGuest(conversationId: string, id: string): void {
+  if (awayAsk(id)) return decideGuest(id, true);
   const own = owns.get(conversationId);
   if (!own?.host) return;
   if (own.callId) own.host.admit(id);
   else { own.wanted.add(id); show(conversationId); }
 }
-export function declineGuest(conversationId: string, id: string): void { owns.get(conversationId)?.host?.decline(id); }
+export function declineGuest(conversationId: string, id: string): void {
+  if (awayAsk(id)) decideGuest(id, false);
+  else owns.get(conversationId)?.host?.decline(id);
+}
 /** Puts a guest out. The link alone would let them in again at once, so from here on guests ask. */
 export function removeGuest(conversationId: string, key: string): void {
   const own = owns.get(conversationId);
@@ -391,7 +404,8 @@ function fromMember(wire: Wire, text: string): void {
 
 /** Shell-level, once per app start. */
 export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
-  if (typeof RTCPeerConnection === 'undefined') return () => undefined;
+  const unwatch = watchGuestAsks(); // also where this window can hold no link: it can still answer
+  if (typeof RTCPeerConnection === 'undefined') return unwatch;
   onMemberLines({
     open(line, send) {
       const key = wireKey(line);
@@ -406,7 +420,7 @@ export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking:
   let inCalls = new Set<string>();
   // The links this PC answers, from before this window opened. One made here is there already.
   void rpc.call('guests.links', {}).then(({ doors }) => { for (const id of doors) linked.add(id); bump(); }).catch(() => undefined);
-  return effect(() => {
+  const stop = effect(() => {
     void changed.value;
     const now = peopleCalls(calls.value, talking);
     // Entering a call, this window looks for its link: it may have been made in another one, and this one is nearer now.
@@ -417,4 +431,5 @@ export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking:
     untracked(() => { for (const id of inCalls) if (!next.has(id)) patch(id, { lines: [], seen: 0, inside: [] }); });
     inCalls = next;
   });
+  return () => { stop(); unwatch(); };
 }

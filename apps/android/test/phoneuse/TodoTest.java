@@ -463,9 +463,9 @@ public final class TodoTest {
         String panelOpen = button.substring(button.indexOf("private void open()"), button.indexOf("private void collapse()"));
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(UseLink pc, String"));
-        check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same)")
-                && button.contains("put(company, text, said, page, voice, marks, null, 0)")
+        check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.lastIndexOf("finishDictation()"));
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), false, to, at, state, same)")
+                && button.contains("put(company, text, said, page, voice, false, null, 0)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
@@ -504,7 +504,7 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), false, to, at, state, same);")
                 && outboxSource.contains("BubbleChat.addLine(text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
@@ -555,7 +555,7 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(pc, words, picture, to, toPlace, marks, 0);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(pc, words, picture, to, toPlace, 0);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
@@ -775,20 +775,9 @@ public final class TodoTest {
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
 
-    /**
-     * The bubble on the locked phone (task_r0y9wcex, stage 3; the owner, 23.12.2026: Send, Keep for me or Off, and Send until he
-     * chose). The choice, its words and the note: BubbleLockTest; what waits and goes: OutboxTest.
-     */
+    /** A note to the agent stands on the words' line. The bubble on the locked phone has its own test (BubbleLockTest). */
     private static void lockScreen() {
         check("Hallo (x)".equals(BubbleChat.withNote("Hallo  \n", "(x)")) && "(x)".equals(BubbleChat.withNote(null, "(x)")) && "Hallo".equals(BubbleChat.withNote("Hallo", null)));
-        // the task a noted send makes: the note in the text, the frame otherwise the same
-        Map<String, Object> line = BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted(null, true), true), "cid", new ArrayList<>());
-        check(((String) line.get("text")).equals(BubbleLock.NOTE_TEXT + ": Wie spät?") && line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "from"))));
-        check("Wie spät?".equals(BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted(null, false), true), "cid", new ArrayList<>()).get("text")));
-        check(Arrays.equals(BubbleLock.ORDER, new String[] {"send", "keep", "off"}));
-        // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
-        for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
-        check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
     /** task_r0y9wcex, stage 2: the quick area's choice from chats.list and messages.list, without a device. */
@@ -840,14 +829,12 @@ public final class TodoTest {
         // "Unlocked" comes from Android's System UI, not from the system itself: a receiver that is not exported never hears it, and
         // the bubble stayed away after every unlock on Android 13 and newer (emulators with 13 and 16, 22.12.2026).
         check(button.contains("service.registerReceiver(lockChanged, filter, Context.RECEIVER_EXPORTED);") && !button.contains("lockChanged, filter, Context.RECEIVER_NOT_EXPORTED"));
-        // what becomes of it is decided when the person sends (panel and hold) and stays with the entry; the note goes in front as it leaves
+        // the note for a picture that could not be taken goes on the words' line
         String put = button.substring(button.indexOf("private Outbox.Entry put("), button.indexOf("private void sendOutbox()"));
-        check(put.contains("if (marks == null) throw new Failed(") && put.indexOf("if (marks == null)") < put.indexOf("for (String mark : marks)") && put.indexOf("for (String mark : marks)") < put.indexOf("outbox.putAll(")
-                && !put.contains("BubbleLock.body(") && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("BubbleLock.body(")
-                && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
+        check(put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10
         check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // the hold, openRoute and the use bubble's line
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()"));
-        check(call.contains("if (locked()) {") && call.indexOf("if (locked()) {") < call.indexOf("whenOpen(") && call.indexOf("whenOpen(") < call.indexOf("PhoneRoutes.call(headId)")); // it starts once the phone is unlocked
+        check(call.contains("if (!mayActNow()) { askThenCall(") && call.indexOf("askThenCall(") < call.indexOf("PhoneRoutes.call(headId)")); // where the lock screen may not, it asks and starts once unlocked
         // the quick area: its own thread, only the phone's chat calls, the words only unlocked, a tap opens the app's place
         String load = button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()"));
         check(load.contains("quickWork.execute(") && load.contains("\"chats.list\"") && load.contains("\"messages.list\"") && load.contains("if (readable)")

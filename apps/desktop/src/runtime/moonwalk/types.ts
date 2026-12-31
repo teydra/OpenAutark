@@ -3,10 +3,12 @@
 // panel's tab or the agent's own browser), and the model it asks (a MoonAsk: a plan's or a key's account).
 // Owns: the shapes only. Never: behaviour, or an import from a half – each half can be tested with a stand-in.
 
+import type { MoonPicture } from '../../shared/model/moon-call.ts';
 
+export type { MoonPicture };
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
-  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'home' | 'address';
+  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'touch' | 'upload' | 'back' | 'home' | 'address';
   /** The number of a thing on the last look. */
   n?: number;
   text?: string;
@@ -21,8 +23,7 @@ export interface MoonCommand {
   to?: number;
   side?: 'before' | 'after';
   up?: boolean;
-  /** path: points in per cent of the thing's box. */
-  points?: [number, number][];
+  /** touch: `text` holds shape words, a line after line (tools/draw.ts), in the pixels of the screen's picture. */
   /** secret: the only host the value may be written on; open: a field that is no password field (a user name). */
   host?: string;
   open?: boolean;
@@ -45,7 +46,10 @@ export interface MoonPage {
   go(url: string): Promise<string | undefined>;
   /** Text of the page that is not in the last look. */
   find(text: string): Promise<unknown>;
-  size(n: number): Promise<{ w: number; h: number }>;
+  /** The screen as it stands, or one sentence why there is no picture of it. */
+  picture?(): Promise<MoonPicture | string>;
+  /** Everything on the screen with its place, also what has no name. */
+  full?(): Promise<string[]>;
   /** The text without a value the hands typed as a secret. */
   safe(text: string): string;
   close(): Promise<void>;
@@ -88,7 +92,8 @@ export type MoonRole = 'work' | 'help' | 'pick-login';
 export interface MoonQuestion {
   role: MoonRole;
   system: string;
-  messages: { role: 'user' | 'assistant'; content: string }[];
+  /** `picture` goes with the newest message alone. */
+  messages: { role: 'user' | 'assistant'; content: string; picture?: MoonPicture }[];
   /** Every line the moment it is complete. */
   onLine?: (line: string) => void;
   /** The model that is about to answer, before its first line. `repeats`: it writes lines twice without meaning it. */

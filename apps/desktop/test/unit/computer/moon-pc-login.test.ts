@@ -212,7 +212,7 @@ test('a browser asks whether to save the password: that is no sign-in that faile
   const mock = provider((sent) => {
     const { content } = sent.body.messages.at(-1);
     const page = JSON.stringify(content);
-    return answered(page.includes('Page 5') ? '= "Page five." "Page 5"' : `${/\[(\d{3}) More\]/.exec(page)?.[1] ?? 'x'}`);
+    return answered(page.includes('Page 5') ? '= "Page five." "Page 5"' : `${/\[(\d{3}) More\]/.exec(JSON.stringify(sent.body.messages))?.[1] ?? 'x'}`);
   });
   await workPcMoon(h.services as RuntimeServices, {
     job: 'Go to page 5 in the shop.', computer: r.computer, caller: callerOf({ agent: { id: 'ag_ada', name: 'Ada' } }), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', window: 7, onStep: () => {},

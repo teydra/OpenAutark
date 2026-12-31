@@ -8,10 +8,12 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { PointerMove } from './motion.ts';
 import { hostOf, locate, perform, translateError, type BrowserAction, type BrowserTarget, type PageLike } from './page.ts';
 import { expectTarget } from './target.ts';
+import { drawOnPage } from './draw.ts';
+import type { Shape } from '../moonwalk/shapes.ts';
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 
 /** One step of browser.act (`secretId`: fill or type a stored secret). */
-export interface BatchStep { action: BrowserAction; target?: BrowserTarget; value?: string; secretId?: string; values?: string[]; key?: string; files?: string[]; amount?: number; offset?: { x: number; y: number } }
+export interface BatchStep { action: BrowserAction; target?: BrowserTarget; value?: string; secretId?: string; values?: string[]; key?: string; files?: string[]; amount?: number; offset?: { x: number; y: number }; strokes?: Shape[] }
 
 /** fb_1m7mtty0aszywt5y0 (17.11.2026): a click or hover at a point inside the element (CSS px from its top-left) – an image
  *  CAPTCHA's tile inside its iframe, a canvas. Playwright's own `position` option, so its waiting and checks stay. */
@@ -58,7 +60,7 @@ export interface StepOptions {
    * Browser-Ask (commit-gate.ts): runs right before step `index` – it may ask the person, and throws to stop the batch with its
    * sentence. The target it returns was agreed to: it is read once more just before the step, which does nothing if it changed.
    */
-  before?(index: number, step: BatchStep, page: PageLike, timeoutMs: number): Promise<ExpectedTarget | undefined>;
+  before?(index: number, step: BatchStep, page: PageLike, timeoutMs: number, at?: { x: number; y: number }): Promise<ExpectedTarget | undefined>;
 }
 
 export async function runSteps(page: PageLike, steps: readonly BatchStep[], options: StepOptions): Promise<StepRun> {
@@ -69,6 +71,15 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
       const reason = options.stop();
       if (reason) throw new WorkforceError('conflict', reason);
       if (page.isClosed()) throw new WorkforceError('not_found', 'The tab closed.');
+      if (step.strokes) { // each stroke is agreed to where it presses, right before it does
+        await drawOnPage(page, step.strokes, step.target, { timeoutMs: options.timeoutMs, stop: options.stop, agree: async (at) => {
+          const agreed = await options.before?.(done, step, page, options.timeoutMs, at);
+          if (agreed) await expectTarget(page, undefined, agreed, options.timeoutMs, at);
+        } });
+        done++;
+        await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
+        continue;
+      }
       const agreed = await options.before?.(done, step, page, options.timeoutMs);
       if (agreed) await expectTarget(page, step.target, agreed, options.timeoutMs);
       let value = step.value;

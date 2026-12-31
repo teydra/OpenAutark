@@ -33,7 +33,7 @@ export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act'
 
 export type SideStepAction =
   | 'click' | 'double_click' | 'right_click' | 'hover' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck'
-  | 'scroll' | 'scroll_into_view' | 'back' | 'forward' | 'reload' | 'drag';
+  | 'scroll' | 'scroll_into_view' | 'back' | 'forward' | 'reload' | 'drag' | 'draw';
 
 export interface SideActStep {
   action: SideStepAction;
@@ -53,6 +53,9 @@ export interface SideActStep {
   toRef?: string;
   toX?: number;
   toY?: number;
+  /** draw: one mouse, stroke after stroke, each at `t` ms from the step's start, `d` ms long; points count from `ref`'s
+   *  top-left, else the visible page's. `x`/`y` are the first point. */
+  strokes?: Array<{ t: number; d: number; points: Array<{ x: number; y: number }> }>;
   /** A step the person was asked about: the driver acts only while its element still has this role and name (else nothing happens). */
   expect?: ExpectedTarget;
 }

@@ -282,6 +282,8 @@ declare module '../api/methods.ts' {
     'myId.enter': { params: { digits: string; group?: string }; result: MyIdEntered };
     /** Own screen or this device's agent: "Not yours?" – ends every request waiting here. */
     'myId.decline': { params: void; result: { ok: true } };
+    /** This PC's shared clipboard switch (runtime/clipboard/): read without on, set with it. */
+    'myId.clipboard': { params: { on?: boolean }; result: { on: boolean } };
   }
 }
 

@@ -87,6 +87,6 @@ test('the explicit end word sends the report to the default destination, not int
     const found = await spokenCommand(h.services, { words: words + ' Mission complete', locked, places: true, tasksDestination: true }, chats, running, async (ask) => ({
       want, risk: 'none', place: ask.places.find((p) => p.id === 'Thomas'), sure: .99,
     }));
-    assert.deepEqual(found, { kind: 'send', text: words.slice(0, -1) }, words);
+    assert.deepEqual(found, { kind: 'send', text: words.slice(0, -1), ...(locked ? { hold: true } : {}) }, words);
   }
 });
