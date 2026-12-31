@@ -5,9 +5,9 @@
 
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
-import type { ModelCatalog } from '../contracts.ts';
+import type { ModelCatalog, RuntimeServices } from '../contracts.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { resolvePin, type ModelOrder } from '../routing/pins.ts';
+import { keptFromWork, keptText, namesCopy, resolvePin, workOrder, type ModelOrder } from '../routing/pins.ts';
 
 const NS = 'next_route';
 const TASK_NS = 'next_route_task';
@@ -69,9 +69,15 @@ export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: str
 }
 
 /**
- * A model a request names: its catalog entry through the one lookup (routing/pins.ts modelMatches; `order` – routeOrder –
- * picks among copies of one name), else what I read instead (first person, the fact and what helps).
+ * A model a request names: its catalog entry through the one lookup (routing/pins.ts modelMatches; workOrder
+ * picks among copies of one name, and a name alone opens no key kept to other uses), else what I read instead (first person, the fact and what helps).
  */
+export function workModel(s: Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings' | 'clock'>, model: string): ModelInfo | string {
+  const info = catalogModel(s.catalog, model, workOrder(s));
+  return typeof info !== 'string' && !namesCopy(info, model) && keptFromWork(s, info) ? keptText(info) : info;
+}
+
+/** The same with a given `order` among copies of one name (routing/pins.ts). */
 export function catalogModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, model: string, order: ModelOrder): ModelInfo | string {
   const info = findModel(catalog, model, order);
   if (!info) return `Unknown model "${model}". Known: ${catalog.list().filter((item) => item.available).slice(0, 12).map((item) => item.id).join(', ') || 'none'}.`;

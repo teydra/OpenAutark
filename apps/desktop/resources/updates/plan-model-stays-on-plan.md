@@ -1,0 +1,1 @@
+- **A model chosen from a plan no longer moves to a paid key unseen.** When that plan is used up, another plan's strong model takes over first. Only when no plan has one does the work go on over a key you entered, and the line then says "billed per use". A key you keep for something else, such as live video in calls, takes no other work unless you choose that key's own model.

@@ -192,7 +192,8 @@ test('a key a person entered runs the chosen model with no second consent – af
   assert.equal((await route()).engine, 'codex', 'a plan that can stand in goes first');
   for (const id of ['codex_1', 'codex_2']) h.accounts.updateLimits(id, week(100, T0 + DAY));
   const own = await route();
-  assert.deepEqual([own.modelId, own.accountId, own.standIn], [API_OPUS, 'own_key', undefined]);
+  assert.deepEqual([own.modelId, own.accountId, own.standIn], [API_OPUS, 'own_key', true]);
+  assert.match(own.reason, /^Claude Opus 5\.5 cannot run on a plan now \(.+\) – Claude Opus 5\.5 stands in, billed per use$/, 'the choice was the plan, so the route says it costs now');
   h.accounts.upsert({ ...key, enabled: false });
   await assert.rejects(route(), /Waiting for Claude Opus 5\.5/);
   h.accounts.upsert({ ...key, personKey: undefined }); // an agent connected it, or it is from before anybody kept who did

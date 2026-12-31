@@ -14,8 +14,7 @@ import { CATEGORIES } from '../../models/priors.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy, excludes } from '../../routing/policies.ts';
-import { routeOrder } from '../../routing/pins.ts';
-import { catalogModel, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
+import { setNextRoute, setTaskRoute, workModel, type NextRoute } from '../../agents/next-route.ts';
 import { dropAsk } from '../../agents/model-ask.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperature.ts'; // the fact lives beside its rule
 import { roomOf } from '../../tasks/thread.ts';
@@ -97,7 +96,7 @@ const setModel = defineTool<SetArgs>({
       if (policy.pin && !policy.pinBy?.self) kept = `my model stays the one ${policy.pinBy?.name ?? 'the person or my lead'} set`;
       else { delete next.pin; delete next.pinBy; }
     } else if (wanted) {
-      const info = catalogModel(ctx.services.catalog, wanted, routeOrder(ctx.services));
+      const info = workModel(ctx.services, wanted);
       if (typeof info === 'string') return failure(info);
       if (excludes(effectivePolicy(ctx.services, ctx.agent).avoid, info)) return failure(`${info.name} is excluded by my model policy.`);
       model = info;

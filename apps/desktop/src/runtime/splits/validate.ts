@@ -17,8 +17,7 @@ import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
-import { catalogModel } from '../agents/next-route.ts';
-import { routeOrder } from '../routing/pins.ts';
+import { workModel } from '../agents/next-route.ts';
 import type { SplitCore } from './core.ts';
 
 /** The temperature range (as model.set's). */
@@ -47,7 +46,7 @@ function textOf(value: unknown, what: string, max: number, required: boolean): s
 
 /**
  * A catalog id; undefined for 'same' or nothing. B-080: a name resolves through the one model lookup
- * (agents/next-route.ts catalogModel – model.set uses it too).
+ * (agents/next-route.ts workModel – model.set uses it too).
  */
 function modelOf(core: SplitCore, given: unknown, part: string): string | undefined {
   if (given === undefined || given === null || given === '') return undefined;
@@ -57,7 +56,7 @@ function modelOf(core: SplitCore, given: unknown, part: string): string | undefi
   let found: ModelInfo | string | undefined;
   try {
     const services = core.services();
-    found = services?.catalog ? catalogModel(services.catalog, name, routeOrder(services)) : undefined;
+    found = services?.catalog ? workModel(services, name) : undefined;
   } catch { found = undefined; }
   if (found === undefined) return no(`${part}: unknown model "${name.slice(0, 80)}" – use same or a model id from models.list.`, 'not_found');
   if (typeof found === 'string') return no(`${part}: ${found} It also takes same.`); // unknown, or no usable account

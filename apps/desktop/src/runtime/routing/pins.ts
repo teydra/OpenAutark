@@ -2,15 +2,18 @@
 // several connections (a plan and a key) is one model for the router (shared/model/family.ts modelKey).
 // 08.12.2026 (live: "Claude Fable 5.2" in agents.split took the catalog's first copy, the pay-per-use anthropic: key):
 // copies of one name are taken as they can run - routeOrder.
+// 31.12.2026 (live: a part on "GPT-6 Astra" ran on the key kept for live video, to that key's limit): for an agent's own work a
+// plan's copy comes before a key's even while the plan cannot run, and a name alone opens no key kept to other uses - workOrder.
 // 3.4.63: a family or provider word ("grok", "gemini") names that family's best model, the last step of the one lookup.
 // Owns: these lookups. Never: picks what a turn runs on (router.ts does).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
 import { paidAllowed, workCause } from '../accounts/paid-lock.ts';
-import { runnableAccounts } from './pool.ts';
+import { modelAccess, runnableAccounts } from './pool.ts';
 import { familyOf } from '../../shared/model/family.ts';
 
 /** "claude", "gpt", "gemini" ... - whose model it is, as far as a stand-in cares. */
@@ -55,12 +58,54 @@ export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'c
   };
 }
 
+type Connections = Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>;
+
+/** The switched-on accounts that offer `model`, whether they can run now or not. */
+const offering = (s: Connections, model: ModelInfo): Account[] => {
+  try { return s.accounts.list().filter((account) => account.enabled && servesModel(account, model)); } catch { return []; }
+};
+
+/** Whether every account that offers `model` is kept to other uses (settings.json providers, provider-entries.ts servesAuto). */
+export function keptFromWork(s: Connections, model: ModelInfo): boolean {
+  const accounts = offering(s, model);
+  const { serves } = modelAccess(s);
+  return accounts.length > 0 && !accounts.some((account) => serves(model, account));
+}
+
+/**
+ * Copies of one name for an agent's own work: a plan's (or a free one) that can run now, a plan's that cannot now, a key's that
+ * can, the others, and last those only a key kept to other uses offers. The plan's copy stays the choice while its quota is used
+ * up, so the router answers with another plan's model first and says so (router.ts), instead of the choice becoming a key.
+ */
+export function workOrder(s: Connections): ModelOrder {
+  const byRoute = routeOrder(s);
+  const access = modelAccess(s);
+  const ranks = new Map<string, number>();
+  const rankOf = (model: ModelInfo): number => {
+    const plan = (account: Account) => accountCharge(account) !== 'paid';
+    const usable = access.autoFor(model);
+    if (usable.some(plan)) return 0;
+    if (offering(s, model).some((account) => plan(account) && access.serves(model, account))) return 1;
+    return usable.length ? 2 : keptFromWork(s, model) ? 4 : 3;
+  };
+  const rank = (model: ModelInfo) => ranks.get(model.id) ?? ranks.set(model.id, rankOf(model)).get(model.id)!;
+  return (a, b) => rank(a) - rank(b) || byRoute(a, b);
+}
+
+/** Whether `named` is this copy's own id (also the older "<provider>:<model>" and its plain form) - not only the model's name. */
+export const namesCopy = (model: ModelInfo, named: string): boolean =>
+  model.id === named || `${model.provider}:${model.model}` === named || plain(model.id) === plain(named);
+
+/** What I read when a name alone would open a key kept to other uses. */
+export const keptText = (model: ModelInfo): string =>
+  `${model.name} is offered only by a key kept to other uses. Its own id, ${model.id}, runs on that key, billed per use.`;
+
 /**
  * Every catalog model `named` names, the one to take first: the exact id, the older "<provider>:<model>" (a connection
  * that now names itself, settings.json providers), an id in plain form, then (never for a provider-qualified id – a
  * "codex:" plan pin never becomes an "openai:" key) the provider's model id, then the display name, both in plain form;
  * within each, available first, then `order` – required, so no caller reads another copy than the router runs
- * (routeOrder) –, the catalog order breaks ties; none of these: a family or provider word (familyMatches). B-083 D5: the
+ * (workOrder for an agent's work, else routeOrder) –, the catalog order breaks ties; none of these: a family or provider word (familyMatches). B-083 D5: the
  * one model lookup – pins, Settings uses, model.set, agents.update, a split's part, agents.split_tell and models.ask name alike.
  */
 export function modelMatches(models: readonly ModelInfo[], named: string, order: ModelOrder): ModelInfo[] {

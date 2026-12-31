@@ -1,7 +1,7 @@
-// 08.12.2026 – a model named without its provider is taken the way the router would run it (routing/pins.ts routeOrder).
+// 08.12.2026 – a model named without its provider is taken the way the router would run it (routing/pins.ts workOrder).
 // Live: agents.split with model "Claude Fable 5.2" stored anthropic:claude-fable-5-2, the pay-per-use key that stands first
 // in the catalog, while the Claude Code plan had quota and paid use was off – both parts ran on another model. A plan with
-// quota comes first, a key the person entered after it, also while paid use is off (22.12.2026, 2.1.112). A
+// quota comes first and stays the choice when it is used up (workOrder, 31.12.2026). A
 // provider-qualified id is stored as asked; its turns run that model on whichever account takes it (routing/router.ts).
 // Owns: these assertions only. Never: a real engine, account or network.
 
@@ -72,13 +72,13 @@ test('agents.split_tell, model.set and agents.update name alike', async () => {
   assert.equal(((await pinFor(ctx, NAME)) as { pin?: string }).pin, PLAN, 'agents.update');
 });
 
-test('paid use on: the plan still first while it has quota, the key once the plan is used up', async () => {
+test('paid use on: the name stays the plan, also once it is used up (31.12.2026: it became the key, and nobody saw the switch)', async () => {
   assert.equal((await live({ paid: true })).stored(NAME).model, PLAN);
-  assert.equal((await live({ paid: true, used: 100 })).stored(NAME).model, KEY);
+  assert.equal((await live({ paid: true, used: 100 })).stored(NAME).model, PLAN);
 });
 
-test('paid use off and the plan used up: the key the person entered; a CLI signed in with a key may not pay, so it stays the plan', async () => {
-  assert.equal((await live({ used: 100 })).stored(NAME).model, KEY);
+test('paid use off and the plan used up: the name stays the plan too; the key the person entered is only what the router may stand in with', async () => {
+  assert.equal((await live({ used: 100 })).stored(NAME).model, PLAN);
   const { h, stored } = await live({ used: 100 });
   h.accounts.accounts.find((one) => one.id === 'acc_key')!.auth = 'cli';
   h.accounts.accounts.find((one) => one.id === 'acc_key')!.plan = 'api';

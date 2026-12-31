@@ -2,7 +2,7 @@
 // names them - its own, and, while Settings do not allow paid use, only plans within their quota, free ones and the keys
 // a person entered (accounts/paid-lock.ts workCause). The one rule for a turn (router.ts), the pickers (RPC models.runnable), the prompt line and
 // models.list. 11.12.2026: what is picked by itself leaves out an account kept to other uses (a free key for images only,
-// provider-entries.ts servesAuto); a model someone named runs on it all the same.
+// provider-entries.ts servesAuto); 31.12.2026: only a choice that names that account's own model id runs on it all the same.
 // Owns: these filters. Never: picks a model or changes state.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -27,7 +27,7 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
 }
 
 /** Availability and the paid-use lock, read once per model. `exclude`: model and account ids that just failed. */
-export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), use: ModelUse = 'work', alsoUse?: ModelUse) {
+export function modelAccess(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>, exclude: ReadonlySet<string> = new Set(), use: ModelUse = 'work', alsoUse?: ModelUse) {
   const allowPaid = paidAllowed(s.settings);
   const now = s.clock.now();
   let entries: ProviderEntries | undefined;

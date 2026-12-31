@@ -9,7 +9,7 @@
 
 import type { ToolContext } from '../types.ts';
 import type { ModelInfo } from '../../../shared/model/providers.ts';
-import { modelMatches, routeOrder } from '../../routing/pins.ts';
+import { keptFromWork, keptText, modelMatches, namesCopy, workOrder } from '../../routing/pins.ts';
 import { sourceOf, specialistKinds } from '../../routing/model-facts.ts';
 import { clip } from './util.ts';
 
@@ -25,6 +25,7 @@ export async function pinFor(ctx: ToolContext, value: string): Promise<{ pin?: s
   const { model } = best;
   const special = specialistKinds(model);
   if (special) return { error: `${model.name} is a specialist model (${special.join(', ') || 'not for agent work'}) and cannot run an agent. models.list shows the models that can.` };
+  if (!namesCopy(model, wanted) && keptFromWork(ctx.services, model)) return { error: keptText(model) };
   const rest = others.filter((other) => !specialistKinds(other.model)).map((other) => `${other.model.id} (${other.source})`);
   const notes = [
     ...(rest.length ? [`Several models match "${clip(wanted, 80)}": pinned ${model.id} (${best.source}); also ${rest.join(', ')}. Pass one of those ids to pin it instead.`] : []),
@@ -37,7 +38,7 @@ export async function pinFor(ctx: ToolContext, value: string): Promise<{ pin?: s
 function pinMatches(ctx: ToolContext, wanted: string): Array<{ model: ModelInfo; source: string }> {
   // B-083 D5: the one model lookup (routing/pins.ts modelMatches) – "GPT-6 Luna" = "GPT-6-Luna", id before name, a
   // provider-qualified id never moves provider.
-  const found = modelMatches(ctx.services.catalog.list(), wanted, routeOrder(ctx.services));
+  const found = modelMatches(ctx.services.catalog.list(), wanted, workOrder(ctx.services));
   return found
     .map((model) => {
       const accounts = model.accounts.map((id) => ctx.services.accounts.get(id)).filter((account) => account !== undefined);
