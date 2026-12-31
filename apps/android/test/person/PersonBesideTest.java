@@ -186,13 +186,13 @@ public class PersonBesideTest {
      * lends it the line to the PC on screen, which may have the person's My ID already. LeaveHeard and
      * Proofs check a company's signatures by the same strict rule (Keys, Signatures); that rule holds nothing of the person.
      * Pairing without our server is one ceremony for a company, a person and an own device (ProofV2, find/Asker): for a device it checks the
-     * signed device list and signs the joining, by the words this package keeps for both ways. MyIdPad reads a copied link or number (OwnInput).
+     * signed device list and signs the joining, by the words this package keeps for both ways. MyIdPad reads a copied link or number (OwnInput). SharedClipboard asks Start for the line to the person's own devices.
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
         "CompanyLink.java [MyIdService, Start]", "FoundPcs.java [Keys, Signatures]", "Messages.java [Keys]", "Rows.java [DeviceList, Entry, Keys, Signatures]", "HomePage.java [FirstUser, Profile, Start]", "HomeRule.java [Parts]", "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [MyIdService, Profile, Start]", "MainActivity.java [Parts, Start]", "MyIdPad.java [OwnInput]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
         "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "PairWords.java [PersonProof]", "RelayPeers.java [Person]", "RtcMeet.java [Person]",
         "Asker.java [Entry]", "ProofV2.java [DeviceList, Entry, Keys, PersonProof, Signatures]",
-        "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
+        "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]", "SharedClipboard.java [Start]"));
 
     /** Off by one switch: only the files in KNOWN know My ID, no company's code does, and it knows no company. */
     private static void sources() throws IOException {
