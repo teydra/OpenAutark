@@ -29,11 +29,11 @@ export const RENAMED = true;
 
 const NAMES = {
   // Since the bridge release 0.3.3 the one public home is teydra/OpenAutark. These equal
-  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. The site defaults to the Lite APK (no phone control by agents).
-  // The full APK is linked separately. Both variants use the same package name.
+  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. There is one Android app. A release
+  // carries the same APK a second time as autark-android-lite.apk, for the updates of the ended Lite app; the site links the one name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.76-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', linuxDeb: 'autark-linux-x64.deb', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.76-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', linuxDeb: 'autark-linux-x64.deb', android: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
@@ -101,11 +101,6 @@ export const release = {
       "sizeMb": 134
     },
     "android": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 16
-    },
-    "androidFull": {
       "version": "0.3.76",
       "date": "2026-12-28",
       "sizeMb": 16

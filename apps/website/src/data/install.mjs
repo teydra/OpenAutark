@@ -39,10 +39,18 @@ const androidFile = (button, file) => `
       <li><strong>Tap “${button}”.</strong> If Chrome asks whether to keep <code>${file}</code>, check the name and tap ${tap('keep')}.</li>
       <li><strong>Open the file.</strong> When the download finishes, tap ${tap('open')}.<br><span class="step-aside">Message gone? In Chrome tap ⋮, then ${tap('downloads')}, then <code>${file}</code>.</span></li>
       <li><strong>Allow it, only the first time.</strong> If Android asks whether your browser may install apps, tap ${tap('settings')}, switch on ${tap('allow')} and go back.</li>`;
-const androidConnect = `
-      <li><strong>Link your Android phone.</strong> On the welcome screen, choose ${ui('Connect with My ID')}. On your computer, open My ID in the profile menu. Tap ${ui('Scan')} on the phone and scan the QR code, or enter the nine digits on the phone. On the computer, enter the two digits shown on the phone.</li>
-      <li><strong>Add a company.</strong> To open a company after linking, choose it under ${ui('On your other devices')} and tap ${ui('Add to this device')}.</li>
-      <li><strong>If the phone opens to <em>Enter ID</em> instead,</strong> update both apps first. Older versions that require the meeting server to carry a request cannot link with the direct-only service. <strong>On compatible versions,</strong> use the code shown under <em>iPhone or older Autark app</em> in the PC's My ID menu if that option appears. Otherwise use the My ID from the PC's profile menu (before version 0.3.77: <em>Settings › Devices</em>). Scan that code in the phone app, or enter its nine digits and tap <em>Connect</em>. Back on the computer, open <em>Settings › Devices</em>, type the full code shown on the phone and choose <em>Accept</em>.<br><span class="step-aside">Joining someone else's company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</span></li>`;
+// The first start, two ways in. The labels are the app's own: its first screen offers "New company" and "Connect with My ID".
+const androidAlone = `
+      <li><strong>No computer? Start on the phone.</strong> Tap ${tap('open')}, then ${ui('New company')}. Create your user, name the company, then tap ${ui('Continue')} and ${ui('Start')}. The phone downloads about 45 MB, then you connect your AI. Your company lives only on this phone.</li>`;
+const androidLink = (title) => `
+      <li><strong>${title}</strong> On the first screen, tap ${ui('Connect with My ID')}. On your computer, open My ID in the profile menu. Tap ${ui('Scan')} on the phone and scan the QR code, or enter the nine digits on the phone. On the computer, enter the two digits shown on the phone. Then choose your company under ${ui('On your other devices')} and tap ${ui('Add to this device')}.</li>`;
+// Rarer cases, folded away: an older PC, or a company that belongs to somebody else.
+const androidLinkHelp = `
+    <details class="more-ways">
+      <summary>The phone shows <em>Enter ID</em>, or you join someone else’s company?</summary>
+      <p><strong>Phone shows <em>Enter ID</em>?</strong> Update both apps first. Older versions that require the meeting server to carry a request cannot link with the direct-only service. <strong>On compatible versions,</strong> use the code shown under <em>iPhone or older Autark app</em> in the PC's My ID menu if that option appears. Otherwise use the My ID from the PC's profile menu (before version 0.3.77: <em>Settings › Devices</em>). Scan that code in the phone app, or enter its nine digits and tap <em>Connect</em>. Back on the computer, open <em>Settings › Devices</em>, type the full code shown on the phone and choose <em>Accept</em>.</p>
+      <p><strong>Someone else’s company?</strong> Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</p>
+    </details>`;
 // Samsung's Auto Blocker refuses every app that is not from a store, and its later updates. Samsung's own help says: if the app
 // is safe, switch it off for a moment and try again (samsung.com, uk and de, read 25.12.2026). Google Play Protect is another
 // check, and nothing here ever asks to switch that one off.
@@ -53,14 +61,6 @@ const androidSamsung = (play) => `
         <li><strong>Install ${app.name}.</strong> Open the downloaded file again and follow the steps above.</li>
         <li><strong>Switch Auto Blocker on again.</strong> ${app.name} keeps working. Only an update${play ? ' of the direct download' : ''} needs these steps once more.</li>
       </ol>`;
-
-/** The whole Android version, further down on /download/android/: a normal install, plus the one switch it is for. */
-export const androidFullSteps = (button) => `
-    <ol>
-      <li><strong>Tap “${button}”.</strong> If Chrome asks whether to keep <code>${files.androidFull}</code>, check the name and tap ${tap('keep')}.</li>
-      <li><strong>Open the file.</strong> Tap ${tap('install')}. If you installed Lite from this website, tap ${tap('update')} instead. Keep Google Play Protect on. If it blocks the app, stop. If Samsung’s Auto Blocker stops it, the Samsung steps above help here too.</li>
-      <li><strong>Switch it on when you want it.</strong> ${app.name} asks before an agent can use the screen, and opens the right Android setting for you. If Android blocks screen access, leave it off.</li>
-    </ol>`;
 
 /** What the iPhone app cannot do yet at joining; empty once IPHONE_COMPANY_ID (config.mjs) is true. Plain text: the FAQ escapes it. */
 export const iphoneCodeNote = IPHONE_COMPANY_ID ? '' : 'On an iPhone, use the code for iPhone or older apps (called My ID on older PCs). Joining with a Company ID does not work there yet.';
@@ -112,19 +112,19 @@ export const installSteps = {
   // `button`: the words on the page's download button. `play`: the app is in Google Play, whose way comes first then.
   android: (button, play = false) => {
     const file = `${androidFile(button, files.android)}
-      <li><strong>Install.</strong> Tap ${tap('install')}. If asked, tap ${tap('scan')} and wait for the result. Keep Google Play Protect on. If it blocks the app, stop.</li>`;
+      <li><strong>Install.</strong> Tap ${tap('install')}, or ${tap('update')} if ${app.name} is already on the phone: your chats stay. If asked, tap ${tap('scan')} and wait for the result.</li>`;
     return play ? `
     <ol>
-      <li><strong>Install the app.</strong> In Google Play tap ${tap('install')}, then ${tap('open')}</li>${androidConnect}
-    </ol>
+      <li><strong>Install the app.</strong> In Google Play tap ${tap('install')}, then ${tap('open')}</li>${androidLink('Link your Android phone.')}
+    </ol>${androidLinkHelp}
     <details class="more-ways">
       <summary>The steps for the direct download, without Google Play</summary>
-      <ol>${file}
+      <ol>${file}${androidAlone}
       </ol>
       ${androidSamsung(play)}
     </details>` : `
-    <ol>${file}${androidConnect}
-    </ol>
+    <ol>${file}${androidAlone}${androidLink('Autark on a computer? Link the phone instead.')}
+    </ol>${androidLinkHelp}
     <details class="more-ways">
       <summary>A Samsung phone blocks the app? (German: ${tap('samsungBlocked')})</summary>
       ${androidSamsung(play)}
