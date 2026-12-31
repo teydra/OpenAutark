@@ -18,11 +18,14 @@ import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
 import android.service.notification.StatusBarNotification;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityEvent;
 import com.teydralab.autark.android.CallWatch;
 import com.teydralab.autark.hand.HandCode;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class HandLink extends Service {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -60,8 +63,13 @@ public final class HandLink extends Service {
                     run(() -> { if (hands != null) hands.onAccessibilityEvent(event); });
                     return true;
                 }
-                case HandCode.POSTED: { StatusBarNotification one = new StatusBarNotification(in); run(() -> { if (ears) CallWatch.posted(getApplicationContext(), one); }); return true; }
-                case HandCode.REMOVED: { StatusBarNotification one = new StatusBarNotification(in); run(() -> { if (ears) CallWatch.removed(getApplicationContext(), one); }); return true; }
+                case HandCode.POSTED: {
+                    String key = in.readString();
+                    StatusBarNotification one = in.readTypedObject(StatusBarNotification.CREATOR);
+                    run(() -> { if (ears) CallWatch.posted(getApplicationContext(), one == null ? notice(key) : one); });
+                    return true;
+                }
+                case HandCode.REMOVED: { String key = in.readString(); run(() -> { if (ears) CallWatch.removed(getApplicationContext(), key); }); return true; }
                 case HandCode.TOKEN: {
                     int frame = in.readInt(), width = in.readInt(), height = in.readInt();
                     IBinder token = in.readStrongBinder();
@@ -88,17 +96,34 @@ public final class HandLink extends Service {
         }
         if (earsOn == ears) return;
         ears = earsOn;
-        if (ears) CallWatch.on(getApplicationContext(), HandDoor.ask(HandCode.NOTICES, HandDoor.NOTHING, HandLink::shown, null));
+        if (ears) CallWatch.on(getApplicationContext(), shown());
         else CallWatch.off(getApplicationContext());
     }
 
-    /** Null: Android did not say. */
-    private static StatusBarNotification[] shown(Parcel out) {
-        int count = out.readInt();
-        if (count < 0) return null;
-        StatusBarNotification[] shown = new StatusBarNotification[count];
-        for (int at = 0; at < count; at++) shown[at] = new StatusBarNotification(out);
+    /** Those on now, one by one: together they can be more than Android carries at a time. Null: Android did not say. */
+    private static List<StatusBarNotification> shown() {
+        String[] keys = HandDoor.ask(HandCode.NOTICES, HandDoor.NOTHING, (out) -> {
+            int count = out.readInt();
+            if (count < 0) return null;
+            String[] all = new String[count];
+            for (int at = 0; at < count; at++) all[at] = out.readString();
+            return all;
+        }, null);
+        if (keys == null) return null;
+        List<StatusBarNotification> shown = new ArrayList<>();
+        for (String key : keys) shown.add(notice(key));
         return shown;
+    }
+
+    /** Null: it is gone by now, or too large even alone. */
+    private static StatusBarNotification notice(String key) {
+        return HandDoor.ask(HandCode.NOTICE, (in) -> in.writeString(key), (out) -> out.readTypedObject(StatusBarNotification.CREATOR), null);
+    }
+
+    /** This app runs: an add-on that did not bind it, because the person had stopped it, does so now and not only at its next look. */
+    public static void awake(Context app) {
+        try { app.sendBroadcast(new Intent(HandCode.AWAKE).setPackage(HandKit.name(app))); }
+        catch (RuntimeException refused) { Log.w("AutarkHand", "not called: " + refused.getClass().getSimpleName()); }
     }
 
     private void drop() { now(false, false); HandDoor.close(); Overlay.look(); }

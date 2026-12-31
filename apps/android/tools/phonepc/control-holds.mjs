@@ -1,0 +1,67 @@
+// Owns: three things that Autark Control, the add-on that never changes, has to hold for the app: a field that refuses accessibility's
+// text and Enter gets both as from a keyboard, the notifications on now reach the app however large they are together, and an app that
+// its person stopped in Android's settings stays stopped until they open it.
+// Never: how control gets onto the phone (control-by-taps.mjs), or what the switch says (switch.mjs, whose steps these are).
+import path from 'node:path';
+import { adb, APP, look, shell } from './emulator-page.mjs';
+import { HAND } from './emulator-phone.mjs';
+import { sleep } from './stand-in.mjs';
+
+const FIELD = 'com.autark.probe.stubborn', TAG = 'stubborn'; // probe/Main.java
+const FIRST = 'left by the agent', THEN = ' and more';
+const STOPPED_MS = 75_000; // the add-on looks every 30 s whether it may bind the app
+
+/** The agent's steps for that field; nothing for another tag. */
+export function stubbornPlan({ device, tag, results }) {
+  if (!tag?.startsWith(TAG)) return undefined;
+  const [, x, y] = /@(\d+),(\d+)/.exec(String(results[1]).split(/\\n|\n/).find((line) => /field hint|EditText/.test(line)) ?? '') ?? [];
+  const call = (name, args, gives = /^(?![\s\S]*did not take)/) => ({ tool: /tools.?.?call$/, args: { name, args: { ...args, device } }, gives });
+  const act = (args) => call('phone.act', args);
+  return [
+    call('phone.open', { package: FIELD, screen: 'main' }), call('phone.ui_tree', {}, /field hint|EditText/),
+    act({ action: 'tap', x: Number(x), y: Number(y) }), act({ action: 'type', value: FIRST }), act({ action: 'type', value: THEN }),
+    act({ action: 'press', key: 'enter' }), act({ action: 'press', key: 'enter' }),
+  ];
+}
+
+export async function typesAsAKeyboard({ phone, turn, fact }) {
+  await adb('install', '-r', path.join(path.dirname(phone.apk), 'probe', 'stubborn.apk'));
+  const { results, wrong } = await turn(TAG);
+  await phone.picture('typed-as-a-keyboard');
+  const lines = (await look(`logcat -d -s PROBE:I | grep '${TAG} display='`)).split('\n').map((line) => line.replace(/^.*?display=\d+ /, ''));
+  const has = (line) => { if (!lines.includes(line)) throw new Error(`the field never said "${line}": ${lines.join('; ')} | the steps gave ${results.join(' | ').slice(0, 900)}`); };
+  has('refused action=text'); has(`text=${FIRST}`); has(`text=${FIRST}${THEN}`);
+  has('refused action=enter'); has('enter action=3 key=false'); has('enter action=0 key=true');
+  if (wrong.length) throw new Error(`steps ${wrong.join()} did not give what they should: ${results.join(' | ').slice(0, 900)}`);
+  fact(`a field that refuses accessibility's text and Enter: both came as from a keyboard, the second words behind the first, Enter once as its Search and once as the key (${lines.filter((line) => /^(refused|text=|enter)/.test(line)).join('; ')})`);
+  await shell(`am force-stop ${FIELD}`);
+}
+
+/** The notifications are there before the add-on may hear them, so the app has to fetch them; the PC then knows the calling app. */
+export async function hearsNotices({ pc, until, fact }) {
+  const ears = `${HAND}/com.teydralab.autark.hand.Ears`, calling = async () => (await pc.call('appCalls.list')).apps.find((one) => one.app === FIELD);
+  if (await calling()) throw new Error('the PC knew the calling app before, so this proves nothing');
+  await shell(`pm grant ${FIELD} android.permission.POST_NOTIFICATIONS; logcat -c; am start -S -n ${FIELD}/com.autark.probe.Main --ez notices true`);
+  const count = async () => Number(await look(`dumpsys notification --noredact | grep -c 'NotificationRecord(.*pkg=${FIELD} '`));
+  const there = await until(count, (many) => many >= 11, 'the eleven notifications', 20_000);
+  await shell(`cmd notification allow_listener ${ears}`);
+  try {
+    const app = await until(calling, Boolean, 'the PC to hear of the call that was on already', 60_000);
+    const refused = await look("logcat -d | grep -E 'TransactionTooLarge|FAILED BINDER TRANSACTION|AutarkHand: not told'");
+    fact(`${there} notifications with 1.5 MB together, there before the add-on could hear: the app read them one by one and the PC knows the call of "${app.label}"; refused as too large: ${refused ? refused.split('\n').length : 'none'}`);
+  } finally { await shell(`cmd notification disallow_listener ${ears}; am force-stop ${FIELD}`); }
+}
+
+export async function staysStopped({ phone, fact }) {
+  const runs = () => look(`pidof ${APP}`), from = Date.now();
+  if (!await runs()) throw new Error('the app did not run before the stop, so the stop proves nothing');
+  phone.page?.close(); phone.page = undefined;
+  await shell(`am force-stop ${APP}`);
+  while (Date.now() - from < STOPPED_MS) {
+    const back = await runs();
+    if (back) throw new Error(`the app runs again ${Math.round((Date.now() - from) / 1000)} s after its person stopped it (${back})`);
+    await sleep(1000);
+  }
+  if (!await phone.serviceOn()) throw new Error('Android’s switch for the add-on went off with the app');
+  fact(`stopped in Android's settings, the app stayed off for ${STOPPED_MS / 1000} s with the add-on's switch still on`);
+}

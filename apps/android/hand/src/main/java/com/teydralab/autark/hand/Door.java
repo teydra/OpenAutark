@@ -44,8 +44,8 @@ final class Door extends Binder {
             out.writeNoException();
             answer(code, in, out);
             return true;
-        } catch (RuntimeException failed) { // as one of the few kinds Android carries over to the app
-            throw failed instanceof IllegalStateException ? failed : new IllegalStateException(failed.toString());
+        } catch (RuntimeException | LinkageError | StackOverflowError failed) { // as one of the few kinds Android carries over to the app; a call that this phone's Android lacks is an Error
+            throw failed instanceof IllegalStateException ? (IllegalStateException) failed : new IllegalStateException(failed.toString());
         } finally { Binder.restoreCallingIdentity(caller); }
     }
 
@@ -56,6 +56,7 @@ final class Door extends Binder {
             case HandCode.PICTURE: Frames.picture(in.readInt(), SurfaceControlViewHost.SurfacePackage.CREATOR.createFromParcel(in)); return;
             case HandCode.UNFRAME: Frames.drop(in.readInt()); return;
             case HandCode.NOTICES: notices(out); return;
+            case HandCode.NOTICE: notice(in.readString(), out); return;
             case HandCode.NOTICE_GONE: { Ears ears = Ears.now; if (ears != null) ears.cancelNotification(in.readString()); return; }
             default: hands(code, in, out);
         }
@@ -65,7 +66,13 @@ final class Door extends Binder {
         Ears ears = Ears.now;
         StatusBarNotification[] shown = ears == null ? null : ears.getActiveNotifications();
         out.writeInt(shown == null ? -1 : shown.length);
-        if (shown != null) for (StatusBarNotification one : shown) one.writeToParcel(out, 0);
+        if (shown != null) for (StatusBarNotification one : shown) out.writeString(one.getKey());
+    }
+
+    private static void notice(String key, Parcel out) {
+        Ears ears = Ears.now;
+        StatusBarNotification[] found = ears == null ? null : ears.getActiveNotifications(new String[] { key });
+        out.writeTypedObject(found == null || found.length == 0 ? null : found[0], 0);
     }
 
     private void hands(int code, Parcel in, Parcel out) {
@@ -119,7 +126,10 @@ final class Door extends Binder {
             case HandCode.KEYBOARD: say(out, hand.getSoftKeyboardController().setShowMode(in.readInt())); return;
             case HandCode.OFF: hand.disableSelf(); return;
             case HandCode.FRESH: say(out, Build.VERSION.SDK_INT >= 33 && hand.clearCache()); return;
-            default: throw new IllegalArgumentException("unknown " + code);
+            default:
+                if (code < HandCode.EDITOR) throw new IllegalArgumentException("unknown " + code);
+                if (Build.VERSION.SDK_INT >= 33) Keys.answer(hand, code, in, out);
+                else throw new UnsupportedOperationException("a keyboard's way needs Android 13");
         }
     }
 
@@ -140,7 +150,7 @@ final class Door extends Binder {
         }
     }
 
-    private boolean gesture(Hand hand, Parcel in) {
+    private synchronized boolean gesture(Hand hand, Parcel in) { // the app may ask from several threads
         IBinder answer = in.readStrongBinder();
         int display = in.readInt();
         GestureDescription.Builder gesture = new GestureDescription.Builder();

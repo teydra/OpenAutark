@@ -14,11 +14,17 @@ public final class Ears extends NotificationListenerService {
     @Override public void onDestroy() { gone(); super.onDestroy(); }
 
     @Override public void onNotificationPosted(StatusBarNotification posted) {
-        if (posted != null) Line.tell(HandCode.POSTED, (out) -> posted.writeToParcel(out, 0));
+        tell(HandCode.POSTED, posted);
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification removed) {
-        if (removed != null) Line.tell(HandCode.REMOVED, (out) -> removed.writeToParcel(out, 0));
+        tell(HandCode.REMOVED, removed);
+    }
+
+    private static void tell(int code, StatusBarNotification one) {
+        if (one == null) return;
+        if (Line.tell(code, (out) -> { out.writeString(one.getKey()); out.writeTypedObject(one, 0); })) return;
+        Line.tell(code, (out) -> { out.writeString(one.getKey()); out.writeInt(0); });
     }
 
     private void gone() {

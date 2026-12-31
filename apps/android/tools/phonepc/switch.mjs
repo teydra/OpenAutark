@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { controlByTaps } from './control-by-taps.mjs';
+import { hearsNotices, staysStopped, stubbornPlan, typesAsAKeyboard } from './control-holds.mjs';
 import { EmulatorPhone, TITLE } from './emulator-phone.mjs';
 import { clip, standIn, useStandIn } from './stand-in.mjs';
 
@@ -34,7 +35,7 @@ async function main() {
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
   const does = { look: 'phone.ui_tree', ask: 'phone.ask_use' }; // by the first word of a turn's tag
-  const model = await standIn({ plan: ({ device, tag }) => [{ tool: /tools.?.?call$/, args: { name: does[(tag ?? 'look').split('-')[0]], args: { device } }, gives: /./ }], log });
+  const model = await standIn({ plan: ({ device, tag }, _tools, results) => stubbornPlan({ device, tag, results }) ?? [{ tool: /tools.?.?call$/, args: { name: does[(tag ?? 'look').split('-')[0]], args: { device } }, gives: /./ }], log });
   cleanup.push(() => model.close());
   const pc = new Pc({ relayUrl: `ws://127.0.0.1:${relay.port}`, appRoot, out });
   cleanup.push(() => pc.stop(true));
@@ -61,11 +62,15 @@ async function main() {
   /** Android's own two steps, done as the person who had phone use on. */
   const withPhoneUse = async () => { await phone.open(); await phone.screenUse(true); await usable(); };
   let looks = 0;
-  /** The agent looks at the phone's screen (or asks its person for it); what it read. */
-  const look = async (when, expected, what = 'look') => {
+  /** One turn of the agent; `what` is the first word of its tag. */
+  const agentsTurn = async (what) => {
     const tag = `${what}-${++looks}`;
     await pc.call('messages.send', { conversationId: chat, body: `${what === 'ask' ? 'Ask for the phone' : "Look at the phone's screen"}. CHAT=${chat} WORKDIR=- TAG=${tag} DEVICE=${row.n}` });
-    const turn = await until(() => model.seen.turns.find((one) => one.about === tag), (one) => one?.ended, `the agent's turn ${tag}`, 180_000);
+    return until(() => model.seen.turns.find((one) => one.about === tag), (one) => one?.ended, `the agent's turn ${tag}`, 180_000);
+  };
+  /** The agent looks at the phone's screen (or asks its person for it); what it read. */
+  const look = async (when, expected, what = 'look') => {
+    const turn = await agentsTurn(what);
     fact(`${when}: the agent's step gave: ${clip(turn.results[0].replace(/\s+/g, ' '), 330)}`);
     need(expected.test(turn.results[0]), `${when}: the step should have given ${expected}`);
   };
@@ -172,6 +177,14 @@ async function main() {
     await pcSays(false); await look('on again', SEEN);
     await phone.killed(); await phone.openSettings(); await usable();
     await stands(true, 'on', 'opened again'); await look('on after the app’s end', SEEN);
+  });
+  await step('a field that takes its words only from a keyboard', () => typesAsAKeyboard({ phone, turn: agentsTurn, fact }));
+  await step('a call among many large notifications', () => hearsNotices({ pc, until, fact }));
+  await step('stopped in Android’s settings', async () => {
+    await staysStopped({ phone, fact });
+    const from = Date.now();
+    await phone.openSettings(); await usable(); await stands(true, 'on', 'opened after the stop'); await look('opened after the stop', SEEN);
+    fact(`opened again by its person, the agent could look ${Math.round((Date.now() - from) / 1000)} s later`);
   });
   // 25.12.2026: at home the phone and the PC lie in one Wi-Fi, and the app still waited for the meeting server before it tried the PC.
   await step('in the PC’s Wi-Fi, without the meeting server', async () => {

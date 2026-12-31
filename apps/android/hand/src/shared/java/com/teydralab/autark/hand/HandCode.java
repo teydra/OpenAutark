@@ -34,24 +34,39 @@ public final class HandCode {
     public static final int FRAME = 17;        // int id, WindowManager.LayoutParams, int color, Region that takes touches (Android 13+) or null: puts it up, or changes it
     public static final int PICTURE = 18;      // int id, SurfaceControlViewHost.SurfacePackage
     public static final int UNFRAME = 19;      // int id
-    public static final int NOTICES = 20;      // -> int count (-1: not known), StatusBarNotification each
+    public static final int NOTICES = 20;      // -> int count (-1: not known), String key each; one of them whole: NOTICE
     public static final int NOTICE_GONE = 21;  // String key
     public static final int MIC = 22;          // int source, int rate, int channels, int encoding, int bytes -> bool, int session, int device type, String device name, ParcelFileDescriptor
     public static final int START = 23;        // Intent, Bundle
     public static final int KEYBOARD = 24;     // int show mode -> bool
     public static final int OFF = 25;          // the accessibility service switches itself off
     public static final int FRESH = 26;        // -> bool: Android's kept copy of the screen is dropped, the next reading is new (Android 13+)
-    public static final int LAST = FRESH;
+    public static final int NOTICE = 27;       // String key -> StatusBarNotification or null (gone)
+    // The next eight: the field with the input focus, as a keyboard has it (Android 13+, only while FLAG_INPUT_METHOD_EDITOR is set: SET_INFO).
+    // Their bool: there was a field to give it to; what the field made of it, the field shows.
+    public static final int EDITOR = 28;       // -> EditorInfo or null (no field)
+    public static final int WRITE = 29;        // CharSequence (TextUtils), int cursor (1: behind it) -> bool
+    public static final int PRESS = 30;        // KeyEvent -> bool
+    public static final int EDITOR_ACTION = 31; // int action (EditorInfo.IME_ACTION_...) -> bool
+    public static final int MENU_ACTION = 32;  // int id (android.R.id.paste ...) -> bool
+    public static final int SELECT = 33;       // int start, int end -> bool
+    public static final int DELETE = 34;       // int characters before the cursor, int behind it -> bool
+    public static final int AROUND = 35;       // int characters before the cursor, int behind it, int flags -> SurroundingText or null
+    public static final int LAST = AROUND;
+
+    /** A broadcast from the app to the add-on, without content: the app runs, so the add-on may bind now and not only at its next look. */
+    public static final String AWAKE = "com.teydralab.autark.hand.AWAKE";
 
     // "or null": int 0, or 1 and the object. A tree: int 0 (none), or 2 (there, but the page was full: ask with CHILD), or 1, the node,
+    // int count of its children, and each child as a tree. A bool is an int, 0 or 1.
 
     // The add-on tells the app, one way.
     public static final int HELLO = 1;         // binder for the numbers above, int version, bool hands, bool ears
     public static final int NOW = 2;           // bool hands, bool ears
     public static final int EVENT = 3;         // AccessibilityEvent
     public static final int INTERRUPT = 4;
-    public static final int POSTED = 5;        // StatusBarNotification
-    public static final int REMOVED = 6;       // StatusBarNotification
+    public static final int POSTED = 5;        // String key, StatusBarNotification or null (too large to travel along: ask with NOTICE)
+    public static final int REMOVED = 6;       // String key, StatusBarNotification or null (too large)
     public static final int TOKEN = 7;         // int frame, int width, int height, host token, InputTransferToken or null (Android 15+); again at each new size
     public static final int TOUCH = 8;         // int frame, MotionEvent (one outside the frame)
     public static final int KEY = 9;           // int frame, KeyEvent

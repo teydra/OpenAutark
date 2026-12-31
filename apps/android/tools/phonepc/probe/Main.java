@@ -2,17 +2,24 @@ package com.autark.probe;
 
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** The app two hands work in, for screen.mjs: one screen with a field and a button. It logs what reaches it, and on which display. */
+/** The app two hands work in, for screen.mjs: one screen with a field and a button. It logs what reaches it, and on which display.
+ *  As "stubborn" (control-holds.mjs) its field takes words and Enter from a keyboard alone, as some apps' own fields do. */
 public final class Main extends Activity {
     private int count;
 
@@ -29,7 +36,7 @@ public final class Main extends Activity {
         TextView title = new TextView(this);
         title.setTextSize(24);
         title.setText(getPackageName());
-        EditText field = new EditText(this);
+        EditText field = getPackageName().endsWith("stubborn") ? stubborn() : new EditText(this);
         field.setHint("field hint");
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
@@ -48,6 +55,39 @@ public final class Main extends Activity {
         box.addView(button);
         setContentView(box);
         log("create");
+        if (getIntent().getBooleanExtra("notices", false)) notices();
+    }
+
+    /** A call that is on, among notifications that together are more than Android hands from one app to another at a time. */
+    private void notices() {
+        NotificationManager shade = getSystemService(NotificationManager.class);
+        shade.createNotificationChannel(new NotificationChannel("probe", "Probe", NotificationManager.IMPORTANCE_LOW));
+        Bundle heavy = new Bundle();
+        heavy.putByteArray("probe", new byte[150_000]);
+        for (int id = 1; id <= 10; id++) shade.notify(id, new Notification.Builder(this, "probe").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("Note " + id).addExtras(heavy).build());
+        shade.notify(99, new Notification.Builder(this, "probe").setSmallIcon(android.R.drawable.ic_menu_call).setContentTitle("Test call")
+            .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setUsesChronometer(true).build());
+        log("notices posted");
+    }
+
+    /** Its first Enter is the field's own action, Search; from then on it wants the key. */
+    private EditText stubborn() {
+        EditText field = new EditText(this) {
+            @Override public boolean performAccessibilityAction(int action, Bundle more) {
+                if (action != AccessibilityNodeInfo.ACTION_SET_TEXT && action != android.R.id.accessibilityActionImeEnter) return super.performAccessibilityAction(action, more);
+                log("refused action=" + (action == AccessibilityNodeInfo.ACTION_SET_TEXT ? "text" : "enter"));
+                return false;
+            }
+        };
+        field.setSingleLine();
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        field.setOnEditorActionListener((view, action, event) -> {
+            log("enter action=" + action + " key=" + (event != null));
+            field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+            getSystemService(InputMethodManager.class).restartInput(field);
+            return true;
+        });
+        return field;
     }
 
     @Override protected void onResume() { super.onResume(); log("resume"); }

@@ -342,6 +342,7 @@ public final class UseService extends Hands {
     @Override void onServiceConnected() {
         android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
         plainEvents = info == null ? 0 : info.eventTypes;
+        FieldKeys.ready(this, info);
         BubbleTyping.connect(this);
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } release("Pause"); }
@@ -1263,7 +1264,7 @@ public final class UseService extends Hands {
                 CharSequence before = existing(field);
                 if (!setText(field, before + lines[i])) {
                     if (before.length() > 0) setText(field, before);
-                    throw new UseError("conflict", "The field did not take the text.");
+                    if (!FieldKeys.write(app, TypedText.written(lines[i]))) throw new UseError("conflict", "The field did not take the text.");
                 }
             }
             if (i < lines.length - 1) enter(field);
@@ -1671,9 +1672,8 @@ public final class UseService extends Hands {
     }
 
     void enter(UiNode field) throws UseError {
-        if (Build.VERSION.SDK_INT < 30 || !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) {
-            throw new UseError("conflict", "This field did not take Enter.");
-        }
+        if (Build.VERSION.SDK_INT >= 30 && field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return;
+        if (!FieldKeys.enter(str(field.getPackageName()))) throw new UseError("conflict", "This field did not take Enter.");
     }
 
     void gesture(Gestures.Stroke stroke) throws UseError { gesture(stroke, false); }

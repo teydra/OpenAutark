@@ -169,7 +169,7 @@ public final class CallWatch {
     // HandLink calls the next four, on the main thread.
 
     /** The add-on hears notifications from now on; `shown` are those on now, for a call that is on already. */
-    public static void on(Context app, StatusBarNotification[] shown) {
+    public static void on(Context app, List<StatusBarNotification> shown) {
         openLink(app); // the link stands before the next call, also after a restart of the phone
         if (shown == null) return; // nothing is known, so no call may be closed for it
         for (StatusBarNotification one : shown) posted(app, one);
@@ -208,9 +208,8 @@ public final class CallWatch {
         } catch (RuntimeException unreadable) { Log.w(TAG, "a call notice could not be read: " + unreadable.getClass().getName()); }
     }
 
-    public static void removed(Context app, StatusBarNotification removed) {
-        if (removed == null || !CALLS.on(removed.getKey())) return;
-        String key = removed.getKey();
+    public static void removed(Context app, String key) {
+        if (key == null || !CALLS.on(key)) return;
         Runnable gone = () -> { GOING.remove(key); BUTTONS.remove(key); send(app, CALLS.removed(key)); };
         Runnable before = GOING.put(key, gone);
         if (before != null) MAIN.removeCallbacks(before);
