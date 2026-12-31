@@ -127,8 +127,8 @@ final class Dictation {
         this.link = link;
         this.done = done;
         this.full = full;
-        this.hearer = hearer(link, language, () -> smallModel = true);
-        HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
+        this.hearer = hearer(link, language, small -> { if (small) smallModel = true; }); // once a piece came from the small model, the take says so
+        HeldAudio.Hearer first = hearer(link, language, small -> { }); // the check's words never reach the person
         this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
