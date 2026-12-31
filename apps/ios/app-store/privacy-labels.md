@@ -5,6 +5,8 @@ wo etwas offen ist, lieber mehr angeben als zu wenig). Grundlage ist `8a095c99` 
 verworfen, weil sie nicht belegt ist. Die Datei gilt für den App-Store-Build (Konfiguration Release, Flag `APP_STORE`), nicht für
 Debug-, Simulator- oder Nicht-Store-Builds. Das Manifest `Autark/Resources/PrivacyInfo.xcprivacy` sagt dasselbe wie diese Datei.
 **App Store Connect wird erst nach der Freigabe** auf genau diese eine Angabe gesetzt.
+**Nachtrag 31.12.2026 (Konrad):** Der Store-Build kann Anrufe mit Agenten, und ein Anruf klingelt über Apples Anrufbildschirm (zwei Zeilen
+unten: Anrufe, Push-Token). Die neue Datenschutzprüfung dafür steht aus; vorher wird kein Build damit hochgeladen.
 
 Apples Maßstab (developer.apple.com/app-store/app-privacy-details): „Erfasst“ heißt, Daten verlassen das Gerät so, dass **wir oder ein
 Drittpartner** (dessen Code in der App steckt oder der in unserem Auftrag arbeitet) **länger darauf zugreifen können, als für die
@@ -41,9 +43,11 @@ waren mit dem Feedback-Formular begründet, und das ist im Store-Build nicht vor
 | Oberflächen-Aktualisierung | – | Im Store-Build aus: `UiUpdate.updatesEnabled = false`, keine Schlüssel, kein Abruf; die Oberfläche kommt nur aus dem App-Bundle | `Core/UiUpdate.swift` (`#if APP_STORE`) |
 | Feedback-Formular | – | Im Store-Build nicht vorhanden (Einstellungen, Befehlspalette, Versand und Warteschlange gesperrt); die CSP des Store-Builds erlaubt nur `connect-src 'self' blob:` | `apps/desktop/src/ui/feedback/*` (`iosStoreTextOnly()`), `Core/UiFiles.swift` Z. 27, `Tests/CoreTests/UiTests.swift` |
 | „Hey Autark“ („Talk to Autark“) | Was die Person nach dem Ton sagt, als Aufnahme; verweigert iOS die Aufnahme, ihre Antwort auf Siris Frage „Was soll Autark tun?“ als Text (Siri schreibt ihn nach Apples eigenen Bedingungen, die App öffnet dafür kein Mikrofon) | Nur auf ihren Ruf oder Tipp, mit Mikrofonzeichen, Ton und Live Activity oder Mitteilung; Ende-zu-Ende verschlüsselt an den eigenen PC wie Chats und Fotos (Zeile 1), kein Server von uns liest mit. Zustimmung vorher im Text der KI-Datennutzung (`AiConsent`, Fassung 2). Keine neue Datenart auf dem Label, solange Zeile 1 so eingeordnet ist; vor der Einreichung datenschutzseitig gegenlesen | `App/Quick/TalkCenter.swift`, `Core/VoiceInbox.swift` |
-| Diktat, Sprachnachrichten, Anrufe | – | Im Store-Build gesperrt, in der Oberfläche und nativ (`StoreVoicePolicy`) | `Core/StoreVoicePolicy.swift` |
+| Anruf mit einem Agenten | Die Stimme der Person, live, solange der Anruf dauert | Nur wenn die Person anruft oder abnimmt, mit Apples Mikrofonzeichen. Über WebRTC (DTLS-SRTP) oder den Kanal aus Zeile 1 an den eigenen PC, von dort an den KI-Anbieter der Stimme, den die Person gewählt hat; kein Server von uns hört mit, die App speichert nichts. Zustimmung vorher im Text der KI-Datennutzung (`AiConsent`, Fassung 3), auch wenn der Anruf auf Apples Anrufbildschirm beginnt. Eingeordnet wie Zeile 1; bei der ausstehenden Prüfung ist zu entscheiden, ob „Audio Data“ dazukommt | `App/RingPhone.swift`, `Core/AiConsent.swift`, `apps/desktop/src/ui/chat/call/*` |
+| Diktat, Sprachnachrichten, Aufnahmen | – | Im Store-Build gesperrt, in der Oberfläche und nativ (`StoreVoicePolicy`); das Mikrofon öffnet sich der Seite nur für einen Anruf | `Core/StoreVoicePolicy.swift`, `App/PageBridge.swift` |
 | Nutzungssignal | – | Die iPhone-App sendet keines; Aktivität kann nur am verbundenen PC als dessen Nutzung zählen, das sendet der PC | `git grep usage` in `apps/ios`: kein Aufruf |
-| Push-Token | – | Aus (`AutarkPushEnabled: false`); wird Push eingeschaltet, ist das Label vorher neu zu prüfen | `project.yml`, `Core/PushRegistration.swift` |
+| Push-Token für Anrufe (PushKit) | Eine Kennung, die Apple dieser App auf diesem iPhone gibt | Ende-zu-Ende verschlüsselt an die eigenen PCs der Person. Klingelt ein Agent, gibt der PC sie dem Treffpunkt-Server und der Apple; der Push ist leer: kein Name, keine Firma, keine Anrufnummer. Alles Weitere holt die App direkt vom PC. Gehört zur angegebenen Device ID, App Functionality | `Core/RingDesk.swift`, `Core/RingSearch.swift`, `App/RingPhone.swift`, `services/remote-relay` |
+| Push für gewöhnliche Mitteilungen | – | Aus (`AutarkPushEnabled: false`) | `project.yml`, `Core/PushRegistration.swift` |
 | Drittanbieter-Code | – | Einzige Paketabhängigkeit `apple/swift-crypto`; kein Analyse-, Absturz- oder Werbe-SDK | `Package.swift` |
 | Protokolle, Keychain, App-Group | – | Bleiben auf dem Gerät (`os.Logger`, `AfterFirstUnlockThisDeviceOnly`) | `Core/RelayLink.swift`, `Platform/KeychainStore.swift` |
 
@@ -79,7 +83,7 @@ Offen sind noch einige Punkte. Sie können das Label nur verkleinern, und keiner
 
 ## Wenn sich der Store-Build ändert
 
-Neu prüfen, bevor ein Build mit dieser Änderung hochgeladen wird: Feedback, Nutzungssignal oder Push im Store-Build, ein neues
+Neu prüfen, bevor ein Build mit dieser Änderung hochgeladen wird: Feedback, Nutzungssignal, ein weiterer Push oder ein weiterer Weg für Ton im Store-Build, ein neues
 Paket oder SDK, ein neuer Netzwerkweg in `apps/ios` oder in der gebündelten Oberfläche, eine eigene Datenhaltung des Treffpunkts.
 
 ## Weitere Pflicht aus 5.1.1(i): Datenschutz-Link in der App
