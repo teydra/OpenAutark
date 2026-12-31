@@ -1,11 +1,10 @@
 // The PC of the Simulator run (.github/workflows/ios-e2e.yml): the REAL headless runtime of apps/desktop (app/runtime-cli.mjs with the
-// deterministic fake engine – a chat gets an "Echo: …" answer without a real model) and the REAL meeting server (services/remote-relay),
-// both started the way apps/desktop/test/e2e/hosted-iphone.test.mjs starts them for the web phone. Nothing under apps/desktop is changed:
-// the harness only imports its test helper and talks to the runtime over its RPC (the person token printed by runtime-cli).
+// deterministic fake engine – a chat gets an "Echo: …" answer without a real model) and the REAL meeting server (services/remote-relay).
+// Nothing under apps/desktop is changed: the harness only imports its test helper and talks to the runtime over its RPC (the person token printed by runtime-cli).
 //
 // usage: node e2e-pc.mjs <checkout-root> <out-dir>
 //   <checkout-root> holds apps/desktop (built: `node scripts/build.mjs --only cli,ui`, npm ci) and services/remote-relay (npm ci).
-//   <out-dir>/pc.json   is written once the PC is ready: {relay, code, link, companyId, chatId, chatTitle, runtimePort, home} – code: the person's My ID, link: what its QR code holds
+//   <out-dir>/pc.json   is written once the PC is ready: {relay, rtc, code, link, companyId, chatId, chatTitle, runtimePort, home} – rtc: the port of the Linux test phone's data channels, code: the person's My ID, link: what its QR code holds
 //   <out-dir>/pc.log    gets one JSON line per event (request accepted, phone listed, new chat messages, …)
 //   <out-dir>/typed-code the test writes the digits the phone shows into it: the harness types them on the PC, as the person would, and removes the file
 //   <out-dir>/send.txt  when it appears, its text is sent into the chat as the person (a fallback when the phone does not type itself)
@@ -15,6 +14,8 @@
 //   <out-dir>/restart   when it appears, that runtime ends (home-away) and starts again with the same key 10 s later (home-back)
 // The PC accepts every pairing request whose code was typed (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -98,6 +99,18 @@ passThrough.on('connection', (client, request) => {
 const relayUrl = `ws://127.0.0.1:${passThrough.address().port}`;
 say('relay', { url: relayUrl, passThrough: true });
 
+// The meeting server only introduces; the bytes go over a WebRTC data channel. The iPhone app brings its own (RTCLink.swift). The Swift
+// core on Linux has none: each connection here is one channel, as lines of JSON (Tests/CoreTests/BridgeLink.swift), with the same node
+// side as the JDK phone of the Android tests.
+const { phoneRtc } = await import(pathToFileURL(path.join(root, 'apps', 'android', 'test', 'person', 'with-pc-rtc.mjs')).href);
+const rtcFor = await phoneRtc((file) => import(pathToFileURL(path.join(desktop, file)).href));
+const channels = createServer((socket) => {
+  socket.on('error', () => undefined); // 'close' follows
+  const { receive } = rtcFor({ stdin: socket, once: (_exit, gone) => socket.once('close', gone) });
+  createInterface({ input: socket }).on('line', (line) => receive(JSON.parse(line)));
+});
+await new Promise((resolve) => channels.listen(0, '127.0.0.1', resolve));
+
 // ---- the PC (real headless runtime, fake engine), or the phone that is the company's only computer
 const pcName = process.env.AUTARK_E2E_PC_NAME ?? 'Studio-PC';
 const runtime = process.env.AUTARK_E2E_HOME === 'phone'
@@ -131,7 +144,7 @@ const companyId = (await owner.call('remote.state')).self.companyId;
 const { url: link } = (await owner.call('remote.qr')).myId; // with the company's key: the phone shows the 4 digits at once, as after a scan
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
-writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, code, link, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' }));
+writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, rtc: channels.address().port, code, link, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' }));
 say('ready', { code, companyId, chat: chat.id, chatId: chat.id, agent: agent.name ?? agent.id }); // chatId: what RealPcInteropTests reads
 
 let stopping = false;
