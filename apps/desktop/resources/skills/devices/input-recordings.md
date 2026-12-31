@@ -47,6 +47,10 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - Still locked, or the prompt still shows: the input was wrong or something kept it out. Android makes everyone wait after
   several wrong patterns, so I find out what was off before the next try, and after a second miss I tell the person in one
   line.
+- "Unlocked now" means the phone was still open a moment later. "Opened for a moment and is locked again": the input was
+  right, something locked the phone, so another try changes nothing. `phone.logcat` names what did where it was Autark
+  (AutarkRelock, "locks: ..."). "Could not be read": `phone.status` first; its `locked` counts, `covered` says only that
+  the black cover is up.
 - Since Android 17 the prompt inside apps keeps apps like Autark out. There Autark takes the phone's ADB link by itself, when it
   has one beside the app (Full access in its Autark app, USB or wireless debugging; page adb); the call stays
   the same. Without it nothing is touched and the answer says so: the person sets the link up once, or enters it themselves.

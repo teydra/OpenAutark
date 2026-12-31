@@ -201,6 +201,7 @@ final class Relock {
      *  power key: whoever pressed it meant to light a dark phone. */
     private void wentOff() {
         boolean off = !service.interactive(); // else Android's word came late and the display is on again
+        if (rule.holding()) Log.i(TAG, "the display went " + (off ? "off" : "off and on again") + ": " + PhoneReport.litBy(service) + ", cover " + (cover.up() ? "up" : "away"));
         lit = !off;
         if (off && cover.up() && !rule.due(now())) {
             wanted = true;

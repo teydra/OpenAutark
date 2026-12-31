@@ -97,7 +97,7 @@ export function setup(options: { overPrompt?: PhonePromptLink['overPrompt']; wor
   const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: aborted.signal, status() {} } as unknown as ToolContext;
   const tools = new Map([...phoneInputTools(phone as never), ...phoneTools(phone as never)].map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);
-  return { vault, screen, gestures, asked, typed, run, tools, ctx, calls, aborted };
+  return { vault, phone, screen, gestures, asked, typed, run, tools, ctx, calls, aborted };
 }
 export const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 export const DESCRIPTION = 'Test page keypad 0–9 on the S9, keys in the lower half.';

@@ -113,14 +113,32 @@ export async function saveRecording(ctx: ToolContext, args: { name: string; desc
 
 const AFTER_MS = 3_000;
 const LOOK_MS = 700;
+/** An unlock counts once the phone is still open this many looks later: one that locked again right away was told as open (1.9.12). */
+const OPEN_LOOKS = 2;
 const LOCKOUT = 'After several wrong patterns or PINs Android itself makes everyone wait before the next one.';
+
+/** A phone that was seen open after the touches, some looks later. */
+type Stays = 'open' | 'locked' | 'unread';
+
+async function staysOpen(value: InputValue, target: InputTarget): Promise<Stays> {
+  let stays: Stays = 'unread';
+  for (let look = 0; look < OPEN_LOOKS; look += 1) {
+    await target.pause(LOOK_MS);
+    const now = await target.screen(value).catch(() => undefined);
+    if (now?.locked) return 'locked';
+    stays = now ? 'open' : 'unread';
+  }
+  return stays;
+}
 
 /** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. Still locked
  *  is false for every recording: a batch that went on would enter a wrong code again and use up Android's tries (3.1.42). */
-function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined, changed: boolean): { ok: boolean; log: string; text: string } {
+function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined, changed: boolean, stays: Stays | undefined): { ok: boolean; log: string; text: string } {
   if (before.locked) {
-    return last?.locked === false ? { ok: true, log: 'the phone unlocked', text: 'The phone is unlocked now.' }
-      : { ok: false, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
+    if (stays === 'open') return { ok: true, log: 'the phone unlocked', text: 'The phone is unlocked now.' };
+    if (stays === 'locked') return { ok: false, log: 'the phone unlocked and locked again', text: 'The phone opened for a moment and is locked again, so the input was right and something locked it: a new try would end the same way. phone.logcat names what did, where Autark did it (AutarkRelock, "locks: ...").' };
+    if (stays === 'unread') return { ok: false, log: 'the phone unlocked; whether it stayed open could not be read', text: 'The phone opened, but whether it stayed open could not be read. phone.status says it; I enter nothing before that.' };
+    return { ok: false, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
   }
   if (before.prompt) {
     return last && !last.prompt ? { ok: true, log: 'Android\'s prompt closed', text: 'Android\'s own prompt has closed.' }
@@ -170,7 +188,8 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     await target.pause(LOOK_MS);
     last = await target.screen(value).catch(() => undefined) ?? last;
   }
-  const outcome = after(value, before, last, settled());
+  const stays = before.locked && last?.locked === false ? await staysOpen(value, target) : undefined;
+  const outcome = after(value, before, last, settled(), stays);
   await log('replay', `entered once; ${outcome.log}`);
   return { ok: outcome.ok, text: [`Entered secret://${info.id} once, in the field ${areaWords((went || undefined)?.field ?? plan.field)}.`, outcome.text, ...facts((went || undefined)?.facts ?? plan.facts), 'I look at the screen before my next step.'].join(' ') };
 }
