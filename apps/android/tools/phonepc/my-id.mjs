@@ -26,7 +26,7 @@ import { arg, Pc, proof, until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { APP, look, run as adbRun, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
-import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
+import { desktop, furnished, hush, LOCAL, MY_ID, numberOn, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
 import { sleep } from './stand-in.mjs';
 
 const [appRoot, out, apk] = ['runtime', 'out', 'apk'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -109,7 +109,7 @@ async function main() {
   const has = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.getClientRects().length > 0)`);
   const text = (selector) => page(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`);
   const GONE = '.my-id-notice button.my-id-quietly';
-  const FIRST = `.my-id-show, .my-id-choices, button.my-id-asks, ${GONE}`, ASK = '.my-id-ask';
+  const FIRST = `${MY_ID}, .my-id-choices, button.my-id-asks, ${GONE}`, ASK = '.my-id-ask';
   /** The profile menu in its first view, whatever of it stood open. */
   const menu = async () => {
     if (!await has('.profile-menu')) await glass.tap('button.profile-button');
@@ -187,15 +187,15 @@ async function main() {
     const { name } = (await company.call('devices.list')).find((one) => one.kind === 'pc'), waits = `Waiting for your My ID from ${name}. Update Autark there and leave it on.`;
     let line;
     try { await yes(async () => (line = (await text('.my-id-notice [role="status"]')).trim()) === waits, 'the phone to say that its My ID comes from the PC', ASKS); } catch (error) { await phone.picture('no-word-of-the-pc'); throw new Error(`${error.message}; it says "${line}"`); }
-    if (await has('.my-id-choices, .my-id-show')) throw new Error('the phone waits for the PC and yet asks or has a number of its own');
+    if (await has(`.my-id-choices, ${MY_ID}`)) throw new Error('the phone waits for the PC and yet asks or has a number of its own');
     await phone.picture('my-id-comes-from-the-pc');
     await glass.tap(GONE, `Don’t wait for ${name}`);
     await yes(() => has('.my-id-choices'), 'the question whether this is the first device', 15_000);
     await phone.picture('is-this-your-first-device');
     await glass.tap('.my-id-choices button', 'Yes');
     fact('1: the phone waits for the My ID of its PC by name; once the person says not to wait for it it asks whether it is their first device, and "Yes" under the finger is taken');
-    await yes(async () => /^\d{9}$/.test((await text('.my-id-number')).replace(/\D/g, '')), 'the number of this phone', 90_000);
-    number = (await text('.my-id-number')).replace(/\D/g, '');
+    await yes(async () => /^\d{9}$/.test(await numberOn(page)), 'the number of this phone', 90_000);
+    number = await numberOn(page);
     if (!server.records.has(number)) throw new Error('the number on the phone is none of this meeting server');
     if (CODE) await yes(() => page('(() => { const img = document.querySelector(".my-id-small-code img"); return Boolean(img?.complete && img.naturalWidth > 50); })()'), 'the small QR code', 30_000);
     await sleep(1500); // loaded is not yet drawn
@@ -266,7 +266,7 @@ async function main() {
   /** What a camera reads from the phone's screen when the person opens the large code. */
   const scanned = async (picture) => {
     await menu();
-    await glass.tap('.my-id-show');
+    await glass.tap(MY_ID);
     await yes(() => page('(() => { const img = document.querySelector(".my-id-code img"); return Boolean(img?.complete && img.naturalWidth > 50); })()'), 'the large QR code', 30_000);
     await sleep(1000);
     if (picture) await phone.picture(picture);
@@ -500,8 +500,8 @@ async function main() {
     await harbour.window('devices.rename', { id: self.id, name: NAME });
 
     await afresh();
-    await yes(async () => /^\d{9}$/.test((await text('.my-id-number')).replace(/\D/g, '')), 'the number of this phone', 30_000);
-    await harbour.window('myId.connect', { number: (await text('.my-id-number')).replace(/\D/g, '') });
+    await yes(async () => /^\d{9}$/.test(await numberOn(page)), 'the number of this phone', 30_000);
+    await harbour.window('myId.connect', { number: await numberOn(page) });
     const get = () => harbour.window('myId.get');
     let mine;
     await yes(async () => { mine = (await get()).joining; return mine?.stop || /^\d{2}(\d\d)?$/.test(mine?.digits ?? ''); }, `${NAME} to show its digits`, ASKS);
