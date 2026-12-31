@@ -19,6 +19,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - A guest's request to join a meeting now reaches everyone it concerns: those in the meeting, or, while nobody is in it, whoever made it and its people (a restricted meeting: only its chat's members). Each gets one notification, "Ann wants to join", and can answer on PC or phone; the first answer counts and the request disappears everywhere. A phone shows Let in and Not now on the notification while the meeting's window is in the call, otherwise a tap opens the meeting. Guests see after two minutes that nobody has answered. Checked by automatic tests, not yet with a real guest and phone. Nothing to repair.
 - On Android, one setting now decides whether Autark works on the lock screen. By default you can type or dictate there, then unlock and tap Send yourself; instead of a waiting list, unsent words come back into the empty bubble one at a time.
 - In a meeting, drag your picture to a corner or move it with the arrow keys. Your phone remembers the corner; on a computer, double-click to return to the grid. More holds recording, invites and settings, plus screen sharing on a phone.
+- Android: “Full access” now has one place in the phone's settings, Settings › Meetings › “Full access on this phone”; its second row under Settings › Devices is gone. It stands there whenever “Agents may work on this phone” is on, also for someone who only wants a second screen or agents that install apps. What was switched on stays on. Nothing to repair.
 
 ## 0.3.78-beta.1
 

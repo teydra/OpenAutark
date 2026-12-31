@@ -1,10 +1,11 @@
 // Settings › Meetings › Calls from your phone: per calling app on the person's linked Android phone one choice – off, ask them,
 // or an agent answers – and whether its calls are theirs or the company's; one row for all other apps; in the Android app, its
-// notification access and Full access, which an agent needs to talk on a call. What differs per caller is said to the person's agent and only listed here.
+// notification access and Full access, which an agent needs to talk on a call and for a second screen: its only row. What differs per caller is said to the person's agent and only listed here.
 // Owns: these rows. Never: notices a call or decides what becomes of it (runtime/calls/app/).
 
 import { useEffect } from 'preact/hooks';
 import type { AppCallMissing, AppCallRule } from '../../shared/model/app-calls.ts';
+import { usePhoneAgents } from '../lib/agents-phone.ts';
 import { openCallAccess, useCallWatch } from '../lib/call-watch.ts';
 import { can } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -16,7 +17,7 @@ const ANSWERS = 'Answers and talks.';
 const MISSING: Record<AppCallMissing, string> = {
   away: 'Your phone is not connected to this PC right now. Until it is, the agent cannot answer.',
   agents: 'Calls ring for you: agents are not allowed on your phone. Allow them in Autark on the phone, under Settings, Devices.',
-  screen: 'Calls ring for you: turn on “Use its screen and apps” in Autark on the phone, under Settings, Devices.',
+  screen: 'Calls ring for you: agents cannot use your phone’s screen yet. In Autark on the phone, under Settings, Devices, tap the button beside “Agents may work on this phone”.',
   adb: 'Calls ring for you: this PC does not have adb, Google’s program for Android phones. Your agent can install it.',
   off: 'Calls ring for you: turn on Full access in Autark on the phone, under Settings, Meetings.',
   waiting: 'Calls ring for you: Full access has stopped on the phone, for example after a restart. Connect the phone to Wi-Fi, then open Full access in Autark there, under Settings, Meetings.',
@@ -36,17 +37,17 @@ export function PhoneCalls() {
 function PhoneCallRows() {
   const list = useAsync(() => rpc.call('appCalls.list'), []);
   const access = useCallWatch();
+  const agents = usePhoneAgents();
   const { apps = [], others = 'off', exceptions = [], helpers = [], helperUnavailable } = list.data ?? {};
   const answers = apps.some((rule) => rule.mode === 'agent' && rule.agentId);
-  const phone = useAsync(async () => ((answers || FULL_APP) && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
+  const phone = useAsync(async () => (answers && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
   useEffect(() => { // back from the app's own page of Full access
     const again = () => { if (document.visibilityState === 'visible') void phone.reload(); };
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   }, [answers]);
-  const missing = phone.data?.missing;
-  // Shown where an agent needs it, and while it is on, so that it can be turned off.
-  const fullAccess = FULL_APP && (answers || (phone.data && (!missing || missing === 'waiting' || missing === 'android')));
+  // Wherever agents may work on this phone: it is also their way to a second screen, to commands and to installing apps.
+  const fullAccess = FULL_APP && (answers || agents?.on);
   const ready = phone.data && (phone.data.missing ? MISSING[phone.data.missing] : ANSWERS);
   const save = async (change: () => Promise<unknown>) => {
     await act(change, 'Could not save');
@@ -74,7 +75,7 @@ function PhoneCallRows() {
         </Row>
       )}
       {fullAccess && (
-        <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls">
+        <Row label="Full access on this phone" hint="Agents can talk on calls, run commands, install apps and work on a second screen while you use yours">
           <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>
         </Row>
       )}
