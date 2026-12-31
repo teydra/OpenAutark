@@ -212,6 +212,7 @@ test('acp providers: the scan\'s exceptions and the plan group in Settings', () 
   assert.equal(detectedView({ provider: 'copilot', path: '/bin/copilot' }), undefined, 'an ACP plan whose sign-in is unknown: the tile adds it');
   // Codex / Claude Code: their status command did not answer (runtime gaps 23.10.): it says so and offers a new scan.
   assert.deepEqual(detectedView({ provider: 'codex', path: '/bin/codex' }), { name: 'Codex', hint: 'Installed · sign-in unknown', action: 'check' });
+  assert.equal(detectedView({ provider: 'codex', path: '/bin/codex', loggedIn: true, method: 'api', dismissed: true }), undefined, 'an API key in Codex is no plan to add again');
   assert.equal(detectedView({ provider: 'claude', path: '/bin/claude', version: '2.1.303', loggedIn: true }), undefined, 'a known login: nothing to check');
   assert.equal(detectedView({ provider: 'gemini-cli' }), undefined, 'a missing program has no row: its tile installs it (AF-024)');
   assert.equal(detectedView({ provider: 'codex', dismissed: true, loggedIn: true }), undefined, 'not installed: nothing to add again');

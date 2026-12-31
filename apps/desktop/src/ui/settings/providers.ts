@@ -4,7 +4,7 @@
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { holdRefusal, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { holdRefusal, isAcpPlan, keyRefused, planLogin, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
@@ -190,7 +190,7 @@ export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']>
 export function detectedView(cli: DetectionReport['clis'][number]): { name: string; hint: string; action: 'add-again' | 'check' } | undefined {
   const provider = cli.provider as ProviderId;
   if (!cli.path) return undefined;
-  const action = cli.dismissed === true && cli.loggedIn === true && SIGN_IN[provider] ? 'add-again'
+  const action = cli.dismissed === true && planLogin(cli) && SIGN_IN[provider] ? 'add-again'
     : cli.loggedIn === undefined && (provider === 'codex' || provider === 'claude') ? 'check' : undefined;
   if (!action) return undefined;
   const state = action === 'check' ? 'Installed · sign-in unknown' : `Signed in${cli.method ? ` · ${cli.method}` : ''} · not used by Autark`;
