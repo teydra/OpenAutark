@@ -221,7 +221,7 @@ final class RunnerOps {
         return visible
     }
 
-    private func lockedNow(codeEntry: Bool) -> Bool? {
+    func lockedNow(codeEntry: Bool) -> Bool? {
         let signals = lockSignals(codeEntry: codeEntry)
         let locked = RunnerLock.decide(signals)
         if diag {

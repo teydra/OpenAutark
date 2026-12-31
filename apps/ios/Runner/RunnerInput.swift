@@ -56,7 +56,7 @@ extension RunnerOps {
         switch name {
         case "home":
             device.press(.home)
-            settle { $0.isEmpty }
+            if lockedNow(codeEntry: false) != true { settle { $0.isEmpty } } // behind the lock screen the app keeps its card
             front.didPressHome()
             return .done()
         case "action":
@@ -89,7 +89,9 @@ extension RunnerOps {
         XCUIDevice.shared.system.open(link)
         _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 1.5))
         front.didOpenLink() // XCUIApplication.state does not tell which app took it (CI run 44951831619); its card does
-        return .done(["front": Self.frontJSON(frontApp())])
+        let id = frontApp()
+        if let id = id { reach(id) } // here there is time for it; the next look is quick
+        return .done(["front": Self.frontJSON(id)])
     }
 
     func open(bundle: String) -> RunnerAnswer {

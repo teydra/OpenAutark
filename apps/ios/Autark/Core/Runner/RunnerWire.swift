@@ -93,13 +93,14 @@ public enum RunnerWire {
     /// How long the runner gives an operation before it answers `timeout`, in milliseconds.
     public static func limitMs(_ op: RunnerOp) -> Int {
         switch op {
-        case .state: return 5000
+        // iOS can take seconds to make an app known that a link or a tap opened, and to answer the home button (run 53038105209)
+        case .state: return 15_000
         case .screenshot: return 10_000
         case .tree: return 20_000
         case .tap(_, _, _, let holdMs): return 5000 + holdMs
         case .swipe(let points): return (points.last?.t ?? 0) + 5000
         case .text: return 30_000
-        case .button: return 5000
+        case .button: return 10_000
         case .openURL, .openBundle: return 20_000
         }
     }

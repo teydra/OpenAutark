@@ -61,7 +61,7 @@ public final class RunnerHand {
     }
 
     func now() throws -> Now {
-        let s = try client.call("state", waitMs: 5000).json
+        let s = try client.call("state", waitMs: RunnerWire.limitMs(.state)).json
         return Now(screen: HandScreen(s["screen"] as? JSONObject ?? [:]), app: Json.str(s["front"] as? JSONObject ?? [:], "bundle") ?? "",
                    locked: s["locked"] as? Bool == true, keyboard: s["keyboard"] as? Bool == true, alert: s["alert"] as? Bool == true)
     }
@@ -219,7 +219,7 @@ public final class RunnerHand {
 
     private func key(_ name: String) throws -> JSONObject {
         switch name {
-        case "home": _ = try client.call("button", ["name": "home"], waitMs: 5000)
+        case "home": _ = try client.call("button", ["name": "home"], waitMs: RunnerWire.limitMs(.button("home")))
         case "back": try back(try look())
         case "enter":
             do { try write("\n") } catch let failure as RunnerClient.Failure where failure.code == "no_focus" {
@@ -233,7 +233,7 @@ public final class RunnerHand {
             let screen = try now().screen
             let x = Double(screen.width) * (name == "notifications" ? 0.2 : 0.92)
             try glide(screen, from: (x, 2), to: (x, Double(screen.height) * 0.6), ms: 350)
-        case "volume_up", "volume_down": _ = try client.call("button", ["name": name], waitMs: 5000)
+        case "volume_up", "volume_down": _ = try client.call("button", ["name": name], waitMs: RunnerWire.limitMs(.button(name)))
         case "wake", "wakeup", "show": if try now().locked { throw RunnerHand.refusal(.init("locked", "")) }
         default: throw Refusal(code: "bad_request", message: "On an iPhone the keys are home, back, recents, notifications, quick_settings, enter, volume_up and volume_down.")
         }
@@ -291,7 +291,7 @@ public final class RunnerHand {
 
     /// Finds an app by its name the way a person does: home, pull down, type, tap the app with exactly this name.
     private func search(_ name: String) throws {
-        _ = try client.call("button", ["name": "home"], waitMs: 5000)
+        _ = try client.call("button", ["name": "home"], waitMs: RunnerWire.limitMs(.button("home")))
         let screen = try now().screen
         let x = Double(screen.width) / 2, y = Double(screen.height)
         try glide(screen, from: (x, y * 0.35), to: (x, y * 0.7), ms: 250)
@@ -304,7 +304,7 @@ public final class RunnerHand {
             }
             if let b = hit?.bounds { try touch(screen, Double(b[0] + b[2]) / 2, Double(b[1] + b[3]) / 2); return }
         }
-        _ = try? client.call("button", ["name": "home"], waitMs: 5000)
+        _ = try? client.call("button", ["name": "home"], waitMs: RunnerWire.limitMs(.button("home")))
         throw Refusal(code: "not_found", message: "The iPhone's search shows no app called \"\(name.prefix(80))\".")
     }
 }

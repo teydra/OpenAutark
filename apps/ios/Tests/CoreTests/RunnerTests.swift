@@ -85,7 +85,8 @@ final class RunnerWireTests: XCTestCase {
     }
 
     func testTimeLimits() {
-        XCTAssertEqual(RunnerWire.limitMs(.state), 5000)
+        XCTAssertEqual(RunnerWire.limitMs(.state), 15_000)
+        XCTAssertEqual(RunnerWire.limitMs(.button("home")), 10_000)
         XCTAssertEqual(RunnerWire.limitMs(.tree(bundle: nil, maxNodes: 1, maxDepth: 1, all: false)), 20_000)
         XCTAssertEqual(RunnerWire.limitMs(.tap(x: 1, y: 1, count: 1, holdMs: 800)), 5800)
         XCTAssertEqual(RunnerWire.limitMs(.swipe([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 1, y: 1, t: 300)])), 5300)

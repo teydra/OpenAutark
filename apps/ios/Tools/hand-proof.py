@@ -205,14 +205,17 @@ def sideways(app):
     turn(123)
     until(lambda: lies_wide(app, "Safari on its side"), "a wide screen", tries=10)
     app.picture("safari-sideways")
-    screen, before = app.ask("ui_tree")["screen"], int(page(app)["scrolled"])
+    turned = time.monotonic()  # Safari's list is empty for a while after the turn, though the page is there to see
+    before = int(until(lambda: page(app), "the page after the turn", tries=60)["scrolled"])
+    print("the page is in the list again %.1f s after the turn's picture" % (time.monotonic() - turned), flush=True)
+    screen = app.ask("ui_tree")["screen"]
     w, h = screen["width"], screen["height"]
     for _ in range(12):
-        if int(page(app)["scrolled"]) <= 0:
+        if int(until(lambda: page(app), "the page while it is dragged")["scrolled"]) <= 0:
             break
         app.ask("swipe", {"x1": w / 2, "y1": h * 0.45, "x2": w / 2, "y2": h * 0.75, "durationMs": 400}, note="back to the top, on its side")
         time.sleep(0.7)
-    after = page(app)
+    after = until(lambda: page(app), "the page at its top")
     assert int(after["scrolled"]) <= 0 < before, "dragged from %d to %s" % (before, after["scrolled"])
     app.ask("tap", middle(find(app.nodes(), "Count up")), note="button, on its side")
     until(lambda: int((page(app) or {}).get("count", "0")) == int(after["count"]) + 1, "one more count")
