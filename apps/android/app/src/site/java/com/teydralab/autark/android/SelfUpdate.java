@@ -6,6 +6,8 @@
 // The result comes back through UpdateReceiver. One update at a time; its last step survives a recreated activity.
 // A connection that breaks goes on by itself where it stopped (UpdateFetch), at once when the person is back in the app;
 // only what another try cannot change fails.
+// An APK is loaded once: what loaded by itself waits checked in its session, "Install" commits that same session, and a
+// restarted app takes it up again (held).
 // "Try again" runs the caller's own retry, which reads the release's feed anew – after a later release or in an upload
 // window the remembered SHA-256 is stale, and repeating it would fail the same way; a failed download also makes
 // UpdateCheck forget the remembered release.
@@ -17,6 +19,7 @@ import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
@@ -92,7 +95,6 @@ final class SelfUpdate {
         if (busy()) return;
         waitingSilently = silent;
         again = retry;
-        String name = name(release);
         if (!UpdateCheck.canInstall(activity)) {
             waitingForPermission = release;
             offerPermission(activity);
@@ -100,7 +102,6 @@ final class SelfUpdate {
             return;
         }
         running = true;
-        step("Downloading " + name + "…", 0, null, null);
         Context context = activity.getApplicationContext();
         new Thread(() -> download(context, release, silent && Build.VERSION.SDK_INT >= 31), "autark-self-update").start();
     }
@@ -133,6 +134,12 @@ final class SelfUpdate {
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.Session session = null;
         try {
+            Staged loaded = held(context, installer, release);
+            if (loaded != null) {
+                MAIN.post(() -> { stage(loaded); if (!silent) install(loaded); });
+                return;
+            }
+            step("Downloading " + name + "…", 0, null, null);
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(context.getPackageName());
             params.setSize(total);
@@ -169,9 +176,28 @@ final class SelfUpdate {
 
     private static void stage(Staged update) {
         staged = update;
-        step(name(update.release) + " is ready – waiting until Autark is idle", 100, "Confirm…",
-                () -> confirmInstead(update));
+        memory(update.context).edit().putInt("heldId", update.id).putString("heldSha", UpdateRelease.sha256(update.release)).apply();
+        step(name(update.release) + " is loaded – it installs when you leave Autark", 100, "Install", () -> install(update));
         probe(update);
+    }
+
+    /** The APK an earlier run of the app loaded and checked, when it is this release's and Android still has its session. */
+    private static Staged held(Context context, PackageInstaller installer, Map<String, Object> release) {
+        SharedPreferences memory = memory(context);
+        int id = memory.getInt("heldId", -1);
+        if (id < 0) return null;
+        String sha256 = memory.getString("heldSha", null);
+        memory.edit().remove("heldId").remove("heldSha").apply(); // stage() remembers it again
+        try {
+            if (installer.getSessionInfo(id) == null) return null;
+            if (sha256 != null && sha256.equals(UpdateRelease.sha256(release))) return new Staged(context, installer.openSession(id), id, release);
+            installer.abandonSession(id); // another release's: its file only takes space
+        } catch (IOException | RuntimeException gone) { /* load it anew */ }
+        return null;
+    }
+
+    private static SharedPreferences memory(Context context) {
+        return context.getSharedPreferences("update", Context.MODE_PRIVATE);
     }
 
     private static void probe(Staged update) {
@@ -198,7 +224,20 @@ final class SelfUpdate {
             UpdatePhoneGate.finishInstall();
             return;
         }
+        handOver(update);
+    }
+
+    /** "Install": the person's word replaces the wait for an idle moment; only a running phone step still goes first. */
+    private static void install(Staged update) {
+        if (staged != update) return;
+        if (UpdatePhoneGate.beginInstall()) handOver(update);
+        else step(name(update.release) + " is loaded – the AI is using this phone right now", 100, "Install", () -> install(update));
+    }
+
+    /** The loaded session goes to Android as it is. The caller holds the phone-use lease. */
+    private static void handOver(Staged update) {
         staged = null;
+        memory(update.context).edit().remove("heldId").remove("heldSha").apply();
         try { commit(update, true); }
         catch (RuntimeException error) {
             discard(update.session);
@@ -211,15 +250,6 @@ final class SelfUpdate {
         try {
             return activity != null && activity.updateIdleNow(now) && !UseService.updateBusy() && !CallNotice.ringing(update.context);
         } catch (RuntimeException unknown) { return false; }
-    }
-
-    private static void confirmInstead(Staged update) {
-        MainActivity activity = MainActivity.shown();
-        if (staged != update || activity == null || !activity.inFront()) return;
-        staged = null;
-        discard(update.session);
-        running = false;
-        start(activity, update.release, activity.updates()::step, again);
     }
 
     private static void commit(Staged update, boolean silent) {

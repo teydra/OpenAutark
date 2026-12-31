@@ -218,7 +218,15 @@ public final class UpdateReleaseTest {
         String silent = body(site, "static void pageIdle(");
         check(silent.indexOf("idle.allow(") < silent.indexOf("beginInstall()"));
         check(silent.lastIndexOf("idleNow(") > silent.indexOf("beginInstall()"));
-        check(silent.lastIndexOf("idleNow(") < silent.indexOf("commit(update, true)"));
+        check(silent.lastIndexOf("idleNow(") < silent.indexOf("handOver(update)"));
+        // Owner 31.12.2026: what loaded by itself is not loaded again. "Install" commits the waiting session itself, and an
+        // app started anew takes that session up before it would open another.
+        String install = body(site, "private static void install(");
+        check(install.indexOf("beginInstall()") > 0 && install.indexOf("beginInstall()") < install.indexOf("handOver(update)"));
+        check(!install.contains("discard(") && !install.contains("start(") && body(site, "private static void handOver(").contains("commit(update, true)"));
+        check(body(site, "private static void stage(").contains("() -> install(update)"));
+        check(download.indexOf("held(context") > 0 && download.indexOf("held(context") < download.indexOf("createSession("));
+        check(body(site, "private static Staged held(").contains(".equals(UpdateRelease.sha256(release))"));
         check(!site.contains("Map<String, Object> current") && body(site, "static void failed(").contains("again"));
         // Owner 10.11.2026: a newer release goes through present(), which downloads by itself when automatic() allows it,
         // remembers the try per version, and otherwise shows the line; Play installs never get there.
