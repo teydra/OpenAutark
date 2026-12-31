@@ -261,9 +261,9 @@ class Walk extends JobDraw {
         for (const l of this.woes) if (!now.lines.includes(l)) this.woes.delete(l);
         if (this.wrote || before.head === now.head) for (const l of now.lines) if (isTrouble(l) && !before.lines.includes(l)) this.woes.add(l);
         await this.signIn();
-      } else if (waited) {
-        await this.look(); // the person may have moved something while they spoke
-      } else if (!this.failed.length && !this.extra.length && !this.watching && !this.waiting && !this.gaveUp) {
+      } else if (waited || this.watching) {
+        await this.look(); // the person may have moved something while they spoke, and a page goes on by itself during a wait
+      } else if (!this.failed.length && !this.extra.length && !this.waiting && !this.gaveUp) {
         this.failed.push('no command came');
       }
       const drew = this.drew(before);
