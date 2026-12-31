@@ -132,8 +132,13 @@ final class MoonOnHand {
             guard place("row", x, y, last, now), place("toRow", toX, toY, last, now), try still(now) else { return false }
             let from = (x: Double(x), y: Double(y)), to = (x: Double(toX), y: Double(toY))
             // held until the thing lifts, moved, and held again until its new place opens
-            let way = (0...12).map { (x: from.x + (to.x - from.x) * Double($0) / 12, y: from.y + (to.y - from.y) * Double($0) / 12, t: 700 + $0 * 50) }
-            try hand.draw(now.screen, [(x: from.x, y: from.y, t: 0)] + way + [(x: to.x, y: to.y, t: 1700)])
+            var way: [(x: Double, y: Double, t: Int)] = [(x: from.x, y: from.y, t: 0)]
+            for step in 0...12 {
+                let part = Double(step) / 12
+                way.append((x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, t: 700 + step * 50))
+            }
+            way.append((x: to.x, y: to.y, t: 1700))
+            try hand.draw(now.screen, way)
         case "text": return try text(last, now)
         case "enter":
             let at = field(last, now)

@@ -284,6 +284,13 @@ XCUITest-Ziel: **`AutarkRunnerUITests`** im eigenen Schema **`AutarkRunner`**, o
 (Vorspann `ATKRUN1\n`, Rahmen `u32be jsonLen | u32be binLen | JSON | Binäranhang`, beidseitiger HMAC-Nachweis). Entwurf und Begründungen:
 `workspace/apple-plattformen/RUNNER-DESIGN.md`. Kein Code, keine Namen, Pfade oder Begriffe aus Appiums WebDriverAgent (Entscheidung des Inhabers, 21.11.2026).
 
+**Seit 31.12.2026 bedient ihn auch die Autark-App auf demselben iPhone**, ohne PC am Kabel: Der PC schickt der App dieselben Schritte wie einem Android-Handy
+(`phoneUse.request`), die App führt sie über `127.0.0.1` mit dem Runner aus. Alle Schritte stehen in [`Runner/COMMANDS.md`](Runner/COMMANDS.md).
+
+- `Autark/Core/Hand/`: `RunnerClient` (die App-Seite von ATKRUN1), `HandTree` (Baum → Zeilen in Pixeln), `RunnerHand` (die Schritte), `MoonShot` + `MoonOnHand` (Moonwalk: prüft direkt vor der Berührung, ob dort noch steht, was gelesen wurde), `HandDesk` (Einrichten mit `runner`, Reihenfolge, `ready`).
+- `Autark/App/HandCenter.swift` hält Port und Token im Schlüsselbund und startet den Runner über `autark-control://start`, solange Autark vorn ist. Von Hand gestartet nimmt der Runner das zuletzt mitgegebene Paar.
+- `Autark/App/HandStay.swift`: iOS hält Autark etwa 30 s nach dem Wechsel in eine andere App an, dann erreicht kein Schritt mehr den Runner. Während eines Laufs spielt die App deshalb unhörbaren Ton (Hintergrundmodus `audio`). Nur in Builds **ohne** `APP_STORE`: Apple lehnt Ton allein zum Wachbleiben ab (Richtlinie 2.5.4).
+
 | Ort | Inhalt |
 |---|---|
 | `Autark/Core/Runner/` | plattformneutraler Kern, auch im Framework `AutarkCore` und unter Linux getestet: `RunnerWire` (Vorspann, Rahmen, Grenzen, Nachweis, Umgebung, Zeitgrenzen), `RunnerRequest` (jede Operation mit ihren Feldprüfungen, Fehlerliste, Antwortformen, `RunnerScreen`), `RunnerTree` (Element → flache Knotenliste, Abschneiden, Passwortfelder ohne Wert, zweite Wurzel für Systemdialoge, Elementarten-Tabelle; `RunnerFront`: welche App vorn ist), `RunnerLock` (gesperrt ja/nein/unbekannt aus den Signalen, welche Operationen die Sperre ablehnt, Code-Eingabe im SpringBoard-Baum sprachunabhängig erkennen), `RunnerSwipe` (gerade Linie als Rückfall, Bildschirmprüfung, Referenzkurve „glide“ wie `pointer-motion.ts`), `RunnerSession`/`RunnerHub` (Zustandsautomat je Verbindung: Anmeldung, `busy`, `not_ready`, 5 s Anmeldefrist, 60 s Stille; über alle Verbindungen: eine angemeldete, höchstens zwei unangemeldete, 5 falsche Nachweise, Leerlauf-Ende) |

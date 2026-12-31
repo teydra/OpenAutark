@@ -31,6 +31,11 @@ final class HandCenter {
         desk.check()
     }
 
+    #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+    /// The simulator run's steps (HandProof), without a PC.
+    func wire(_ answering: PhoneUseResponder) { answering.hand = desk }
+    #endif
+
     /// The companies' links, asked from any thread.
     private final class Links: @unchecked Sendable {
         private struct Weak { weak var link: UseLink? }

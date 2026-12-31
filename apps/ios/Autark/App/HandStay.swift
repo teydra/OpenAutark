@@ -46,10 +46,14 @@ final class HandStay {
 
     /// One second of silence as a WAV file: 8000 samples of 16 bits, one channel.
     private static let silence: Data = {
-        func number(_ value: UInt32, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(truncatingIfNeeded: value >> (8 * UInt32($0))) }) }
-        let sound = Data(count: 16_000)
-        return Data("RIFF".utf8) + number(UInt32(36 + sound.count), 4) + Data("WAVEfmt ".utf8) + number(16, 4) + number(1, 2) + number(1, 2)
-            + number(8000, 4) + number(16_000, 4) + number(2, 2) + number(16, 2) + Data("data".utf8) + number(UInt32(sound.count), 4) + sound
+        let samples = 16_000
+        var wav = Data()
+        func word(_ text: String) { wav.append(contentsOf: Array(text.utf8)) }
+        func number(_ value: Int, _ bytes: Int) { for k in 0..<bytes { wav.append(UInt8(truncatingIfNeeded: value >> (8 * k))) } }
+        word("RIFF"); number(36 + samples, 4); word("WAVEfmt "); number(16, 4); number(1, 2); number(1, 2)
+        number(8000, 4); number(16_000, 4); number(2, 2); number(16, 2); word("data"); number(samples, 4)
+        wav.append(Data(count: samples))
+        return wav
     }()
     #endif
 }

@@ -266,6 +266,9 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        if let folder = argument("-AutarkHandProof") { screen = .start; return HandProof.start(folder) }
+        #endif
         _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
         // default otherwise), -AutarkConnect pairs with that code (a pair link, a Company ID or My ID) at once (no typing in the Simulator),

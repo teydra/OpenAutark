@@ -26,7 +26,7 @@ import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
-import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
+import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP, openedInSight } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { NEEDS_BUBBLE_APP, NEEDS_MOON_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
@@ -209,10 +209,10 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** The same read-only 'state' step with `place`: also whether the front is the home screen and which app an open would start; the person's bubble
-   *  line stays for my next wait. An app before that ignores the extra words and an iPhone has no such step: there a package or a name stands for itself. */
+   *  line stays for my next wait. An app before that ignores the extra words and an iPhone without its control part has no such step: there a package or a name stands for itself. */
   async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
     const named = open?.package ? { package: open.package } : open?.app ? { app: open.app } : {};
-    const seen = isIphone(this.hardwareModel(this.pick(serial))) ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
+    const seen = isIphone(this.hardwareModel(this.pick(serial))) && this.useOf(this.pick(serial)) !== 'on' ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
     const target = str(seen?.target?.pkg, 200);
     if (target) return { pkg: target, label: str(seen?.target?.title, 200) };
     if (open?.package) return { pkg: open.package };
@@ -261,7 +261,7 @@ export class AppPhones implements PhoneDriver {
       return placeOf(target.shortcut.place, async () => this.ask(this.pick(device), 'state', { aside: false, place: true }, step, 6_000));
     }
     const args = target.iphone !== undefined ? { shortcut: { id: target.iphone } } : target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    return openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? '');
+    return openedInSight(openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? ''), this.useOf(this.pick(serial)) === 'on');
   }
 
   /** What the app can start on its phone: it is asked for every settings page there is, and answers with those it has. */

@@ -72,6 +72,7 @@ public final class RunnerHand {
         let s = try now()
         var out: JSONObject = ["interactive": true, "locked": s.locked, "biometric": false]
         if !s.app.isEmpty { out["pkg"] = s.app }
+        if s.app == "com.apple.springboard" && !s.locked { out["home"] = true }
         return out
     }
 
