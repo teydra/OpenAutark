@@ -295,21 +295,21 @@ public final class RelayLink: WebSocketListener {
         let toOwner = Bytes(okm[0..<32])
         let toOpener = Bytes(okm[32..<64])
         let sealed = Crypto.b64url(try Crypto.seal(key: toOwner, counter: 0, plain: Crypto.utf8(Json.write(body))))
-        // A find grants just one introduction on this socket. Re-check the signed
-        // entry, company and exact target before each further step (including cancel).
-        let first = pc.grant.with { until -> Bool in defer { until = 0 }; return until > Door.upMs() }
-        if !first {
-            guard let code = pc.lookup else { throw Self.unreachable }
-            let again: Found?
-            if let cert = pc.cert {
-                again = try find(code: code, company: cert.company, device: pc.fingerprint, pairing: pairing, cancelling: cancelling).first
-            } else {
-                again = try findKey(pc.publicKey)
-            }
-            guard again?.publicKey == pc.publicKey, again?.box == pc.box else { throw Self.unreachable }
+        // A network can lose one try and let the next through: each one is a new socket with a new address outside.
+        // Nothing was sent before a channel is open, so the message still goes out once. A refusal is never repeated.
+        var made: LinkPipe?, lost = 0
+        let tries = cancelling || pairing?.noPath == true ? [Self.dialS] : pairing?.slowPath == true ? Self.slowS : Self.dialsS
+        for within in tries {
+            try renewGrant(pc, pairing, cancelling)
+            if !cancelling, pairing?.cancelled == true { throw AutarkError("Cancelled.") }
+            do { made = try introduce(pc.fingerprint, pairing: true, within: within); break } catch is NoDirectPath { lost += 1; if !cancelling { pairing?.lostTry() } }
         }
-        if !cancelling, pairing?.cancelled == true { throw AutarkError("Cancelled.") }
-        let pipe = try introduce(pc.fingerprint, pairing: true)
+        guard let pipe = made else {
+            if !cancelling { pairing?.noPath = true } // the next device of the company gets one try, not five
+            throw Self.noPath
+        }
+        pairing?.noPath = false
+        if lost == Self.dialsS.count - 1 { pairing?.slowPath = true } // only the long try got in: the next steps start with it
         let id = ObjectIdentifier(pipe)
         defer { lock.guarded { exchanges[id] = nil }; pipe.close() }
         guard lock.guarded({ () -> Bool in
@@ -329,6 +329,28 @@ public final class RelayLink: WebSocketListener {
         return try Json.object(Crypto.string(plain))
     }
 
+    /// Seconds a channel gets to open. A good one took about one; the last try waits for a slow network. The PC lets a key fail six times in ten minutes.
+    private static let dialS: TimeInterval = 10
+    private static let dialsS: [TimeInterval] = [3, 3, 3, 3, dialS]
+    /// After a step that lost its four short tries: no more than the two the PC still allows this key.
+    private static let slowS: [TimeInterval] = [dialS, dialS]
+
+    /// A find grants just one introduction on this socket. Re-check the signed
+    /// entry, company and exact target before each further one (including cancel).
+    private func renewGrant(_ pc: Found, _ pairing: Pairing?, _ cancelling: Bool) throws {
+        let first = pc.grant.with { until -> Bool in defer { until = 0 }; return until > Door.upMs() }
+        if first { return }
+        guard let code = pc.lookup else { throw Self.unreachable }
+        let again: Found?
+        if let cert = pc.cert {
+            again = try find(code: code, company: cert.company, device: pc.fingerprint, pairing: pairing, cancelling: cancelling).first
+        } else {
+            again = try findKey(pc.publicKey)
+        }
+        guard again?.publicKey == pc.publicKey, again?.box == pc.box else { throw Self.unreachable }
+    }
+
+    private static let noPath = AutarkError("Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
     private static let unreachable = AutarkError("No direct connection. Try the same Wi-Fi or update Autark on both devices.")
 
     private final class PairReply: PipeListener {
@@ -344,12 +366,12 @@ public final class RelayLink: WebSocketListener {
     /// The caller still requires the signed welcome for its pinned PC key.
     public func open(_ fp: String) throws -> LinkPipe {
         guard presence.online(fp) else { throw Self.unreachable }
-        return try introduce(fp, pairing: false)
+        do { return try introduce(fp, pairing: false, within: Self.dialS) } catch is NoDirectPath { throw Self.unreachable }
     }
 
-    private func introduce(_ fp: String, pairing: Bool) throws -> LinkPipe {
+    private func introduce(_ fp: String, pairing: Bool, within: TimeInterval) throws -> LinkPipe {
         guard isUp, lock.guarded({ directOnly }), let dialer = current() as? DirectDialer else { throw Self.unreachable }
-        return try dialer.dial(fp, pairing: pairing) { offer in
+        return try dialer.dial(fp, pairing: pairing, within: within) { offer in
             let canonical = try DirectSDP.parse(offer, offer: true)
             let answer = try ask(["t": "intro", "to": fp, "op": "offer", "sdp": canonical], timeoutMs: 15_000)
             guard Json.str(answer, "t") == "intro", Json.str(answer, "op") == "answer", Json.str(answer, "from") == fp,

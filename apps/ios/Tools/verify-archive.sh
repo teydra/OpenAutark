@@ -140,6 +140,42 @@ then
 else
   bad "\"Talk to Autark\" is not marked as a recording action in the app's metadata"
 fi
+# Apple refuses a build whose actions name its own products in a title or description (90626, seen for "siri" and "iphone"), and says
+# so only some minutes after the upload has succeeded. "ipad" is of the same kind.
+if python3 -I - "$APP" <<'PY'
+import json, pathlib, re, sys
+app = pathlib.Path(sys.argv[1])
+texts, bad = 0, []
+def strings(value):
+    if isinstance(value, str): yield value
+    elif isinstance(value, dict):
+        for part in value.values(): yield from strings(part)
+    elif isinstance(value, list):
+        for part in value: yield from strings(part)
+def walk(value, where):
+    global texts
+    if isinstance(value, dict):
+        for key, part in value.items():
+            if re.search("title|description", key, re.I):
+                for text in strings(part):
+                    texts += 1
+                    bad.extend(f'{where}: "{text}" contains "{word}"' for word in ("siri", "iphone", "ipad") if word in text.lower())
+            else: walk(part, f"{where}.{key}")
+    elif isinstance(value, list):
+        for part in value: walk(part, where)
+files = sorted(app.rglob("extract.actionsdata"))
+for file in files:
+    walk(json.loads(file.read_text())["actions"], str(file.relative_to(app).parent))
+talk = json.dumps(json.loads((app / "Metadata.appintents/extract.actionsdata").read_text())["actions"]["TalkIntent"])
+if "sends it to Autark" not in talk: bad.append("the description of TalkIntent was not found, so this check reads nothing")
+print("\n".join(bad) or f"{texts} titles and descriptions in {len(files)} files")
+sys.exit(bool(bad))
+PY
+then
+  out "- no title or description of an action names Siri, iPhone or iPad"
+else
+  bad "a title or description of an action would make Apple refuse the build (90626), see the lines above"
+fi
 if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
    && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then
   out "- Store voice restriction (calls only: no dictation, no recording) flag present in native shell and bundled interface"
