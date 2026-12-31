@@ -27,3 +27,5 @@
 - `runtime/idle` - derives agent presence (paused/working/open/idle) on demand and the lead's team-now section | worth a look: name "idle" is misleading; overlaps work-presence/ (service.ts:1) and chat/live presence
 - `runtime/spend` - spend table ledger: writes model cost entries and formats money
 - `runtime/bus.ts` - in-process typed event bus with synchronous fan-out and error isolation
+
+- `runtime/iphone-native/`: native iOS 27 control via a separately installed, pinned CLI; PC-only setup, exact device matching, no Apple account. Hardware unproved; portrait and ASCII limits.
