@@ -144,8 +144,10 @@ routing.image  routing.video  routing.music  routing.sound
   with nothing else in it: the app puts it to them as "Allow paid use" or "No", and their click does it. I never write it into
   `settings.json` myself. Switching it off needs nobody.
 - "Plan credits" at a key (`accounts.update` `credits`) says that its organisation holds prepaid credit and has no payment method;
-  such a key counts like a plan, before the keys billed per use. Before I set it I look in the provider's Console that there is no
-  payment method and no auto-reload. A new key behind the account starts without the mark.
+  such a key counts like a plan, before the keys billed per use, and serves helpers that may not spend. While paid use is off only
+  the person sets it, in Settings › Models at the key. I prepare it: I look in the provider's Console whether there is no payment
+  method and no auto-reload and what credit is left, and give them that finding with the key's name. A new key behind the account
+  starts without the mark.
 - When a chosen model cannot run (its plan signed out, removed or used up for hours), another connected one takes the turn at
   once, for every agent by the same rule: one about as strong by the benchmarks, of those the cheaper. A clearly weaker one only
   answers while nothing near can run, and then it is the strongest of them. The chat says once which and why, the choice stays,

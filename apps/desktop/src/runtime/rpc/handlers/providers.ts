@@ -21,7 +21,9 @@
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` with `ceos` (who gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
 // in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
-// 31.12.2026 (2.1.381): a connected key that is switched on is used, whoever connected it; `credits` only says that a plan paid for it already.
+// 31.12.2026 (2.1.381): a connected key that is switched on is used, whoever connected it; `credits` says that a plan paid for it already.
+// 22.12.2026 (3.1.44), kept 31.12.2026: that mark makes a key cost nothing in the ranking and serves helpers that may not spend, so while paid use
+// is off only the person sets it, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
 // Never: business logic, and never echoes or logs API keys – `accounts.add` hands the key straight to the account service, which stores it encrypted
 // (an environment key arrives as its variable's name only).
 
@@ -40,6 +42,7 @@ import { personName } from '../../agents/publishing.ts';
 import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { paidAllowed } from '../../accounts/paid-lock.ts';
 import { anothersPlan } from '../../accounts/switches.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
@@ -162,6 +165,14 @@ function personOnly(ctx: HandlerContext, what: string): void {
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
+/** While paid use is off, only the person marks a key as holding credits: the mark counts it as paid for already. A key that has the mark keeps it. */
+function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolean): void {
+  if (isPersonClick(ctx.scope) || paidAllowed(ctx.services.settings)) return;
+  if (!swapped && ctx.services.accounts.list().some((account) => account.id === accountId && account.credits)) return;
+  const name = personName(ctx.services, HUMAN_ID) ?? 'the person';
+  throw notTheirClick(ctx.scope, `Paid use is off, and this mark counts the key as paid for already (helpers that may not spend use it too), so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
+}
+
 /** A refresh asks providers / the catalog again: the owner and their phones may, a page and a plugin's code (security/page-calls.ts) read what is known. */
 function mayRefresh(params: unknown, { scope }: HandlerContext): boolean {
   return !isPageOrPlugin(scope) && (optBool(input(params), 'refresh') ?? false);
@@ -235,6 +246,7 @@ export function register(table: HandlerTable): void {
     const enabled = optBool(o, 'enabled');
     if (enabled !== undefined) patch.enabled = enabled;
     const credits = optBool(o, 'credits'); // B-083: the key holds a plan's monthly API credits (shared/model/charge.ts)
+    if (credits === true) creditsByPerson(ctx, id(o), apiKey !== undefined);
     if (credits !== undefined) patch.credits = credits;
     const extraUsage = optBool(o, 'extraUsage'); // 17.11.2026: the plan goes on past its limit on the provider's extra usage (billed by the provider)
     if (extraUsage !== undefined) { if (extraUsage) personOnly(ctx, 'Allowing a plan\'s extra usage'); patch.extraUsage = extraUsage; }

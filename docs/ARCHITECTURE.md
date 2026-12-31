@@ -1711,7 +1711,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
   (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists. On an API key the mark also says "no payment method there"
-  (`prepaidOnly`, `accounts/repo.ts`), so its use counts as costing nothing beyond the plans; whoever may edit the connection sets it.
+  (`prepaidOnly`, `accounts/repo.ts`), so its use counts as costing nothing beyond the plans and serves helpers that may not spend;
+  so while paid use is off only the person sets it (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode, kept 31.12.2026),
+  an agent only takes it off, and a key that already has it keeps it.
   Another key behind the same account starts without it (`accounts/new-key.ts`): by a new key at the
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a

@@ -13,8 +13,10 @@ declare module '../api/methods.ts' {
     'voice.planLogin': { params: { language?: string; fresh?: true; at: number; proof: string }; result: { token: string; accountId?: string; expiresAt: number; names: string[]; language?: string; hearing?: { model: string; system: string } } };
     /**
      * 18.1.15: my paired Android phone's pass for the live line at Deepgram, which it opens itself: the address (with this PC's language
-     * hint), a token of ten minutes and when it ends (ms). The Deepgram key stays on the PC. `proof`: as for voice.planLogin, over the
-     * lines autark-live-login, <deviceId> and <at>. unavailable: no Deepgram key hears here now, or its role gives no passes.
+     * hint), what it signs in with and when our app stops using it (ms, ten minutes). `scheme` 'Bearer': a short pass Deepgram gave
+     * (a key with the role Member or higher). 'Token': Deepgram refused the pass (403), so the phone gets the Deepgram key itself;
+     * the ten minutes bind only our app, the key does not expire (after a lost phone, renew it at Deepgram). `proof`: as for
+     * voice.planLogin, over the lines autark-live-login, <deviceId> and <at>. unavailable: no Deepgram key hears here now.
      */
     'voice.liveLogin': { params: { language?: string; at: number; proof: string }; result: { url: string; token: string; scheme: 'Bearer' | 'Token'; expiresAt: number } };
   }

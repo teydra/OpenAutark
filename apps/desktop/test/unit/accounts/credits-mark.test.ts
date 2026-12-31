@@ -1,7 +1,9 @@
 // 3.1.44 (22.12.2026): "Plan credits" at an API key says its organisation cannot pay more than it holds, so it counts as a plan.
 // The mark is for the key it was given for: another value behind the same connection starts without it, whichever way it came in
 // on this PC. A value the device sync brings takes nothing: what it means for the account comes with the account's own row.
-// 31.12.2026 (2.1.381): a connected key works with and without the mark, so anyone who may edit the connection sets it.
+// 31.12.2026 (2.1.381): a connected key works with and without the mark. The mark still counts it as paid for (no cost in the
+// ranking, helpers that may not spend use it), so while paid use is off only a person sets it, in Secure and in Trust AI mode;
+// an agent hears where the switch is and what it can prepare. Taking it off is everyone's; with paid use on nothing changed.
 // Owns: these assertions only. Never: a real key, provider, account or keychain.
 
 import assert from 'node:assert/strict';
@@ -13,7 +15,9 @@ import { register as registerProviders } from '../../../src/runtime/rpc/handlers
 import { register as registerSecurity } from '../../../src/runtime/rpc/handlers/security.ts';
 import { HandlerTable, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { settingsTools } from '../../../src/runtime/settings/pages-tool.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -23,6 +27,9 @@ import { harness } from './harness.ts';
 const WINDOW: ClientScope = { kind: 'owner', person: true };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
 const AGENT_WF: ClientScope = { kind: 'owner', person: true, agentId: 'agt_felix000001' };
+const SCRIPT: ClientScope = { kind: 'owner' };
+const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
+const REFUSED = /Paid use is off, .*so only Mia sets it: Settings › Models, the switch "Plan credits" at the key\. What I can do is prepare it: look in the provider's Console .* Nothing was changed\./;
 const MODES = ['secure', 'trust'] as const;
 const KEY = 'sk-ant-test-0123456789abcdef';
 const OTHER = 'sk-ant-test-fedcba9876543210';
@@ -77,16 +84,47 @@ const state = (account: Account) => ({ credits: account.credits === true, prepai
 const NONE = { credits: false, prepaidOnly: false };
 
 for (const mode of MODES) {
-  test(`${mode}: a key works with and without the mark, and the person, their phone and an agent set it and take it off`, async () => {
-    for (const scope of [WINDOW, PHONE, AGENT_WF]) {
+  test(`${mode}: a key works with and without the mark; the person and their phone set it and take it off`, async () => {
+    for (const scope of [WINDOW, PHONE]) {
       const w = world(mode);
       const account = await w.key();
       assert.deepEqual([w.settings.get().routing.allowPaidFallback, w.works(account)], [false, true]);
       await w.update(scope, account, { credits: true });
       assert.deepEqual([state(w.row(account)), w.works(account)], [{ credits: true, prepaidOnly: true }, true]);
+      await w.update(AGENT_WF, account, { credits: true, label: 'Research' });
+      assert.deepEqual([w.row(account).label, w.row(account).credits], ['Research', true], 'said again about a marked key it opens nothing new');
+      await assert.rejects(w.update(AGENT_WF, account, { credits: true, apiKey: OTHER }), REFUSED, 'with another key it would');
       await w.update(scope, account, { credits: false });
       assert.deepEqual([state(w.row(account)), w.works(account)], [NONE, true]);
     }
+  });
+
+  // 31.12.2026: the mark counts a key as paid for (no cost in the ranking, helpers with allowPaid false use it), so it stays the person's word.
+  test(`${mode}: while paid use is off an agent or a script cannot mark a key as plan credits, by no route; it hears who can and what it can prepare`, async () => {
+    for (const scope of [AGENT_WF, SCRIPT, MCP]) {
+      const w = world(mode);
+      const account = await w.key();
+      await assert.rejects(w.update(scope, account, { credits: true }), REFUSED, scope.kind);
+      await assert.rejects(w.update(scope, account, { credits: true, label: 'Research', enabled: false }), REFUSED);
+      await assert.rejects(w.update(scope, account, { credits: true, apiKey: OTHER }), REFUSED);
+      assert.deepEqual(w.row(account), account, 'nothing of a refused call was done');
+      assert.deepEqual([state(w.row(account)), w.works(account)], [NONE, true], 'unmarked, the connected key still works');
+    }
+    const w = world(mode);
+    const account = await w.key();
+    const change = settingsTools({ call: (method, params, scope) => w.rpc(method, params, scope) }).find((tool) => tool.name === 'settings.change')!;
+    const tom = { agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', signal: new AbortController().signal } as unknown as ToolContext;
+    await assert.rejects(async () => change.run({ call: { method: 'accounts.update', params: { id: account.id, credits: true } } }, tom), REFUSED);
+    assert.deepEqual(state(w.row(account)), NONE);
+  });
+
+  test(`${mode}: with paid use on an agent sets the mark as before; switched off again, the mark stays`, async () => {
+    const w = world(mode);
+    const account = await w.key();
+    w.settings.update({ routing: { allowPaidFallback: true } } as never);
+    await w.update(AGENT_WF, account, { credits: true });
+    w.settings.update({ routing: { allowPaidFallback: false } } as never);
+    assert.deepEqual([w.row(account).credits, w.works(account)], [true, true]);
   });
 }
 
