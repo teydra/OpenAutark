@@ -9,6 +9,7 @@ betas reads their sections too.
 
 ## 0.3.78-beta.3
 
+- Moonwalk reads the window or page again after an answer in which it only waited or asked for a picture. Before, after a wait of a fixed length it kept the old text: it could wait on although a slow program had finished, and it refused its own right answer with "No page I saw shows this". Checked by automatic tests. Nothing to repair.
 - Android: the phone is now online for every company on it at the same time, not only for the one that is open, so messages, calls, shared folders and agents reach it from all of them; a notice says which company it is from, and a tap opens that company. This needs the new Android app and is checked by automatic tests only.
 
 ## 0.3.78-beta.2
