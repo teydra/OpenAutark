@@ -18,6 +18,9 @@
 # [phone-home] beside it (or the input): there is no PC, the company lives only on an Android phone (its runtime, started as that phone's app
 # starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
 # must find it again by itself (the meeting server introduces them, the bytes go straight) and get a second answer.
+# -f reviewer=pc -f app_commit=<full SHA>: only the job `reviewer`: a new person joins by typing the Company ID, as an App Store reviewer
+# does (E2E/CompanyIdJoinUITests.swift). App, PC and interface come from exactly that commit, the test and its tools from the branch.
+# -f reviewer=live: the same against a real company and its real model; its ID comes by Tools/reviewer-id.mjs, never in the repo or a log.
 name: iOS e2e (real PC, Simulator)
 
 on:
@@ -37,6 +40,15 @@ on:
         description: The company lives only on an Android phone, no PC
         type: boolean
         default: false
+      reviewer:
+        description: Only the reviewer's way in by Company ID, against the runner's PC or a live company
+        type: choice
+        options: ['off', pc, live]
+        default: 'off'
+      app_commit:
+        description: The app's commit for the reviewer run (full SHA)
+        type: string
+        default: ''
 
 env:
   AUTARK_E2E_HOME: ${{ (inputs.phone_home || contains(github.event.head_commit.message, '[phone-home]')) && 'phone' || 'pc' }}
@@ -51,7 +63,7 @@ permissions:
 jobs:
   pc:
     name: The real PC (headless runtime, fake engine, meeting server) on Linux
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.reviewer != 'pc' && inputs.reviewer != 'live') || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -107,7 +119,7 @@ jobs:
 
   syntax:
     name: Swift syntax of the files the macOS run builds (Linux, 1x minutes)
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.reviewer != 'pc' && inputs.reviewer != 'live') || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container: swift:6.4.3-noble
@@ -124,7 +136,7 @@ jobs:
   app:
     name: The app pairs and shows a chat (Simulator, unsigned)
     needs: [pc, syntax]
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[e2e-macos]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.reviewer != 'pc' && inputs.reviewer != 'live') || contains(github.event.head_commit.message, '[e2e-macos]')
     runs-on: macos-15
     timeout-minutes: 25
     env:
@@ -223,3 +235,128 @@ jobs:
           # the runner and go with it.
           touch "$RUNNER_TEMP/pc-out/stop"; sleep 3
           echo "AUTARK-E2E-STATUS pc stopped"
+
+  reviewer:
+    name: A new person joins by Company ID and gets an answer (Simulator, App Store configuration)
+    if: github.event_name == 'workflow_dispatch' && (inputs.reviewer == 'pc' || inputs.reviewer == 'live')
+    runs-on: macos-15
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      statuses: write # the run's public key for the live ID (reviewer-id.mjs)
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      AUTARK_E2E_STORE: '1'
+      APP_COMMIT: ${{ inputs.app_commit }}
+      REVIEWER: ${{ inputs.reviewer }}
+    steps:
+      - name: The app's commit is named in full
+        run: '[[ "$APP_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "app_commit must be a full SHA"; exit 1; }'
+      - uses: actions/checkout@v4
+        with:
+          path: tests
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ inputs.app_commit }}
+          persist-credentials: false
+      - name: Both commits, and the app is the one asked for
+        run: |
+          APP=$(git -C app rev-parse HEAD)
+          echo "AUTARK-E2E-STATUS app commit   $APP"
+          echo "AUTARK-E2E-STATUS tests commit $(git -C tests rev-parse HEAD)"
+          [ "$APP" = "$APP_COMMIT" ] || { echo "AUTARK-E2E-STATUS the app is not the commit asked for"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
+          xcodebuild -version
+      - name: The app's own interface in its App Store configuration, from the app's commit
+        env:
+          AUTARK_IOS_STORE_UI: '1'
+        run: bash app/apps/ios/Tools/build-ui.sh "$GITHUB_WORKSPACE/app"
+      - name: The test beside the app, nothing else changed
+        run: |
+          cp tests/apps/ios/E2E/CompanyIdJoinUITests.swift app/apps/ios/E2E/
+          OTHER=$(git -C app status --porcelain --untracked-files=all | grep -v ' apps/ios/E2E/CompanyIdJoinUITests.swift$' || true)
+          if [ -n "$OTHER" ]; then echo "$OTHER" | head -20; echo "AUTARK-E2E-STATUS the app's checkout differs from its commit"; exit 1; fi
+          echo "AUTARK-E2E-STATUS app checkout unchanged but for the test file"
+      - name: Generate the Xcode project
+        working-directory: app/apps/ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Pick and boot a simulator (newest iOS runtime, an iPhone)
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          store = os.environ.get("AUTARK_E2E_STORE") == "1"
+          data = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, devices in data.items():
+              if "SimRuntime.iOS-" not in runtime:
+                  continue
+              version = tuple(int(part) for part in runtime.split("SimRuntime.iOS-")[1].split("-"))
+              if version < (17, 0):
+                  continue
+              for device in devices:
+                  if not device.get("isAvailable") or not device["name"].startswith("iPhone"):
+                      continue
+                  if store and device["name"] not in ("iPhone 16 Pro Max", "iPhone 17 Pro Max"):
+                      continue
+                  rank = (version, 1 if "Pro" in device["name"] and "Max" not in device["name"] else 0, device["name"])
+                  if best is None or rank > best[0]:
+                      best = (rank, device["udid"], device["name"], runtime)
+          if best is None:
+              sys.exit("No supported 6.9-inch Store simulator" if store else "No supported iPhone simulator")
+          print(best[1])
+          sys.stderr.write("simulator: %s on %s\n" % (best[2], best[3]))
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build the app as the App Store build is (APP_STORE alone) and the test
+        working-directory: app/apps/ios
+        run: |
+          STATUS=0
+          xcodebuild build-for-testing \
+            -project Autark.xcodeproj -scheme AutarkE2E \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="APP_STORE" \
+            > "$RUNNER_TEMP/build.log" 2>&1 || STATUS=$?
+          grep -oE '(Autark|E2E)/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error' "$RUNNER_TEMP/build.log" | sort -u | head -20 || true # which line, never its words
+          echo "AUTARK-E2E-STATUS build exit $STATUS"
+          exit "$STATUS"
+      - name: Start the runner's PC, from the app's commit
+        if: inputs.reviewer == 'pc'
+        env:
+          AUTARK_E2E_ACCEPT_AFTER_MS: '1000'
+          AUTARK_POISON_UI: '1'
+          AUTARK_E2E_MEMBER_CHAT: Reviewer chat
+        run: bash tests/apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE/app" "$RUNNER_TEMP/pc-out"
+      - name: Receive the live company's ID
+        if: inputs.reviewer == 'live'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/apps/ios/Tools/reviewer-id.mjs receive "$RUNNER_TEMP/live.json"
+      - name: Type the Company ID, the name, join, open the chat, ask, see the answer
+        working-directory: app/apps/ios
+        run: |
+          FROM="$RUNNER_TEMP/pc-out"; if [ "$REVIEWER" = live ]; then FROM="$RUNNER_TEMP/live.json"; fi
+          STATUS=0
+          bash "$GITHUB_WORKSPACE/tests/apps/ios/Tools/reviewer-sim.sh" "$REVIEWER" "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$FROM" || STATUS=$?
+          if [ "$REVIEWER" = pc ]; then grep -oE '"event":"(request|accepted|member-chat|phone-listed|poll-error)"' "$RUNNER_TEMP/pc-out/pc.log" | sort | uniq -c || true; fi
+          exit "$STATUS"
+      - name: Stop the PC, remove the ID
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/live.json" /tmp/autark-reviewer.json
+          if [ -d "$RUNNER_TEMP/pc-out" ]; then touch "$RUNNER_TEMP/pc-out/stop"; sleep 3; fi

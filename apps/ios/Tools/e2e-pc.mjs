@@ -220,6 +220,12 @@ while (!stopping) {
         await new Promise((resolve) => setTimeout(resolve, Number(process.env.AUTARK_E2E_ACCEPT_AFTER_MS ?? 0)));
         await owner.call('remote.decide', { id: request.id, accept: true, code });
         say('accepted', { id: request.id });
+        // AUTARK_E2E_MEMBER_CHAT: a new person sees no chat of the company until someone adds them to one, as its owner would
+        if (request.kind === 'company' && process.env.AUTARK_E2E_MEMBER_CHAT) {
+          const person = await until(async () => (await owner.call('people.list')).find((one) => one.name === request.proposedName && one.id !== 'human'), 'the new person');
+          await owner.call('chats.create', { title: process.env.AUTARK_E2E_MEMBER_CHAT, agentIds: [agent.id], people: [person.id] });
+          say('member-chat');
+        }
       }
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone' && device.id !== runtime.phoneId);
