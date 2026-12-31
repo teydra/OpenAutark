@@ -1,8 +1,8 @@
 // Whether a live voice's sound really comes out on this device. The provider and the runtime only know that the voice spoke; the
 // page can see more: the output takes samples from the connection all the time, also while the voice is silent or no packet
-// comes, so a count that stands still means nothing plays the voice. An audio element that failed or was paused says so itself,
-// and is restarted at once: Android drops a player whose output it takes away (a call's new sound mode), and nobody else brings
-// it back (10.1.56). The leg's own stops never look like that: it lets go of the voice in the same step, and looks no more.
+// comes, so a count that stands still means nothing plays the voice – as does an audio element that failed or was paused.
+// A player that failed or was paused is first played again at once, untold: Android drops one whose output it takes away (a call's
+// new sound mode), and nobody else brings it back (10.1.56). Once between two looks: one that breaks again is still at the look.
 // It does not see a phone that swallows the sound further down (another speaker, volume 0): the phone says that itself.
 // It also keeps when there was sound last, for the runtime, which alone knows that the voice spoke (ARRIVAL): a player that
 // gives none, or silence from the provider, leaves the samples running and only their energy stands still.
@@ -13,13 +13,11 @@ import type { LegAudio, LegPeer } from './leg-peer.ts';
 
 /** How often it looks. */
 export const LOOK_MS = 2_000;
-/** After a repair it looks this often for LOOK_MS, so that "heard again" is told when it is true. */
-export const SOON_MS = 250;
 /** Looks in a row without a new sample before the sound counts as still. Looks, not time: a page that slept has not looked. */
 const STILL_LOOKS = 2;
-/** A repair of a still sound gets this long to show; every second one doubles it. A player that breaks again: SOON_MS, each doubles it. */
-const REPAIR_MS = 4_000;
-const MAX_REPAIR_MS = 32_000;
+/** A repair gets this many looks to show, then the next one comes; every second repair doubles it, up to MAX_LOOKS. */
+const REPAIR_LOOKS = 2;
+const MAX_LOOKS = 16;
 
 /** The energy between two counts (WebRTC's totalAudioEnergy, at full volume) that is a voice and not a hiss. */
 const LOUD = 1e-5;
@@ -31,13 +29,9 @@ export type Repair = 'play' | 'element';
 
 export interface PlaybackDeps {
   now(): number;
-  /** The voice should be heard now, over this connection on this element. A count takes its time: the call may have ended, been cut or got a new connection meanwhile. */
-  plays(pc: LegPeer, audio: LegAudio): boolean;
-  /** The sound stands still (`why`: what the player said, or 'still': no new sample), or plays again after `ms` (`by`: the last repair before it, none: by itself). */
-  changed(still: boolean, ms: number, why?: string, by?: Repair): void;
+  /** The sound stands still, or plays again after `ms` (`by`: the last repair before it, none: by itself). */
+  changed(still: boolean, ms: number, by?: Repair): void;
   repair(step: Repair): void;
-  /** A failed or paused player gets this long to come back by itself before it counts (none: it counts at once). For an owner that lets go instead of repairing. */
-  patience?: number;
   /** The voice was heard here for the first time, so this browser does count its sound: arrived() has an answer from now on. Said once. */
   counts?(): void;
 }
@@ -60,19 +54,14 @@ async function taken(pc: LegPeer): Promise<Counted> {
 export class PlaybackWatch {
   private readonly deps: PlaybackDeps;
   private lookedAt = 0;
+  /** A dead player was played again at once since the last look. */
+  private resumed = false;
   private movedAt = 0;
-  /** The newest count to compare with; null: none since the last forget(). */
-  private samples: number | undefined | null = null;
-  private pc: LegPeer | null = null;
-  private tickedAt = 0;
-  private brokenAt = 0;
-  /** Counts asked for, and the newest one that came or was forgotten: that one and older ones say nothing of now. */
-  private asked = 0;
-  private used = 0;
+  private samples: number | undefined;
   private looks = 0;
   private still = false;
   private repairs = 0;
-  private repairedAt = 0;
+  private repairAt = 0;
   private energy = 0;
   /** When the voice last had sound here; undefined: none yet, or this browser does not count it. */
   private soundAt: number | undefined;
@@ -81,69 +70,27 @@ export class PlaybackWatch {
     this.deps = deps;
   }
 
-  /** At every meter tick: a broken player is seen at once, the samples are looked at once per LOOK_MS. */
-  tick(pc: LegPeer | null, audio: LegAudio | null): void {
-    if (!pc || !audio || !this.deps.plays(pc, audio)) return this.forget();
-    if (pc !== this.pc) this.forget();
-    this.pc = pc;
+  /** At every meter tick while the voice should be heard: a dead player is seen at once, the samples are looked at once per LOOK_MS. */
+  tick(pc: LegPeer, audio: LegAudio): void {
     const now = this.deps.now();
-    const before = this.tickedAt || now;
-    this.tickedAt = now;
-    this.movedAt ||= now;
-    const why = broken(audio);
-    if (!why) this.brokenAt = 0;
-    else {
-      this.forget();
-      this.brokenAt ||= now;
-      if (now - this.brokenAt < (this.deps.patience ?? 0)) return;
-      if (!this.still) this.movedAt = Math.max(this.movedAt, before); // it played until then
-      if (this.repair(why, now)) this.look(pc, audio, now);
-      return;
+    if (!this.still && !this.resumed && dead(audio)) {
+      this.resumed = true;
+      this.deps.repair('play');
     }
-    const soon = this.still && now - this.repairedAt <= LOOK_MS;
-    if (now - this.lookedAt >= (soon ? SOON_MS : LOOK_MS)) this.look(pc, audio, now);
-  }
-
-  /**
-   * The player broke or was restarted, the sound was cut, or the connection is a new one: no count asked for until now says
-   * whether it plays from here on. The next one is only what the one after it is compared with.
-   */
-  private forget(): void {
-    this.used = this.asked;
-    this.samples = null;
-    this.looks = 0;
-    this.lookedAt = 0;
-  }
-
-  private look(pc: LegPeer, audio: LegAudio, now: number): void {
+    if (now - this.lookedAt < LOOK_MS) return;
     this.lookedAt = now;
-    void this.count(pc, audio, now).then((counted) => {
-      if (!counted || this.judge(counted.samples, now)) return;
-      this.forget();
-      this.look(pc, audio, now);
+    this.movedAt ||= now;
+    void taken(pc).then((counted) => {
+      this.sound(counted.energy, audio, now);
+      this.judge(counted.samples, dead(audio), now);
+      this.resumed = false;
     });
-  }
-
-  /** What the output took since the count before; undefined: this one says nothing of now, or is the first to compare with. */
-  private async count(pc: LegPeer, audio: LegAudio, now: number): Promise<Counted | undefined> {
-    const nth = ++this.asked;
-    const counted = await taken(pc);
-    if (nth <= this.used) return undefined;
-    this.used = nth;
-    if (this.samples === null) {
-      this.samples = counted.samples;
-      this.energy = counted.energy ?? this.energy;
-      return undefined;
-    }
-    if (!this.deps.plays(pc, audio) || broken(audio)) return undefined; // the next tick sees what is now
-    this.sound(counted.energy, audio, now);
-    return counted;
   }
 
   /** How long ago the voice last had sound here; undefined: not known, or it stands still and the runtime was told. */
   async arrived(pc: LegPeer, audio: LegAudio): Promise<number | undefined> {
-    await this.count(pc, audio, this.deps.now());
-    return this.soundAt === undefined || this.still || broken(audio) || (audio.volume ?? 1) < MIN_VOLUME ? undefined : this.deps.now() - this.soundAt;
+    this.sound((await taken(pc)).energy, audio, this.deps.now());
+    return this.soundAt === undefined || this.still || (audio.volume ?? 1) < MIN_VOLUME ? undefined : this.deps.now() - this.soundAt;
   }
 
   private sound(energy: number | undefined, audio: LegAudio, now: number): void {
@@ -156,42 +103,32 @@ export class PlaybackWatch {
     this.energy = energy;
   }
 
-  /** false: it was restarted just now. */
-  private judge(samples: number | undefined, now: number): boolean {
-    const moved = samples === undefined || samples !== this.samples;
+  private judge(samples: number | undefined, dead: boolean, now: number): void {
+    const moved = !dead && (samples === undefined || samples !== this.samples);
     this.samples = samples;
     if (moved) {
-      if (this.still) this.deps.changed(false, now - this.movedAt, undefined, this.repairs ? step(this.repairs - 1) : undefined);
+      if (this.still) this.deps.changed(false, now - this.movedAt, this.repairs ? step(this.repairs - 1) : undefined);
       this.still = false;
-      this.looks = 0;
+      this.looks = this.repairs = this.repairAt = 0;
       this.movedAt = now;
-      if (now - this.repairedAt >= LOOK_MS) this.repairs = 0; // it holds; one that breaks again right away is restarted ever more rarely
-      return true;
+      return;
     }
-    return !((++this.looks >= STILL_LOOKS || this.still) && this.repair('still', now));
-  }
-
-  /** Told once, repaired at its pace; false: the last repair still has its time. */
-  private repair(why: string, now: number): boolean {
+    this.looks++;
     if (!this.still) {
+      if (!dead && this.looks < STILL_LOOKS) return;
       this.still = true;
-      this.deps.changed(true, now - this.movedAt, why);
+      this.repairAt = this.looks;
+      this.deps.changed(true, now - this.movedAt);
     }
-    const pace = why === 'still' ? REPAIR_MS * 2 ** Math.floor((this.repairs - 1) / 2) : SOON_MS * 2 ** (this.repairs - 1);
-    if (this.repairs && now - this.repairedAt < Math.min(MAX_REPAIR_MS, pace)) return false;
-    this.repairedAt = now;
+    if (this.looks < this.repairAt) return;
+    this.repairAt = this.looks + Math.min(MAX_LOOKS, REPAIR_LOOKS * 2 ** Math.floor(this.repairs / 2));
     this.deps.repair(step(this.repairs++));
-    return true;
   }
 }
 
-/** What the player says of itself, for the log: it failed (with the browser's reason) or was paused; undefined: it plays. */
-function broken(audio: LegAudio): string | undefined {
-  if (audio.error) {
-    const { code, message } = audio.error as { code?: unknown; message?: unknown };
-    return ['error', code, message].filter(Boolean).join(' ');
-  }
-  return audio.paused === true ? 'paused' : undefined;
+/** What the player says of itself: it failed or was paused. */
+function dead(audio: LegAudio): boolean {
+  return !!audio.error || audio.paused === true;
 }
 
 /** The gentler repair first, then in turn. */

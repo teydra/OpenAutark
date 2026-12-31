@@ -58,6 +58,8 @@ final class BubbleMoon implements MoonTalk.Calls {
         else link.moonWarm(Json.map("words", words), answer(MoonWay.WARM, reply));
     }
 
+    @Override public void ends(String words, MoonTalk.Reply reply) { link.moonWarm(Json.map("words", words, "ends", true), answer(MoonWay.WARM, reply)); }
+
     @Override public void open(String app) {
         UseService service = UseService.current();
         String[] icon = AppNames.match(icons, app);

@@ -74,7 +74,7 @@ function PhoneCallRows() {
         </Row>
       )}
       {fullAccess && (
-        <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls.">
+        <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls">
           <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>
         </Row>
       )}

@@ -93,17 +93,15 @@ export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient
 /**
  * B-080 (model.set now): Codex's experimental turn/settings/update – the running turn goes on with `model` and `effort`
  * (the nearest one the model lists) from its next request. True only when Codex answers 'applied' (then the turn's events
- * say so); 'targetUnavailable', a refusal or a turn not started yet is false, and the caller continues in a new turn.
+ * say so). A turn not started yet is false; 'targetUnavailable' or a refusal throws with Codex's word (1.1.110: it was silent),
+ * so the caller logs why and goes on without the switch.
  */
 export async function setTurnModel(control: TurnControl | undefined, model: string, effort: Effort, supported: string[] = []): Promise<boolean> {
   if (!control?.turnId) return false;
   const wire = supported.length ? nearestEffort(effort, supported) : effort === 'max' ? 'xhigh' : effort;
-  let status: string | undefined;
-  try {
-    const answer = await control.rpc.request<{ status?: string }>('turn/settings/update', { threadId: control.threadId, turnId: control.turnId, model, effort: wire }, 10_000);
-    status = str(answer?.status);
-  } catch { return false; } // an older Codex without the method, or a refused field
-  if (status !== 'applied') return false;
+  const answer = await control.rpc.request<{ status?: string }>('turn/settings/update', { threadId: control.threadId, turnId: control.turnId, model, effort: wire }, 10_000); // throws: an older Codex without the method, or a refused field
+  const status = str(answer?.status);
+  if (status !== 'applied') throw new Error(`Codex answered ${status || 'nothing'}`);
   control.model = model;
   control.emit?.({ type: 'model', model, effort });
   return true;

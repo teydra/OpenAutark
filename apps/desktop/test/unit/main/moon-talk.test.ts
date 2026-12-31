@@ -139,6 +139,53 @@ test('on the live line words come one by one, count when the whole sentence gets
   assert.equal(hows.at(-1)!.way, 'pieces', 'the older way stood in');
 });
 
+test('a finished command ends after a short pause, unless they speak on or the words are others', async () => {
+  const parts: string[] = [], live: string[] = [];
+  let ends = 0;
+  const line = { up: () => true, sound: () => {}, end: () => { ends++; }, dead: () => assert.fail('dead') };
+  const ear = moonEar({ line, hear: async () => 'read', live: (words) => live.push(words), part: (words) => parts.push(words), unheard: () => assert.fail('unheard') });
+  const speak = async (ms: number, loud = 0.2) => { for (let at = 0; at < ms; at += 32) { ear.sound(Float32Array.from({ length: 512 }, (_, i) => Math.sin(i / 5) * loud)); await tick(); } };
+  const quiet = (ms: number) => speak(ms, 0.0005);
+  await speak(700);
+  ear.heard(0, 'Click save');
+  ear.over('Click save', 200);
+  await quiet(300);
+  assert.deepEqual([ends, parts.length], [1, 1], 'at the word, not after the long pause');
+
+  await speak(700);
+  ear.heard(1, 'Open the calendar');
+  ear.over('Open the calendar', 200);
+  await speak(400); // the next word is on its way
+  await quiet(300);
+  assert.equal(ends, 1, 'they spoke after its last word');
+  ear.heard(1, 'Open the calendar tomorrow');
+  await quiet(100);
+  assert.equal(ends, 1, 'other words: what was said of the old ones is void');
+  ear.over('Open the calendar', 200);
+  await quiet(64);
+  assert.equal(ends, 1, 'an answer that comes too late too');
+  await quiet(300);
+  assert.deepEqual([ends, parts.length], [2, 2], 'then the pause as before, and each word once');
+
+  await speak(700);
+  ear.heard(2, 'Click save');
+  await quiet(400);
+  assert.equal(ends, 2, 'nothing said of them: the pause as before');
+  await quiet(300);
+  assert.equal(ends, 3);
+});
+
+test('without the line a word about the end changes nothing', async () => {
+  const parts: string[] = [], live: string[] = [];
+  const ear = moonEar({ hear: async () => 'Click save', live: (words) => { live.push(words); ear.over(words, 200); }, part: (words) => parts.push(words), unheard: () => assert.fail('unheard') });
+  const speak = async (ms: number, loud = 0.2) => { for (let at = 0; at < ms; at += 32) { ear.sound(Float32Array.from({ length: 512 }, (_, i) => Math.sin(i / 5) * loud)); await tick(); } };
+  await speak(1500);
+  await speak(500, 0.0005);
+  assert.ok(live.length > 0 && parts.length === 0);
+  await speak(200, 0.0005);
+  assert.deepEqual(parts, ['Click save']);
+});
+
 test('a long sentence cut in the middle: its reading counts, and the line gets the rest again', async () => {
   const parts: string[] = [], ways: string[] = [], takes: number[] = [], sent = [0];
   const line = { up: () => true, sound: (samples: Float32Array) => { sent[sent.length - 1]! += samples.length; }, end: () => { sent.push(0); }, dead: () => assert.fail('dead') };
