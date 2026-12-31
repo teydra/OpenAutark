@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ api: "36.1", proof: moon, more: --ahead 30, kind: -buttons, bar: threebutton }, { api: "37.0", proof: moon, more: --ahead 30, kind: -buttons, bar: threebutton }, { api: "36.1", proof: moon, more: --ahead 30, kind: -nodma, emu: -feature -GLDMA }, { api: "37.0", proof: moon, more: --ahead 30, kind: -nodma, emu: -feature -GLDMA }]
+        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -c159x64, chrome: AndroidDesktop_x64/1739839/chrome-android-desktop.zip }, { api: 36, proof: moon, more: --ahead 60, kind: -c159arm, chrome: Android_Arm64/1739815/chrome-android.zip }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -241,6 +241,15 @@ jobs:
           done
           echo "stable looks: $same"; "$adb" shell settings get secure navigation_mode; "$adb" shell dumpsys package com.android.chrome | grep -m1 versionName || true
           [ "$same" -ge 20 ]
+      - name: A newer Chromium beside the phone's Chrome
+        if: matrix.chrome
+        run: |
+          mkdir "$RUNNER_TEMP/chromium" && cd "$RUNNER_TEMP/chromium"
+          curl -fsSL --retry 3 -o c.zip "https://commondatastorage.googleapis.com/chromium-browser-snapshots/${{ matrix.chrome }}"
+          unzip -q -j c.zip '*/apks/ChromePublic.apk' && rm c.zip
+          adb install -r -g ChromePublic.apk
+          adb shell dumpsys package org.chromium.chrome | grep -m1 versionName
+          echo "PROOF_CHROME=org.chromium.chrome" >>"$GITHUB_ENV"
       - name: Agent turns inside the app
         if: matrix.proof == 'turns'
         run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"

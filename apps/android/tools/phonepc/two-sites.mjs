@@ -7,7 +7,7 @@ import http from 'node:http';
 import { adb, look, shell } from './emulator-page.mjs';
 import { sleep } from './stand-in.mjs';
 
-const CHROME = 'com.android.chrome', LATE = 10_000;
+const CHROME = process.env.PROOF_CHROME || 'com.android.chrome', LATE = 10_000;
 
 const page = (name) => `<!doctype html><meta name="viewport" content="width=device-width"><title>${name}</title>
 <h1>${name}</h1><button type="button">Wait</button>

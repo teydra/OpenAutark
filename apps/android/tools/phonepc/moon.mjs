@@ -94,7 +94,7 @@ const JOBS = {
     plays: [(screen) => `p ${screen.thing('Password')} @probe-shop.password`, () => 'x "The shop wants a login."'], says: /STOPPED[\s\S]*wants a login/, pressed: [], refused: true },
   login: { app: SHOP, login: 'probe-shop', job: 'Tell me how many orders are open in Probe shop.',
     plays: [() => '= "3 orders are open." "3 orders are open."'], says: /ANSWER[\s\S]*3 orders are open/, pressed: ['sign in right'] },
-  ahead: { app: 'Chrome', web: true, login: 'none', job: 'Open my bank and tell me how many orders are open there.',
+  ahead: { app: process.env.PROOF_CHROME || 'Chrome', web: true, login: 'none', job: 'Open my bank and tell me how many orders are open there.',
     plays: [toTheBank, untilTheBank], most: 8, says: /ANSWER[\s\S]*3 orders are open/ },
   dark: { app: SETTINGS, job: 'Turn on Dark theme.', plays: [darkTheme], most: 10, says: /ANSWER[\s\S]*Dark theme is on/ },
 };
@@ -345,7 +345,7 @@ async function main() {
   }, true);
 
   if (many) {
-    fact(`Chrome here: ${(await look('dumpsys package com.android.chrome | grep -m1 versionName')).trim()}`);
+    fact(`Chrome here: ${(await look(`dumpsys package ${process.env.PROOF_CHROME || 'com.android.chrome'} | grep -m1 versionName`)).trim()}`);
     const began = Date.now(), notes = path.join(out, 'moon', 'axproof.txt');
     const found = (text) => text.match(/ FOUND on /g)?.length ?? 0;
     let rounds = 0, missed = 0, seen = 0;
