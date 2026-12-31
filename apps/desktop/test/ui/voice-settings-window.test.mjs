@@ -76,7 +76,7 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
     ['Images', ['Images', 'See images']],
     ['Video', ['Video', 'See video']],
     ['Music and sounds', ['Music', 'Sound effects']],
-    ['Websites and this PC', ['Use websites', 'Use this PC']],
+    ['Websites and this PC', ['Moonwalk’s model', 'Moonwalk’s fast presses', 'Use websites', 'Use this PC']],
   ]);
 
   // The reading voice is this device's own (08.12.2026, the only one since the local voice went 17.12.2026): a system voice
