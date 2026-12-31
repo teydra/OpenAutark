@@ -79,6 +79,16 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var helloTries = 0
     private var helloTimer: Timer?
     private var pending: URL?
+    #if APP_STORE
+    /// Until when the page may open the microphone: it says 'call.mic' right before it does so for a call (lib/microphone.ts).
+    private var callMicUntil = Date.distantPast
+
+    /// One 'call.mic' opens the microphone once: whatever else asks in the same minute (a recording block) is refused.
+    private func takeCallMic() -> Bool {
+        defer { callMicUntil = .distantPast }
+        return Date() < callMicUntil
+    }
+    #endif
 
     /// What the page asks of the app (main thread).
     var onMessage: ((_ type: String, _ message: [String: Any]) -> Void)?
@@ -400,6 +410,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "download": if let file = downloads.chunk(object) { share(file) }
         #if APP_STORE
         case "feedback", "crash": return
+        case "call.mic": callMicUntil = Date().addingTimeInterval(60) // as long as iOS may be asking the person for the microphone
         #endif
         default: onMessage?(type, object)
         }
@@ -454,12 +465,20 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        #if APP_STORE
-        // No app-managed capture may start for dictation or audio attachments. Camera-only remains available.
-        guard type == .camera else { decisionHandler(.deny); return }
-        #endif
         // the app's own page (and only it) may use camera and microphone; iOS still asks the person once
-        decisionHandler(ConnectionAddress.sameOrigin(self.origin, "\(origin.protocol)://\(origin.host):\(origin.port)") ? .grant : .deny)
+        let own = ConnectionAddress.sameOrigin(self.origin, "\(origin.protocol)://\(origin.host):\(origin.port)")
+        #if APP_STORE
+        // The microphone opens for a call only, never for dictation or an audio attachment (those are refused in StoreVoicePolicy too).
+        // The page's word travels another way than this question and may come just after it.
+        if own, type != .camera {
+            if takeCallMic() { decisionHandler(.grant); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                decisionHandler(self?.takeCallMic() == true ? .grant : .deny)
+            }
+            return
+        }
+        #endif
+        decisionHandler(own ? .grant : .deny)
     }
 
     /// JavaScript dialogs of the page (alert, confirm) as native sheets.

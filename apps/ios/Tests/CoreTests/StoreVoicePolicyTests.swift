@@ -29,33 +29,14 @@ final class StoreVoicePolicyTests: XCTestCase {
         XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 42, "result": ["ok": true]]))
     }
 
-    /// The same line as the bundled UI: no call is started, joined or carried; ending or declining one still goes through.
-    func testCallsAreRefusedButEndingOneIsNot() {
-        for method in ["calls.start", "calls.signal", "calls.turn", "voice.retranscribe"] {
-            let refusal = StoreVoicePolicy.refusal(for: ["id": 9, "method": method, "params": ["conversationId": "c1"]])
-            XCTAssertEqual((refusal?["error"] as? JSONObject)?["code"] as? String, "forbidden", method)
-        }
-        for method in ["calls.end", "calls.decline", "calls.peers"] {
+    /// A call and its live voice pass; a recording to be turned into text does not, also not beside a call.
+    func testCallsPassAndRecordingsDoNot() {
+        for method in ["calls.start", "calls.signal", "calls.turn", "calls.realtimeOpen", "calls.realtimeSend", "calls.realtimePull", "calls.realtimeClose", "calls.end", "calls.decline"] {
             XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 9, "method": method, "params": ["callId": "k1"]]), method)
         }
-    }
-
-    /// Felix's review of e99bde9d: the realtime session opens on its own, without calls.start. Its start and its audio
-    /// in both directions are refused natively; interrupting and closing a session still go through.
-    func testRealtimeStartAndAudioAreRefusedButCleanupIsNot() {
-        let blocked: [(String, JSONObject)] = [
-            ("calls.realtimeOpen", ["conversationId": "c1"]),
-            ("calls.realtimeOpen", ["conversationId": "c1", "callId": "k1"]),
-            ("calls.realtimeSend", ["sessionId": "s1", "audio": "AAAA"]),
-            ("calls.realtimePull", ["sessionId": "s1", "after": 0]),
-        ]
-        for (method, params) in blocked {
-            let refusal = StoreVoicePolicy.refusal(for: ["id": 11, "method": method, "params": params])
-            XCTAssertEqual(refusal?["id"] as? Int, 11, method)
+        for method in ["voice.transcribe", "voice.retranscribe"] {
+            let refusal = StoreVoicePolicy.refusal(for: ["id": 9, "method": method, "params": ["callId": "k1"]])
             XCTAssertEqual((refusal?["error"] as? JSONObject)?["code"] as? String, "forbidden", method)
-        }
-        for (method, params) in [("calls.realtimeClose", ["sessionId": "s1"]), ("calls.realtimeInterrupt", ["sessionId": "s1", "playedMs": 120])] as [(String, JSONObject)] {
-            XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 11, "method": method, "params": params]), method)
         }
     }
 

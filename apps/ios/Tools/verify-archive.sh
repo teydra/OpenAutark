@@ -17,30 +17,35 @@ out "### Release archive (Release, generic iOS device)"
 out ""
 out "| bundle | bundle ID | version (build) | min iOS | App Group | Push | non-exempt encryption |"
 out "|---|---|---|---|---|---|---|"
-check() { # dir, expected id
-  local dir=$1 want=$2 id ver build minos ents grp aps
+check() { # dir, expected id, expected aps-environment
+  local dir=$1 want=$2 push=$3 id ver build minos ents grp aps
   id=$(pl "$dir/Info.plist" CFBundleIdentifier); ver=$(pl "$dir/Info.plist" CFBundleShortVersionString)
   build=$(pl "$dir/Info.plist" CFBundleVersion); minos=$(pl "$dir/Info.plist" MinimumOSVersion)
   [ "$id" = "$want" ] || bad "$(basename "$dir"): bundle ID is '$id', expected '$want'"
   [ "$ver" = "$VERSION" ] || bad "$(basename "$dir"): version is '$ver', expected '$VERSION'"
   [ "$build" = "$BUILD" ] || bad "$(basename "$dir"): build is '$build', expected '$BUILD'"
   ents=$(codesign -d --entitlements :- "$dir" 2>/dev/null || true)
-  grp=no; aps=no
+  grp=no
   printf '%s' "$ents" | grep -q "$GROUP" && grp=yes
-  printf '%s' "$ents" | grep -q 'aps-environment' && aps=yes
+  aps=$(printf '%s' "$ents" | plutil -extract aps-environment raw -o - - 2>/dev/null) || aps=none
   enc=$(pl "$dir/Info.plist" ITSAppUsesNonExemptEncryption)
   [ "$enc" = false ] || bad "$(basename "$dir"): ITSAppUsesNonExemptEncryption is '$enc', expected false (else App Store Connect holds every build for the export question)"
   out "| $(basename "$dir") | $id | $ver ($build) | $minos | $grp | $aps | $enc |"
-  # No push entitlement anywhere (Konrad 05.12.2026): push is off and the Store build claims nothing it does not use.
-  [ "$aps" = no ] || bad "$(basename "$dir"): aps-environment is in the archive, but the Store build must claim no push entitlement"
+  # Push for one thing, Apple's call screen for an agent's call: the app claims it, for production, and no extension does.
+  # An unsigned archive has no entitlements to read.
+  [ "$aps" = "$push" ] || { [ "$aps" = none ] && [ "$REQUIRE" != "--require-entitlements" ]; } \
+    || bad "$(basename "$dir"): aps-environment is '$aps', expected '$push' (the profile must allow Push: SIGNING.md)"
   if [ "$REQUIRE" = "--require-entitlements" ]; then
     [ "$grp" = yes ] || bad "$(basename "$dir"): the App Group entitlement is missing in the archive"
   fi
 }
-check "$APP" com.teydralab.autark
-[ -d "$APP/PlugIns/AutarkWidgets.appex" ] && check "$APP/PlugIns/AutarkWidgets.appex" com.teydralab.autark.widgets || bad "the widgets extension (PlugIns/AutarkWidgets.appex) is not in the app"
-[ -d "$APP/PlugIns/AutarkShare.appex" ] && check "$APP/PlugIns/AutarkShare.appex" com.teydralab.autark.share || bad "the share extension (PlugIns/AutarkShare.appex) is not in the app"
-out "- push entitlement: none (no aps-environment in app, widgets or share)"
+check "$APP" com.teydralab.autark production
+[ -d "$APP/PlugIns/AutarkWidgets.appex" ] && check "$APP/PlugIns/AutarkWidgets.appex" com.teydralab.autark.widgets none || bad "the widgets extension (PlugIns/AutarkWidgets.appex) is not in the app"
+[ -d "$APP/PlugIns/AutarkShare.appex" ] && check "$APP/PlugIns/AutarkShare.appex" com.teydralab.autark.share none || bad "the share extension (PlugIns/AutarkShare.appex) is not in the app"
+# iOS starts the app for one reason only, and ordinary notices by push stay off
+[ "$(pl "$APP/Info.plist" UIBackgroundModes:0)" = voip ] && [ "$(pl "$APP/Info.plist" UIBackgroundModes:1)" = "?" ] \
+  && out "- background mode: voip, no other" || bad "UIBackgroundModes must be exactly [voip]"
+[ "$(pl "$APP/Info.plist" AutarkPushEnabled)" = false ] && out "- ordinary notices by push: off" || bad "AutarkPushEnabled must be false"
 out ""
 n=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | wc -l | tr -d ' ')
 [ "$n" = 2 ] || bad "expected exactly 2 extensions in PlugIns, found $n"
@@ -173,7 +178,7 @@ else
 fi
 if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
    && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then
-  out "- Store voice restriction flag present in native shell and bundled interface"
+  out "- Store voice restriction (calls only: no dictation, no recording) flag present in native shell and bundled interface"
 else
   bad "Store voice restriction flag missing in native shell or bundled interface"
 fi

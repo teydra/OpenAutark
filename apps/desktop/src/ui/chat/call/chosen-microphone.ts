@@ -32,7 +32,7 @@ export class ChosenMicrophone {
 
   /** `swap`: puts another stream where the first one went; the old one closes after it. `backMs`: how long an ended one has
    *  to come back, longer than leaveGoneDevices takes to go back to the default for a chosen one that stays gone. */
-  constructor(swap: (stream: MediaStream) => Promise<void>, opener: OpenMicrophone = (constraints) => openMicrophone(undefined, { constraints }), backMs = 2 * GONE_FOR_MS) {
+  constructor(swap: (stream: MediaStream) => Promise<void>, opener: OpenMicrophone = (constraints) => openMicrophone(undefined, { constraints, call: true }), backMs = 2 * GONE_FOR_MS) {
     this.swap = swap;
     this.opener = opener;
     this.backMs = backMs;

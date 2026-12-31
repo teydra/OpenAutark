@@ -1,7 +1,8 @@
 // Owns: the ringing row, notifications, timeout and result. Never: a voice session.
 // An agent rings the person (tool chat.call). The ring is the call row itself, born ringing: a quiet status row whose
 // meta.call has ring {by, why, say, until}, written on the PC the agent's turn runs on. That PC pushes once, urgent, to every
-// phone of the person it holds, whatever the chat's notification level says. Every PC follows call rows on its bus (also
+// phone of the person it holds, whatever the chat's notification level says (an iPhone also through Apple's call screen:
+// calls/ring-iphone.ts). Every PC follows call rows on its bus (also
 // synced ones): a newly ringing row rings this PC's window once and goes out once as a 'notify' event of kind 'call'; the
 // list of ringing and running calls goes out as 'calls.live' when it changes (a running call only while its PC is this one
 // or reachable – a stopped PC's row would stay "running"). A removed PC loses both calls and rings, even on a late sync.
@@ -25,6 +26,7 @@ import { keepOpenRow } from './open-rows.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
 import { ownerSubs, pushTo, type HeldSub } from '../pwa/held.ts';
+import { ringIPhones } from './ring-iphone.ts';
 import type { PushFetch } from '../pwa/push.ts';
 import { NO_CALLS_HERE, removedHere, whileHere } from '../devices/removed-here.ts';
 import { isSeat, links, ownPc } from '../devices/sync/home.ts';
@@ -126,7 +128,7 @@ export class Rings {
     const subs = await ownerSubs(s, request.user).catch(() => [] as HeldSub[]);
     const all = here.aborted ? [] : subs; // removed meanwhile: endHere ended the ring, no phone is pushed after it
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
-    const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
+    const loudness = (sub: { deviceId?: string }): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
     const tag = `call:${id}`;
     for (const alert of ['sound', 'display'] as const) {
@@ -134,8 +136,9 @@ export class Rings {
       const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
       void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch, signal: here }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
+    const iPhones = here.aborted ? [] : ringIPhones(s, { user: request.user, chosen, everyPhone: request.everyPhone, loudness });
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer }) => ownPc(s.db, peer) && s.devices.online(peer.id)).length, 0);
-    return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };
+    return { callId: id, rowId: row.id, until, online: { pcs, phones: new Set([...phones.map((sub) => sub.deviceId ?? sub.endpoint), ...iPhones]).size } };
   }
 
   /** A ring of the person that runs now (any chat), with the agents it carries. */

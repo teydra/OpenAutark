@@ -40,11 +40,11 @@ enum Ended {
 }
 /// Where those kinds are written: the device's own log (Console.app beside a Mac; nothing is sent). A line holds fixed words, numbers and a
 /// PC's place in the phone's list – no name, key or address.
-enum LinkLog {
+public enum LinkLog {
     #if canImport(os)
     private static let log = Logger(subsystem: "com.teydralab.autark", category: "link")
-    static func write(_ line: String) { log.notice("\(line, privacy: .public)") }
+    public static func write(_ line: String) { log.notice("\(line, privacy: .public)") }
     #else
-    static func write(_ line: String) {}
+    public static func write(_ line: String) {}
     #endif
 }
