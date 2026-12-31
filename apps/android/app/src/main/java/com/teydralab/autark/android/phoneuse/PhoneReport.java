@@ -49,6 +49,14 @@ final class PhoneReport {
                 mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION);
     }
 
+    /** What `lit` went by, in Android's own two answers, for the log: a phone may call a display off that shows only black (1.9.12). */
+    static String litBy(Context context) {
+        PowerManager power = context.getSystemService(PowerManager.class);
+        DisplayManager displays = context.getSystemService(DisplayManager.class);
+        Display own = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        return "interactive " + (power != null && power.isInteractive()) + ", display state " + (own == null ? 0 : own.getState());
+    }
+
     /** phone.status: only what Android answered. */
     static Map<String, Object> status(Context context) {
         Map<String, Object> out = Json.map("model", Build.MODEL, "androidVersion", Build.VERSION.RELEASE);

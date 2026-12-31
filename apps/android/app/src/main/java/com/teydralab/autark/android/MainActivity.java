@@ -1787,7 +1787,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed: the request goes
-        optional(() -> PhoneUseCard.moved(this)); // agreed in an app that had phone use inside: Autark Control is still to come, said once
+        optional(() -> PhoneUseCard.moved(this)); // agreed in an app that had phone use inside: Autark Control is still to come
         if (companies.screen() == null) optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).

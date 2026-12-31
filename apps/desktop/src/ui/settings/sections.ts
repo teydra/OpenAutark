@@ -43,6 +43,9 @@ export interface SectionInfo {
 /** What the search finds "Add a person" on Team by (team/TeamNav.tsx keeps that row for them). */
 const ADD_PERSON_WORDS = ['company id', 'add a person', 'new person', 'add a colleague', 'qr'];
 export const asksToAddPerson = (text: string): boolean => text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => ADD_PERSON_WORDS.some((words) => words.includes(word)));
+/** What the search finds "Agents on this phone" by, the list's own entry for the first rows of the devices page (SettingsNav.tsx). */
+const AGENTS_HERE_WORDS = 'agents may work on this phone, phone use, autark control, use its screen and apps';
+export const asksForAgentsHere = (text: string): boolean => text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => AGENTS_HERE_WORDS.includes(word));
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 
 /** Icon, gates and search words of every page; what it is and holds says shared/model/settings-pages.ts. */

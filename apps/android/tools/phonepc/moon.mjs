@@ -209,6 +209,8 @@ async function main() {
     await phone.letAgents(true, true);
     await phone.screenUse(true);
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);
+    // The PC lists the phone before Android has connected the app's phone use. Only a return after that asks about the battery (BatteryExempt).
+    await until(() => phone.agents(), (state) => state?.screen === 'on', 'the app’s phone use to be connected on the phone', 30_000);
   }, true);
 
   await step('one tap on the moon in Autark opens the bubble that listens; a job there is stopped, the next one answers there', async () => {

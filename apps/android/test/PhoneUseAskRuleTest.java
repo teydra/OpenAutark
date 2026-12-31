@@ -29,6 +29,10 @@ public final class PhoneUseAskRuleTest {
         check("Turn back on".equals(PhoneUseAskRule.button(true, true)) && PhoneUseAskRule.prompt(true, true).equals("Phone use is switched off. Tap to turn it back on."), "agreed: button and notification");
         check(PhoneUseAskRule.line(true, false).contains("a small add-on, Autark Control") && "Add it".equals(PhoneUseAskRule.button(true, false))
                 && PhoneUseAskRule.prompt(true, false).contains("Autark Control"), "agreed in an app that had phone use inside: the add-on is named");
+        check(PhoneUseAskRule.line(true, false).contains("moved out of the app"), "it says why phone use stopped");
+        check(PhoneUseAskRule.movedDue(false, 0) && PhoneUseAskRule.movedDue(false, 1) && PhoneUseAskRule.movedDue(false, 2), "a tap beside the card does not lose it");
+        check(!PhoneUseAskRule.movedDue(false, PhoneUseAskRule.MOVED_TIMES), "but it does not come for ever");
+        check(!PhoneUseAskRule.movedDue(true, 1), "Not now ends it at once");
         System.out.println(assertions + " phone-use request assertions passed.");
     }
 }
