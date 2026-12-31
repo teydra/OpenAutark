@@ -15,6 +15,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         var id: String        // the Company ID, nine digits
         var name: String      // the name to join with
         var chat: String      // words of the chat row to open
+        var join: String?     // live: "already" (nil too) or "plain", the Join button for someone who is a member already
         var relay: String?    // the runner's own meeting server; nil: the app's own
         var out: String?      // the PC's folder (typed-code)
     }
@@ -61,9 +62,22 @@ final class CompanyIdJoinUITests: XCTestCase {
         keyboardTip()
         name.typeText(setup.name)
         // the live company has its reviewer as a member already; on the runner's PC the person is new
-        let join = app.buttons[live ? "who-already" : "who-join"]
+        let plain = live && setup.join == "plain"
+        let already = app.buttons["who-already"]
+        let join = live && !plain ? already : app.buttons["who-join"]
         guard step("name typed", wait(10) { join.exists && join.isEnabled }) else { return }
+        say(join == already ? "taps the button for a member" : "taps Join")
         join.tap()
+        if plain {
+            // The company may refuse a new account under a name it has; the screen then says so, and the other button is the way on.
+            let note = app.staticTexts["who-note"]
+            _ = wait(40) { (note.exists && !note.label.isEmpty) || self.app.webViews.firstMatch.exists }
+            if note.exists, !note.label.isEmpty {
+                say(note.label.contains("is already in this company") ? "Join refused: the name is taken" : "Join refused: another reason")
+                guard step("button for a member", wait(10) { already.exists && already.isEnabled }) else { return }
+                already.tap()
+            } else { say("Join was not refused") }
+        }
 
         // 4. the company lets them in. The runner's PC wants the digits the phone shows; the live company accepts by itself, so its
         // wait screen may be gone before anyone looks.
@@ -145,7 +159,8 @@ final class CompanyIdJoinUITests: XCTestCase {
             if app.descendants(matching: .any)[id].firstMatch.exists { say("on screen \(id)") }
         }
         let words = ["Pairing failed", "nine digits", "digits", "not found", "No company", "offline", "did not answer", "No answer", "Declined", "declined",
-                     "network", "internet", "too old", "update", "expired", "try again", "Try again", "reach", "in time", "connection"]
+                     "network", "internet", "too old", "update", "expired", "try again", "Try again", "reach", "in time", "connection",
+                     "with this code is online", "Several companies", "Someone called", "meeting server", "Update Autark", "Too many requests", "did not accept", "prove its identity", "Cancelled"]
         for id in ["message", "who-note"] {
             let text = app.staticTexts[id].firstMatch
             if text.exists, !text.label.isEmpty {

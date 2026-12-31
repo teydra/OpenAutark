@@ -3,7 +3,7 @@
 // encrypts it for that key and lays it at refs/reviewer/<run id>; the runner decrypts it and hides it in its log. The private half
 // never leaves the runner and goes with it. The sender removes the ref once the runner has it.
 //   runner:  node reviewer-id.mjs receive <setup.json>       (GH_TOKEN with statuses: write, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_RUN_ID)
-//   sender:  node reviewer-id.mjs send <run id> <file.json>  (GH_TOKEN with contents: write; file: {"id": nine digits, "name": …, "chat": …})
+//   sender:  node reviewer-id.mjs send <run id> <file.json>  (GH_TOKEN with contents: write; file: {"id": nine digits, "name": …, "chat": …, "join": "already" or "plain"})
 //            Start it right after the run: it waits for the key, sends, and waits until the runner took it.
 import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -46,19 +46,19 @@ if (mode === 'receive') {
   const setup = JSON.parse(Buffer.concat([decipher.update(sealed.subarray(60)), decipher.final()]).toString('utf8'));
   if (!/^[0-9]{9}$/.test(setup.id) || !setup.name || !setup.chat) throw new Error('the setup is not whole');
   for (const value of [setup.id, setup.id.replace(/(...)(...)(...)/, '$1 $2 $3'), setup.id.replace(/(...)(...)(...)/, '$1-$2-$3'), setup.name, setup.chat]) console.log(`::add-mask::${value}`);
-  writeFileSync(args[0], JSON.stringify({ id: setup.id, name: setup.name, chat: setup.chat }), { mode: 0o600 });
+  writeFileSync(args[0], JSON.stringify({ id: setup.id, name: setup.name, chat: setup.chat, join: setup.join }), { mode: 0o600 });
   await status(sha, run, 'success', 'taken');
   console.log('AUTARK-E2E-STATUS ID received');
 } else if (mode === 'send') {
   const [run, file] = args;
-  const { id, name, chat } = JSON.parse(readFileSync(file, 'utf8'));
+  const { id, name, chat, join } = JSON.parse(readFileSync(file, 'utf8'));
   const { head_sha: sha } = await api('GET', `actions/runs/${run}`);
   const mine = async () => (await api('GET', `commits/${sha}/statuses?per_page=100`)).find((one) => one.context === `reviewer-key/${run}`); // newest first
   const key = await until(async () => { const one = await mine(); return one?.state === 'pending' ? one.description : undefined; }, "the runner's key", 40);
   const own = generateKeyPairSync('x25519');
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', secret(own.privateKey, fromRaw(Buffer.from(key, 'base64url')), run), iv);
-  const body = Buffer.concat([cipher.update(JSON.stringify({ id, name, chat }), 'utf8'), cipher.final()]);
+  const body = Buffer.concat([cipher.update(JSON.stringify({ id, name, chat, join }), 'utf8'), cipher.final()]);
   const blob = await api('POST', 'git/blobs', { encoding: 'base64', content: Buffer.concat([raw(own.publicKey), iv, cipher.getAuthTag(), body]).toString('base64') });
   await api('POST', 'git/refs', { ref: `refs/reviewer/${run}`, sha: blob.sha });
   console.log('sent');
