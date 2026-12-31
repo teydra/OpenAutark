@@ -59,6 +59,32 @@ that and stop trying to route through this server.
   additive: an app from before ignores the beat and stays connected by its pongs, and a client never sends it unasked.
   The desktop app ends a meeting-server connection that brought no frame and no ping for 60 s.
 
+## Ringing a locked iPhone
+
+iOS cuts an app's connections in the background; only a push from Apple wakes it, and Apple takes that
+push only signed with the app maker's secret key, which no user's PC may hold. So this server passes the
+ring on – and nothing but that a call is coming in.
+
+- With a key set up the challenge carries `rings: 1`. A registered PC then sends
+  `{t:"ring",ref,token,env}`: `token` is the iPhone's push token (lowercase hex), `env` is `sandbox`
+  or `production`. The answer is `{t:"ring",ref,ok:true}` or `{t:"ring",ref,ok:false,code}` with code
+  `off` (no key), `gone` (Apple says the token is dead; the PC forgets it), `busy` (a limit, ours or
+  Apple's) or `failed`.
+- The server then posts to `api.push.apple.com` or `api.sandbox.push.apple.com`, path
+  `/3/device/<token>`: a VoIP push with the fixed topic `com.teydralab.autark.voip`, priority 10, no
+  storing (`apns-expiration: 0`), a signed token of its own, and as body exactly `{"aps":{}}`.
+- **What it sees:** the token, `env`, the time, and which registered PC asked (its key and address, as
+  for everything else). **What it never gets:** who calls or why, names, chats, a company, a call id, how
+  long it rings. The iPhone asks its own PCs directly for that. Apple sees the token, the topic, the time
+  and this server.
+- **What it keeps:** nothing on disk and no log of tokens. For the limit a keyed hash of the token stays
+  in memory for a minute. A failed push is logged with Apple's status and one-word reason only.
+
+Set up with all three (else it stays off and says so once in the log): `RELAY_APNS_KEY` (the `.p8` file
+from Apple, as text or base64), `RELAY_APNS_KEY_ID` and `RELAY_APNS_TEAM_ID` (ten characters each).
+`GET /healthz` then shows `ringsOn`. Inside another server pass `ringsFromEnv(process.env, log)`
+(`src/apns.ts`) as `rings`.
+
 ## How often the server is still used
 
 So that one can tell when it can be switched off, the server counts its own use (`src/counts.ts`): per UTC day, per app
@@ -124,7 +150,7 @@ Cloudflare address, not the PC's.
 
 **Inside another server.** With `createRelay({ noServer: true, ... })`, pass WebSocket upgrades
 to `relay.handleUpgrade(request, socket, head)`; `numbersFromEnv(process.env, log)` as `numbers`
-turns numbers on. Updating this folder alone does not change a running host.
+turns numbers on, `ringsFromEnv(process.env, log)` as `rings` the iPhone ring. Updating this folder alone does not change a running host.
 
 **While old apps are in use.** Apps before 0.3.77-beta.6 need the tunnels this server no longer has.
 `createBoth` (`src/both.ts`, same options) serves both on one address: a hello with `directOnly` goes
@@ -155,3 +181,5 @@ need it go out. Once no old app is in use, delete `src/legacy/`, `test/legacy/` 
 | `RELAY_FINDS_PER_MINUTE` | 10 | ID searches per minute |
 | `RELAY_ASKS_PER_DEVICE` | 2 | pending My ID introductions per device (one per source); a full device receives `full` |
 | `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
+| `RELAY_RINGS_PER_MINUTE` | 30 | iPhone rings per device key and per client address |
+| `RELAY_RINGS_PER_TOKEN_PER_MINUTE` | 10 | rings one iPhone may get, whoever asks |
