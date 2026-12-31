@@ -73,25 +73,23 @@ export async function controlByTaps(phone) {
     await phone.pressText('Install');
 
     await says(`Switch on ${NAME}`, 90_000); await phone.picture('control-switch');
-    let on = await flip('Open the list', 'first-try');
-    const locked = !on;
-    if (locked) {
-      await says('Did Android refuse?'); await phone.picture('control-refused');
-      await phone.pressText('Open App info');
-      await phone.press(await until(async () => phone.middles(await phone.onScreen(), 'content-desc="More options"')[0], (at) => at?.x > 0, 'the three dots of App info', 40_000, 1000));
-      await phone.pressText('Allow restricted settings'); await sleep(2000);
-      await back();
-      await says('Turn it on now'); await phone.picture('control-unlocked');
-      on = await flip('Turn it on now', 'second-try');
-    }
-    if (!on) throw new Error('Android still refuses the switch after "Allow restricted settings"');
+    // An app that adb installed may hand on a free switch; on a person's phone, with Autark from the browser, it is locked (30.12.2026, Android 16).
+    await shell(`appops set ${HAND} ACCESS_RESTRICTED_SETTINGS deny`);
+    if (await flip('Open the list', 'first-try')) throw new Error('Android was to refuse the switch first, and took it');
+    await says('Did Android refuse?'); await phone.picture('control-refused');
+    await phone.pressText('Open App info');
+    await phone.press(await until(async () => phone.middles(await phone.onScreen(), 'content-desc="More options"')[0], (at) => at?.x > 0, 'the three dots of App info', 40_000, 1000));
+    await phone.pressText('Allow restricted settings'); await sleep(2000);
+    await back();
+    await says('Turn it on now'); await phone.picture('control-unlocked');
+    if (!await flip('Turn it on now', 'second-try')) throw new Error('Android still refuses the switch after "Allow restricted settings"');
 
     await says('Let it hear you'); await phone.picture('control-hear');
     await phone.pressText('Continue');
     const taps = await answered('While using the app');
     const hears = await look(`dumpsys package ${HAND} | grep 'RECORD_AUDIO: granted'`);
     if (!/granted=true/.test(hears)) throw new Error(`${NAME} has no microphone after the yes: ${hears}`);
-    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen`);
+    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android refused the switch once and took it after "Allow restricted settings", the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen`);
     await phone.battery(); // the one question that follows, now that agents reach this phone
     await phone.openSettings(); await phone.picture('control-done');
   } finally {
