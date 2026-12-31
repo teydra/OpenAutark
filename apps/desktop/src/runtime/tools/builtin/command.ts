@@ -34,6 +34,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ShellSpawn } from './files.ts';
+import { MEMORY_REFUSED } from '../../system/shell-job.ts';
 import { COMMAND_ENDED, PROGRAM_MARK, endsItself } from '../../system/phone-programs.ts';
 import { maskKeyShapes } from '../../secrets/redact.ts';
 import { commandKind, KIND_WORDS, SOFT_SECONDS, softSeconds, type CommandKind } from './command-kinds.ts';
@@ -371,9 +372,11 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     for (const [index, rest] of open.entries()) if (rest) toLog(index, half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
     const stopped = timedOut && !secretEnv;
     const parts = stopped ? ShellOutput.sofar(streams, redact, starts, 'stopped', silent) : streams.map((stream) => stream.safe(completed, redact));
+    // A command its time limit stopped loses its last characters (ShellOutput.stopped), and with them the wrapper's word on memory.
+    const refused = timedOut && streams[1].safe(true, (text) => text)?.includes(MEMORY_REFUSED) ? `${MEMORY_REFUSED}: this PC was almost out of it. I run it in smaller pieces, or again when memory is free.\n` : '';
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
-    return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
+    return { content: [{ type: 'text', text: `${note}${refused}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
   } finally {

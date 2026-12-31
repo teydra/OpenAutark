@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { shellCommands, shellJobBroker, brokerPath } from '../../../src/runtime/system/shell-job.ts';
-import { defaultShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
+import { MEMORY_REFUSED, shellCommands, shellJobArgs, shellJobBroker, brokerPath } from '../../../src/runtime/system/shell-job.ts';
+import { defaultShell, windowsShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -39,6 +40,18 @@ test('a command names the turn that started it; one of an agent of another PC or
     await runCommand(shell, ctx, { command: 'exit 0', cwd: os.tmpdir(), timeoutSeconds: 5 });
   }
   assert.deepEqual(seen, [{ agentId: '1.1.1', runId: 'run_a' }, {}, {}]);
+});
+
+test('a command that hangs after Windows refused it memory: its turn still reads why, though the time limit cuts its last characters', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-refused-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const script = path.join(dir, 'hang.cjs');
+  writeFileSync(script, `console.error(${JSON.stringify(`${MEMORY_REFUSED}: short`)}); setTimeout(() => {}, 10_000);`);
+  const ctx = { signal: new AbortController().signal, status() {}, services: { secrets: { redact: (text: string) => text }, runs: { item() {} } } } as unknown as ToolContext;
+  const result = await runCommand(defaultShell, ctx, { command: `${process.platform === 'win32' ? '& ' : ''}"${process.execPath}" "${script}"`, cwd: os.tmpdir(), timeoutSeconds: 5 });
+  const text = JSON.stringify(result.content);
+  assert.match(text, /exit timeout/);
+  assert.ok(text.includes(`${MEMORY_REFUSED}: this PC was almost out of it`), text);
 });
 
 const WIN = { skip: process.platform !== 'win32' || process.env.AUTARK_SHELL_JOB_TEST !== '1', timeout: 30_000 };
@@ -147,6 +160,36 @@ for (const end of ['timeout', 'cancel', 'control EOF'] as const) {
     await neighborClose;
   });
 }
+
+// The same limit with numbers of its own: "almost out of memory" begins at once, so the PC is never really used up here.
+test('a command that takes memory as fast as it can is refused more, its turn reads why, and its neighbours run on', WIN, async (t) => {
+  const broker = shellJobBroker();
+  assert.ok(broker, 'CI must use the real job wrapper');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-shell memory-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const script = path.join(dir, 'grab.cjs');
+  writeFileSync(script, `const kept = [];
+    for (let i = 0; i < Number(process.argv[2]); i++) kept.push(Buffer.alloc(20 * 1048576, 1));
+    console.log('took all of it');`);
+  const MB = 1024 ** 2;
+  const memory = { least: 500 * MB, keep: Number.MAX_SAFE_INTEGER };
+  const shell: ShellSpawn = (command, options) => {
+    const { file, args } = windowsShell(command, options.env);
+    return spawn(broker, shellJobArgs(file, args, memory), { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  };
+  const grab = async (pieces: number) => {
+    const ctx = { signal: new AbortController().signal, status() {}, services: { secrets: { redact: (text: string) => text }, runs: { item() {} } } } as unknown as ToolContext;
+    const result = await runCommand(shell, ctx, { command: `& ${quote(process.execPath)} ${quote(script)} ${pieces}; exit $LASTEXITCODE`, cwd: dir, timeoutSeconds: 25 });
+    return { failed: result.isError, text: JSON.stringify(result.content) };
+  };
+  const [small, big] = await Promise.all([grab(5), grab(60)]); // 100 MB and 1.2 GB
+  assert.match(small.text, /took all of it/, 'a small command runs on a PC that is almost out of memory');
+  assert.equal(small.failed, false);
+  assert.doesNotMatch(small.text, /\[Autark\]/);
+  assert.doesNotMatch(big.text, /took all of it/);
+  assert.equal(big.failed, true, big.text);
+  assert.match(big.text, /\[Autark\] Windows refused this command more memory/);
+});
 
 test('a redirected Start-Process child survives a successful shell exit', WIN, async (t) => {
   assert.ok(shellJobBroker(), 'CI must use the real job wrapper');
