@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.SurroundingText;
 import com.teydralab.autark.hand.HandCode;
@@ -25,9 +26,9 @@ final class FieldKeys {
         hands.setServiceInfo(info);
     }
 
-    /** Puts `text` behind what the field of `app` holds; false: there is no such field. */
-    static boolean write(String app, String text) {
-        if (editor(app) == null) return false;
+    /** Puts `text` behind what `field` holds; false: a keyboard would not write there. */
+    static boolean write(UiNode field, String text) {
+        if (editor(field) == null) return false;
         SurroundingText there = around(FAR);
         if (there != null && there.getOffset() >= 0 && there.getText().length() < FAR) {
             int end = there.getOffset() + there.getText().length();
@@ -39,8 +40,8 @@ final class FieldKeys {
     }
 
     /** What Enter on a keyboard does there: the field's own action (Search, Send), else the key. */
-    static boolean enter(String app) {
-        EditorInfo editor = editor(app);
+    static boolean enter(UiNode field) {
+        EditorInfo editor = editor(field);
         if (editor == null) return false;
         int action = editor.actionId != 0 ? editor.actionId : editor.imeOptions & EditorInfo.IME_MASK_ACTION;
         boolean own = (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED;
@@ -55,10 +56,19 @@ final class FieldKeys {
         return HandDoor.yes(HandCode.PRESS, (in) -> key.writeToParcel(in, 0));
     }
 
-    private static EditorInfo editor(String app) {
+    /** A keyboard has one field at a time, on whichever screen was touched last: with the same app open on two, that can be the person's.
+     *  So its window and its words are compared too; two empty fields differ only in the window. */
+    private static EditorInfo editor(UiNode field) {
         if (Build.VERSION.SDK_INT < 33) return null;
         EditorInfo editor = HandDoor.ask(HandCode.EDITOR, HandDoor.NOTHING, (out) -> out.readTypedObject(EditorInfo.CREATOR), null);
-        return editor == null || app == null || !app.equals(editor.packageName) ? null : editor;
+        if (editor == null || !UseService.str(field.getPackageName()).equals(editor.packageName)) return null;
+        HandDoor.yes(HandCode.FRESH, HandDoor.NOTHING); // Android's kept copy may still name the field before
+        UiNode focused = UiNode.ask(HandCode.FOCUS, (in) -> { in.writeInt(0); in.writeInt(AccessibilityNodeInfo.FOCUS_INPUT); in.writeInt(0); });
+        if (focused == null || focused.getWindowId() != field.getWindowId() || !field.refresh()) return null;
+        SurroundingText there = around(FAR);
+        if (there == null) return editor; // the field does not say; the window is the right one
+        CharSequence words = there.getText();
+        return TypedText.holds(field.getText(), field.isShowingHintText() ? field.getText() : field.getHintText(), words, words.length() >= FAR, field.isPassword()) ? editor : null;
     }
 
     private static SurroundingText around(int far) {

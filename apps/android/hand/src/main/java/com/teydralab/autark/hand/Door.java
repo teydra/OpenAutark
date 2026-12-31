@@ -102,6 +102,12 @@ final class Door extends Binder {
                 return;
             }
             case HandCode.REFRESH: { AccessibilityNodeInfo node = node(in); tree(node.refresh() ? node : null, out, in.readInt()); return; }
+            case HandCode.EXTRA: {
+                AccessibilityNodeInfo node = node(in);
+                boolean there = node.refreshWithExtraData(in.readString(), in.readBundle(Door.class.getClassLoader()));
+                tree(there ? node : null, out, in.readInt());
+                return;
+            }
             case HandCode.ACT: { AccessibilityNodeInfo node = node(in); int action = in.readInt(); say(out, node.performAction(action, in.readBundle(Door.class.getClassLoader()))); return; }
             case HandCode.FIND: {
                 AccessibilityNodeInfo node = node(in);

@@ -103,7 +103,6 @@
         <!-- The control add-on, beside each kind of the app its own (phoneuse/HandKit). -->
         <package android:name="com.teydralab.autark.hand" />
         <package android:name="com.teydralab.autark.hand.preview" />
-        <package android:name="com.teydralab.autark.hand.phonepc" />
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"

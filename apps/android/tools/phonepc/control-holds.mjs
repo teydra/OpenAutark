@@ -1,6 +1,7 @@
-// Owns: three things that Autark Control, the add-on that never changes, has to hold for the app: a field that refuses accessibility's
-// text and Enter gets both as from a keyboard, the notifications on now reach the app however large they are together, and an app that
-// its person stopped in Android's settings stays stopped until they open it.
+// Owns: what Autark Control, the add-on that never changes, has to hold for the app: a field that refuses accessibility's text and Enter
+// gets both as from a keyboard, but never the same app's field on another screen; the app learns where each character of a text stands; the
+// notifications on now reach the app however large they are together; an app that its person stopped in Android's settings stays stopped
+// until they open it.
 // Never: how control gets onto the phone (control-by-taps.mjs), or what the switch says (switch.mjs, whose steps these are).
 import path from 'node:path';
 import { adb, APP, look, shell } from './emulator-page.mjs';
@@ -35,7 +36,39 @@ export async function typesAsAKeyboard({ phone, turn, fact }) {
   if (!lines.some((line) => /^enter action=\d+ key=true$/.test(line))) has('enter action=(any) key=true'); // the number beside a key differs: 0 before, the field's own on Android 16
   if (wrong.length) throw new Error(`steps ${wrong.join()} did not give what they should: ${results.join(' | ').slice(0, 900)}`);
   fact(`a field that refuses accessibility's text and Enter: both came as from a keyboard, the second words behind the first, Enter once as its Search and once as the key (${lines.filter((line) => /^(refused|text=|enter)/.test(line)).join('; ')})`);
-  await shell(`am force-stop ${FIELD}`);
+  await placesOfLetters({ phone, fact, count: FIRST.length + THEN.length });
+  await notThePersonsField({ phone, fact });
+}
+
+async function placesOfLetters({ phone, fact, count }) {
+  const answer = await phone.tell('letters');
+  const [of, places, first, last] = answer.split(' ').map(Number);
+  if (of !== count || places !== count || !(last > first)) throw new Error(`${count} characters stand in the field, the app was told "${answer}"`);
+  fact(`where each of the field's ${count} characters stands reached the app: the first at ${first}, the last at ${last}`);
+}
+
+/** The same app on two screens, both fields empty: words for the field on the phone's own screen while the other has the keyboard. */
+async function notThePersonsField({ phone, fact }) {
+  const start = (display) => shell(`am start -W --display ${display} -f 0x18000000 -n ${FIELD}/com.autark.probe.Main`); // a new task each
+  const displays = async () => [...(await shell('dumpsys display')).matchAll(/mDisplayId=(\d+)/g)].map((match) => Number(match[1]));
+  const said = async () => (await look(`logcat -d -s PROBE:I | grep '${TAG} display=' | grep ' text='`)).split('\n').filter(Boolean).map((line) => line.replace(/^.*? display=/, ''));
+  const type = (text) => phone.tell('keyboard', { app: FIELD, text });
+  const focus = async (display) => { // its field is the first thing below the title: Tab goes there without knowing where it stands
+    await shell(`input -d ${display} tap 200 60`); await sleep(500);
+    await shell(`input -d ${display} keyevent KEYCODE_TAB`); await sleep(1500);
+  };
+  await shell(`am force-stop ${FIELD}; logcat -c; settings put global overlay_display_devices 720x1280/160`);
+  try {
+    const other = await phone.until(async () => (await displays()).find((id) => id > 0), Boolean, 'the second screen', 20_000);
+    await start(0); await start(other);
+    await focus(other);
+    const refused = await type('for the agent');
+    if (refused !== 'refused' || (await said()).length) throw new Error(`the keyboard was on screen ${other} and words for screen 0 were ${refused}: ${(await said()).join('; ') || 'no field changed'}`);
+    await focus(0);
+    const written = await type('for the agent'), lines = await said();
+    if (written !== 'written' || lines.join() !== '0 text=for the agent') throw new Error(`with the keyboard on screen 0 the words were ${written}: ${lines.join('; ') || 'no field changed'}`);
+    fact(`the same app on two screens, both fields empty: words for one were refused while the other (screen ${other}) had the keyboard, and went in once it was back`);
+  } finally { await shell(`settings delete global overlay_display_devices; am force-stop ${FIELD}`); }
 }
 
 /** The notifications are there before the add-on may hear them, so the app has to fetch them; the PC then knows the calling app. */

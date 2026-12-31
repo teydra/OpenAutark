@@ -3,6 +3,9 @@
      shell lines in the phone's Linux (its permission comes with src/site) and the receiver that does what a test cannot tap.
      Never: exports one of them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.teydralab.autark.hand.phonepc" /> <!-- the control add-on beside this build -->
+    </queries>
     <application>
         <service android:name="com.teydralab.autark.android.phonepc.TestShellService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the emulator test's shell lines in the phone's Linux" />

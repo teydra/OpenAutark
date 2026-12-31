@@ -52,7 +52,9 @@ public final class HandCode {
     public static final int SELECT = 33;       // int start, int end -> bool
     public static final int DELETE = 34;       // int characters before the cursor, int behind it -> bool
     public static final int AROUND = 35;       // int characters before the cursor, int behind it, int flags -> SurroundingText or null
-    public static final int LAST = AROUND;
+    /** A node with what Android gives only when asked, in its extras: where each character stands (EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY) and the like. */
+    public static final int EXTRA = 36;        // node, String key, Bundle, int page -> tree (absent: it is gone)
+    public static final int LAST = EXTRA;
 
     /** A broadcast from the app to the add-on, without content: the app runs, so the add-on may bind now and not only at its next look. */
     public static final String AWAKE = "com.teydralab.autark.hand.AWAKE";
