@@ -8,3 +8,4 @@
 *.icns binary
 *.jar binary
 *.woff2 binary
+apps/desktop/resources/updates.md merge=union
