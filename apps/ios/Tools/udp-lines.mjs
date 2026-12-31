@@ -57,4 +57,18 @@ for (const part of ports.values()) {
   }
   for (const [key, at] of sums) console.log(`  ${key}  ${at.length}x at ${at.slice(0, 9).join(',')}${at.length > 9 ? ` … ${at.at(-1)}` : ''} ms`);
 }
+// One try of the app = the own ports that ask a STUN server within the same half second (one per network of the Mac). In: data (DTLS)
+// came back on one of them. The app repeats a lost try, so the lost ones before an "in" belong to the same step.
+const tries = [];
+for (const part of [...ports.values()].filter((p) => p.some((r) => r.kind !== 'data' && r.way === 'out')).sort((a, b) => a[0].t - b[0].t)) {
+  let one = tries.at(-1);
+  if (!one || part[0].t - one.from > 500) tries.push(one = { from: part[0].t, to: part.at(-1).t, in: false });
+  one.to = Math.max(one.to, part.at(-1).t);
+  if (part.some((r) => r.kind === 'data' && r.way === 'in')) one.in = true;
+}
+let step = [], nr = 0;
+const tell = () => console.log(`STEP ${++nr}: ${step.length} ${step.length === 1 ? 'try' : 'tries'}, ${step.filter((x) => !x.in).length} lost, from ${new Date(step[0].from).toISOString().slice(11, 21)} UTC, ${step.map((x) => `${x.in ? 'in' : 'lost'} ${((x.to - x.from) / 1000).toFixed(1)} s`).join(', ')}`);
+for (const one of tries) { step.push(one); if (one.in) { tell(); step = []; } }
+if (step.length) tell();
+console.log(`TRIES ${tries.length} in all, ${tries.filter((x) => !x.in).length} lost, ${tries.filter((x) => x.in).length} connections opened`);
 if (!block) console.log(`no STUN or ICE packet among ${rows.length} UDP packets`);
