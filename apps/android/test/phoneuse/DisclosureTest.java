@@ -48,7 +48,7 @@ public final class DisclosureTest {
             // task_244tjyzf (S9): buttons fixed below the scrolling text, the scroll bar always shown, the dot hides,
             // and agreeing asks for what is still missing alone
             check(disclosure.contains("screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));") && disclosure.contains("screen.addView(buttons,")
-                    && disclosure.contains("go = button(buttons, this::go);") && !disclosure.contains("button(column,"));
+                    && disclosure.contains("go = button(buttons, true, this::go);") && !disclosure.contains("button(column,"));
             check(disclosure.contains("scroll.setScrollbarFadingEnabled(false);"));
             // 2.1.101 (Android 16): the heading lay under the clock; the screen makes room for the bars itself
             check(disclosure.contains("        clearOfBars(screen);") && disclosure.contains("view.setPadding(edge.left, edge.top, edge.right, edge.bottom);"));

@@ -11,6 +11,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -144,10 +145,9 @@ public final class UseDisclosure extends Activity {
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.VERTICAL);
         buttons.setPadding(pad, pad / 2, pad, pad / 2);
-        buttons.setBackgroundColor(Color.rgb(0xF4, 0xF4, 0xF4));
-        go = button(buttons, this::go);
-        second = button(buttons, () -> { if (atInfo) openInfo(); else openSettings(); });
-        button(buttons, () -> { if (!UseConsent.agreed(this)) UseService.turnOff(); finish(); }).setText(DisclosureText.decline());
+        go = button(buttons, true, this::go);
+        second = button(buttons, false, () -> { if (atInfo) openInfo(); else openSettings(); });
+        button(buttons, false, () -> { if (!UseConsent.agreed(this)) UseService.turnOff(); finish(); }).setText(DisclosureText.decline());
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);
         scroll.setFillViewport(true);
@@ -173,8 +173,11 @@ public final class UseDisclosure extends Activity {
         return text;
     }
 
-    private Button button(LinearLayout into, Runnable tapped) {
-        Button button = new Button(this);
+    /** One filled button for the step, the others plain, as on the app's first screens (FirstRights). The screen stays white at night, so the letters' colours are said here. */
+    private Button button(LinearLayout into, boolean main, Runnable tapped) {
+        Button button = new Button(this, null, 0, main ? android.R.style.Widget_Material_Button_Colored : android.R.style.Widget_Material_Button_Borderless);
+        button.setTextColor(main ? new ColorStateList(new int[][] { { android.R.attr.state_enabled }, {} }, new int[] { Color.WHITE, Color.rgb(0x55, 0x55, 0x55) }) : ColorStateList.valueOf(Color.BLACK));
+        button.setTextSize(16);
         button.setAllCaps(false);
         button.setOnClickListener(view -> tapped.run());
         into.addView(button, new LinearLayout.LayoutParams(-1, (int) (52 * getResources().getDisplayMetrics().density)));

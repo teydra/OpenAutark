@@ -43,6 +43,15 @@ export async function controlByTaps(phone) {
     return !refused;
   };
 
+  /** Android's own question, with the bubble beside it: tapped once it stands still. A tap it lets fall is counted, for the fact and the picture. */
+  const answered = async (yes) => {
+    await front('GrantPermissionsActivity'); await sleep(4000); await phone.picture('control-question');
+    for (let taps = 1; ; taps++) {
+      await phone.pressText(yes);
+      try { await front('MainActivity', 12_000); return taps; } catch (error) { await phone.picture(`control-question-tap-${taps}`); if (taps === 3) throw error; }
+    }
+  };
+
   try {
     await adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
     await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`); // as somebody has it who talks to the app; the guide then asks for the add-on too
@@ -56,7 +65,7 @@ export async function controlByTaps(phone) {
     await phone.pressText('Allow from this source'); await sleep(2000); // Android may end the app here; it comes back to the same step
     await back();
 
-    await says('The file is not the one this Autark knows.', 90_000); await phone.picture('control-wrong-file');
+    await says('The file that arrived is not the right one, so nothing was installed.', 90_000); await phone.picture('control-wrong-file');
     if ((await shell(`pm list packages ${HAND}`)).includes(HAND)) throw new Error('a file with another checksum was installed');
     await phone.pressText('Try again');
     await front('packageinstaller', 90_000); await sleep(1500); await phone.picture('control-install');
@@ -78,9 +87,10 @@ export async function controlByTaps(phone) {
 
     await says('Let it hear you'); await phone.picture('control-hear');
     await phone.pressText('Continue');
-    await phone.pressText('While using the app');
-    await front('MainActivity');
-    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, and the app stands at its own page again`);
+    const taps = await answered('While using the app');
+    const hears = await look(`dumpsys package ${HAND} | grep 'RECORD_AUDIO: granted'`);
+    if (!/granted=true/.test(hears)) throw new Error(`${NAME} has no microphone after the yes: ${hears}`);
+    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen, and the app stands at its own page again`);
     await phone.openSettings(); await phone.picture('control-done');
   } finally {
     server.close(); server.closeAllConnections();

@@ -95,7 +95,7 @@ public final class HandFetch {
                     sha256 = fetch.into(out);
                     session.fsync(out);
                 }
-                if (!BuildConfig.HAND_SHA256.equalsIgnoreCase(sha256)) throw new IOException("The file is not the one this Autark knows.");
+                if (!BuildConfig.HAND_SHA256.equalsIgnoreCase(sha256)) throw new IOException("The file that arrived is not the right one, so nothing was installed.");
                 session.commit(PendingIntent.getBroadcast(app, id, new Intent(ACTION).setClass(app, UpdateReceiver.class),
                         PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
             }
