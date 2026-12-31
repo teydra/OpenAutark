@@ -4,7 +4,7 @@
 // each time in a new conversation (spoken-stand-in.ts), with what is left of the time. The phone waits ten seconds for its
 // PC (WakeTalk.READ_MS): no answer by then is no answer. That is never an error here: the caller still has the exact names and keeps the words.
 // The time of a reminder, whether the person has said all of it, and whether a call was taken back are small questions of their own,
-// sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
+// sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a doubtful take needs besides stands in the reading itself.
 // A small model (purpose 'spoken check') also says whether a take began with the name at all, when the phone's own check of its text cannot tell
 // (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
 // spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there; the stand-in then opens for

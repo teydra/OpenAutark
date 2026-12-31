@@ -48,6 +48,8 @@ export interface PushMessage {
   /** A one-tap ask's answers: iOS shows them as buttons (apps/ios Core/Notices.swift) and its tap answers the to-do – the
    *  push's id is the to-do's then (ui/blocks/ask.ts answerFromNotice); the web worker opens the app as before. */
   buttons?: string[];
+  /** No notice: the worker closes the ones with this tag (read-clear.ts). Never to Apple's push service. */
+  clear?: string;
 }
 
 /** B-084: an in-app route ('#/settings/devices'): '#/' plus path characters only, never another origin or a script. */
@@ -103,6 +105,7 @@ export const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kin
 
 /** What the service worker gets for a notice – one shape, whether this PC's own subscription or one held for another PC. */
 export function pushPayload(message: PushMessage, options: { chat?: boolean; silent?: boolean } = {}): Record<string, unknown> {
+  if (message.clear) return { clear: message.clear };
   return {
     kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
     conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id,
@@ -232,7 +235,8 @@ export class PushService {
          AND t.revoked_at IS NULL AND json_extract(t.scope, '$.personId') = ?)`,
       [personId],
     );
-    return this.post(rows.filter((row) => row.device_id !== null && row.device_id !== message.notDevice && !this.held(row.device_id)).map((row) => ({ row, chat: true })), message, options.silent === true);
+    const shows = (row: SubscriptionRow) => !message.clear || !/^https:\/\/([\w-]+\.)*push\.apple\.com\//.test(row.endpoint);
+    return this.post(rows.filter((row) => row.device_id !== null && row.device_id !== message.notDevice && !this.held(row.device_id) && shows(row)).map((row) => ({ row, chat: true })), message, options.silent === true);
   }
 
   /**

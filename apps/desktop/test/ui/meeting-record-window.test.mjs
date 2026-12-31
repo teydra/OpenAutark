@@ -131,7 +131,8 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await page.locator('.meeting-join').click({ timeout: 20_000 });
   const controls = page.locator('.meeting-controls');
   const record = controls.getByRole('button', { name: 'Record this meeting' });
-  await record.waitFor({ timeout: 20_000 });
+  const more = controls.getByRole('button', { name: 'More', exact: true });
+  await more.waitFor({ timeout: 20_000 });
   const sign = page.locator('.meeting-notice.recording');
   assert.equal(await sign.count(), 0, 'nothing records by itself');
 
@@ -153,6 +154,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
     await writeFile(voice, beeps(GUEST, 20));
     browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${voice}`] });
     t.after(() => browser.close());
+    await page.locator('.meeting-controls').getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Invite guests' }).click();
     address = await until('the guest link', () => page.getByLabel('Guest link', { exact: true }).inputValue(), (value) => value.startsWith('https://'));
     await page.getByRole('button', { name: 'Close', exact: true }).first().click();
@@ -171,6 +173,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await member.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
   await until('the member\'s page shows the meeting', () => member.evaluate(() => document.body.innerText), (text) => text.includes('until you join'), 90_000);
 
+  await more.click();
   await record.click();
   const sheet = page.getByRole('dialog', { name: 'Record this meeting' });
   await sheet.getByLabel('What should the summary hold? (optional)').fill('Who does what by when');
@@ -179,7 +182,9 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await sign.waitFor({ timeout: 20_000 });
   assert.equal(await sign.innerText(), 'You are recording this meeting');
   await until('the sheet is closed', () => sheet.count(), (count) => count === 0);
+  await more.click();
   assert.equal(await record.count(), 0, 'one recording at a time');
+  await page.keyboard.press('Escape');
   const started = Date.now();
   const reads = (who, window) => until(`${who} reads it`, () => window.locator('.meeting-notice.recording').allInnerTexts(), (all) => all.length === 1 && all[0] === 'Stan Test is recording this meeting');
   await reads('a member who has not joined', member);
@@ -201,10 +206,13 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await page.screenshot({ path: path.join(shots, 'record-status-line.png') });
   await page.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
   await new Promise((done) => { setTimeout(done, Math.max(0, started + 16_000 - Date.now())); });
+  await more.click();
   await controls.getByRole('button', { name: 'Stop recording' }).click();
   await until('the sign is gone', () => sign.count(), (count) => count === 0);
   for (const window of [member, ...(jo ? [jo] : [])]) await until('the sign is gone there too', () => window.locator('.meeting-notice.recording').count(), (count) => count === 0);
+  await more.click();
   await record.waitFor({ timeout: 10_000 });
+  await page.keyboard.press('Escape');
 
   const said = async () => (await rpc.call('messages.list', { conversationId: chat.id })).filter((message) => message.body?.startsWith('**Recording of this meeting**'));
   const [message] = await until('the recording with its summary', said, (all) => all.length === 1 && !all[0].body.includes('The summary follows'), 90_000);

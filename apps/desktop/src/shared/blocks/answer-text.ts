@@ -52,7 +52,7 @@ export function answerText(widget: AnswerWidget, answer: unknown, names?: FileNa
   const note = str(a.note);
   const withNote = (head: string): string => (note && note !== head ? `${head}\n${note}` : head);
   switch (widget?.type) {
-    case 'choice': return picked(widget, a) || 'Answered';
+    case 'choice': return picked(widget, a) || (strings(a.files).length ? uploadText(a, names) : 'Answered');
     case 'approve': return withNote(approvedNo(a) ? 'No' : 'Yes'); // B-078: a yes/no quick reply
     case 'confirm': return withNote(str(widget.confirmLabel) || 'Done');
     case 'review': return withNote(str(a.verdict) || str(a.value) || 'Looked at it');
@@ -173,9 +173,20 @@ function plain(value: unknown, names?: FileNames, file = true): string {
   return String(value);
 }
 
-/** One "Label: value" line per filled field, in the form's order, then values the form does not name. */
+/** The field of a form that has only this one and takes words: it is answered like a message (ui/blocks/ui/AnswerField.tsx). */
+export function oneTextField(widget: AnswerWidget): Record<string, unknown> | undefined {
+  const fields = widget?.type === 'form' && Array.isArray(widget.fields) ? widget.fields as Record<string, unknown>[] : [];
+  const kind = fields[0]?.kind ?? 'text';
+  return fields.length === 1 && (kind === 'text' || kind === 'longtext') ? fields[0] : undefined;
+}
+
+/** The words alone for a form of one text field; else one "Label: value" line per filled field, in the form's order, then values the form does not name. */
 function formText(widget: NonNullable<AnswerWidget>, a: Record<string, unknown>, names?: FileNames): string {
   const values = a.values && typeof a.values === 'object' && !Array.isArray(a.values) ? a.values as Record<string, unknown> : {};
+  if (oneTextField(widget) && Object.keys(values).length <= 1) {
+    const said = [cut(plain(Object.values(values)[0], names, false), 4000), str(a.note)].filter(Boolean).join('\n');
+    return said || (strings(a.files).length ? uploadText(a, names) : 'Sent');
+  }
   const fields = (Array.isArray(widget.fields) ? widget.fields : []).filter((field): field is Record<string, unknown> => Boolean(field) && typeof field === 'object');
   const lines: string[] = [];
   const named = new Set<string>();

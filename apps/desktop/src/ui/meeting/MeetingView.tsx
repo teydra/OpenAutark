@@ -2,10 +2,10 @@
 // hears everyone including the agents, join and leave freely, the chat sits beside it): a room's meeting screen,
 // #/meeting/<chatId>. Who is in comes from calls.live's roster, the same on every PC; the call's live state, which only the
 // PC holding the call has (calls/call-live-store.ts), adds what the agents do, who knocks, captions and the clock. Top to
-// bottom: the app's header row (the room's name and clock, how many are here, + Add), the dark stage – a thin row with the
+// bottom: the app's header row (the room's name and clock, how many are here), the dark stage – a thin row with the
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
 // screen large with the others in a strip); entry requests, private questions and who speaks next; the captions – and the
-// controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
+// controls: Mute · Camera · Share on PC · Chat · More · Leave. Not joined: the same tiles,
 // read-only, a line that says whom this device hears, Join or Request and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
@@ -55,14 +55,14 @@ import { RoomEnd } from './RoomEnd.tsx';
 import { RoomJoin, RoomResponses } from './RoomResponses.tsx';
 import { RoomSpeechControl } from './RoomSpeechControl.tsx';
 import { Control, Controls } from './MeetingControls.tsx';
-import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
+import { guestRoom, guestsAsking, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
 import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.tsx';
 import { OutsideJoin, OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
 import { CameraWatch } from '../calls/ShareStrip.tsx';
-import { SharedStage, TileGrid } from './stage.ts';
+import { TileGrid } from './stage.ts';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const { conversationId, phone } = props;
@@ -143,12 +143,12 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   } : undefined;
   const onStop = (agentId: string) => { const picture = agentPictures.value.find((one) => one.callId === callId && one.agentId === agentId); if (picture) endPicture(picture); };
 
-  const cells: HeaderCell[] = [
+  const actions = [
     ...(chat && isMeeting(chat.settings) && canInvite() ? [{ id: 'guests', icon: 'user-plus' as const, label: 'Invite guests', onClick: () => setInviting(true) }] : []),
     ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: () => setAdding(!adding) }] : []),
     ...(chat ? [{ id: 'meeting-settings', icon: 'gear-six' as const, label: `Settings for ${name}`, onClick: () => navigate({ view: 'meeting', chat: conversationId, settings: true }) }] : []),
-    ...(phone ? phoneFeedbackCells() : []),
   ];
+  const cells = [...(joined ? [] : actions), ...(phone ? phoneFeedbackCells() : [])];
   const lead: HeaderCell = phone && joined
     ? { id: 'shrink', icon: 'caret-down', label: 'Back to Meetings – you stay in', onClick: toList }
     : backCell(back);
@@ -214,15 +214,13 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               <p>Nobody here</p>
               {joinRow}
             </div>
-          ) : scene.stage ? (
-            <SharedStage screen={<ScreenTile tile={scene.stage} conversationId={conversationId} />} tiles={scene.tiles} look={look} onRemove={onRemove} onStop={onStop} />
           ) : (
-            <TileGrid tiles={scene.tiles} phone={phone} look={look} onRemove={onRemove} onStop={onStop} />
+            <TileGrid screen={scene.stage && <ScreenTile tile={scene.stage} conversationId={conversationId} />} tiles={scene.tiles} phone={phone} look={look} onRemove={onRemove} onStop={onStop} />
           )}
 
           {(scene.count > 0 || scene.stage) && joinRow}
 
-          {(guests.asking.length > 0 || joined) && (
+          {(guestsAsking.value.some((guest) => guest.conversationId === conversationId) || joined) && (
             <div class="meeting-asks">
               {joined && callId && <RoomResponses key={callId} conversationId={conversationId} callId={callId} />}
               <GuestAsks conversationId={conversationId} />
@@ -242,7 +240,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
-              record={<RecordControl conversationId={conversationId} />}
+              actions={actions} record={<RecordControl conversationId={conversationId} />}
               conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatShown} unread={(chat?.unread ?? 0) + (unseen ? 1 : 0)}
               onChat={openChat} onLeave={() => { hangUp(conversationId, callId); setChatOpen(false); }}
             />

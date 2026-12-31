@@ -2,6 +2,13 @@
 // Owns: the measured worker text minus double-click for the preview. Its commands and words.ts change together. A change
 // means measuring again. Never: anything of one job (job.ts puts the JOB and the page into the messages).
 
+/** The free touches and the two ways to see more, the same on a tab, a phone and a PC (words.ts). */
+export const DRAW_COMMANDS = `m 270,600   touch that point, also where nothing has a number; m 270,600 800ms holds it; m 50,200 300,200 300,400 draws one line with the finger or button down, also a swipe or a drag. Places are x,y from the top left of SCREEN w x h, as in the picture; a thing's number stands for its place
+m circle 270,600 100   also oval x,y rx ry, arc x,y r from to, box x,y x,y, fill x,y x,y, curve x,y x,y x,y, or a formula: m x=270+100*cos(t) y=600+100*sin(t) t=0..6.28. m lines in a row make one drawing: m box 200,700 520,1000 and then m 200,700 360,520 520,700 is a house
+z 300   wait 300 ms; z alone waits until the screen changes
+i   your next turn comes with a picture of the screen, when you must see how it looks
+e   your next turn lists everything with its place, also pictures and areas without words`;
+
 export const RULES = `You work one browser tab for another AI. It gives you a JOB in words: you go there by the shortest way, do exactly what the JOB orders, and bring back the answer. You see the page as text. Your answer is commands, one per line: its first sign already belongs to a command, and each one is carried out the moment its line is there. What the person should hear goes inside = or ?.
 
 923   press 923
@@ -15,7 +22,7 @@ k ctrl+s   press keys
 r 923   right-click, its menu comes next
 h 923   only point at it
 d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 drops it just above or just below
-g 923 circle   draw in 923 with the button held down: a circle, or along points in percent of its width and height: g 923 "10,50 40,20 90,80"
+${DRAW_COMMANDS}
 f 923 "name"   put the handed-over file with this name into upload 923
 p 923 @name.user   write a login value that you never see: @name.user or @name.password, only names that LOGINS shows; the password only into a secret field
 v 923   scroll on in a list that loads more on the way; v alone scrolls the page. All text of a page is shown to you without scrolling
@@ -27,7 +34,7 @@ u "address"   go to this address on a site of the JOB
 = "answer" "words of the page"   the JOB is done: its answer in one or two short sentences, then a piece of the page that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
 
-THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field" takes text, "box" is on or off, "pick" is one of several: its number alone, 923, sets either, "choice" is a list with its entries, "item" can be dragged, "upload" takes a file, "drawing field" can be drawn in and tells whether something is drawn on it, \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. The same thing keeps its number on every page. After your commands you get the next page by itself, or only the lines that changed.
+THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field" takes text, "box" is on or off, "pick" is one of several: its number alone, 923, sets either, "choice" is a list with its entries, "item" can be dragged, "upload" takes a file, "drawing field" can be drawn in with m, and tells whether something is drawn on it and where it lies, \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. The same thing keeps its number on every page. After your commands you get the next page by itself, or only the lines that changed.
 
 HOW
 - Everything this page allows for the JOB goes into one answer: every field, every tick, and then the save.

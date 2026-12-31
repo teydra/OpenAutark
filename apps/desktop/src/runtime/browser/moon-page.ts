@@ -6,12 +6,13 @@
 // whether a command is wise (the working model does, moonwalk/rules.ts).
 
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
-import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
+import type { MoonAnswer, MoonCall, MoonPicture, MoonRun, MoonStep, MoonStroke, MoonView } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
 import { address } from '../moonwalk/words.ts';
+import { drawing } from '../tools/draw.ts';
 import type { MoonGate } from './moon-gate.ts';
 
 /** How the name of an app travels in the place of an address (runtime/phone/moon-run.ts). */
@@ -127,16 +128,20 @@ export class MoonTabPage implements MoonPage {
   }
 
   async find(text: string): Promise<unknown> { return (await this.call({ op: 'find', text })).found; }
-  async size(n: number): Promise<{ w: number; h: number }> { return (await this.call({ op: 'size', n })).size ?? { w: 100, h: 100 }; }
+  async picture(): Promise<MoonPicture | string> {
+    const { picture, why } = await this.call({ op: 'picture' });
+    return picture ?? why ?? 'there is no picture of this screen';
+  }
+  async full(): Promise<string[]> { return (await this.call({ op: 'full' })).lines ?? []; }
   safe(text: string): string { return this.veil.safe(text); }
 
   async do(command: MoonCommand): Promise<string | null> {
-    const step = this.step(command);
+    const step = command.do === 'touch' ? await this.touch(command.text ?? '') : this.step(command);
     if (typeof step === 'string') return step;
     const leads = this.leads(step);
     const closed = leads && this.options.refuse?.(leads);
     if (closed) return closed;
-    const expect = await this.allowed(command); // it may wait for the person's answer
+    const expect = step.do === 'touch' ? await this.fingers(command, step.strokes) : await this.allowed(command); // it may wait for the person's answer
     if (this.closing) throw new Error(OVER);
     if (typeof expect === 'string') return expect;
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
@@ -156,6 +161,40 @@ export class MoonTabPage implements MoonPage {
   }
 
   // ---- before a command ----
+
+  /** The shape words as fingers. A thing's number in place of a point is where that thing is now. */
+  private async touch(text: string): Promise<MoonStep | string> {
+    const asked = new Set<number>();
+    const places = new Map<number, { x: number; y: number }>();
+    const at = (n: number): { x: number; y: number } => { asked.add(n); return places.get(n) ?? { x: 0, y: 0 }; };
+    let strokes = drawing(text, { at });
+    if (asked.size) {
+      for (const n of asked) {
+        const { place } = await this.call({ op: 'place', n });
+        if (!place) return `${n} has no place on this screen`;
+        places.set(n, place);
+      }
+      strokes = drawing(text, { at });
+    }
+    return typeof strokes === 'string' ? strokes : { do: 'touch', strokes };
+  }
+
+  /** Each finger is a press where it goes down: a closed link stays closed, and the gate sees what is there. */
+  private async fingers(command: MoonCommand, strokes: MoonStroke[] = []): Promise<string | undefined> {
+    const { refuse } = this.options;
+    const closed = Object.values(this.to).some((to) => refuse?.(to));
+    for (const stroke of strokes) {
+      const at = stroke.points[0];
+      if (!at) continue;
+      const to = closed ? (await this.call({ op: 'aim', at, seen: this.seen })).to : undefined;
+      const why = to && refuse?.(to);
+      if (why) return why;
+      const expect = await this.allowed(command, at);
+      if (typeof expect === 'string') return expect;
+      if (expect) stroke.expect = expect;
+    }
+    return undefined;
+  }
 
   /** The command as the tab's side takes it, or why it can't be one. */
   private step(command: MoonCommand): MoonStep | string {
@@ -182,11 +221,11 @@ export class MoonTabPage implements MoonPage {
   }
 
   /** Only a missing or unreadable target goes back to the worker. A refusal stops the job. */
-  private async allowed(command: MoonCommand): Promise<string | ExpectedTarget | undefined> {
+  private async allowed(command: MoonCommand, at?: { x: number; y: number }): Promise<string | ExpectedTarget | undefined> {
     const { gate } = this.options;
     if (!gate || this.ask) return undefined; // a dialog of the page has OK and Cancel and nothing the gate could read
     const { n } = command;
-    const { blocked, retry, expect } = await gate(command, async () => (await this.call({ op: 'aim', ...(n === undefined ? {} : { n }), seen: this.seen })).target ?? null);
+    const { blocked, retry, expect } = await gate(command, async () => (await this.call({ op: 'aim', ...(n === undefined ? {} : { n }), ...(at ? { at } : {}), seen: this.seen })).target ?? null);
     if (blocked !== undefined) throw new MoonRefused(blocked || 'The app did not approve this step.');
     return retry ?? expect;
   }

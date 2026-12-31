@@ -19,7 +19,7 @@ import { NO_MOON, OWN_APP } from './old-app.ts';
 import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 
 /** `say` puts the job's step into the phone's bubble; a phone without one does the job just the same. */
-export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say' | 'key'>>;
+export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say' | 'key' | 'gesture' | 'screenshot'>>;
 
 export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   phone: MoonDriver;
@@ -55,6 +55,15 @@ export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' 
   };
   return {
     ...(phone.key && !only ? { home: () => phone.key!(serial, 'home', step).catch(heard) } : {}),
+    // The app touches nothing when another app came in front or the phone turned since the look.
+    ...(phone.gesture ? {
+      gesture: (strokes, { pkg, width, height }) => phone.gesture!(serial, strokes, { pkg, locked: false, width, height }, step)
+        .then(() => undefined, (error: unknown) => (error instanceof WorkforceError && error.code === 'conflict' ? error.message : heard(error))),
+    } : {}),
+    ...(phone.screenshot ? {
+      picture: () => phone.screenshot!(serial, { ...step, bubble: undefined })
+        .then(({ data, mime, width, height }) => ({ data: Buffer.from(data).toString('base64'), mime, width, height }), heard),
+    } : {}),
     async step(args) {
       if (!phone.moon) throw new WorkforceError('unavailable', NO_MOON);
       if (args.act === 'open' && only && args.app?.toLowerCase() !== only.name.toLowerCase()) throw new WorkforceError('forbidden', `this job may only work in ${only.name}`);

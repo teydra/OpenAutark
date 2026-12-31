@@ -11,7 +11,7 @@ import type { MethodName } from '../api/methods.ts';
 export const SETTINGS_PAGES = [
   'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
   'calendar', 'meetings', // this user
-  'team', 'models', 'moonwalk', 'skills', 'secrets', 'apps', 'plugins', // this company
+  'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
   'about', // the app itself
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
@@ -52,7 +52,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
       'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer', 'moonwalk',
     ],
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
@@ -62,6 +62,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     methods: [
       'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark', 'devices.setSecurity', // 2.1.83: a CEO sets a member's PC's mode
+      'myId.clipboard', // the shared clipboard switch of this PC
     ],
   },
   devices: {
@@ -92,18 +93,14 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId', 'calls.roomDefaults'], methods: ['companies.list', 'spaces.save'],
   },
   models: {
-    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, voice and calls, how the AI works',
-    file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
+    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, Moonwalk\'s model, voice and calls, how the AI works',
+    file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'moonwalk.model', 'preferences.declinedLogins'],
     methods: [
       'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.cancelLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status', 'spend.list',
       'voice.claudeAccept', 'voice.claudeStart', 'voice.claudeStop', 'voice.claudeCancel', // dictation through Claude Code: the yes to its notice and the try
     ],
-  },
-  moonwalk: {
-    title: 'Moonwalk', scope: 'company', about: 'start Moonwalk and just talk, time limit per job, speed, own instructions and where its panel opens',
-    file: SETTINGS_FILE, keys: ['moonwalk'], methods: ['moonwalk.start'],
   },
   skills: {
     title: 'Skills & memory', scope: 'company', about: 'skills, modes, memory notes, sharing with the public library',

@@ -203,7 +203,7 @@ public final class BubbleTargetTest {
         check(call.contains("BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())") && call.indexOf("asksAuto") < call.indexOf("seekFirst"), "Call in Auto with words asks first");
         check(auto.contains("link.request(\"calls.auto\", Json.map(\"words\", words)") && auto.contains("autoOnce = true;") && auto.contains("call();") && auto.contains("callPicked(link, chat);") && auto.contains("BubbleTarget.REFUSED") && auto.contains("link != UseLink.linked()"), "a pick is not a retry by number; a changed company and a failed lookup do not call the head");
         String dial = method(button, "private void callPicked(");
-        check(dial.contains("whenOpen(") && dial.contains("withMic(") && dial.contains("callPicked(link, chat)") && dial.contains("link != UseLink.linked()")
+        check(dial.contains("askThenCall(") && dial.contains("withMic(") && dial.contains("callPicked(link, chat)") && dial.contains("link != UseLink.linked()")
                 && dial.contains("startCall(link, chat.id, chat.name, chat.route,") && !dial.contains("headId") && !dial.contains("call();"), "unlock and permission retry the same route on the original link");
         check(method(button, "private void renderPick(List<String[]> rows, String problem)").contains("BubbleTarget.AUTO_ROW, this::chooseAuto"), "the chooser offers Auto");
         String chose = method(button, "private void choose(String id, String title)");

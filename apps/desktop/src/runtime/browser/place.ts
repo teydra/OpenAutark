@@ -1,5 +1,5 @@
 // Where an agent's browser call goes and what every page result says. Three places: its own browser (service.ts, the
-// off-screen Chrome the person can watch, with the logins it made), the chat's area (tabs above its messages, shared by
+// off-screen Chrome the person can watch, with the logins it made), the chat's area (tabs beside its messages, shared by
 // everyone in that chat, where that chat's work goes) and the person's own pane (global, theirs across chats) – both
 // the person's browser (side.ts), one session: a login the person makes in one of those tabs holds in both. 'own' also
 // names the agent's own area on its agent page (agent:<id>, the agent keeps it):
@@ -31,7 +31,7 @@ export const TAB_ID = { type: 'string', maxLength: 84 };
 export const TAB_PROP = { ...TAB_ID, description: 'Default the current tab.' };
 /** B-080: the person's own Chrome as a place; it is worked in with computer.*, so a line without those tools leaves it out. */
 export const CHROME_HINT = "chrome (browser.open): the person's own Chrome (or Edge) on this PC – their profile and logins; I work in that window with computer.*.";
-const SIDE_HINT = "chat: this chat's area above its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it";
+const SIDE_HINT = "chat: this chat's area beside its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it";
 /** The places of the environment's "Browser, where:" line – with the person's own Chrome where computer.* is offered too. */
 export const whereHint = (chrome: boolean): string => (chrome ? `${SIDE_HINT}; ${CHROME_HINT}` : `${SIDE_HINT}.`);
 /** The tools offering this also bring the environment's "Browser, where:" line, so the hint is said once there. */

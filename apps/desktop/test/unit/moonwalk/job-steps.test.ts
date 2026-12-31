@@ -48,7 +48,7 @@ test('every kind of step has words, long names are cut, and an address shows its
     [{ do: 'right' }, 'Row', 'right-clicking "Row"'], [{ do: 'hover' }, 'Menu', 'pointing at "Menu"'], [{ do: 'type', text: 'secret words' }, 'To', 'writing into "To"'],
     [{ do: 'add', text: 'secret words' }, '', 'writing into a field'], [{ do: 'write', text: 'secret words' }, '', 'writing'],
     [{ do: 'secret', text: '@shop.password' }, 'Password', 'filling in the stored login at "Password"'], [{ do: 'upload', text: 'cv' }, 'Attach', 'adding a file to "Attach"'],
-    [{ do: 'path' }, 'Canvas', 'drawing in "Canvas"'], [{ do: 'scroll' }, '', 'scrolling'], [{ do: 'back' }, '', 'going back'], [{ do: 'key', keys: 'Enter' }, '', 'pressing Enter'],
+    [{ do: 'touch' }, '', 'drawing'], [{ do: 'scroll' }, '', 'scrolling'], [{ do: 'back' }, '', 'going back'], [{ do: 'key', keys: 'Enter' }, '', 'pressing Enter'],
     [{ do: 'key', keys: 'ctrl+s' }, '', 'pressing ctrl+s'], [{ do: 'key', keys: 'private123' }, '', 'pressing a key'], [{ do: 'key', keys: 'x' }, '', 'pressing a key'],
     [{ do: 'key', keys: 'shift+X' }, '', 'pressing a key'], [{ do: 'key', keys: 'ctrl+private' }, '', 'pressing a key'],
     [{ do: 'address', whole: 'https://www.shop.example/reset?token=abc123' }, '', 'opening shop.example'],

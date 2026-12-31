@@ -1,6 +1,6 @@
 // The line that still stands on the PC from when the Tasks page and the phone's bubble shared one (shared/model/task-draft.ts).
 // It may be the only copy of something he dictated, so it shows as one unsent task on every page (Line.onPc, unsent-tasks.ts)
-// until he sends, changes or deletes it. Nothing is written to it any more. Touching it here makes it an entry of this device
+// until a tap puts it into the field. Nothing is written to it any more. That tap makes it an entry of this device
 // under the line's own id, first stored, then emptied on the PC: a link lost between the two is settled at the next contact.
 // Owns: reading that line, what an earlier page of this device had in common with it, taking and emptying it.
 // Never: the queue's rounds (line-engine.ts) or the field.
@@ -77,7 +77,7 @@ export abstract class LineShared extends LineOnDevice {
     return answer.saved ? { store: answer.store, rev: answer.rev, text: '', attachments: [] } : answer;
   }
 
-  /** He sends or changes the PC's line here: from now on it is an entry of this device. False: it is not there any more. */
+  /** He takes the PC's line here: from now on it is an entry of this device. False: it is not there any more. */
   protected async take(id: string): Promise<boolean> {
     const line = this.d.line.onPc.peek();
     if (this.stopped || !line || idOfLine(line) !== id) return true;

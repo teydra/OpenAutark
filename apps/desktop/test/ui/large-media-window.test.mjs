@@ -174,6 +174,17 @@ test('a long voice message, a long recording and a large picture show in the cha
   assert.deepEqual([seenPicture.width, seenPicture.high, seenPicture.src], [WIDE, HIGH, own(photo.fileId)]);
   await shot('2-picture-light');
 
+  // A click opens it large over the chat, with its actions there; Escape closes it and nothing else
+  await inChat('.attachment-image').first().click();
+  const large = page.locator('.viewer');
+  assert.equal((await drawn(large.locator('.viewer-room > img'), 'the picture large')).width, WIDE);
+  for (const name of ['Close', 'Copy picture', 'Save and show in folder', 'Open']) await large.getByRole('button', { name, exact: true }).waitFor();
+  assert.equal(await page.locator('.chat-area').count(), 0, 'no tab opens beside the chat');
+  await shot('2b-picture-large');
+  await page.keyboard.press('Escape');
+  await large.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('.composer').first().isVisible(), 'the chat is where it was');
+
   // A picture as large, pasted into the field: its small picture, not a chip. It is this window's own file until it is sent
   await page.locator('.composer textarea, .composer [contenteditable="true"]').first().evaluate(async (field, id) => {
     const bytes = new Uint8Array(54 + id.wide * id.high * 3).fill(120, 54);

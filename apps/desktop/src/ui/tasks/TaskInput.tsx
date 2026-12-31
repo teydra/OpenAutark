@@ -106,7 +106,8 @@ export function TaskInput(props: { scope: PageScope }) {
     unknown.current = undefined;
     // What did not stand is a task of its own. Only where this device can't keep it does it stay in the field, before new words.
     const left = sent.failed.length > 0 || (!!sent.keepFiles && files0.length > 0);
-    const parked = left && !!await owner?.park(given0, choice0, sent.failed, sent.keepFiles ? files0 : [], sent.keepFiles ? sound : undefined);
+    // Refused words go back into the field; where a new line is there they wait as a row.
+    const parked = left && switched && !!await owner?.park(given0, choice0, sent.failed, sent.keepFiles ? files0 : [], sent.keepFiles ? sound : undefined);
     if (owner !== activeLineSync()) return false;
     if (!sent.keepFiles) dropLineTakes(given0);
     const others = sent.tasks.filter((task) => !isMine(task));

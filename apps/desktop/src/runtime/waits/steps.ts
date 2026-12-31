@@ -46,9 +46,11 @@ export async function runWithWaits<S extends object>(steps: ReadonlyArray<WithWa
   let done = 0;
   while (before < steps.length) {
     const waits = steps.findIndex((step, index) => index >= before && step.waitFor !== undefined);
-    const end = waits < 0 ? steps.length : waits + 1;
+    // `changed` is held against the screen right before its own step, so what stands before it runs first.
+    const alone = waits > before && (steps[waits]!.waitFor as { changed?: unknown }).changed === true;
+    const end = waits < 0 ? steps.length : alone ? waits : waits + 1;
     const part = steps.slice(before, end).map(({ waitFor: _, ...step }) => step as unknown as S);
-    const ready = waits < 0 ? undefined : ctx.stepWait!({ ...place, ...steps[waits]! });
+    const ready = waits < 0 || alone ? undefined : ctx.stepWait!({ ...place, ...steps[waits]! });
     if (ready && 'refused' in ready) {
       if (!before) return failure(ready.refused);
       say(`${notRun(before, steps.length)} ${ready.refused.replace(/^Nothing ran\. /, '')}`);

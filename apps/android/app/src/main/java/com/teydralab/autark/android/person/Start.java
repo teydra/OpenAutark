@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.teydralab.autark.android.ConnectionAddress;
+import com.teydralab.autark.android.clipboard.SharedClipboard;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Finding;
 import com.teydralab.autark.android.relay.NetworkWake;
@@ -142,6 +143,7 @@ public final class Start {
                 if (selected == slot) friends.accept(event);
             }
             @Override public void friendNotice(String kind, String friend, String name, String text) { if (selected == slot) companies.friendNotice(app, kind, friend, name, text); }
+            @Override public void clip(Object body) { if (selected == slot) SharedClipboard.receive(app, body); }
         };
         return new Running.Made(loop, () -> {
             WifiManager.MulticastLock lock = lock(app);

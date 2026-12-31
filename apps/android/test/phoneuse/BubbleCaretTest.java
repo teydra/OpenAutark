@@ -99,15 +99,12 @@ public final class BubbleCaretTest {
         capture.bind(value -> alpha[0] = value);
         check(alpha[0] == 1, "recreated head is visible");
 
-        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.SEND, BubbleLock.KEEP}) {
+        for (String choice : new String[]{BubbleLock.OFF, BubbleLock.UNLOCK, BubbleLock.WORKS}) {
             boolean allowed = !BubbleLock.OFF.equals(choice);
             check(BubbleLock.access(choice, false) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.UNLOCKED_ONLY), "open unlocked");
             check(BubbleLock.access(choice, true) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.CLOSE), "screen off during pending or active reply");
-            String reply = BubbleLock.reply(choice, true, "local");
-            check((allowed && !BubbleLock.KEEP.equals(choice)) == (reply != null), "lock change between opening and dispatch; Keep for me sends nothing from there");
-            if (reply != null) check(reply.startsWith(BubbleLock.NOTE_TEXT), "and a reply from there says so");
-            check(BubbleLock.reply(BubbleLock.OFF, true, "local") == null, "revocation blocks dispatch");
-            check("local".equals(BubbleLock.reply(choice, false, "local")), "unlocked retry has no note");
+            check(BubbleLock.WORKS.equals(choice) == (BubbleLock.reply(choice, true, "local") != null), "lock change between opening and dispatch: only Works sends from there");
+            check("local".equals(BubbleLock.reply(choice, false, "local")), "unlocked retry");
         }
         BubbleCaret.Edit restored = BubbleCaret.restore("one two three", 7, 4);
         check(restored.start == 7 && restored.end == 4, "consent restores both endpoints in original direction");

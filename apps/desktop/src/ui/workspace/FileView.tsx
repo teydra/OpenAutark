@@ -35,6 +35,8 @@ import { writeArea } from './NotesView.tsx';
 import { HtmlPage } from './HtmlPage.tsx';
 import { LongFile } from './long-text/LongFile.tsx';
 import { textKind } from './media-facts.ts';
+import { PaneMenu } from './PaneMenu.tsx';
+import { PathFoot } from './PathFoot.tsx';
 import { PathMissing } from './PathMissing.tsx';
 import { PrintButton } from './PrintButton.tsx';
 import { OpenSaved } from './SaveButton.tsx';
@@ -85,13 +87,16 @@ function TableRead(props: { text: string; path: string }) {
 function NoEditor(props: { id: string; space: string; path: string; text: string; device?: string }) {
   const { id, space, path, device } = props;
   return (
-    <div class="workspace-start">
-      <Icon name="file" size={24} />
-      <p>{props.text}</p>
-      {showable(path) && <button type="button" class="button secondary" onClick={() => showInMedia(path, id, space, device)}>Show</button>}
-      {!device && <button type="button" class="button secondary" onClick={() => openWithSystem(path)}>Open with system</button>}
-      <SaveHere path={path} device={device} class="button secondary" />
-    </div>
+    <>
+      <div class="workspace-start">
+        <Icon name="file" size={24} />
+        <p>{props.text}</p>
+        {showable(path) && <button type="button" class="button secondary" onClick={() => showInMedia(path, id, space, device)}>Show</button>}
+        {!device && <button type="button" class="button secondary" onClick={() => openWithSystem(path)}>Open with system</button>}
+        <SaveHere path={path} device={device} class="button secondary" />
+      </div>
+      <PathFoot id={id} path={path} />
+    </>
   );
 }
 
@@ -127,13 +132,13 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   // The look goes on in 'missing': its `since: ''` look is one stat and follows a file that appears there.
   // Create is for writing: the new file opens in Edit, also a Markdown or table file that would open as a read page
   const create = () => { if (read) { reading.set(id, false); setRead(false); } doc.create(); };
-  if (state.phase === 'missing') return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path} device={device} near={state.near ?? []} onCreate={create} /></div></div>;
+  if (state.phase === 'missing') return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path} device={device} near={state.near ?? []} onCreate={create} /></div><PathFoot id={id} path={path} /></div>;
   const noEditor = (text: string) => <NoEditor id={id} space={space} path={path} device={device} text={text} />;
   if (state.phase === 'binary') return <div class="pane-view">{noEditor(`This file is not text (${size}).`)}</div>;
   if (state.phase === 'large') return (
     <div class="pane-view pane-file">
       {can('files.piecePath')
-        ? <LongFile key={`${device ?? ''}\n${path}`} path={path} device={device} stamp={doc.stamp} page={html} open={!device && <button type="button" class="button secondary" onClick={() => openWithSystem(path)}>Open with system</button>} menu={menu} notText={noEditor(`This file is not text (${size}).`)}><SaveHere path={path} device={device} class="button secondary pane-foot-button" /></LongFile>
+        ? <LongFile key={`${device ?? ''}\n${path}`} path={path} device={device} stamp={doc.stamp} page={html} open={!device && <button type="button" class="button secondary" onClick={() => openWithSystem(path)}>Open with system</button>} menu={menu} notText={noEditor(`This file is not text (${size}).`)}><SaveHere path={path} device={device} class="button secondary pane-foot-button" /><PaneMenu id={id} /></LongFile>
         : noEditor(`This file is too large to edit here (${size}).`)}
     </div>
   );
@@ -146,11 +151,12 @@ export function FileView(props: { id: string; path: string; device?: string }) {
         : <div class="pane-stage">{state.phase === 'failed' ? <p class="pane-note">{state.error}</p> : <Spinner label="Loading file" />}</div>}
       <div class={`pane-foot${state.error ? ' is-error' : ''}`} {...menu}>
         <span class={`file-dot${state.dirty ? ' is-dirty' : ''}`} role="img" aria-label={state.dirty ? 'Not saved' : 'Saved'} />
-        <span class="pane-foot-text" role="status" aria-live="polite">{state.phase === 'text' ? fileStatus(state, size, modKey) : ''}</span>
+        <span class="pane-foot-text" role="status" aria-live="polite" title={path}>{state.phase === 'text' ? fileStatus(state, size, modKey) : ''}</span>
         <span class="pane-foot-action">{state.changed && <button type="button" class="button secondary" onClick={() => void doc.load()}>Reload</button>}</span>
         {html && <PrintButton source={{ path, device }} class="button secondary" disabled={state.phase !== 'text' || state.dirty || state.fresh} />}
         {readable_ && <span class="file-mode"><button type="button" class="button secondary" disabled={state.phase !== 'text'} onClick={toggle}>{read ? 'Edit' : 'Read'}</button></span>}
         <SaveHere path={path} device={device} class="button secondary pane-foot-button" disabled={state.phase !== 'text' || state.fresh} />
+        <PaneMenu id={id} />
       </div>
     </div>
   );

@@ -31,6 +31,12 @@ export function servicesOf(kind: FormKind): readonly ConnectService[] {
   return kind === 'api' ? API_SERVICES : LOCAL_SERVICES;
 }
 
+/** The example in the URL field: for a local server its port on another device. */
+export function urlExample(service: string): string {
+  const picked = connectService(service);
+  return picked?.kind === 'local' ? picked.base.replace('127.0.0.1', '192.168.1.20') : 'https://llm.example.com/v1';
+}
+
 /** What the person typed. */
 export interface FormInput {
   service: string;
@@ -93,11 +99,11 @@ export function connectionForm(input: FormInput): FormView {
   };
 }
 
-/** The URL a picked service starts with (a local server's default address; "Other" keeps what was typed). */
-export function startUrl(service: string, typed: string): string {
+/** The URL a picked service starts with (a local server's default address, none where Autark runs on a phone: the server is on another device; "Other" keeps what was typed). */
+export function startUrl(service: string, typed: string, onPhone = false): string {
   const picked = connectService(service);
   if (!picked) return typed;
-  return picked.kind === 'local' ? picked.base : picked.base ? '' : typed;
+  return picked.kind === 'local' ? (onPhone ? '' : picked.base) : picked.base ? '' : typed;
 }
 
 /**

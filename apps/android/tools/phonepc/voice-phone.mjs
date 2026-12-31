@@ -205,13 +205,14 @@ export class SpokenTo extends OnAndroid {
     await until(() => this.service.seen.calls.at(-1)?.open, (open) => !open, 'the call at the voice service to end', 30_000);
   }
 
-  /** "Hey Autark" is on and the phone lies locked and dark; back when the app says that it listens there. */
+  /** "Hey Autark" is on, its person let Autark work on the lock screen too, and the phone lies locked and dark; back when the app says that it listens there. */
   async locked() {
     const { phone } = this, kept = `/data/data/${APP}/shared_prefs/todo_button.xml`;
     await this.end();
-    // A person switches it on in the bubble's own gear (TodoButton.renderSettings), outside the page: here it stands where that switch writes it.
-    const others = /<map>([\s\S]*)<\/map>/.exec(await look(`cat ${kept} 2>/dev/null`))?.[1].replace(/\s*<boolean name="hotword"[^>]*>/, '') ?? '';
-    const now = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${others}\n<boolean name="hotword" value="true" />\n</map>\n`;
+    // A person switches both on in the bubble's own gear (TodoButton.renderSettings), outside the page: here they stand where it writes them.
+    // Without the second one nothing goes from a locked phone (BubbleLock.UNLOCK, everybody's at first): the request would wait in the field.
+    const others = /<map>([\s\S]*)<\/map>/.exec(await look(`cat ${kept} 2>/dev/null`))?.[1].replace(/\s*<boolean name="hotword"[^>]*>|\s*<string name="lock_screen">[^<]*<\/string>/g, '') ?? '';
+    const now = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${others}\n<boolean name="hotword" value="true" />\n<string name="lock_screen">works</string>\n</map>\n`;
     await shell(`printf %s ${quoted(now)} > ${kept} && chown $(stat -c %u:%g /data/data/${APP}) ${kept} && chmod 660 ${kept} && restorecon ${kept}`);
     await this.open();
     await phone.screenUse(true);

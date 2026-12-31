@@ -56,6 +56,19 @@ test('a login found on this PC is no account: nothing uses it, nothing is checke
   assert.equal(h.repo.list().length, 1, 'nothing doubled');
 });
 
+test('Codex signed in with an API key is no ChatGPT plan: not offered, not added as a found login (feedback 30.12.2026)', async () => {
+  const h = harness();
+  h.login.codexKey = true;
+  const report = await h.service.detect();
+  const codex = report.clis.find((cli) => cli.provider === 'codex');
+  assert.deepEqual([codex?.loggedIn, codex?.method, report.found], [true, 'api', []]);
+  await assert.rejects(h.service.useFound('codex:default'));
+  await assert.rejects(h.service.add({ provider: 'codex', detected: true }));
+  assert.deepEqual(h.repo.list(), [], 'no account nobody signed in to');
+  h.login.codexKey = false;
+  assert.deepEqual((await h.service.detect(true)).found, [CODEX], 'the same program with a ChatGPT login is offered as before');
+});
+
 test('"Not here": the login stays out of this company, stays on the PC, and "Add again" brings it back', async () => {
   const h = harness();
   await h.service.detect();

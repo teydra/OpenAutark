@@ -82,3 +82,18 @@ export function replyProbe(services: RuntimeServices, agentId: string, chats: Re
     }),
   };
 }
+
+/** `waitFor.changed`: met once `read` answers something else than it did the first time. An unreadable moment (undefined) is
+ *  neither the start nor a change. */
+export function changedProbe(read: (signal: AbortSignal) => Promise<string | undefined>, everyMs: number): Probe {
+  let first: string | undefined;
+  return {
+    everyMs,
+    async check(signal) {
+      const now = await read(signal);
+      if (now === undefined) return undefined;
+      if (first === undefined) { first = now; return undefined; }
+      return now === first ? undefined : '';
+    },
+  };
+}

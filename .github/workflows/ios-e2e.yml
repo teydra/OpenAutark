@@ -17,7 +17,7 @@
 # gh workflow run ios-e2e.yml --ref <branch>, with -f phone_home=true for the company on a phone.
 # [phone-home] beside it (or the input): there is no PC, the company lives only on an Android phone (its runtime, started as that phone's app
 # starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
-# must find it again by itself, through the meeting server, and get a second answer.
+# must find it again by itself (the meeting server introduces them, the bytes go straight) and get a second answer.
 name: iOS e2e (real PC, Simulator)
 
 on:
@@ -74,12 +74,12 @@ jobs:
       - name: The iPhone core joins the PC as a new person and reconnects by Wi-Fi as its owner, or rejoins the Android phone after a restart
         run: |
           OUT="$RUNNER_TEMP/pc-out"
-          swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART -e AUTARK_REAL_SERVER_OFF swift:6.4.3-noble swift "$@"; }
+          swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_RTC -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART -e AUTARK_REAL_SERVER_OFF swift:6.4.3-noble swift "$@"; }
           # Print only source locations from the build and fixed markers from the test, never error text, codes or IDs.
           swift build --build-tests > "$RUNNER_TEMP/core-build.log" 2>&1 || { grep -oE '^/ios/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/core-build.log" | head -20 || true; echo "AUTARK-E2E-STATUS core build failed"; exit 1; }
           pc() { node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))[process.argv[2]]" "$OUT/pc.json" "$1"; }
-          AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_LOG="$OUT/pc.log"
-          export AUTARK_REAL_RELAY AUTARK_REAL_CODE AUTARK_REAL_LOG
+          AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_RTC=$(pc rtc); AUTARK_REAL_LOG="$OUT/pc.log"
+          export AUTARK_REAL_RELAY AUTARK_REAL_RTC AUTARK_REAL_CODE AUTARK_REAL_LOG
           check_core() {
             STATUS=0
             swift test --skip-build --filter RealPcInteropTests > "$RUNNER_TEMP/core.log" 2>&1 || STATUS=$?

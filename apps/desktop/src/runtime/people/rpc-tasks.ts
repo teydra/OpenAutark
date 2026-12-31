@@ -32,6 +32,7 @@ import { chatAccess, readsTask, uploadedBy } from './access.ts';
 import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 import { mayChange } from './task-rules.ts';
+import { answerGuestNotice } from '../rpc/handlers/guests.ts';
 
 function readable(ctx: HandlerContext, person: Person, taskId: string): TaskView {
   const task = ctx.services.tasks.get(taskId);
@@ -125,6 +126,8 @@ export function registerPersonTasks(table: HandlerTable): void {
     return viewTaskFor(ctx.services, person.id, await ctx.services.tasks.give(task.id, to, person.id, { note: optText(o, 'note', { max: 4000, multiline: true }) }));
   });
   table.addPerson('tasks.finish', (params, ctx) => {
+    const guest = answerGuestNotice(params, ctx);
+    if (guest) return guest;
     const person = caller(ctx);
     const o = input(params);
     onlyKeys(o, ['id', 'status', 'answer', 'note', 'clientId']);

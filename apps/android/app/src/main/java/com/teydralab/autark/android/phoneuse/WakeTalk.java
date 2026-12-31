@@ -28,8 +28,6 @@ final class WakeTalk implements SpokenTurn.Phone {
         boolean locked();
         /** A draft stands in the open panel, as it was when the turn began: "send to Tasks" alone takes it. */
         default boolean drafted() { return false; }
-        /** The phone locked in the middle of the turn. Whether all of it waits for the owner from now on (BubbleLock.KEEP). */
-        boolean lock();
         /** The phone locked, and its lock takes the bubble away (Off): the bubble ends the turn now, which does nothing more. */
         boolean goes();
         /** The line the phone is saying, for the eye. */
@@ -40,7 +38,9 @@ final class WakeTalk implements SpokenTurn.Phone {
          *  call, for "Stopp", until over(). */
         void call(String chat, String chatRef, String name, String before);
         /** SpokenTurn.Phone's, for a call wanted on the locked phone. */
-        boolean calls();
+        boolean works();
+        /** Moonwalk was asked for on a locked phone that may not: the words stay in the bubble and the question shows. */
+        void ask(String words);
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
@@ -81,15 +81,14 @@ final class WakeTalk implements SpokenTurn.Phone {
     private boolean speaking, sending, aloud = true;
     private String said; // the last line
 
-    /** `keep`: on the locked phone all of it waits for the owner (BubbleLock.KEEP). */
-    WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, boolean keep, Host host) {
+    WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, Host host) {
         this.context = context;
         this.link = link;
         this.take = take;
         this.host = host;
         this.locked = began = locked;
         german = german(language);
-        turn = new SpokenTurn(this, german, locked, keep);
+        turn = new SpokenTurn(this, german, locked);
         voice = new PhoneSpeech(context, (id) -> { if (id.equals("wake" + lines)) voiceEnded(); });
     }
 
@@ -109,7 +108,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     void lockedMeanwhile() {
         if (over || locked || !host.locked()) return;
         locked = true;
-        turn.lock(host.lock(), SystemClock.elapsedRealtime(), take.spokeAt());
+        turn.lock(SystemClock.elapsedRealtime(), take.spokeAt());
     }
 
     /** The person took over (a tap on the mic, Send, the closed panel) or the take went: the turn does and says nothing more. */
@@ -162,8 +161,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
             params.put("moonwalk", from == 0 && after == null && !amid && take.clearWake());
-            if (locked) params.put("locked", true);
-            else if (host.drafted()) params.put("draft", true);
+            if (!locked && host.drafted()) params.put("draft", true);
             if (doubt) params.put("doubt", true);
             else if (amid) params.put("amid", true);
             // the take's first words, and no answer: the name can only stand there
@@ -264,12 +262,13 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void call(String chat, String chatRef, String name, String before) { host.call(chat, chatRef, name, before); }
 
-    @Override public boolean calls() { return host.calls(); }
+    @Override public boolean works() { return host.works(); }
 
     @Override public void hangUp() { host.hangUp(); }
 
     @Override public void moonwalk(String words, boolean browser) {
-        if (locked || host.locked() || !take.clearWake() || host.drafted()) return;
+        if ((locked || host.locked()) && !host.works()) { host.ask(words); return; }
+        if (!take.clearWake() || host.drafted()) return;
         if (browser ? alone() : link == null || !link.moonReach()) {
             WakeLine.show(context, browser ? "Connect to your PC for Moonwalk." : UseLink.noMoon(context)); return;
         }

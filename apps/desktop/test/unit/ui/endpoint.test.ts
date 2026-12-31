@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionForm, modelsText, servicesOf, startUrl } from '../../../src/ui/settings/endpoint.ts';
+import { connectionForm, modelsText, servicesOf, startUrl, urlExample } from '../../../src/ui/settings/endpoint.ts';
 import { API_SERVICES, serviceAt, serviceOfAccount } from '../../../src/shared/model/providers-connect.ts';
 
 const form = (service: string, key = '', url = '') => connectionForm({ service, key, url });
@@ -60,6 +60,7 @@ test('"Other": any URL with its protocol – a chat or decision server of one\'s
 test('a local server: its URL (the default address first), a key optional', () => {
   assert.equal(startUrl('ollama', ''), 'http://127.0.0.1:11434/v1');
   assert.equal(startUrl('lmstudio', 'http://x'), 'http://127.0.0.1:1234/v1');
+  assert.deepEqual([startUrl('ollama', '', true), urlExample('ollama')], ['', 'http://192.168.1.20:11434/v1'], 'on a phone the server is on another device: no address of its own, an example');
   assert.equal(startUrl('other', 'https://typed.test/v1'), 'https://typed.test/v1', 'Other keeps what was typed');
   assert.equal(startUrl('openai', 'https://typed.test/v1'), '', 'a named service shows its own URL');
   const ollama = form('ollama', '', 'http://127.0.0.1:11434/v1');

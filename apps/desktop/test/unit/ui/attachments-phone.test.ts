@@ -88,7 +88,7 @@ test('a recording too large to play inline keeps its chat on the fallback chip, 
   assert.match(source, /if \(!onPhoneLink\(\)\) return <AudioPlayer \{\.\.\.props\} \/>;/);
   assert.match(source, /<PhoneRecording [^\n]*<FileChip attachment=\{attachment\} conversationId=\{conversationId\} \{\.\.\.more\} \/>\} \/>;/, 'also where the phone keeps the recording itself');
   assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{why\}/);
-  assert.match(source, /if \(attachment\.mime\.startsWith\('video\/'\) && !isRecording\(attachment\)\) showVideo/, 'a WebM recording is not a video render');
+  assert.match(source, /if \(conversationId && viewable\(attachment\)\) \{ openViewer\(attachment, conversationId\); return; \}/, 'a picture or video opens large');
 });
 
 test('on the phone a message\'s picture is drawn from what the phone keeps, and so is a text file; a longer one is read in parts', () => {

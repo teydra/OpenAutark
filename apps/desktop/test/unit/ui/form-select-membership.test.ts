@@ -13,7 +13,7 @@ import * as util from '../../../src/ui/blocks/ui/util.ts';
 const src = readFileSync(fileURLToPath(new URL('../../../src/ui/blocks/ui/Form.tsx', import.meta.url)), 'utf8').replaceAll('\r', '');
 const body = src.slice(0, src.indexOf('  return (\n    <form')).replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const factory = new Function('util', 'useState', 'useDraft', 'secure',
-  `const {items,s,strings}=util;\n${stripTypeScriptTypes(`${body}return {set,send}\n}`)}\nreturn Form`);
+  `const {items,s,strings}=util;\n${stripTypeScriptTypes(`${body}return {set,send}\n}`)}\nreturn Fields`);
 
 async function submit(field: Record<string, unknown>, typed?: string): Promise<unknown[]> {
   const sent: unknown[] = [];
@@ -39,7 +39,8 @@ test('a restored draft that is no option any more is not sent either; picking on
   assert.deepEqual(await submit(select({ required: true, value: 'Cancel' }), 'Hold'), [{ values: { x: 'Hold' } }]);
 });
 
-test('valid defaults and the empty optional select still go out', async () => {
+test('a valid default goes out; a lone field stays empty only where the agent wrote required: false', async () => {
   assert.deepEqual(await submit(select({ required: true, value: 'Keep' })), [{ values: { x: 'Keep' } }]);
-  assert.deepEqual(await submit(select({})), [{ values: { x: '' } }]);
+  assert.deepEqual(await submit(select({})), []);
+  assert.deepEqual(await submit(select({ required: false })), [{ values: { x: '' } }]);
 });

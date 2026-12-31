@@ -52,6 +52,15 @@ test('a checklist says what was checked and what stays open', () => {
   assert.equal(answerText(list, { checked: [], open: ['Water'] }), 'Nothing checked\nStill open: Water');
 });
 
+test('30.12.2026: a form of one text field reads as the person\'s words alone; files without words by their names', () => {
+  const ask = { type: 'form', fields: [{ name: 'when', label: 'When shall I call?', kind: 'longtext' }] };
+  const file = 'd'.repeat(64);
+  assert.equal(answerText(ask, { values: { when: 'After ten,\nplease' } }), 'After ten,\nplease');
+  assert.equal(answerText(ask, { values: { when: '' }, files: [file], names: ['plan.pdf'] }), 'Uploaded plan.pdf');
+  assert.equal(answerText({ type: 'choice', options: ['A'] }, { files: [file], names: ['plan.pdf'] }), 'Uploaded plan.pdf', 'files as the "Other" of a choice');
+  assert.equal(answerText({ type: 'form', fields: [{ name: 'seats', label: 'Seats', kind: 'number' }] }, { values: { seats: 4 } }), 'Seats: 4', 'a number keeps its label');
+});
+
 test('a form is one "Label: value" line per filled field, in its order; a secret stays its handle, a file its name', () => {
   const photo = 'c'.repeat(64);
   const form = { type: 'form', fields: [

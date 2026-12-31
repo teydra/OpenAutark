@@ -7,7 +7,7 @@
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
 // and the sign-in start share one deadline, so a runtime call that never answers never leaves "Installing…" standing.
-// A newer flow cancels the running one: it stops at its next step and shows nothing. A sign-in started from the phone
+// A cancelled flow stops at its next step and shows nothing; several picked plans take turns (plan-queue.ts). A sign-in started from the phone
 // opens its sheet (settings/away-sign-in.ts). The runtime is the sign-in's only clock (Vera 08.12.2026): it stops a
 // sign-in after 5 minutes (15 from the phone) and says so through account.sign_in_failed, which ends this wait with its
 // reason and "Start again" (`retry`); opening the sign-in page again (again()) asks the runtime, which starts its wait over.

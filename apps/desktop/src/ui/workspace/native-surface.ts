@@ -18,7 +18,7 @@ import { useEffect } from 'preact/hooks';
 import type { WorkspaceBrowserApi, WorkspaceBrowserCommand } from '../../shared/api/workspace-browser.ts';
 
 /** What may lie over a slot: anywhere popovers and toasts; over a chat area also the global pane (the phone's too) and the chat's details. */
-const OVER = '.popover, .panel-view, .toast';
+const OVER = '.popover, .panel-view, .toast, .viewer';
 /** The call bar (calls/CallPill.tsx): it lies over a slot as a card of the window (calls.css); see clearOf. */
 const CALL_BAR = '.global-call-bar';
 /** Pixels of air between the call pill and the page moved below it. */

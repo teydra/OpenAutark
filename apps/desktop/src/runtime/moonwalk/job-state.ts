@@ -12,7 +12,7 @@ import { asksLogin, isPageSecret, siteOf, sitesIn, wordsOf } from './job-text.ts
 import { LoginTries } from './login-tries.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
-import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonNow, MoonPage, MoonQuick } from './types.ts';
+import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonNow, MoonPage, MoonQuestion, MoonQuick } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { CHANGED, whyNot } from '../../shared/model/moon-look.ts';
@@ -105,7 +105,7 @@ export class JobState {
 
   // ---- what the job saw and did ----
   readonly bill: MoonBill[] = [];
-  protected readonly messages: MoonResult['messages'] = [];
+  protected readonly messages: MoonQuestion['messages'] = [];
   readonly did: string[] = [];
   readonly seen: Seen[] = [];
   readonly at: Stand;

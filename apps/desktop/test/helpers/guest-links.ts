@@ -1,6 +1,7 @@
 // A PC's real guest links (runtime/devices/guest-links.ts) over a database in memory and a stand-in for its vault, asked as a
 // window asks them (runtime/rpc/handlers/guests.ts). A restart is a second one on the same disk.
 // Owns: that wiring. Never: assertions.
+import { GuestAsks } from '../../src/runtime/devices/guest-asks.ts';
 import type { GuestDoors } from '../../src/runtime/devices/guest-doors.ts';
 import { GuestLinks, type GuestLinkAsk } from '../../src/runtime/devices/guest-links.ts';
 import type { NotificationInput } from '../../src/runtime/contracts.ts';
@@ -13,9 +14,9 @@ export type GuestDisk = ReturnType<typeof guestDisk>;
 export function guestLinks(doors: GuestDoors, { db, vault }: GuestDisk = guestDisk()) {
   /** Who rang, and the tags of the notices taken back. */
   const rings: NotificationInput[] = [], cleared: string[] = [];
-  const links = new GuestLinks({
-    db, clock: { now: () => Date.now() }, chats: { get: () => ({ title: 'Weekly' }) }, log: { debug: () => undefined },
-    host: { unnotify: async (tag: string) => { cleared.push(tag); } }, bus: { emit: () => undefined }, notifications: { notify: (notice: NotificationInput) => { rings.push(notice); } },
+  const s = {
+    db, clock: { now: () => Date.now() }, chats: { get: () => ({ title: 'Weekly', settings: {} }) }, log: { debug: () => undefined },
+    host: { unnotify: async (tag: string) => { cleared.push(tag); } }, bus: { emit: () => undefined, on: () => () => undefined }, notifications: { notify: (notice: NotificationInput) => { rings.push(notice); } },
     secrets: {
       list: () => [...vault.keys()].map((id) => ({ id })), remove: (id: string) => vault.delete(id),
       ownKey: async (service: string, chat: string, fresh: () => { value: string }) => {
@@ -24,7 +25,9 @@ export function guestLinks(doors: GuestDoors, { db, vault }: GuestDisk = guestDi
         return { id, value: vault.get(id)! };
       },
     },
-  } as unknown as ConstructorParameters<typeof GuestLinks>[0], doors);
+  } as unknown as ConstructorParameters<typeof GuestAsks>[0];
+  const mesh = { register: () => undefined, call: async () => ({}), list: () => [] };
+  const links = new GuestLinks(s, doors, new GuestAsks(s, { mesh, mine: () => true, answer: (chat, guest, accept) => doors.say(chat, guest, accept) }));
   type Said = { door: string; id: string; sdp?: string; end?: boolean };
   const done = { ok: true };
   const methods: Record<string, (o: never) => unknown> = {

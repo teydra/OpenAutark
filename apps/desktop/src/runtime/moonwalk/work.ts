@@ -113,7 +113,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({
-        ...question, messages: question.messages.map(({ role, content }) => ({ role, content: moonSafe(services, content) })),
+        ...question, messages: question.messages.map((message) => ({ ...message, content: moonSafe(services, message.content) })),
       }, bill),
     });
     // A driver interrupted mid-step can report a closed page before the loop sees the stop.

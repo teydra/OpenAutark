@@ -23,9 +23,15 @@ export async function readTarget(page: PageLike, target: BrowserTarget | undefin
   }
 }
 
+/** What is at a point of the visible page (a draw's stroke presses there). */
+export async function readPoint(page: PageLike, { x, y }: { x: number; y: number }): Promise<TargetRead | null> {
+  if (!page.evaluate) throw new WorkforceError('unavailable', 'This page cannot be read before the step.');
+  return await page.evaluate(`(${DESCRIBE_TARGET})(document.elementFromPoint(${Number(x)}, ${Number(y)}), false)`) as TargetRead | null;
+}
+
 /** Throws (nothing is done) unless the target still has the role and name the person was asked about. */
-export async function expectTarget(page: PageLike, target: BrowserTarget | undefined, expected: ExpectedTarget, timeoutMs: number): Promise<void> {
-  const read = await readTarget(page, target, timeoutMs);
+export async function expectTarget(page: PageLike, target: BrowserTarget | undefined, expected: ExpectedTarget, timeoutMs: number, at?: { x: number; y: number }): Promise<void> {
+  const read = at ? await readPoint(page, at) : await readTarget(page, target, timeoutMs);
   if (sameTarget(expected, read)) return;
   const was = JSON.stringify(`${expected.role} ${expected.name}`.trim());
   const now = read ? JSON.stringify(`${read.role ?? ''} ${read.name ?? ''}`.trim()) : 'nothing';

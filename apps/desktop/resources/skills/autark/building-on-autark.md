@@ -51,7 +51,7 @@ One `POST /rpc` carries up to 6 MB and 600 calls a minute; larger files go throu
 - Memory: Markdown in `memory/`; skill `memory`. Skills: `<workspace>/skills`, `agents/<id>/skills`; skill `skills`.
 
 ## Browsers and the tab areas
-- `side-tabs.json` is the tabs of the global pane at the window's right (`global`) and of each chat's area above its
+- `side-tabs.json` is the tabs of the global pane at the window's right (`global`) and of each chat's area beside its
   messages (`chat:<id>`): `{"version":2,"spaces":{"global":{"shown":"<id>","tabs":[…]},"chat:<id>":{…}}}`.
   A tab for a chat's work – a page, file, folder or media – I put in that chat's space (`chat:<id>`, the id in
   `## This chat`), so everyone in the chat finds it there; `global` is the person's own across chats. A website tab I did not open stays in the list: removing its entry would close it.

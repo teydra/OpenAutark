@@ -202,7 +202,7 @@ public final class BubbleFoldTest {
         // the fresh review (32.1.3): what a take behind the fold may not do
         check(button.contains("boolean mayUseField = home.maySubmit(link.origin()) && words() != null && current && ("), "a spoken send never waits for a field the fold took away");
         check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("if (talk != null || dictation != null && dictation == wakeWords) finishDictation();"), "a picker ends the words' take: nothing leaves without the file");
-        check(button.contains("if (request.hold && look != Look.PANEL && !dark) Toast.makeText(") && collapse.contains("ranOn = dictation; wakeFrom = Look.PANEL;")
+        check(collapse.contains("ranOn = dictation; wakeFrom = Look.PANEL;")
                 && button.contains("boolean spokenTurn = take == wakeWords && take != ranOn;"), "behind the fold nothing waits or ends without a word");
         check(part(button, "private void show(Look next) {", "\n    }").contains("renderTake();")
                 && part(button, "private void keepAwake() {", "\n    }").contains("renderTake();"), "the dot follows every look and every take");

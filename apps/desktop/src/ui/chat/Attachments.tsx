@@ -2,8 +2,8 @@
 // a file with its own view opens in the side pane, where Open still uses the system app. On the phone every message
 // attachment opens in the chat's area. Outside a chat, a tap saves to Android Downloads (pwa/phone-download.ts) or
 // starts a browser download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
-// file's own way, media-save.ts). A file the Android app saved says "Open" on its chip, and the tap opens it. While it saves the chip spins; a picture that cannot load is a chip, not a spinner. B-080: openAttachment and showAttachment (the file in its folder)
-// are also the message menu's "Open <name>" and "Show <name> in folder" (MessageActions.tsx) – one click opens once.
+// file's own way, media-save.ts). A file the Android app saved says "Open" on its chip, and the tap opens it. While it saves the chip spins; a picture that cannot load is a chip, not a spinner.
+// A picture or video opens large over the app (workspace/Viewer.tsx), where it is saved, shared or shown in its folder.
 // B-082 (nothing is lost): a draft's audio chip plays inline (one recording at a time), offers "Transcribe again"
 // (onRetry; the field keeps its focus, so the text goes to its caret) and deletes (x; a chip held in this page,
 // lib/take-store.ts, leaves the page's store too). A sent message whose dictation was not heard
@@ -35,9 +35,10 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { prefersViewer } from '../workspace/file-view/view-file.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
+import { openViewer, viewable } from '../workspace/viewer.ts';
 import { PhonePicture, PhoneRecording } from './PhoneFiles.tsx';
 import { usePlayed, useShown } from './shown-url.ts';
-import { showMedia, showVideo } from './side-pane.ts';
+import { showMedia } from './side-pane.ts';
 import { VoicePlayer } from './VoicePlayer.tsx';
 
 /** Files a tap is saving right now: their chips spin (a big one takes a while over the link). */
@@ -71,20 +72,12 @@ export function opensInPane(attachment: Attachment, desktop = platform === 'desk
   return !desktop || prefersViewer(attachment.mime, attachment.name);
 }
 
-/** A click: the side pane for what opensInPane names, else the file itself. */
+/** A click: a picture or video large over the app, the side pane for what else opensInPane names, else the file itself. */
 export function openAttachment(attachment: Attachment, conversationId?: string): void {
   if (isLocalFile(attachment.fileId)) return; // still on this device; no PC file to open
-  if (conversationId && opensInPane(attachment)) {
-    if (attachment.mime.startsWith('video/') && !isRecording(attachment)) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
-    return;
-  }
+  if (conversationId && viewable(attachment)) { openViewer(attachment, conversationId); return; }
+  if (conversationId && opensInPane(attachment)) { showMedia(conversationId, attachment); return; }
   void openFile(attachment);
-}
-
-/** B-080: the file in its folder (desktop) – the message menu's "Show <name> in folder". */
-export function showAttachment(attachment: Attachment): void {
-  if (isLocalFile(attachment.fileId)) return;
-  rpc.call('files.open', { id: attachment.fileId, reveal: true }).catch((error: unknown) => toastError(error, 'Could not show the file'));
 }
 
 /** A message's picture; `alone`: the only one of its message. */

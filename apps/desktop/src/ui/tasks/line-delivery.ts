@@ -16,11 +16,11 @@ import { postLine, refusedForGood } from './page-actions.ts';
 export interface PendingLine extends DraftBody<Attachment> {
   at: number;
   id: string;
-  /** It could not go out, or was put aside: it waits for the person's Send. */
+  /** It could not go out, or was put aside: it never goes by itself; it goes back into the field (line-input.ts recall). */
   refused?: true;
   /** It was on its way at least once and the answer is unknown: only the same words may go again. */
   tried?: true;
-  /** The person changed its words here. */
+  /** Its words were changed here, by a version before this one. */
   edited?: true;
   picked: string | null;
   dropped: string[];
@@ -59,7 +59,7 @@ export async function uploaded(file: Attachment): Promise<Attachment & { localId
   return { ...await uploadLocalFile({ ...file, fileId: localId }), localId };
 }
 
-/** What no task got, one held entry per row: each is edited, sent and deleted alone. `keep`: the files go with the first. */
+/** What no task got, one held entry per row: each comes back into the field on its own. `keep`: the files go with the first. */
 export function refusedRows(entry: PendingLine, failed: readonly string[], keep: boolean, zone: string | undefined, id: () => string): PendingLine[] {
   const rows = failed.filter((row) => row.trim());
   if (!rows.length && keep && entry.attachments.length + entry.sound.files.length) rows.push('');

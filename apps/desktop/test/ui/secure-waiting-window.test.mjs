@@ -75,7 +75,7 @@ test('a held step: Tasks holds its card, the work task says "Waits for you: allo
 
   // The Tasks list: the person's to-do is the ask's card, answerable in place.
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const card = page.locator('.tasks-list .ask-row');
+  const card = page.locator('.tasks-list .todo-row.ask');
   await card.waitFor({ timeout: 15_000 });
   assert.equal((await rpc.call('tasks.get', { id: await card.getAttribute('data-task-id') })).ledger?.askedFor, work.id, 'the card asks for the work task');
   await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 15_000 });
@@ -90,7 +90,7 @@ test('a held step: Tasks holds its card, the work task says "Waits for you: allo
   await head.click();
   assert.ok(await page.evaluate((id) => location.hash === `#/tasks/${id}`, work.id), 'the card stands in this room: the tap stays here');
   assert.ok(await page.locator('.held-step').first().isVisible(), 'and the card is in view');
-  const once = page.locator('button', { hasText: 'Allow once' });
+  const once = page.locator('.held-step button', { hasText: 'Allow once' });
   await once.first().waitFor({ timeout: 15_000 });
   await shot('waiting-03-card');
 
@@ -110,7 +110,7 @@ test('a held step: Tasks holds its card, the work task says "Waits for you: allo
   const todo = (await rpc.call('security.requests'))[0];
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, work.id);
   await page.locator('.chat-head .chat-ask').click();
-  await page.locator('button', { hasText: 'Allow once' }).first().click();
+  await page.locator('.held-step button', { hasText: 'Allow once' }).first().click();
   await until(async () => (await rpc.call('security.requests')).length === 0, 'the click answers the request');
   await until(() => page.evaluate((id) => location.hash === `#/tasks/${id}`, work.id), 'back in the work task');
   await until(async () => (await page.locator('.chat-head .chat-ask').count()) === 0, 'the header line is gone');
@@ -128,7 +128,7 @@ test('asked in chat: the step the chat turn holds shows its card in that chat an
   const { page, rpc, errors, shot, until, chat } = await secureWindow(t);
   await rpc.call('messages.send', { conversationId: chat.id, body: 'Make yourself a task [[tool:tasks.add {"title":"List my Documents","plan":[{"text":"List the folder","done":false}]}]] and list them [[tool:shell.exec {"command":"echo moved"}]]' });
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const card = page.locator('.tasks-list .ask-row');
+  const card = page.locator('.tasks-list .todo-row.ask');
   await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 30_000 });
   await shot('waiting-07-chat-ask-list');
   assert.equal((await rpc.call('security.requests')).length, 1);
@@ -146,6 +146,6 @@ test('asked in chat: the step the chat turn holds shows its card in that chat an
   await page.locator('article.message', { hasText: 'ran after the person clicked' }).first().waitFor({ timeout: 30_000 }); // the step ran
   await page.evaluate(() => { location.hash = '#/tasks'; });
   await page.locator('.tasks-list').waitFor({ timeout: 15_000 });
-  await until(async () => (await page.locator(`.tasks-list .ask-row[data-task-id="${asked.todoId}"]`).count()) === 0, 'its card is gone from the list');
+  await until(async () => (await page.locator(`.tasks-list .todo-row[data-task-id="${asked.todoId}"]`).count()) === 0, 'its card is gone from the list');
   assert.deepEqual(errors, []);
 });

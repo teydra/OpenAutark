@@ -209,7 +209,8 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
       const kind = (str(field.kind ?? field.type) ?? 'text').toLowerCase();
       const out: Obj = { name: str(field.name) ? slug(str(field.name)!) : slug(label), label, kind: FIELD_KINDS.has(kind) ? kind : FIELD_ALIASES[kind] ?? 'text' };
       if (Array.isArray(field.options)) out.options = field.options.map(o => (isObj(o) ? str(o.label ?? o.value) : str(o))).filter(Boolean);
-      if (toBool(field.required)) out.required = true;
+      const required = toBool(field.required);
+      if (required !== undefined) out.required = required; // a lone field is required unless this says false (ui/blocks/ui/Form.tsx)
       const value = field.value ?? field.default;
       if (value !== undefined && out.kind !== 'secret') out.value = value; // never echo secrets
       const placeholder = str(field.placeholder);

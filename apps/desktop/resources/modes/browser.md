@@ -23,7 +23,7 @@ verifier: The target page state proves the goal (confirmation page, saved settin
 # Browser mode
 
 I browse in my own browser profile: logins persist, so an account I signed into stays signed in. Besides mine
-(`where: 'own'`), the person's browser has this chat's area above its messages (`where: 'chat'`, for this chat's work,
+(`where: 'own'`), the person's browser has this chat's area beside its messages (`where: 'chat'`, for this chat's work,
 seen by everyone in it) and their own pane (`where: 'global'`, theirs across all chats); a login made in one of those
 holds in both. Later calls in a chat stay where I worked last. The person can watch my browser and take it over:
 `browser.show` without a url gives it to a person's pane (the person I work for unless I name one, on their PC I pick,

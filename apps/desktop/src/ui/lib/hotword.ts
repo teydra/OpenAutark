@@ -5,9 +5,11 @@
 // decides whether it was meant for it. locked (owner 22.12.2026: "im Lockscreen oder Bildschirm aus"): the third, turned on along with the first.
 // Since 23.12.2026 the bubble on the phone is the only place for these switches: an app that has them there answers nothing here, and
 // the row does not show. An older app still answers and has no other switch, so its row stays as long as such apps are in use.
-// Owns: the switch's signal. Never: listens, records or decides the words – the app does.
+// For such an app General says whether it listens, with a way to those switches (useBubbleHey).
+// Owns: the switch's signal and that answer. Never: listens, records or decides the words – the app does.
 
 import { signal } from '@preact/signals';
+import { useEffect, useState } from 'preact/hooks';
 import { isAndroidApp } from '../pwa/native.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
@@ -36,6 +38,23 @@ export function useHotword(): HotwordState | null {
   }
   return hotword.value;
 }
+
+/** Whether "Hey Autark" listens on this phone, whose bubble holds its switches; undefined where no app says so. Asked again when the person comes back from them. */
+export function useBubbleHey(): boolean | undefined {
+  const [ready, setReady] = useState<boolean>();
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    const off = onNative('bubble.hey', (msg) => setReady(msg.ready === true));
+    const ask = () => { sendNative({ t: 'bubble.hey' }); };
+    ask();
+    window.addEventListener('focus', ask);
+    return () => { off(); window.removeEventListener('focus', ask); };
+  }, []);
+  return ready;
+}
+
+/** Opens those switches: the bubble comes out with its gear open. */
+export const openBubbleGear = (): boolean => sendNative({ t: 'bubble.gear' });
 
 /** Turns the switch on or off; the app answers with the new state. False without a port. */
 export function setHotword(on: boolean): boolean {

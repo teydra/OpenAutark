@@ -73,14 +73,14 @@ export function harness(options: HarnessOptions = {}) {
   const bus = options.bus ?? new Bus((error) => { throw error; });
   const clock = new ManualClock();
   /** What the default-home status commands report. */
-  const login = { codex: true, claude: false };
+  const login = { codex: true, codexKey: false, claude: false };
   /** Sign-in processes, in start order. */
   const signIns: SpawnCall[] = [];
   const { spawn, calls } = fakeSpawn((call) => {
     const args = call.args.join(' ');
     if (SIGN_INS.has(args)) { signIns.push(call); return; }
     if (options.install && /install\.(?:ps1|sh)|install -g/.test(args)) { options.install(call); return; } // an installer (B-051)
-    const codexOut = login.codex ? 'Logged in using ChatGPT\n' : 'Not logged in\n';
+    const codexOut = login.codex ? (login.codexKey ? 'Logged in using an API key - sk-proj-***\n' : 'Logged in using ChatGPT\n') : 'Not logged in\n';
     const out = args === '--version' ? 'tool 1.2.3\n' : args === 'login status' ? codexOut : args === 'auth status --json' ? JSON.stringify({ loggedIn: login.claude, authMethod: 'claude.ai' }) : '';
     setImmediate(() => { call.child.stdout.write(out); setImmediate(() => call.child.exit(args === 'login status' && !login.codex ? 1 : 0)); });
   });

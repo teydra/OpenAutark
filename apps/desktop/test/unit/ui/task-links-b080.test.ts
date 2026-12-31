@@ -1,6 +1,6 @@
 // B-080 – what the person can reach from a chat, checked on the components' source (the unit tests
 // have no DOM): a chat's task status line opens the task (same text and time) – a pointer and a hover underline show it;
-// a message's files are first in its menu (Open, and on the desktop Show in folder); the pane's file tab wraps long
+// a message's menu names none of its files (they open by a click); the pane's file tab wraps long
 // lines and keeps in step by fraction. 04.12.2026: the step and result tests went with StepList and ResultView. (Work's search, report and detail went with Work – Quests 20.11.2026; the Tasks page's search is
 // tasks/task-search.ts, tested in test/unit/tasks-page.)
 // Owns: these assertions only. Never: renders.
@@ -29,15 +29,11 @@ test('the task line shows it opens: a pointer and a hover underline, no box chan
   assert.match(chat, /\.status-line\.open:hover > span \{ text-decoration: underline; text-underline-offset: 3px; \}/);
 });
 
-test('a message\'s files come first in its menu: Open <name>, and on the desktop Show <name> in folder', () => {
+test('a message\'s menu is about the message alone: a file is opened by its click and has its actions there', () => {
   const actions = source('chat/MessageActions.tsx');
-  assert.match(actions, /label: `Open \$\{attachment\.name\}`, onSelect: \(\) => openAttachment\(attachment, message\.conversationId\)/);
-  assert.match(actions, /const reveal = platform === 'desktop' && can\('files\.open'\);/);
-  assert.match(actions, /label: `Show \$\{attachment\.name\} in folder`, onSelect: \(\) => showAttachment\(attachment\)/);
-  assert.match(actions, /return files\.length \? \[\{ items: files \}, \{ items \}\] : \[\{ items \}\];/);
-  const attachments = source('chat/Attachments.tsx');
-  assert.match(attachments, /export function openAttachment\(/);
-  assert.match(attachments, /export function showAttachment\(attachment: Attachment\): void \{\s*if \(isLocalFile\(attachment\.fileId\)\) return;\s*rpc\.call\('files\.open', \{ id: attachment\.fileId, reveal: true \}\)\.catch/);
+  assert.doesNotMatch(actions, /attachment\.name|openAttachment/);
+  assert.match(actions, /return \[\{ items \}\];/);
+  assert.match(source('workspace/Viewer.tsx'), /label="Save and show in folder"/);
 });
 
 test('the pane\'s file tab wraps a long line and keeps in step by fraction', () => {

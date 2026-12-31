@@ -116,13 +116,13 @@
   anchor-name: --status-lines; position: absolute; z-index: 10; top: calc(var(--header-h) + 8px); right: calc(12px + var(--pane-reserve, 0px)); display: flex; flex-direction: column; align-items: flex-end;
   gap: 6px; width: min(480px, calc(100% - 24px)); pointer-events: none;
 }
-/* in a chat the lines lie over the top of its messages: under the header row, or under the chat's open area (chat-area.css),
+/* in a chat the lines lie over the top of its messages, under the header row and beside the chat's open area (chat-area.css),
    never on its tabs, its address row or its page, however long a to-do's line lasts; with no messages shown (another view,
-   the area in full view) at the zone's top as above, and so where anchor positioning is missing */
+   the area over them) at the zone's top as above, and so where anchor positioning is missing */
 .message-scroller { anchor-name: --status-top; }
 .main-slot > .status-host { top: calc(anchor(--status-top top, var(--header-h)) + 8px); }
-/* and end where its messages end: beside the docked in-call panel (calls.css .in-call.panel), never over it */
-.main-slot > .status-host { right: max(calc(12px + var(--pane-reserve, 0px)), calc(anchor(--status-top right, 0px) + 12px)); }
+/* and end where its messages end, no wider than they are: beside the docked in-call panel (calls.css .in-call.panel), never over it */
+.main-slot > .status-host { right: max(calc(12px + var(--pane-reserve, 0px)), calc(anchor(--status-top right, 0px) + 12px)); width: min(480px, calc(100% - 24px), calc(anchor-size(--status-top width, 504px) - 24px)); }
 /* where the global pane lies over the chat (full view) they keep the zone's top; B-080: in a narrow window the pane
    yields its width (shell.css --pane-size) – the chat keeps 340 px, the list 200 px – so nothing floats over the chat there */
 .app-frame.pane-full > .main-slot > .status-host { top: calc(var(--header-h) + 8px); }

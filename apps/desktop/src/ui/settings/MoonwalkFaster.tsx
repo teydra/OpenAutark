@@ -1,14 +1,15 @@
-// Settings › Moonwalk: what makes its presses faster here, with the way to the API credit a ChatGPT plan already includes.
-// Owns: the row, its two buttons and the open key form. Never: claims the credit or stores a key itself (account-forms.tsx does).
+// Settings › Models › Websites and this PC: which model Moonwalk works with, and what makes its presses faster here, with the way
+// to the API credit a ChatGPT plan already includes.
+// Owns: these two rows, their buttons and the open key form. Never: claims the credit or stores a key itself (account-forms.tsx does).
 import { useState } from 'preact/hooks';
 import { PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
 import { openExternal } from '../lib/platform.ts';
 import { can } from '../lib/session.ts';
-import { accounts } from '../lib/store.ts';
+import { accounts, settings, updateSettings } from '../lib/store.ts';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
 import { ConnectionForm } from './account-forms.tsx';
-import { Row } from './controls.tsx';
-import { API_CREDIT_GUIDE, creditRequest, moonwalkFaster } from './moonwalk-models.ts';
+import { act, Row, Select } from './controls.tsx';
+import { API_CREDIT_GUIDE, creditRequest, moonwalkFaster, moonwalkModelHint, moonwalkModelOptions } from './moonwalk-models.ts';
 
 const SAID = {
   copilot: 'On. The decision model of your GitHub Copilot plan picks each press.',
@@ -16,10 +17,24 @@ const SAID = {
   none: 'A decision model picks each press faster. It comes with a GitHub Copilot plan or an OpenAI key.',
 };
 
-export function MoonwalkFasterRow() {
+export function MoonwalkRows() {
+  const model = settings.value?.moonwalk?.model ?? 'auto';
+  const now = Date.now();
+  return (
+    <>
+      <Row label="Moonwalk’s model" hint={moonwalkModelHint(model, now)}>
+        <Select label="Moonwalk’s model" value={model} options={moonwalkModelOptions(now)}
+          onChange={(model) => void act(() => updateSettings({ moonwalk: { model } }), 'Could not save')} />
+      </Row>
+      <FasterRow />
+    </>
+  );
+}
+
+function FasterRow() {
   const [typing, setTyping] = useState(false);
   const faster = moonwalkFaster(accounts.value);
-  if (faster.kind !== 'credit') return <Row label="Fast presses" hint={SAID[faster.kind]} />;
+  if (faster.kind !== 'credit') return <Row label="Moonwalk’s fast presses" hint={SAID[faster.kind]} />;
   const { account } = faster;
   return (
     <>

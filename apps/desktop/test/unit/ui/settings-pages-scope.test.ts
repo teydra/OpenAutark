@@ -48,9 +48,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
 
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
-  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
-  // its own save() names only the key inside "moonwalk"
-  moonwalk: { source: read('settings/Moonwalk.tsx').replace(/\bsave\(\{ (\w+)/g, 'save({ moonwalk: { $1'), holds: ['moonwalk.instructions', 'moonwalk.minutes', 'moonwalk.model', 'moonwalk.panel', 'moonwalk.pointer', 'moonwalk.speed'] },
+  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx') + read('settings/MoonwalkFaster.tsx'), holds: ['ai.taskSpendUsd', 'moonwalk.model', 'voice.vocabulary'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */
@@ -69,7 +67,7 @@ test('the pages stand by whose they are – this device, this user, this company
   assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
     ['general', 'device'], ['pc', 'pc'], ['security', 'pc'], ['devices', 'device'],
     ['calendar', 'user'], ['meetings', 'user'],
-    ['team', 'company'], ['models', 'company'], ['moonwalk', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
+    ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
     ['about', undefined],
   ]);
   assert.deepEqual([...SETTINGS_PAGES], SECTIONS.map((section) => section.id), 'the router holds the same list in the same order');
@@ -107,8 +105,8 @@ test('19.12.2026: a phone offers no setting of the PC as its own, and the PC non
   }
   assert.deepEqual(at('away', 'phone audio'), ['general']);
   assert.deepEqual(at('pc', 'phone audio'), [], 'is no setting of the PC\'s window');
-  assert.deepEqual(at('pc', 'hey autark'), ['general', 'moonwalk'], 'the PC switch and the spoken start');
-  assert.deepEqual(at('away', 'hey autark'), ['pc', 'moonwalk'], 'the switch belongs to the PC, not the phone');
+  assert.deepEqual(at('pc', 'hey autark'), ['general'], 'the PC\'s switch');
+  assert.deepEqual(at('away', 'hey autark'), ['general', 'pc'], 'the way to the phone\'s own, and the PC\'s switch');
   for (const words of ['secrets', 'codex', 'theme']) assert.deepEqual(at('away', words), at('pc', words), `${words} counts for the whole account: the same everywhere`);
   assert.deepEqual(pagesAt('pc').map((section) => section.id), SECTIONS.map((section) => section.id).filter((id) => id !== 'pc'));
   assert.ok(pagesAt('pc').every((section) => section.scope !== 'pc'), 'in its own window the PC is this device');
