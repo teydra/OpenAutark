@@ -59,11 +59,11 @@ test('the log hears once for which job words came and how, also after they had t
   const { talk, calls, own, settle, told } = session();
   own.now = 10_000;
   own.refuse = 1;
-  talk.words('Open the shop', { way: 'line', read: 'whole', firm: 400 });
+  talk.words('Open the shop', { way: 'line', read: 'line', firm: 400, late: 180 });
   own.now += 500;
   await settle();
   const id = own.jobs[0]!.id;
-  assert.deepEqual([calls.length, told], [2, [{ id, way: 'line', read: 'whole', firm: 400, ago: 900 }]], 'the time counts from the end of their speech');
+  assert.deepEqual([calls.length, told], [2, [{ id, way: 'line', read: 'line', firm: 400, late: 180, ago: 900 }]], 'the time counts from the end of their speech');
   talk.words('and sort by price', { way: 'typed' });
   await settle();
   assert.deepEqual(told[1], { id, way: 'typed', ago: 0 });
@@ -208,10 +208,10 @@ test('a line closed after the microphone leaves no old words for the next one', 
 });
 
 /** An ear on a line that is always there; the test says what the line hears. */
-function onLine() {
+function onLine(lags: number[] = []) {
   const own = { parts: [] as string[], hows: [] as MoonHow[], ends: 0, dead: 0, reads: 0, sent: 0, say: speech() };
   const line = { up: () => true, sound: (samples: Float32Array) => { own.sent += samples.length; }, end: () => { own.ends++; }, dead: () => { own.dead++; } };
-  const ear = moonEar({ line, hear: async (samples) => { own.reads++; return own.say.read(samples); }, live: () => {}, part: (words, how) => { own.parts.push(words); own.hows.push(how); }, unheard: () => assert.fail('unheard') });
+  const ear = moonEar({ line, lags, hear: async (samples) => { own.reads++; return own.say.read(samples); }, live: () => {}, part: (words, how) => { own.parts.push(words); own.hows.push(how); }, unheard: () => assert.fail('unheard') });
   own.say.on(ear);
   return { own, ear, say: own.say, parts: own.parts };
 }
@@ -220,7 +220,6 @@ test('a last word that comes 500 ms late stays in its order', async () => {
   const { ear, parts, say } = onLine();
   await say.words(4);
   ear.heard(0, 'Delete the first two');
-  ear.over('Delete the first two', 200); // the line thinks the order is over
   await say.quiet(500);
   assert.deepEqual(parts, [], 'its last word is still on its way');
   ear.heard(0, 'Delete the first two files');
@@ -228,34 +227,71 @@ test('a last word that comes 500 ms late stays in its order', async () => {
   assert.deepEqual(parts, ['Delete the first two files'], 'one order, whole');
 });
 
-test('a finished command ends after a short pause, unless they speak on or the words are others', async () => {
-  const { ear, parts, say, own } = onLine();
+/** Orders of three words, the last of each reaching the ear so many ms after their voice; gives back for each how long they were silent before it stood. */
+function orders(lags: number[] = []) {
+  const { own, ear, say, parts } = onLine(lags);
+  let line = '', n = 0;
+  const order = async (late: number): Promise<number> => {
+    const from = parts.length, last = line + ` a${++n} b${n} c${n}.`;
+    await say.words(2);
+    ear.heard(0, line + ` a${n} b${n}`);
+    await say.words(1);
+    let stood = 0;
+    for (let ms = 0; ms < 2400; ms += 32) {
+      if (ms >= late && line !== last) ear.heard(0, line = last);
+      await say.quiet(32);
+      if (parts.length > from && !stood) stood = ms + 32;
+    }
+    return stood;
+  };
+  return { order, parts, hows: own.hows, whole: () => Array.from({ length: n }, (_, i) => `a${i + 1} b${i + 1} c${i + 1}.`) };
+}
+const near = (ms: number, wanted: number) => assert.ok(ms >= wanted && ms < wanted + 64, `${ms} ms, not ${wanted}`);
+
+test('the ear waits as long as the last words lately took: more as they come later, and no order splits', async () => {
+  const { order, parts, hows, whole } = orders();
+  near(await order(480), 750);
+  const lates = [480, 600, 700, 800, 900, 900, 900, 900];
+  for (const late of lates.slice(1, -1)) await order(late);
+  near(await order(900), 1150);
+  assert.deepEqual(parts, whole());
+  assert.ok(hows.every((how, i) => Math.abs(how.late! - lates[i]!) < 64), 'the log gets the ms of each');
+});
+
+test('a line that jumps to 900 ms splits two orders at most', async () => {
+  const { order, parts } = orders();
+  for (let n = 0; n < 6; n++) await order(900);
+  assert.deepEqual([parts.length <= 8, parts.slice(-4)], [true, ['a3 b3 c3.', 'a4 b4 c4.', 'a5 b5 c5.', 'a6 b6 c6.']]);
+});
+
+test('a quick line shortens the wait to 600 ms and no further; one outlier changes nothing', async () => {
+  const { order, parts, whole } = orders();
+  for (let n = 0; n < 8; n++) await order(200);
+  near(await order(200), 600);
+  const before = parts.length;
+  await order(1500);
+  assert.equal(parts.slice(before).join(' '), 'a10 b10 c10.', 'its late word comes after it');
+  near(await order(200), 600);
+  assert.deepEqual(parts.slice(-1), whole().slice(-1));
+  near(await orders(Array(8).fill(0)).order(0), 600);
+});
+
+test('the wait never passes 1250 ms, and the next ear goes on from what the last one learned', async () => {
+  const lags: number[] = [], bad = orders(lags);
+  for (let n = 0; n < 3; n++) await bad.order(1700);
+  near(await bad.order(0), 1250);
+  near(await orders(lags).order(0), 1250);
+  assert.equal(lags.length, 8);
+});
+
+test('a full stop set later makes no word late', async () => {
+  const { ear, say, own } = onLine();
   await say.words(2);
   ear.heard(0, 'Click save');
-  ear.over('Click save', 200);
-  await say.quiet(800);
-  assert.deepEqual(parts, ['Click save'], 'once the last word of the line can no longer be on its way');
-
-  await say.words(2);
-  ear.heard(0, 'Click save Open the calendar');
-  ear.over('Open the calendar', 200);
-  await say.words(1); // the next word is on its way
-  await say.quiet(320);
-  assert.equal(parts.length, 1, 'they spoke after its last word');
-  ear.heard(0, 'Click save Open the calendar tomorrow');
-  ear.over('Open the calendar', 200);
-  await say.quiet(200);
-  assert.equal(parts.length, 1, 'an answer about other words is void');
-  await say.quiet(600);
-  assert.deepEqual(parts.slice(1), ['Open the calendar tomorrow'], 'then the pause as before, and each word once');
-
-  await say.words(2);
-  ear.heard(0, 'Click save Open the calendar tomorrow Click save');
-  await say.quiet(400);
-  assert.equal(parts.length, 2, 'nothing said of them: the pause as before');
-  await say.quiet(400);
-  assert.equal(parts[2], 'Click save');
-  assert.equal(own.ends, 0);
+  await say.quiet(500);
+  ear.heard(0, 'Click save.');
+  await say.quiet(500);
+  assert.deepEqual([own.parts, own.hows[0]!.late], [['Click save.'], 0]);
 });
 
 test('late, changed and half words of the line each count once', async () => {
@@ -328,13 +364,13 @@ test('a line that is lost takes no word with it', async () => {
   assert.deepEqual([parts.slice(1), ear.speaking()], [['w3', 'w4'], false]);
 });
 
-test('without the line a word about the end changes nothing', async () => {
-  const parts: string[] = [], live: string[] = [], say = speech();
-  const ear = moonEar({ hear: async () => 'Click save', live: (words) => { live.push(words); ear.over(words, 200); }, part: (words) => parts.push(words), unheard: () => assert.fail('unheard') });
+test('without the line a pause of 600 ms ends the order, and none is late', async () => {
+  const parts: string[] = [], hows: MoonHow[] = [], say = speech();
+  const ear = moonEar({ hear: async () => 'Click save', live: () => {}, part: (words, how) => { parts.push(words); hows.push(how); }, unheard: () => assert.fail('unheard') });
   say.on(ear);
   await say.words(3);
   await say.quiet(500);
-  assert.ok(live.length > 0 && parts.length === 0);
+  assert.equal(parts.length, 0);
   await say.quiet(200);
-  assert.deepEqual(parts, ['Click save']);
+  assert.deepEqual([parts, hows[0]!.late], [['Click save'], undefined]);
 });

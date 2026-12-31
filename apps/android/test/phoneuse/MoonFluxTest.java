@@ -199,7 +199,7 @@ public final class MoonFluxTest {
                 @Override public void live(String words) { live.add(words); }
                 @Override public void part(String words, MoonEar.How how) { parts.add(words + " " + how.way); }
                 @Override public void unheard() { parts.add("?"); }
-            }, line);
+            }, line, new MoonEar.Lags());
             ear.start();
             check(until(line::up), "Connected opens it");
             check(flux.asked.contains("Authorization: Bearer pass-1"), "with the pass");
@@ -226,7 +226,7 @@ public final class MoonFluxTest {
                 @Override public void live(String words) { }
                 @Override public void part(String words, MoonEar.How how) { }
                 @Override public void unheard() { }
-            }, line);
+            }, line, new MoonEar.Lags());
             ear.start();
             check(until(line::up), "it opens");
             ear.close();

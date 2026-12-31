@@ -30,10 +30,9 @@ public final class MoonTalkTest {
         MoonTalk.Reply app;
         @Override public void ahead(String words, MoonTalk.Reply reply) { asked.add(words); app = reply; }
         @Override public void open(String app) { opened.add(app); }
-        final List<String> ends = new ArrayList<>(), finished = new ArrayList<>();
+        final List<String> ends = new ArrayList<>();
         MoonTalk.Reply end;
         @Override public void ends(String words, MoonTalk.Reply reply) { ends.add(words); end = reply; }
-        @Override public void over(String words, long ms) { finished.add(words + " " + ms); }
         @Override public void changed() {}
         @Override public void over() { over = true; }
         @Override public void later(Runnable then, long ms) { later.add(then); }
@@ -164,6 +163,10 @@ public final class MoonTalkTest {
         volatile String hears = "read";
         volatile boolean up, stuck;
         volatile int sent, ends, dead, firm;
+        final List<Integer> lates = Collections.synchronizedList(new ArrayList<>());
+        final MoonEar.Lags lags = new MoonEar.Lags();
+        /** The line's words so far, in order(). */
+        String line = "";
         int told;
         final MoonEar ear;
 
@@ -174,13 +177,20 @@ public final class MoonTalkTest {
                 read.add((wav.length - 44) / 2 / voice.length);
                 if (stuck) Thread.sleep(60_000);
                 return hears;
-            }, this, this);
+            }, this, this, lags);
             ear.start();
         }
 
         Room speak(int tenths) { for (int i = 0; i < tenths; i++) tell(voice); return this; }
         Room hush(int tenths) { for (int i = 0; i < tenths; i++) tell(quiet); return this; }
         private void tell(short[] block) { ear.sound(block, block.length); told += block.length; }
+        /** Three words, the last of them reaching the ear so many tenths after their voice, and two seconds of silence. */
+        Room order(String words, int late) {
+            String all = SpokenAudio.join(line, words);
+            speak(7).ear.heard(0, all.substring(0, all.lastIndexOf(' ')));
+            speak(5).hush(late).ear.heard(0, line = all);
+            return hush(20 - late);
+        }
         boolean parts(String... all) throws InterruptedException { return until(() -> parts.equals(Arrays.asList(all))); }
 
         @Override public void open(MoonEar ear) {}
@@ -190,7 +200,7 @@ public final class MoonTalkTest {
         @Override public void dead() { dead++; }
         @Override public void close() { up = false; }
         @Override public void live(String words) { live.add(words); }
-        @Override public void part(String words, MoonEar.How how) { hows.add(how.way + " " + how.read); firm = how.firm; parts.add(words); }
+        @Override public void part(String words, MoonEar.How how) { hows.add(how.way + " " + how.read); firm = how.firm; lates.add(how.late); parts.add(words); }
         @Override public void unheard() { parts.add("?"); }
     }
 
@@ -297,34 +307,48 @@ public final class MoonTalkTest {
         room.ear.close();
     }
 
-    /** A finished command ends after a short pause, unless they speak on or the words are others (the PC's cases, main/moon-talk.test.ts). */
-    private static void over() throws Exception {
-        Room room = new Room(true);
-        room.speak(7).ear.heard(0, "Click save");
-        room.ear.over("Click save", 200);
-        room.hush(2);
-        check(room.ear.speaking() && room.parts.isEmpty(), "its words have to stand first");
-        room.hush(6);
-        check(room.parts("Click save"), "once the last word of the line can no longer be on its way: " + room.parts);
+    /** The ear waits as long as the line's last words lately took, and a spare (the PC's cases, main/moon-talk.test.ts). */
+    private static void lags() throws Exception {
+        Room later = new Room(true);
+        check(later.lags.waitMs() == 750, "nothing known yet: " + later.lags.waitMs());
+        int[] lates = { 5, 6, 7, 8, 9, 9, 9, 9 };
+        String[] all = new String[lates.length];
+        for (int i = 0; i < lates.length; i++) later.order(all[i] = "a" + i + " b" + i + " c" + i + ".", lates[i]);
+        check(later.parts(all), "later and later, and no order splits: " + later.parts);
+        check(later.lags.waitMs() == 1150, "the wait follows: " + later.lags.waitMs());
+        check(later.lates.equals(Arrays.asList(500, 600, 700, 800, 900, 900, 900, 900)), "the log gets the ms of each: " + later.lates);
+        later.ear.close();
 
-        room.speak(7).ear.heard(0, "Click save Open the calendar");
-        room.ear.over("Open the calendar", 200);
-        room.speak(4).hush(4);
-        check(room.parts.size() == 1, "they spoke after its last word");
-        room.ear.heard(0, "Click save Open the calendar tomorrow");
-        room.ear.over("Open the calendar", 200);
-        room.hush(1);
-        check(room.parts.size() == 1, "other words: what was said of the old ones is void");
-        room.hush(3);
-        check(room.parts("Click save", "Open the calendar tomorrow"), "then the pause as before: " + room.parts);
-        room.ear.close();
+        Room jump = new Room(true);
+        for (int i = 0; i < 6; i++) jump.order(all[i], 9);
+        check(until(() -> jump.parts.contains(all[5])) && jump.parts.size() <= 8, "a line that jumps splits two orders at most: " + jump.parts);
+        check(jump.parts.containsAll(Arrays.asList(all).subList(2, 6)), "then none: " + jump.parts);
+        jump.ear.close();
+
+        Room quick = new Room(true);
+        for (int i = 0; i < 8; i++) quick.order(all[i], 2);
+        check(quick.parts(all) && quick.lags.waitMs() == 600, "a quick line, a short wait: " + quick.lags.waitMs());
+        quick.order("x y z.", 15);
+        check(quick.lags.waitMs() == 600, "one outlier changes nothing: " + quick.lags.waitMs());
+        quick.ear.close();
+
+        Room bad = new Room(true);
+        for (int i = 0; i < 3; i++) bad.order(all[i], 17);
+        check(bad.lags.waitMs() == 1250, "a bad line holds nobody up for long: " + bad.lags.waitMs());
+        bad.ear.close();
+
+        Room stop = new Room(true);
+        stop.speak(7).ear.heard(0, "Click save");
+        stop.hush(5).ear.heard(0, "Click save.");
+        stop.hush(5);
+        check(stop.parts("Click save.") && stop.lates.equals(Arrays.asList(0)), "a full stop set later makes no word late: " + stop.lates);
+        stop.ear.close();
     }
 
     /** A last word that comes 500 ms late stays in its order (Deepgram ~200 ms, OpenAI 400-500 ms; the PC's case in main/moon-talk.test.ts). */
     private static void lateWord() throws Exception {
         Room room = new Room(true);
         room.speak(7).ear.heard(0, "Delete the first two");
-        room.ear.over("Delete the first two", 200);
         room.hush(5);
         Thread.sleep(200);
         check(room.parts.isEmpty(), "its last word is still on its way: " + room.parts);
@@ -334,23 +358,21 @@ public final class MoonTalkTest {
         room.ear.close();
     }
 
-    /** Each growth of the sentence is asked about, also while a job runs; an older PC is asked once. */
+    /** Each growth of the sentence is told, also while a job runs; an older PC once. */
     private static void ends() {
-        Object soon = Collections.singletonMap("over", 200), open = Collections.singletonMap("ready", true);
+        Object known = Collections.singletonMap("ready", true);
         Desk desk = new Desk();
         MoonTalk talk = new MoonTalk(desk, desk, "phone");
         talk.live(" click save");
-        desk.end.done(soon, null, null);
-        check(desk.ends.equals(Arrays.asList("click save")) && desk.finished.equals(Arrays.asList(" click save 200")), "the ear gets its own words back: " + desk.finished);
+        desk.end.done(known, null, null);
+        check(desk.ends.equals(Arrays.asList("click save")), "the words so far: " + desk.ends);
         talk.words("Click save.");
         desk.reply.done(jobs(job("1", "Working")), null, null);
         talk.live("and close it");
         check("Click save. and close it".equals(desk.ends.get(1)), "with what was said before: " + desk.ends);
-        desk.end.done(open, null, null);
-        check(desk.finished.size() == 1, "it may go on");
         desk.end.done(null, "unknown key", "bad_request");
         talk.live("and close it now");
-        check(desk.ends.size() == 2, "an older PC is asked once");
+        check(desk.ends.size() == 2, "an older PC is told once");
     }
 
     /** An app asked for opens while the sentence goes on, once, and never into a job that runs. */
@@ -414,7 +436,7 @@ public final class MoonTalkTest {
         line();
         lineCut();
         lineLost();
-        over();
+        lags();
         lateWord();
         ends();
         System.out.println("MoonTalkTest: " + checks + " checks passed");

@@ -68,6 +68,9 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         return true;
     }
 
+    /** The next session's ear goes on from what the line taught this one. */
+    private static final MoonEar.Lags LAGS = new MoonEar.Lags();
+
     private boolean listen() {
         Mic next = new Mic(context);
         MoonEar hears = new MoonEar(new MoonEar.Voice() {
@@ -76,7 +79,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
                 if (net == null) net = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
                 return net.heard(block, count);
             }
-        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)));
+        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)), LAGS);
         long[] asked = { 0 };
         boolean opened = next.start((block, count) -> {
             long at = SystemClock.elapsedRealtime();
@@ -168,8 +171,6 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         talk.state(data);
         if (ran && !over && !talk.running()) link.moonOpens(); // for the next words
     }
-
-    @Override public void over(String words, long ms) { if (ear != null) ear.over(words, ms); }
 
     // ---- MoonEar.Words, on the ear's thread ----
 
