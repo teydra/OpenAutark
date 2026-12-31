@@ -28,6 +28,8 @@ import type { Settings } from '../../shared/model/system.ts';
 import { DevicesRepo, publicDevice } from '../devices/repo.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { heldSubs } from './held.ts';
+import { deviceRow } from '../numbers/store.ts';
+import { setRingToken } from './ring-tokens.ts';
 import { oldTwins } from '../../shared/model/device-stale.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
@@ -244,6 +246,8 @@ export class PwaService {
     this.tokens.revokeDevice(deviceId);
     this.deps.push.removeDevice(deviceId);
     const record = this.devices.end(deviceId, at, this.deps.clock.now());
+    // its token from Apple goes too, on every PC of the CEO users; a phone paired again under its key keeps it
+    if (record?.publicKey && deviceRow(this.deps.db, 'public_key', record.publicKey)?.removedAt !== undefined) setRingToken(this.deps, record.publicKey, undefined);
     // The token is dead. Queue a self-Forget reply before notifying the listeners that close its socket.
     // No yield between the reply and the revocation event: the socket cannot dispatch another request.
     try { beforeDisconnect?.(); } finally {
