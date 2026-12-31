@@ -19,6 +19,9 @@ Anything inside one may be deleted, one entry at a time. The folder itself stays
 At a scratch folder's top it is allowed. The home folder and `~/Workforce` count as open: their contents may go, the
 folders themselves may not.
 
+An agent's own folder (`<data>/agents/<id>`) is kept with the rest: it holds its text, skills and logs. What an agent needs
+only for a while belongs in `<data>/tmp`; the prompt's folder line says so (context/environment.ts `foldersLine`).
+
 The innermost zone around a path decides. A filesystem root never goes. Paths are compared after resolving (`..` folded)
 and, where they exist, as real paths too (links followed). On Windows and macOS the comparison ignores case.
 
