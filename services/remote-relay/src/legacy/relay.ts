@@ -57,6 +57,7 @@ import { TTL_SECONDS, type TurnIssuer } from './turn.ts';
 import { createNumbers, isPersonNumber, personOf, type NumberAnswer, type NumberStore, type PersonProof } from '../numbers.ts';
 import { createAsks } from './asks.ts';
 import type { Relay as DirectRelay } from '../relay.ts';
+import type { Rings } from '../apns.ts';
 
 export interface RelayOptions {
   port?: number;
@@ -78,6 +79,8 @@ export interface RelayOptions {
   numbers?: NumberStore;
   /** The direct-only server: takes over every connection whose hello says `directOnly`. */
   direct?: Pick<DirectRelay, 'adopt'>;
+  /** Rings locked iPhones – only the direct-only part does (../relay.ts); this one just says so in its challenge. */
+  rings?: Rings;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
   noServer?: boolean;
   /** Where uses are counted (counts.ts), when another server counts into the same; absent: its own, into `numbers` if it can. */
@@ -759,7 +762,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     ws.on('pong', () => { conn.alive = true; });
     ws.on('close', () => drop(conn));
     ws.on('error', () => drop(conn));
-    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, ...(options.direct ? { companyNumbers: 1 } : {}) } : {}) }); // P5: a client of protocol 2 may say v 2
+    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, ...(options.direct ? { companyNumbers: 1 } : {}) } : {}), ...(options.direct && options.rings ? { rings: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets

@@ -63,6 +63,7 @@ import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
 import { adbServer } from '../phone/adb-server.ts';
 import { adbHere, NO_ADB_HERE } from '../phone/adb-here.ts';
 import '../contracts/phones.ts';
+import '../contracts/phone-ring.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
@@ -354,6 +355,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     stun, // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
   });
   meeting = meet;
+    s.appleRing = (token, env) => meet.relay.ring(token, env);
   listener.onChange((state) => { mesh.updateSelf({ addresses: state.addresses }); remote.refresh(); meet.portChanged(); });
   const offSettings = s.bus.on('settings.updated', () => remote.refresh());
   const card = new CompanyCard({ s, mesh }); // 24.12.2026: the company's name and logo on its members' own PCs
