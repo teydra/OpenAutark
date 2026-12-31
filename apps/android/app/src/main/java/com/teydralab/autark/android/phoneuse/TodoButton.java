@@ -5320,7 +5320,7 @@ final class TodoButton {
         laterRuns = true;
         laterDue.begins();
         int epoch = draftEpoch;
-        HeldAudio.Hearer hearer = Dictation.hearer(link, language(), () -> { });
+        HeldAudio.Hearer hearer = Dictation.hearer(link, language(), small -> { });
         LaterTake.Pack give = laterTries < LaterTake.TRIES ? null : (take) -> sound.pack(take, System.currentTimeMillis());
         Thread hears = new Thread(() -> {
             LaterTake.Round round = LaterTake.hear(takes, company, hearer, give);
