@@ -1,4 +1,9 @@
 // Standalone role of the signed resource. Same token as its caller; no service or IPC.
+// It also keeps a command from using up the PC's memory (31.12.2026: a test took 13 GB within seconds and Autark's runtime
+// died with it): the job may only grow while Windows has more than `keep` bytes of commit left, and past half of the PC's RAM
+// only into RAM that is free. Commit alone is not enough: the page file grows with the command, and until it is full every
+// program stands still (measured: two minutes). Windows holds the limit itself, for the whole tree and between two readings;
+// the command's next allocation then fails, not the runtime's.
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -10,13 +15,15 @@ namespace AutarkBroker
 {
     internal static class ShellJob
     {
-        internal const string Role = "shell-job-v1";
-        internal const string Capability = "autark-shell-job-v1";
+        internal const string Role = "shell-job-v2"; // <role> <least> <keep> <program> [arguments]
+        internal const string Capability = "autark-shell-job-v2";
+        const uint KillOnClose = 0x2000, JobMemoryLimit = 0x200, WaitTimeout = 258;
 
         internal static int Run(string[] args)
         {
-            if (args.Length < 2 || !Path.IsPathRooted(args[1])) return 2;
-            try { return Launch(args); }
+            ulong least, keep;
+            if (args.Length < 4 || !ulong.TryParse(args[1], out least) || !ulong.TryParse(args[2], out keep) || !Path.IsPathRooted(args[3])) return 2;
+            try { return Launch(args, least, keep); }
             catch (Win32Exception e)
             {
                 Console.Error.WriteLine("Could not start or wait for the Windows shell job (Win32 " + e.NativeErrorCode + ").");
@@ -24,20 +31,24 @@ namespace AutarkBroker
             }
         }
 
-        static int Launch(string[] args)
+        static int Launch(string[] args, ulong least, ulong keep)
         {
             IntPtr job = CreateJobObject(IntPtr.Zero, null);
             if (job == IntPtr.Zero) throw LastError();
             var jobGate = new object();
             var child = new ProcessInfo();
-            IntPtr attributes = IntPtr.Zero, jobs = IntPtr.Zero, handles = IntPtr.Zero;
+            IntPtr port = IntPtr.Zero, attributes = IntPtr.Zero, jobs = IntPtr.Zero, handles = IntPtr.Zero;
             bool initialized = false;
             IntPtr input = new IntPtr(-1), output = IntPtr.Zero, error = IntPtr.Zero;
             try
             {
                 var limits = new ExtendedLimits();
-                limits.Basic.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, no breakaway
+                limits.Basic.Flags = KillOnClose; // no breakaway
                 if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits))) throw LastError();
+                LimitMemory(job, ref limits, least, keep, false);
+                port = CreateIoCompletionPort(new IntPtr(-1), IntPtr.Zero, IntPtr.Zero, 1);
+                var link = new JobPort { Key = job, Port = port };
+                bool listening = port != IntPtr.Zero && SetInformationJobObject(job, 7, ref link, (uint)Marshal.SizeOf(link));
 
                 // The shell receives NUL, never this lifetime pipe. EOF means our runtime disappeared.
                 var parent = Console.OpenStandardInput();
@@ -87,16 +98,24 @@ namespace AutarkBroker
                 startup.Info.Output = output;
                 startup.Info.Error = error;
                 var command = new StringBuilder();
-                for (int i = 1; i < args.Length; i++)
+                for (int i = 3; i < args.Length; i++)
                 {
-                    if (i > 1) command.Append(' ');
+                    if (i > 3) command.Append(' ');
                     Quote(command, args[i]);
                 }
                 // EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW. Job membership is atomic with
                 // creation, even if the owner is killed during startup. Inherit cwd and environment.
-                if (!CreateProcess(args[1], command, IntPtr.Zero, IntPtr.Zero, true, 0x08080000,
+                if (!CreateProcess(args[3], command, IntPtr.Zero, IntPtr.Zero, true, 0x08080000,
                     IntPtr.Zero, null, ref startup, out child)) throw LastError();
-                if (WaitForSingleObject(child.Process, 0xffffffff) != 0) throw LastError();
+                uint waited;
+                bool refused = false;
+                do
+                {
+                    waited = WaitForSingleObject(child.Process, 250);
+                    if (listening && !refused && MemoryRefused(port)) { refused = true; TellRefused(job); }
+                    if (waited == WaitTimeout) LimitMemory(job, ref limits, least, keep, refused);
+                } while (waited == WaitTimeout);
+                if (waited != 0) throw LastError();
                 uint code;
                 if (!GetExitCodeProcess(child.Process, out code)) throw LastError();
                 // Normal completion releases intentionally backgrounded children. Until this point
@@ -126,7 +145,43 @@ namespace AutarkBroker
                 if (input != new IntPtr(-1)) CloseHandle(input);
                 if (output != IntPtr.Zero) CloseHandle(output);
                 if (error != IntPtr.Zero) CloseHandle(error);
+                if (port != IntPtr.Zero) CloseHandle(port);
             }
+        }
+
+        // What the job holds plus what Windows still has, less `keep`: of commit, and of RAM once the job holds half of it.
+        // Never under `least`, so a small command always runs. Once refused it gets no such half any more: when one of its processes
+        // dies, the others would fill that again and again, and the PC stands still each time.
+        // A reading that fails leaves the command without a memory limit, as before.
+        static void LimitMemory(IntPtr job, ref ExtendedLimits limits, ulong least, ulong keep, bool refused)
+        {
+            var use = new MemoryUse();
+            var pc = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
+            bool known = QueryInformationJobObject(job, 28, ref use, (uint)Marshal.SizeOf(use), IntPtr.Zero) && GlobalMemoryStatusEx(ref pc);
+            ulong commit = use.Now + pc.AvailableCommit, ram = use.Now + pc.AvailableRam;
+            commit = commit > keep ? commit - keep : 0;
+            ram = Math.Max(refused ? 0 : pc.TotalRam / 2, ram > keep ? ram - keep : 0);
+            limits.JobMemory = new UIntPtr(Math.Max(least, Math.Min(commit, ram)));
+            limits.Basic.Flags = known ? KillOnClose | JobMemoryLimit : KillOnClose;
+            SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
+        }
+
+        static bool MemoryRefused(IntPtr port)
+        {
+            uint message;
+            IntPtr key, process;
+            while (GetQueuedCompletionStatus(port, out message, out key, out process, 0))
+                if (message == 10) return true; // JOB_OBJECT_MSG_JOB_MEMORY_LIMIT
+            return false;
+        }
+
+        // Said at once: the command may hang after it, and the turn that started it reads this either way.
+        static void TellRefused(IntPtr job)
+        {
+            var use = new MemoryUse();
+            QueryInformationJobObject(job, 28, ref use, (uint)Marshal.SizeOf(use), IntPtr.Zero);
+            Console.Error.WriteLine("[Autark] Windows refused this command more memory: this PC is almost out of it, and Autark and other programs would fail next. The command held up to "
+                + use.Peak / (1024 * 1024) + " MB. Its own error may follow or be missing. Run it in smaller pieces, or again when memory is free.");
         }
 
         // Backslashes before a quote (including the closing quote) must be doubled.
@@ -178,6 +233,17 @@ namespace AutarkBroker
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        struct MemoryUse { internal ulong Now, Peak; } // JOBOBJECT_MEMORY_USAGE_INFORMATION, Windows 10 and later
+        [StructLayout(LayoutKind.Sequential)]
+        struct JobPort { internal IntPtr Key, Port; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MemoryStatus
+        {
+            internal uint Length, Load;
+            internal ulong TotalRam, AvailableRam, TotalCommit, AvailableCommit, TotalVirtual, AvailableVirtual, AvailableExtended;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         struct StartupInfo
         {
             internal int Size;
@@ -196,6 +262,16 @@ namespace AutarkBroker
         static extern IntPtr CreateJobObject(IntPtr security, string name);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits info, uint length);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetInformationJobObject(IntPtr job, int kind, ref JobPort info, uint length);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool QueryInformationJobObject(IntPtr job, int kind, ref MemoryUse info, uint length, IntPtr returned);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr CreateIoCompletionPort(IntPtr file, IntPtr port, IntPtr key, uint threads);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetQueuedCompletionStatus(IntPtr port, out uint message, out IntPtr key, out IntPtr process, uint ms);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool TerminateJobObject(IntPtr job, uint code);
         [DllImport("kernel32.dll", SetLastError = true)]
