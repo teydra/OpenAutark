@@ -55,10 +55,19 @@ async function notThePersonsField({ phone, fact }) {
   const said = async () => (await told()).filter((line) => line.includes(' text='));
   const last = async (display, what) => (await told()).findLast((line) => line.startsWith(`${display} ${what}`))?.slice(`${display} ${what}`.length);
   const type = (text) => phone.tell('keyboard', { app: FIELD, text });
+  let taps = 0;
   const focus = async (display) => { // on the field itself: a tap on the status bar does not bring the keyboard to that screen
-    const at = await phone.until(() => last(display, 'field at='), Boolean, `the field's place on screen ${display}`, 10_000);
-    await shell(`input -d ${display} tap ${at.replace(',', ' ')}`);
-    await phone.until(async () => `${await last(display, 'focus=')} ${await last(display, 'field focused=')}`, (has) => has === 'true true', `the field on screen ${display} to have the keyboard`, 10_000);
+    await phone.until(() => last(display, 'field at='), Boolean, `the field's place on screen ${display}`, 10_000);
+    let tapped = 0; // the field has its place before its window takes a finger, so a tap that did nothing is made again
+    await phone.until(async () => {
+      const has = `${await last(display, 'focus=')} ${await last(display, 'field focused=')}`;
+      if (has !== 'true true' && Date.now() - tapped > 2500) {
+        await shell(`input -d ${display} tap ${(await last(display, 'field at=')).replace(',', ' ')}`);
+        tapped = Date.now(); taps++;
+      }
+      return has;
+    }, (has) => has === 'true true', `the field on screen ${display} to have the keyboard`, 20_000)
+      .catch(async (error) => { throw new Error(`${error.message}; ${taps} taps in all: ${await where()}`); });
     await sleep(1500); // Android connects its keyboard after that
   };
   const where = async () => `${(await said()).join('; ') || 'no field changed'} | ${(await told()).slice(-14).join('; ')} | ${(await look("dumpsys window displays | grep -E 'mTopFocusedDisplayId|mCurrentFocus='").catch(() => '')).replace(/\s+/g, ' ')}`;
@@ -72,7 +81,7 @@ async function notThePersonsField({ phone, fact }) {
     await focus(0);
     const written = await type('for the agent'), lines = await said();
     if (written !== 'written' || lines.join() !== '0 text=for the agent') throw new Error(`with the keyboard on screen 0 the words were ${written}: ${await where()}`);
-    fact(`the same app on two screens, both fields empty: words for one were refused while the other (screen ${other}) had the keyboard, and went in once it was back`);
+    fact(`the same app on two screens, both fields empty: words for one were refused while the other (screen ${other}) had the keyboard, and went in once it was back; ${taps} taps for the two fields`);
   } finally { await shell(`settings delete global overlay_display_devices; am force-stop ${FIELD}`); }
 }
 
