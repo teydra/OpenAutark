@@ -122,7 +122,8 @@ version also replaces its betas on the devices of beta users.
 
 1. On main: the version `X.Y.Z-beta.N` in `apps/desktop/package.json` (and its lock file) and as `versionName` in
    `apps/android/app/build.gradle`, there also `versionCode` + 1 (a plain counter: every release, beta or official, takes
-   the next number), and a section `## X.Y.Z-beta.N` in `apps/desktop/resources/updates.md`.
+   the next number). Then `node scripts/update-note.mjs --join` in `apps/desktop`: it puts the waiting notes of
+   `resources/updates/` into the section `## X.Y.Z-beta.N` of `resources/updates.md`. Read that section once as a whole.
 2. Push the tag `vX.Y.Z-beta.N` and create its draft:
    `gh release create vX.Y.Z-beta.N --verify-tag --draft --prerelease --title "Autark X.Y.Z-beta.N" --notes "…"`.
 3. Windows, Linux, Android and `ui-publish.mjs` exactly as for an official version, with the same file names. No Mac run.

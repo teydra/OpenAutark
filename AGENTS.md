@@ -1,11 +1,13 @@
 # Working in this repo
 
-- **Find your way with `docs/MAP.md`** instead of searching 271k lines: every code area
-  with its size, biggest files, what it is for and what is worth a second look.
-  It is generated - run `node scripts/map.mjs` in `apps/desktop` after moving code.
-- The purpose and "worth a look" lines are hand-written in `docs/map-areas/*.md`,
-  one file per group, one line per area. Change them there, never in `docs/MAP.md`.
+- **Find your way with `docs/map-areas/*.md`** instead of searching 480k lines: one hand-written line per
+  code area, what it is for and what is worth a second look. A new area brings its line.
+- With sizes and biggest files: `node scripts/map.mjs` in `apps/desktop` writes `docs/MAP.md` in a second.
+  It stays out of git, because its numbers change with every pull request.
 - A "worth a look" note is a lead, not a finding: check it in the code before you act on it.
 - A change that gives people something new to use also brings its entry in `apps/desktop/resources/skills/tour`
   (what it does and how the AI shows it). One that takes something away removes it there.
+- A change people notice brings its update note as a file of its own, `apps/desktop/resources/updates/<branch>.md`:
+  one or more `- ` lines, no heading. The release joins them into `updates.md`; written there directly, two open
+  pull requests clash.
 - Simple beats clever: fewer lines, one place per job, one source of truth per fact.

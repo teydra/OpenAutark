@@ -3880,8 +3880,9 @@ named in `ui/styles/index.css`.
   how I fix), and `runtime/system/update-note.ts` – at the first start of a newer version (kv `system/version`, read
   before `recordStart` stores the new one; semver order, a `-local.N` build before its release), the personal manager
   (`managerAgent`) gets one wake on its home PC with a lead in its own voice and every section since; fresh installs and
-  folders before their first run get none. The release kit's step `update-note` (`scripts/update-note.mjs --check`)
-  refuses a release without its section.
+  folders before their first run get none. Until a release each note is a file of its own in
+  `resources/updates/`; `scripts/update-note.mjs --join` puts them into the section, and the release kit's step
+  `update-note` (`--check`) refuses a release without its section or with a note still waiting.
 * **Contracts**: service shapes in `runtime/contracts.ts` and `runtime/contracts/*` (later additions by module
   augmentation). The RPC contract: core methods in `shared/api/methods.ts`, every other area in its own
   `shared/api/methods-<area>.ts` (augmenting `Methods`); events in `shared/api/events.ts`. A new method goes into its

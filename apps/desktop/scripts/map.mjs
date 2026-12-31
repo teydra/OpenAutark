@@ -1,5 +1,6 @@
-// Writes docs/MAP.md: the factual skeleton of the code, so an agent can find an
-// area without searching 271k lines. Facts only - sizes, biggest files, who calls
+// Writes docs/MAP.md (not in git: its numbers change with every pull request, so two of them
+// always clashed there): the factual skeleton of the code, so an agent can find an
+// area without searching 480k lines. Facts only - sizes, biggest files, who calls
 // whom. What each area is for is written by hand in docs/map-areas/*.md (one file
 // per group, one line per area) and merged in here.
 // Run: node scripts/map.mjs
