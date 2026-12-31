@@ -1,6 +1,6 @@
 // Owns: packaging the control add-on: one small APK of its own, signed with the app's key, that holds the two switches Android gives to
 // no ordinary app (accessibility, notification access) and passes them on to Autark. It is built once and then stays as it is: a file
-// Google has looked at once is known, and nobody has to install or allow a second one. What is new goes into the app. Never: a rule, a screen, an icon, code that fetches something.
+// Google has looked at once is known, and nobody has to install or allow a second one. What is new goes into the app. Never: a rule, words of its own, an icon, code that fetches something.
 plugins { id 'com.android.application' }
 def releaseKeystore = System.getenv('AUTARK_ANDROID_KEYSTORE')
 def app = 'com.teydralab.autark.android'

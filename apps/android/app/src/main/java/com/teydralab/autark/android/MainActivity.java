@@ -22,8 +22,8 @@
 // A call the to-do bubble asked for (phoneuse/DotCall) opens here and, once the page says it is connected, the app steps back
 // behind what the person was doing; the call button inside the app is unchanged.
 // Owner/Konrad 24.11.2026 (#821): the AI's request to use the phone is an ongoing notification until tapped (PhoneUseAsk)
-// and, while this screen is open in front (inFront), the large native card (PhoneUseCard); the Lite build's tap or button
-// goes through PhoneUseUpgrade.begin, and resumed() continues it after Android's "install unknown apps" switch.
+// and, while this screen is open in front (inFront), the large native card (PhoneUseCard); both lead to the one
+// guided screen (UseDisclosure), which also fetches Autark Control where it is missing.
 // The page loads with every PC off; its data paths go through the PC it is on (one PC per page; the app is linked to
 // every PC of the company and no PC outranks another).
 // Volume up + down together is the quick way into feedback (VolumePair, FeedbackKeys; NativePort.feedback), one key alone the
@@ -454,9 +454,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (route != null) { if (takes) toPage(route, came, false); else { pendingRoute = route; pendingSince = came; } }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (takes) port.share(shared.text, shared.files); else pendingShare = shared; }
-        boolean upgrade = PhoneUseUpgrade.wanted(intent);
-        if (upgrade) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
-        return followed || route != null || shared != null || upgrade;
+        return followed || route != null || shared != null;
     }
 
     /** The page opens the place of an intent that came at `since`; when that calls a chat, the page asks the app whether it was the one
@@ -1319,7 +1317,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void offers() { offers.send(); }
 
-    @Override public void fullVersion() { PhoneUseUpgrade.begin(this, updates::step); }
+    @Override public void fullVersion() { PhoneUseCard.guide(this); }
 
     @Override public void offerAdd(String key, String join, boolean shifted) { if (join == null) offers.add(key); else offers.join(key, join, shifted); }
 
@@ -1712,8 +1710,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
-        optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
-        optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
+        optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed: the request goes
+        optional(() -> PhoneUseCard.moved(this)); // agreed in an app that had phone use inside: Autark Control is still to come, said once
         if (companies.screen() == null) optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).

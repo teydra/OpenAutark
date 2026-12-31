@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Owns: what the add-on is to Android: accessibility, notification access and the microphone beside another recording app.
-     Never: an icon, a screen, the internet. -->
+     Never: an icon, a screen of its own (Ask is Android's question alone), the internet. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <queries><package android:name="${autark}" /></queries>
@@ -12,5 +12,6 @@
         <service android:name=".Ears" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+        <activity android:name=".Ask" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

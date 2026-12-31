@@ -14,11 +14,11 @@ app = here.parents[2] / "app/src/main/java/com/teydralab/autark/android"
 phone = app / "phoneuse"
 package = "com.teydralab.autark.android"
 
-# Compile the production Agree listener and change dispatch without the surrounding
+# Compile the production Agree step and change dispatch without the surrounding
 # widget layout or AccessibilityService. Missing boundaries must fail compilation/setup.
 disclosure = (phone / "UseDisclosure.java").read_text(encoding="utf-8")
-start = disclosure.index("agree.setOnClickListener(")
-agree = disclosure[start:disclosure.index("buttons.addView(agree", start)].replace("AgentsHere.", package + ".AgentsHere.").replace("Toast.", "android.widget.Toast.")
+start = disclosure.index("agreedNow = true;", disclosure.index("case AGREE:"))
+agree = disclosure[start:disclosure.index("return;", start)].replace("AgentsHere.", package + ".AgentsHere.").replace("HandFetch.", package + ".HandFetch.")
 service = (phone / "UseService.java").read_text(encoding="utf-8")
 start = service.index("public static synchronized void onChange(")
 notify = service.index("public static void notifyChanged()", start)
@@ -81,10 +81,11 @@ stubs = {
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
     package + ".CallWatch": "public static void linked(Object link) {} public static void request(Object context, Object request, Object reply) {}",
-    package + ".PhoneUseUpgrade": """
-        public static void prompt(Object context) {}
-        public static boolean offered(Object context) { return false; }
-    """,
+    package + ".HandFetch": "public static final boolean BUILT = true; public static void start(Object screen) { throw new AssertionError(\"the add-on is there\"); }",
+    package + ".phoneuse.HandKit": "static boolean installed(Object context) { return true; }",
+    package + ".phoneuse.UseGuide": "enum Step { GET, DONE }",
+    package + ".phoneuse.BubblePull": "static void moonGoes() {}",
+    package + ".phoneuse.FloatBubble": "static void close() {}",
     package + ".relay.PhoneConnection": """
         public static class Pc {}
         public static class Paired {
@@ -100,20 +101,13 @@ stubs = {
         }
     """,
     package + ".phoneuse.UseDisclosure extends android.content.Context": """
-        private java.util.function.Consumer<Object> listener;
-        private boolean moon, turnsOn; // opened without the moon
-        private final String section = "";
-        void setOnClickListener(java.util.function.Consumer<Object> action) { listener = action; }
+        private boolean moon, agreedNow; // opened without the moon
+        UseGuide.Step step() { return UseGuide.Step.DONE; }
+        void look() {}
         void clickAgree() {
-            UseDisclosure agree = this;
             """ + agree + """
-            listener.accept(null);
         }
-        void finish() {}
-        void openSettings() { throw new AssertionError("service already connected"); }
     """,
-    package + ".phoneuse.BubblePull": "static void moonGoes() {}",
-    package + ".phoneuse.DisclosureText": 'static String moonSwitch(String section) { return ""; }',
     "android.widget.Toast": "public static final int LENGTH_LONG = 1; public static Toast makeText(Object context, String words, int length) { return new Toast(); } public void show() {}",
     package + ".phoneuse.TodoButton": """
         static int starts;

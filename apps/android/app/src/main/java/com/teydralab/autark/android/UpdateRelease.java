@@ -2,7 +2,7 @@
 // official version or beta (the person's "Beta versions" switch), release selection, when the feed is due again, when an update downloads by itself, and the progress and integrity
 // rules of the in-app download – all testable without Android. Owner 10.11.2026: an update downloads by itself, no
 // searching for the right file (.local/android-autoupdate/OWNER-2026-11-10.md).
-// Never: asks about betas with the switch off, offers a full APK to a Lite client, takes a GitHub release as evidence of Google Play, or installs an update.
+// Never: asks about betas with the switch off, takes a GitHub release as evidence of Google Play, or installs an update.
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.relay.Json;
@@ -56,10 +56,9 @@ final class UpdateRelease {
         return now < checkedAt || now - checkedAt >= INTERVAL_MS;
     }
 
-    /** The feed's file name in a release. */
-    static String feed(boolean lite) {
-        return "latest-android" + (lite ? "-lite" : "") + ".json";
-    }
+    /** The feed's file name in a release. The Lite app, which ended with 0.3.78, reads latest-android-lite.json: a release carries that
+     *  one too, and it names this same app. */
+    static final String FEED = "latest-android.json";
 
     /** Reads one address; a file that is not there is a FileNotFoundException. */
     interface Net<T> { T open(String url) throws IOException; }
@@ -71,7 +70,7 @@ final class UpdateRelease {
         if (!betas) return null;
         try {
             for (String tag : versions(net.open(RELEASES))) {
-                try { net.open(file(tag, feed(false))); return tag.contains("-") ? tag : null; }
+                try { net.open(file(tag, FEED)); return tag.contains("-") ? tag : null; }
                 catch (FileNotFoundException unpublished) { /* a release in the making: the version below it */ }
             }
         } catch (IOException unread) { /* the next look asks for betas again */ }
@@ -108,13 +107,11 @@ final class UpdateRelease {
         return betas || version == null || !version.contains("-") ? release : null;
     }
 
-    static Map<String, Object> newer(String json, long installed, boolean lite) {
+    static Map<String, Object> newer(String json, long installed) {
         Map<String, Object> release;
         try { release = Json.object(json); } catch (IllegalArgumentException error) { return null; }
         String url = Json.str(release, "url");
         if (Json.num(release, "versionCode", -1) <= installed || url == null || !url.startsWith(BASE)) return null;
-        if (lite && (!"lite".equals(Json.str(release, "channel")) || !url.endsWith("/autark-android-lite.apk"))) return null;
-        if (!lite && "lite".equals(Json.str(release, "channel"))) return null;
         return release;
     }
 

@@ -3,9 +3,8 @@
 // drop (NativePort, screen px) bring the bubble out under the finger and let it follow (TodoButton.comeOut / follow);
 // while the bubble is out a pull does nothing (one bubble) and a tap on the icon puts it back in (back). Phone use off (the service not running, the disclosure not
 // agreed): the pull opens the way to turn it on (UseDisclosure, which goes on to Android's Accessibility settings –
-// agreed before, straight there with a toast that says what to switch; never a silent jump); a
-// build without phone use offers its phone-use build (PhoneUseUpgrade), except where the bubble floats without it: the website's
-// Lite asks for "Display over other apps" instead (FloatBubble). The page hears the state – whether this build
+// agreed before, straight there with a toast that says what to switch; never a silent jump), except where the bubble
+// floats without it: then the one question is "Display over other apps" (FloatBubble). The page hears the state – whether this build
 // has a bubble at all, whether the bubble is out – through the one listener (NativePort: 'bubble.state').
 // Also the header's moon (29.12.2026, moon): Moonwalk's live session starts from the app as from the dot's panel, whether the dot is out or
 // not, and the app steps back once it listens. Something still off: the one screen that turns it on (UseDisclosure, MOON), and then
@@ -21,7 +20,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.MainActivity;
-import com.teydralab.autark.android.PhoneUseUpgrade;
 
 public final class BubblePull {
     /** The bubble's state for the page (main thread): `available` – this build has a bubble; `out` – it is on the screen. */
@@ -72,7 +70,7 @@ public final class BubblePull {
 
     /** The moon in the app's header: the bubble listens, and the app steps back; one that runs already is shown. Main thread. */
     public static void moon(Activity activity) {
-        if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
+        if (!UseConsent.possible(activity)) return;
         UseService service = UseService.current();
         TodoButton todo = service == null ? null : service.todo();
         if (todo == null || !UseConsent.agreed(activity)) { askMoon(activity); return; }
@@ -148,10 +146,10 @@ public final class BubblePull {
         return new int[] { homeX, homeY };
     }
 
-    /** The way to the bubble's service where it is off (also "Hey Autark", Hotword.asked): its disclosure, Lite's one question, or the full app. */
+    /** The way to the bubble's service where it is off (also "Hey Autark", Hotword.asked): its disclosure, or the floating bubble's one question. */
     static void enable(Activity activity) {
         if (BubbleHost.floats(activity)) { FloatBubble.ask(activity); return; }
-        if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
+        if (!UseConsent.possible(activity)) return;
         try { activity.startActivity(new Intent(activity, UseDisclosure.class)); } catch (RuntimeException error) { EnablePrompt.show(activity); }
     }
 }

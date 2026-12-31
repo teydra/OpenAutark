@@ -233,9 +233,9 @@ public final class RecordSessionTest {
         // no window takes a touch meant for the phone (task 2.1.74: after Start nothing on the screen reacted)
         check(overlay.contains("static final int BAR_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;"), "touches beside the bar go to the phone");
         check(overlay.contains("static final int FRAME_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;")
-                && overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, FRAME_FLAGS"), "no touch lands on the frame");
-        check(overlay.contains("new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,\n                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS"), "the controls are a window as big as the pill, in every state");
-        check(overlay.contains("static final int TEXT_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;") && overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, TEXT_FLAGS"), "no touch lands on the text");
+                && overlay.contains("TYPE_APPLICATION_OVERLAY, FRAME_FLAGS"), "no touch lands on the frame");
+        check(overlay.contains("new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,\n                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BAR_FLAGS"), "the controls are a window as big as the pill, in every state");
+        check(overlay.contains("static final int TEXT_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;") && overlay.contains("TYPE_APPLICATION_OVERLAY, TEXT_FLAGS"), "no touch lands on the text");
         check(!overlay.contains("onInterceptTouchEvent") && !overlay.contains("moveBar"), "nothing is dragged");
         check(!overlay.contains("class Trail") && !overlay.contains("void stroke(") && !overlay.contains("passThrough") && !overlay.contains("getHistorical"), "the bar has no trail and reads no finger");
         check(overlay.split("updateViewLayout\\(", -1).length - 1 == 1 && overlay.contains("windows.updateViewLayout(bar, barParams)"), "only placement changes the pill's window (never to the whole screen)");
@@ -243,7 +243,7 @@ public final class RecordSessionTest {
         check(!(service + watch + overlay + pad).contains("setObservedMotionEventSources"), "no touch sampling (API above compileSdk, and a trail of points)");
         // task 2.1.74: the one window that reads a finger is the pad over the lock screen's pattern view, and it replays the try
         check(!(service + watch + overlay).contains("getHistorical") && pad.contains("getHistoricalX(0, i)"), "only the pattern pad reads a finger");
-        check(pad.contains("TYPE_ACCESSIBILITY_OVERLAY") && pad.contains("params.width = box[2] - box[0];") && pad.contains("params.height = box[3] - box[1];")
+        check(pad.contains("TYPE_APPLICATION_OVERLAY") && pad.contains("params.width = box[2] - box[0];") && pad.contains("params.height = box[3] - box[1];")
                 && pad.contains("FLAG_NOT_TOUCH_MODAL"), "the pad is a window exactly over the pattern view's bounds; a touch beside it goes to the phone");
         check(watch.contains("if (start.locked) padLook(padRound);") && watch.contains("session.phase() == RecordSession.Phase.RECORDING && !dots.drawing() && locked.getAsBoolean() ? padView() : null")
                 && watch.contains("unlockedAt >= 0) { padDown(); return; }"), "the pad is up only on the lock screen while the take records, and down after the unlock");
@@ -273,7 +273,7 @@ public final class RecordSessionTest {
         check(service.contains("RecordSession.busy() && RecordRule.TOUCHING.contains(op)"), "no touch of the AI mixes into the person's recording");
 
         // the windows show over the lock screen, keep it on, allow screenshots
-        check(overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS"), "the bar sits in the accessibility layer, which shows over the lock screen");
+        check(overlay.contains("TYPE_APPLICATION_OVERLAY, BAR_FLAGS"), "the bar is the app's window; over the lock screen Overlay puts it into the add-on's frame");
         check(overlay.contains("FLAG_KEEP_SCREEN_ON") && !(overlay + pad).contains("FLAG_SECURE") && overlay.contains("int SHARED ="), "every recording window keeps the screen on and allows screenshots");
         check(!pad.contains("onDraw(") && !pad.contains("drawPath(") && !pad.contains("drawCircle("), "no unlock pattern drawn into screenshots or screen recordings");
         check(service.contains("RecordRule.whileRecording(RecordSession.busy(),\"screenshots\")"), "agent screenshots stay blocked during recording");

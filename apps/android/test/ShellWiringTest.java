@@ -32,7 +32,7 @@ public final class ShellWiringTest {
         check(keep.contains("if (running) return;"), "start() does nothing while the service runs (a swiped notice stays away)");
         check(keep.contains("VISIBILITY_SECRET") && keep.contains("\"Background connection\"") && keep.contains("CHANNEL = \"background\""), "quiet, off the lock screen, same channel id");
         check(keep.contains("ACTION_CHANNEL_NOTIFICATION_SETTINGS") && keep.contains("EXTRA_CHANNEL_ID, CHANNEL"), "a tap opens the channel's settings so the notice can be hidden (19.11.)");
-        // Two notifications with one number replace each other. 4108 alone stands twice: the Lite app's request and the full app's question.
+        // Two notifications with one number replace each other.
         Pattern number = Pattern.compile("\\b(?:ID|NOTICE)(?:_[A-Z]+)? = (4\\d{3})\\b");
         Map<String, String> numbers = new HashMap<>();
         try (Stream<Path> files = Files.walk(Paths.get(System.getProperty("autark.android"), "app/src"))) {
@@ -42,7 +42,7 @@ public final class ShellWiringTest {
                 check(!text.contains("android.R.drawable"), "no system icon on a notification: " + file.getFileName());
                 for (Matcher found = number.matcher(text); found.find();) {
                     String other = numbers.put(found.group(1), String.valueOf(file.getFileName()));
-                    check(other == null || "4108".equals(found.group(1)), "notification " + found.group(1) + " belongs to one place: " + other + " and " + file.getFileName());
+                    check(other == null, "notification " + found.group(1) + " belongs to one place: " + other + " and " + file.getFileName());
                 }
                 if (text.contains("new Notification.Builder(")) check(text.contains("AppNotices.branded(") || text.contains("branded(new"), "branded: " + file.getFileName());
             }

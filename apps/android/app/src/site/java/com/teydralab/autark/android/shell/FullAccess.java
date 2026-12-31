@@ -58,7 +58,7 @@ public final class FullAccess {
 
     /** Android 12 is the first that lets an app pair with its adbd; debugging belongs to the phone's first user. */
     public static boolean available(Context context) {
-        return Build.VERSION.SDK_INT >= 31 && Process.myUid() < 100_000 && UseConsent.available(context);
+        return Build.VERSION.SDK_INT >= 31 && Process.myUid() < 100_000;
     }
 
     public static void open(Activity activity, String device) {

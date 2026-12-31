@@ -9,6 +9,8 @@ public final class HandCode {
     public static final int VERSION = 1;
     /** The app's service that the add-on binds to. */
     public static final String ACTION = "com.teydralab.autark.HAND";
+    /** The add-on's screen that asks Android for rights of its own; RIGHTS: which, a String[]. Opened for a result, RESULT_OK: all given. */
+    public static final String ASK = "com.teydralab.autark.hand.Ask", RIGHTS = "rights";
     /** A good page for a tree, in bytes: Android carries 1 MB at a time for a whole app. 0 sends the node alone. */
     public static final int PAGE = 200_000;
 

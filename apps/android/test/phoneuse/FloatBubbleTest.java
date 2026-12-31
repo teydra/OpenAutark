@@ -60,13 +60,10 @@ public final class FloatBubbleTest {
 
     /** Android refuses an accessibility window to an app without the service, and the app would crash on it. */
     private static void windows() throws Exception {
-        String host = source(APP + "phoneuse/BubbleHost.java");
-        check(host.contains("return whole != null ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;"),
-                "phone use keeps its window, the app gets its own");
-        check(host.contains("floats = !UseConsent.available(context);"), "a build with phone use never floats by permission");
+        check(source(APP + "phoneuse/Overlay.java").contains("free.type = LayoutParams.TYPE_APPLICATION_OVERLAY;"), "every window of the app is an app window; on the lock screen the add-on's frame holds it");
         for (String file : new String[] { "TodoButton", "DropBin", "WakeGlow", "ShotFlash", "BubbleCamera" }) {
             String window = source(APP + "phoneuse/" + file + ".java");
-            check(!window.contains("TYPE_ACCESSIBILITY_OVERLAY") && window.contains(".windowType()"), "BubbleHost picks the window type of " + file);
+            check(!window.contains("TYPE_ACCESSIBILITY_OVERLAY"), "no accessibility window in " + file);
         }
         check(source(APP + "phoneuse/UseService.java").contains("todo = new TodoButton(BubbleHost.of(this));"), "phone use carries its bubble itself");
     }
@@ -91,16 +88,16 @@ public final class FloatBubbleTest {
         check(method(lite, "private static void back(").contains("away == null ? null"), "the second hint only after the person went to the list");
         String pull = source(APP + "phoneuse/BubblePull.java");
         String enable = method(pull, "static void enable(");
-        check(enable.indexOf("FloatBubble.ask(activity)") >= 0 && enable.indexOf("FloatBubble.ask(activity)") < enable.indexOf("PhoneUseUpgrade.prompt(activity)"),
+        check(enable.indexOf("FloatBubble.ask(activity)") >= 0 && enable.indexOf("FloatBubble.ask(activity)") < enable.indexOf("UseConsent.possible(activity)"),
                 "the bubble asks for its own permission, not for phone use");
     }
 
-    /** The bubble goes with the service that carries it, and the switch that would listen without a right to the microphone stays away. */
+    /** The bubble goes with the service that carries it, and "Hey Autark" is offered only with the right to the microphone. */
     private static void carrier() throws Exception {
         String keep = source(APP + "KeepAlive.java");
         check(method(keep, "public int onStartCommand(").contains("FloatBubble.look(this);") && method(keep, "public void onDestroy(").contains("FloatBubble.close();"),
                 "KeepAlive brings and takes the bubble");
-        check(source(APP + "phoneuse/Hotword.java").contains("return supported() && hasMicrophone(context) && !BubbleHost.floats(context);"), "no dead \"Hey Autark\" switch");
+        check(source(APP + "phoneuse/Hotword.java").contains("return supported() && hasMicrophone(context);"), "\"Hey Autark\" wherever the microphone is allowed, with phone use or without");
         String service = source(APP + "phoneuse/UseService.java");
         for (String head : new String[] { "public static void callBack()", "public static void microphone()", "public static void voiceChanged()",
                 "public static void appFront(boolean front)", "public static void forgetDraft(Context context, String origin)" })

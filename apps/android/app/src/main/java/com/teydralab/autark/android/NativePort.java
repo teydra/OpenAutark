@@ -7,8 +7,8 @@
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget', 'leave' {id, all}
 // (Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page; 'status' says leave:true so the page offers it),
 // 'offers' and 'offerAdd' {key} (23.12.2026: the companies on the person's other devices; CompanyOffers answers 'offers' {list} and
-// 'offerAdded' {key, …}; 'status' says offers:true), 'fullVersion' (24.12.2026: the person's tap on "Get" beside "Whole version" –
-// PhoneUseUpgrade.begin; 'status' says fullVersion:true only in the website's Lite app, never in Google Play's),
+// 'offerAdded' {key, …}; 'status' says offers:true), 'fullVersion' (24.12.2026: the person's tap on "Get" beside "Autark Control" –
+// the guided screen, UseDisclosure; 'status' says fullVersion:true while the website's app is without that add-on, never in Google Play's),
 // 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
@@ -35,7 +35,7 @@
 // The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
 // 29.12.2026: the page's 'moon' {} is a tap on its header's moon (BubblePull.moon); 'status' says moon:true.
-// 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
+// 22.12.2026 (AgentsHere, the website's app only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or on what its screen still needs; {t:'agentsHere', on, asks, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
 // 22.12.2026 (this phone as a PC, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true}, {get:'claude'} (a plan's program) or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
@@ -109,6 +109,7 @@ import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.BubbleTasks;
 import com.teydralab.autark.android.phoneuse.DotCall;
+import com.teydralab.autark.android.phoneuse.HandKit;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
@@ -145,7 +146,7 @@ final class NativePort {
         void leave(String id, boolean all);
         /** The page wants the companies this phone can add. */
         void offers();
-        /** The person wants the whole version in place of the website's Lite app (Settings › Devices). */
+        /** The person wants Autark Control, the add-on for phone use (Settings › Devices). */
         void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
         void offerAdd(String key, String join, boolean shifted);
@@ -386,7 +387,7 @@ final class NativePort {
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
-    /** 26.12.2026: whether Android lets the app notice other apps' calls (CallWatch), for Meetings; `available` false in the Lite app. */
+    /** 26.12.2026: whether Android lets the app notice other apps' calls (CallWatch), for Meetings; `available` false without Autark Control. */
     private void sendCallWatch() {
         try { send(new JSONObject().put("t", "callWatch").put("access", CallWatch.access(activity)).put("available", CallWatch.available(activity))); }
         catch (JSONException ignored) { /* never for booleans */ }
@@ -550,7 +551,7 @@ final class NativePort {
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
             else if (!connected && connectionHint != null) status.put("connectionHint", connectionHint);
-            if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
+            if (HandFetch.BUILT && !HandKit.installed(activity)) status.put("fullVersion", true);
             if (home != null && home.accepted() > 0) status.put("termsAccepted", home.accepted()); // before the first company: its PC need not ask again
         } catch (JSONException error) { return; }
         capability();

@@ -1,6 +1,6 @@
 // Owns: host checks of the request "Let the AI use this phone" (owner/Konrad 24.11.2026, #821): the large card shows only
 // with the app open in front, never twice, and not for five minutes after "Not now" (the notification stays meanwhile);
-// the Lite button asks for Android's install switch first only when the app may not install; the words. Never: a device
+// the words for each of the three cases: not agreed, only the switch is off, the add-on is missing. Never: a device
 // test – the card's look and the notification are checked on a phone.
 package com.teydralab.autark.android;
 
@@ -21,16 +21,14 @@ public final class PhoneUseAskRuleTest {
         check(!PhoneUseAskRule.cardDue(true, false, t, t - PhoneUseAskRule.CARD_PAUSE_MS + 1), "just inside the pause: no card");
         check(PhoneUseAskRule.cardDue(true, false, t, t - PhoneUseAskRule.CARD_PAUSE_MS), "pause over: the card again");
         check(PhoneUseAskRule.cardDue(true, false, t, t + 5_000), "a clock set back never keeps the card away");
-        check(PhoneUseAskRule.allowInstallFirst(false) && !PhoneUseAskRule.allowInstallFirst(true), "install switch first only when not allowed");
         check("Let the AI use this phone".equals(PhoneUseAskRule.TITLE), "title");
-        check(PhoneUseAskRule.line(PhoneUseAskRule.Kind.LITE).contains("installs it here") && PhoneUseAskRule.line(PhoneUseAskRule.Kind.FULL).contains("agree"), "one line each");
-        check(!PhoneUseAskRule.button(PhoneUseAskRule.Kind.LITE).equals(PhoneUseAskRule.button(PhoneUseAskRule.Kind.FULL)), "own button per build");
-        // Mika, S9, 27.11.2026: agreed before, switch off – the tap opens Accessibility directly, so no "read" promise.
-        check(PhoneUseAskRule.prompt(false, false).startsWith("Tap to read what this does"), "not agreed: the tap reads first");
-        check(!PhoneUseAskRule.prompt(true, false).contains("read what this does") && PhoneUseAskRule.prompt(true, false).contains("Tap to open Accessibility"), "agreed: the words say Accessibility opens");
-        check(PhoneUseAskRule.prompt(true, true).endsWith(PhoneUseAskRule.RESTRICTED) && !PhoneUseAskRule.prompt(true, false).contains("restricted"), "restricted hint only on Android 13+");
-        check(!PhoneUseAskRule.line(PhoneUseAskRule.Kind.FULL, true).contains("read what it does") && "Turn back on".equals(PhoneUseAskRule.button(PhoneUseAskRule.Kind.FULL, true)), "agreed: card promises no reading");
-        check(PhoneUseAskRule.line(PhoneUseAskRule.Kind.LITE, true).equals(PhoneUseAskRule.line(PhoneUseAskRule.Kind.LITE)) && "Add phone use".equals(PhoneUseAskRule.button(PhoneUseAskRule.Kind.LITE, true)), "Lite unchanged by agreed");
+        // Mika, S9, 27.11.2026: the words follow where the tap really goes, so who agreed before is promised no reading
+        check(PhoneUseAskRule.line(false, true).contains("First read what that means") && PhoneUseAskRule.line(false, false).equals(PhoneUseAskRule.line(false, true)), "not agreed: reading comes first");
+        check("Read and turn on".equals(PhoneUseAskRule.button(false, false)) && PhoneUseAskRule.prompt(false, true).startsWith("Tap to read what this does"), "not agreed: button and notification say so");
+        check(PhoneUseAskRule.line(true, true).contains("switched off") && !PhoneUseAskRule.line(true, true).contains("read"), "agreed: only the switch");
+        check("Turn back on".equals(PhoneUseAskRule.button(true, true)) && PhoneUseAskRule.prompt(true, true).equals("Phone use is switched off. Tap to turn it back on."), "agreed: button and notification");
+        check(PhoneUseAskRule.line(true, false).contains("a small add-on, Autark Control") && "Add it".equals(PhoneUseAskRule.button(true, false))
+                && PhoneUseAskRule.prompt(true, false).contains("Autark Control"), "agreed in an app that had phone use inside: the add-on is named");
         System.out.println(assertions + " phone-use request assertions passed.");
     }
 }
