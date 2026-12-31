@@ -1,16 +1,15 @@
 // Owns: one page per platform at /download/<id>/ (Windows, macOS, Linux, Android, iPhone): a big button,
 // the facts of the file, the install steps and the way back to the other platforms.
 // Never: install wording (data/install.mjs) or file names and versions (config.mjs, release facts).
-import { site, release, platforms, stores, maker } from './config.mjs';
+import { site, release, platforms, stores, maker, iphoneStoreNote } from './config.mjs';
 import { page, pageHero, esc, platformRows, countNotice } from './layout.mjs';
 import { icon } from './icons.mjs';
-import { installSteps, androidFullSteps } from './data/install.mjs';
+import { installSteps } from './data/install.mjs';
 
 const { files } = release;
 // The words on the Android buttons; the steps name the same words. ANDROID_DIRECT is the second button once Google Play is the first.
 const ANDROID_BUTTON = 'Download for Android';
 const ANDROID_DIRECT = 'Direct download';
-const ANDROID_FULL = 'Download the whole version';
 // The plain text of each <li> of an install step list, for the HowTo structured data.
 const stepTexts = (html) => [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1].replace(/<br>/g, ' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim());
 
@@ -45,8 +44,11 @@ const facts = {
   android: {
     title: `${site.name} for Android`,
     h1: `${site.name} for <em>Android.</em>`,
-    lead: 'Your chats, tasks and calls on your phone. Free. You need Autark on a computer.',
-    needs: ['Android 8 or newer.', `${site.name} running on at least one of your computers. Your phone needs a direct connection to the computer. If it cannot connect, update both apps and try the same local network.`],
+    lead: 'Your chats, tasks and calls on your phone. Free, with or without a computer.',
+    // What the one app does, and the one thing that is not in it (the add-on the app fetches itself, apps/android/hand).
+    get: `<ul><li>Your company’s chats, tasks and calls.</li><li>A floating bubble over your other apps. Android asks you for one permission.</li><li>Say “Hey Autark” to start talking, if you switch that on.</li></ul>
+        <p><strong>Should agents use your phone’s screen, or read your other apps’ notifications?</strong> That needs a small add-on, <strong>Autark Control</strong> (under 1 MB). You do not download it here: the app gets it when you want this and takes you through Android’s switches step by step. You can do without it.</p>`,
+    needs: ['Android 8 or newer.', `<strong>Without a computer:</strong> a 64-bit phone, and a ChatGPT plan, a paid Claude plan or an API key. The app from this website then runs your company on the phone itself.`, `<strong>With a computer:</strong> ${site.name} running on it, and a direct connection from your phone to it. If the phone cannot connect, update both apps and try the same local network.`],
     check: `sha256sum ${files.android}`,
     updatePlay: 'Google Play updates the app you installed there. With the direct download: ',
     update: `You do not need this page again. When a new version exists, a line at the top of the app says so: tap <em>Update</em> and confirm. Android installs it over the old one, and your chats stay. The first time, Android asks you to allow installs from ${site.name}. Later updates may install by themselves while the app is idle (Android 12 or newer).`,
@@ -56,7 +58,7 @@ const facts = {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
     lead: `Your company in your pocket, free in the App Store. Use notifications and the microphone over an end-to-end encrypted connection. Agents and data stay on your own computers.`,
-    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`],
+    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`, ...(iphoneStoreNote ? [`<strong>${iphoneStoreNote}</strong>`] : [])],
     update: 'Updates come through the App Store.',
     note: `The app is new: tell us what breaks on your iPhone.`,
   },
@@ -75,13 +77,6 @@ function androidButtons(rel) {
   return `${chromeLine()}${buttons}<p class="small android-id">${stores.play ? `${ANDROID_DIRECT}: ` : ''}${androidId(rel.android)}</p><div class="prose linux-start" id="steps"><h2>What happens next</h2>${androidSteps()}</div>`;
 }
 const androidSteps = () => installSteps.android(stores.play ? ANDROID_DIRECT : ANDROID_BUTTON, !!stores.play);
-// Only website Lite and the whole version are distributed with the same signing key here.
-const androidFull = (rel) => `<h2 id="full">The whole version</h2>
-        <p>The app above is ${site.name} Lite, all that most people need. <strong>With the whole version, agents can also use this phone’s screen for you, if you allow it.</strong> Not sure? Start with Lite. If you downloaded Lite from this website, you can install the whole version over it later and keep your chats.</p>
-        <p><a class="btn btn--ghost android-full" href="${site.url}/get/android-full" data-dl="android-full">${ANDROID_FULL}</a></p>
-        <p class="small">${androidId(rel.androidFull)}</p>
-        ${androidFullSteps(ANDROID_FULL)}
-        <p class="small muted">Developers can also install <code>${esc(files.androidFull)}</code> with adb.</p>`;
 // Somebody who opens this page on a computer: the address to type on the phone (site.js shows it there).
 const onComputer = `<aside class="wrap" aria-label="On a computer" data-pc-hint hidden><p class="callout"><span><strong>On a computer?</strong> This app belongs on your phone. Open this page there: <strong>${new URL(site.url).host}/download/android</strong> <button class="btn btn--sm btn--ghost" type="button" data-copy="${site.url}/download/android/" style="margin-left:6px;vertical-align:middle">Copy link</button></span></p></aside>`;
 
@@ -168,15 +163,16 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
   <div class="wrap">
     ${fileFacts(p, rel)}
     <div class="layout-doc" style="margin-top:clamp(40px,6vw,72px)">
-      <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#needs">What you need</a>${inHero ? '' : `<a href="#steps">${p.file ? 'Install' : 'Set it up'}</a>`}${p.id === 'android' ? '<a href="#full">The whole version</a>' : ''}${f.check ? '<a href="#verify">Check the file</a>' : ''}<a href="#updates">Updates</a><a href="#other">Other devices</a></nav>
+      <nav class="toc" aria-label="On this page"><b>On this page</b>${f.get ? '<a href="#get">What you get</a>' : ''}<a href="#needs">What you need</a>${inHero ? '' : `<a href="#steps">${p.file ? 'Install' : 'Set it up'}</a>`}${f.check ? '<a href="#verify">Check the file</a>' : ''}<a href="#updates">Updates</a><a href="#other">Other devices</a></nav>
       <div class="prose">
-        <h2 id="needs">What you need</h2>
+        ${f.get ? `<h2 id="get">What you get</h2>
+        ${f.get}
+        ` : ''}<h2 id="needs">What you need</h2>
         <ul>${f.needs.map((n) => `<li>${n}</li>`).join('')}</ul>
         ${inHero ? '' : `<h2 id="steps">${p.file ? `Install on ${p.os}` : 'Set it up'}</h2>
         ${steps}`}${f.after ? `
         <p>${f.after}</p>` : ''}
         ${f.note ? `<div class="callout">${icon('spark')}<div>${f.note}</div></div>` : ''}
-        ${p.id === 'android' ? androidFull(rel) : ''}
         ${f.check ? `<h2 id="verify">Check the file</h2>
         <p>Every release publishes <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. The hash of your download must match the line for <code>${esc(p.id === 'linux' ? files.linuxDeb : p.file)}</code>${p.id === 'linux' ? ` (for the AppImage, use <code>${esc(files.linux)}</code> here and in the command)` : ''}:</p>
         <p><code>${p.id === 'windows' ? esc(f.check).replaceAll('\\', '\\<wbr>').replaceAll('&quot;', '"') : esc(f.check)}</code> <button class="btn btn--sm btn--ghost" type="button" data-copy="${esc(f.check)}" style="margin-left:8px;vertical-align:middle">Copy</button></p>` : ''}
