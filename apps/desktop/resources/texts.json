@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 22,
-   "sha256": "b79099602a7cabd9f327156e6272c6dc3fa76d9e3aea9f231ad84bebd815c790",
+   "v": 23,
+   "sha256": "475414edcfd4963c18f412f8a39bcd1e704f773ddb41c89bb44350600df71ee4",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "agents.archive",
@@ -410,8 +410,8 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 7,
-   "sha256": "fc4f3ccf74c2cf413974b6e0d61372f2a184f84e047773f829b56358820d4055",
+   "v": 8,
+   "sha256": "2b281ec49352d6c115f4b5900ff567545f0df529646970b7c05c2c0d92e8c168",
    "minApp": "0.3.76-beta.9",
    "uses": [
     "app.status",
@@ -498,8 +498,8 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 10,
-   "sha256": "6b7e2f0d563a9924ea4e59d63a8dad601f152aca78402301167e9cd97be43270",
+   "v": 11,
+   "sha256": "e66e712ed901c69359de6a322d3db825cc39ee258c598a04a01ef9ac36004426",
    "minApp": "0.3.77",
    "uses": [
     "browser.open",
