@@ -1,6 +1,6 @@
 // Settings in the PC's own window and the same Autark open at phone width in a browser (CEO 19.12.2026: no Windows setting is
 // offered as the phone's own, and the reverse): the phone lists the PC's rows under "Your PC", its own page holds none of
-// them, a row changed there changes the PC's settings.json; the PC's window lists them under "This device" and no phone page.
+// them, a row changed there changes the PC's settings.json; the PC's window lists them under "This PC" and no phone page.
 // The memory setting is nowhere. Isolated test data, no real phone. SCREENSHOTS=<dir> keeps the screenshots.
 // Run: npm run test:ui   (needs a fresh build)
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -56,10 +56,10 @@ test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 2
   const shot = (target, name) => target.screenshot({ path: path.join(shots, `${name}.png`) });
   const fits = (target) => target.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
-  // The PC's own window: as before, everything of this PC under "This device".
+  // The PC's own window: as before, everything of this PC under "This PC".
   await page.evaluate(() => { location.hash = '#/settings'; });
   await page.locator('.settings-nav-item').first().waitFor({ timeout: 20_000 });
-  assert.deepEqual(await groups(page), ['This device', 'This user', 'This company']);
+  assert.deepEqual(await groups(page), ['This user', 'This company', 'Devices', 'This PC']);
   assert.equal(await page.locator('.settings-nav-item', { hasText: 'PC settings' }).count(), 0);
   const general = await open(page, 'general', 'Keep this PC awake');
   assert.match(general, /Text size/);
@@ -86,7 +86,7 @@ test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 2
     return target;
   };
   const phone = await at({ width: 390, height: 844 }, true);
-  assert.deepEqual(await groups(phone), ['This phone', 'Your PC', 'This user', 'This company']);
+  assert.deepEqual(await groups(phone), ['This user', 'This company', 'Devices', 'This phone', 'Your PC']);
   for (const everywhere of ['Secrets', 'Models']) assert.equal(await phone.locator('.settings-nav-item', { hasText: everywhere }).count(), 1, `${everywhere} counts for the whole account`);
   await shot(phone, 'phone-list');
   const own = await open(phone, 'general', 'Text size');
@@ -109,7 +109,7 @@ test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 2
   assert.ok(await fits(phone), 'no horizontal scroll at phone width');
 
   const wide = await at({ width: 1280, height: 900 }, false);
-  assert.deepEqual(await groups(wide), ['This browser', 'Your PC', 'This user', 'This company']);
+  assert.deepEqual(await groups(wide), ['This user', 'This company', 'Devices', 'This browser', 'Your PC']);
   await open(wide, 'pc', 'Keep your PC awake');
   await shot(wide, 'browser-pc');
   assert.deepEqual(errors, [], 'no page errors');

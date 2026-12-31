@@ -1,4 +1,4 @@
-// The person's own preferences, on the page of the device they are using (27.12.2026: there is no Profile page any more):
+// Settings › Preferences, the first page under "This user" (CEO 30.12.2026): what follows the person to every device:
 // the theme and Enter sends (the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css),
 // the sound (to-dos, blockers and important messages always arrive, notify/service.ts) and the PC's ring tone, played once
 // when chosen; which further things notify (finished work, replies) and the quiet hours. They are the person's, so they count
@@ -39,7 +39,7 @@ export function PersonPrefs() {
   } });
   const quietAt = (end: 'from' | 'to', time: string) => { if (quietHours && time) void save({ notifications: { quietHours: { ...quietHours, [end]: time } } }); };
   return (
-    <Group title="Preferences" hint={locked ? settingsLockNote() : 'These count in all your companies'}>
+    <Group hint={locked ? settingsLockNote() : 'These count in all your companies'}>
       {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
         <Row label="Theme" hint="Ask your AI for other looks" reserve>
           <Segmented label="Theme" value={prefs.theme} options={[...THEMES]} onChange={(theme) => void save({ preferences: { theme } })} />

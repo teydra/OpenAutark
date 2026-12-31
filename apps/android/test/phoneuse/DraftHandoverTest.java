@@ -1,6 +1,6 @@
 // Owns: host checks of what becomes of a draft from the time of one shared line (DraftHandover), with a PC and a bubble made here:
 // whatever answer gets lost, whichever side is older, a text stands in the bubble or in Tasks, and once wherever that is certain.
-// The same cases as apps/desktop/test/unit/tasks-page/line-handover.test.ts where both sides decide. Also the wiring in TodoButton.
+// The same cases as apps/desktop/test/unit/tasks-page/line-sync.test.ts where both sides decide. Also the wiring in TodoButton.
 // Never: a phone or a PC.
 package com.teydralab.autark.android.phoneuse;
 
