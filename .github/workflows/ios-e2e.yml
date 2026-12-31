@@ -278,6 +278,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: What kind of network this Mac has (a phone joins over direct UDP only)
+        continue-on-error: true
+        run: node tests/apps/ios/Tools/nat-kind.mjs
       - name: Select Xcode
         run: |
           if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
