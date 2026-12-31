@@ -13,7 +13,6 @@
 // Registering also starts people audio (people-call.ts watchPeopleAudio). The chat on screen is shownConversationId.
 // Owns: that signal, the provider, when the tone plays. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
-import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { computed, effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
 import { isMeeting } from '../../../shared/model/meeting.ts';
@@ -137,7 +136,6 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 
 /** Registers the provider (once per app start); `answer`, `talking` and `leave` come from the chat header (CallHeader.tsx). */
 export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking']; room?: CallNoticeContext['room']; leave: (conversationId: string) => void }): () => void {
-  if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // People in a call hear each other in every view
   // Removed from the chat: this device's microphone, camera and shared screen end now, not after the call's drop grace.

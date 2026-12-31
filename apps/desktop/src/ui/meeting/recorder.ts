@@ -15,6 +15,7 @@ import { callSounds } from '../chat/call/call-sound.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { voiceOut } from '../chat/call/voice-out.ts';
 import { openMicrophone, type Microphone, type SampleListener } from '../lib/microphone.ts';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { PCM_RATE, Pcm16Encoder } from '../lib/pcm.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -48,7 +49,8 @@ export const ownRecording = signal<{ conversationId: string; callId: string; id:
  */
 export const startingIn = signal<string | null>(null);
 
-export const canRecord = (): boolean => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(SOUND_TYPE);
+/** The iPhone Store build records nothing, also in a call. */
+export const canRecord = (): boolean => !iosStoreTextOnly() && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(SOUND_TYPE);
 
 /** The name in the transcript of who tileKey calls `person`. */
 function nameOf(conversationId: string, person: string): string {

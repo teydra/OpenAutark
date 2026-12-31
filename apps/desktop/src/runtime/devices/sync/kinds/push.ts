@@ -9,13 +9,16 @@
 // - 'vapid': one unit per key pair, keyed by its public key – the private part read and written through the keychain
 //   (sealed at rest, in kv 'pwa' for this PC's own and 'sync.vapid' for the others'), never logged; a key pair never
 //   changes, so only its presence counts.
-// Owns: these units. Never: sends a push, or logs a key or a subscription's keys.
+// - 'ringtoken': one unit per iPhone that rings through Apple's call screen, keyed by the phone's public key – its token
+//   from Apple (pwa/ring-tokens.ts). It needs no keychain, so it travels where the push kinds cannot.
+// Owns: these units. Never: sends a push, or logs a key, a token or a subscription's keys.
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { parseSubscription } from '../../../pwa/push.ts';
 import { heldSubs, KEYS_NS, localSubs, ownPub, SUBS_NS, type HeldSub } from '../../../pwa/held.ts';
 import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { ringKeys, ringToken, ringTokenOf, RING_NS } from '../../../pwa/ring-tokens.ts';
 import type { Changed, Kind, State } from './kind.ts';
 import { errorText } from '../../basics.ts';
 
@@ -106,6 +109,24 @@ function vapidKind(s: RuntimeServices): Kind {
     drop: (pub) => { if (!ownCipher(pub)) kv.delete(KEYS_NS, pub); },
     emit: () => {},
     listen: (changed: Changed) => s.bus.on('pwa.updated', () => { const pub = ownPub(s.db); if (pub) changed('vapid', pub); }), // the first phone made this PC's key
+  };
+}
+
+export function ringTokenKind(s: RuntimeServices): Kind {
+  const kv = new KvRepo(s.db);
+  return {
+    name: 'ringtoken',
+    read: (key) => { const held = ringTokenOf(s, key); return held && ({ token: held.token, env: held.env } as unknown as State); },
+    has: (key) => Boolean(ringTokenOf(s, key)),
+    keys: () => ringKeys(s),
+    write: (key, state) => {
+      const entry = ringToken(state.token, state.env);
+      if (!entry || key.length > 200) throw new Error('not a ring token');
+      kv.set(RING_NS, key, entry, s.clock.now());
+    },
+    drop: (key) => { kv.delete(RING_NS, key); },
+    emit: () => {},
+    listen: (changed: Changed) => s.bus.on('phone.ringToken', ({ key }) => changed('ringtoken', key, !ringTokenOf(s, key))),
   };
 }
 

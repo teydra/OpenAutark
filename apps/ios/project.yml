@@ -27,6 +27,10 @@ settings:
     # older build is read (App Review Guideline 2.5.2; Konrad 28.11.2026). Tools/verify-archive.sh proves it in the archive.
     Release:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_STORE
+      AUTARK_APS_ENVIRONMENT: production
+    # Apple's two push worlds: a build from Xcode gets tokens of the sandbox, TestFlight and the App Store those of production.
+    Debug:
+      AUTARK_APS_ENVIRONMENT: development
 targets:
   # The platform-independent core (relay, pairing, peer channel, local entrance): one framework, shared by the app and the tests.
   AutarkCore:
@@ -81,9 +85,9 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.teydralab.autark
-        # No aps-environment (Konrad 05.12.2026): push is off (AutarkPushEnabled: false), and the app claims no entitlement it does
-        # not use. Tools/verify-archive.sh fails when one is in the archive. Turning push on means: this entitlement back, then a new
-        # privacy review before upload (app-store/privacy-labels.md, "Wenn sich der Store-Build ändert").
+        # For one thing only: Apple's push that an agent's call is coming in (App/RingPhone.swift). It is empty. The App Store
+        # profile must allow it (SIGNING.md); Tools/verify-archive.sh proves that the app claims exactly this, and the extensions nothing.
+        aps-environment: $(AUTARK_APS_ENVIRONMENT)
     info:
       path: Autark/Info.plist
       properties:
@@ -111,7 +115,10 @@ targets:
         # local networking only, nothing broader (no NSAllowsArbitraryLoads) – the link's own encryption carries the data.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # Push is prepared but off: it needs the Apple Developer account, the aps-environment entitlement and a server that sends APNs (README, Benachrichtigungen).
+        # Only this mode: iOS starts the app for a ring's push. The search for the ring needs no other one, and sound starts in front.
+        UIBackgroundModes:
+          - voip
+        # Ordinary notices by push stay off (README, Benachrichtigungen): no PC sends them. A ring does not depend on this switch.
         AutarkPushEnabled: false
         CFBundleURLTypes:
           - CFBundleURLName: com.teydralab.autark.pair

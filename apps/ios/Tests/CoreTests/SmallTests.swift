@@ -89,6 +89,22 @@ final class PcLinksTests: XCTestCase {
         XCTAssertNil(l.usedPc(), "no channel left: no page PC")
     }
 
+    func testAnAnsweredRingTakesThePageToItsPcForAWhile() {
+        let l = links()
+        let a = Chan("a"), b = Chan("b")
+        l.put("A", a)
+        l.want("B", until: 100)
+        XCTAssertTrue(l.pick(order: ["A", "B"], now: 10) === a, "no channel to the ringing PC yet: the page stays where it is")
+        l.put("B", b)
+        XCTAssertTrue(l.pick(order: ["A", "B"], now: 20) === b)
+        b.closed = true
+        XCTAssertTrue(l.pick(order: ["A", "B"], now: 30) === a)
+        let again = Chan("b again")
+        l.put("B", again)
+        XCTAssertTrue(l.pick(order: ["A", "B"], now: 40) === again, "back after a flap, the page goes there again")
+        XCTAssertTrue(l.pick(order: ["A", "B"], now: 100) === again, "the wish is over: like any page, it stays on an open channel")
+    }
+
     func testABetterWayToTheSamePcKeepsThePageOnThatPc() {
         let l = links()
         let tunnel = Chan("tunnel"), direct = Chan("direct")

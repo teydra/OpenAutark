@@ -1,0 +1,1 @@
+- **An agent's call can ring on a locked iPhone, on Apple's own call screen.** This starts working with a coming version of the iPhone app, once our meeting server is set up for it. All that goes through the meeting server and Apple is that a call is coming in: no name, no reason, no chat. Who calls and why, the iPhone fetches itself from your PC.

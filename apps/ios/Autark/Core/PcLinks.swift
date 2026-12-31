@@ -6,7 +6,8 @@
 // which one the page uses (owner 27.11.2026: no picker, every device is the same): the first channel that is up, in the phone's
 // order; the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A device that
 // refused the page (refuse) is passed over for as long as another linked one has not refused – each refuses at most once per
-// connection, so the page never circles; with every linked device refused, the page stays where it is. Ported from relay/PcLinks.java.
+// connection, so the page never circles; with every linked device refused, the page stays where it is. One wish moves it (want): an
+// answered ring belongs on the device that rings. Ported from relay/PcLinks.java.
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 import Foundation
 
@@ -28,6 +29,8 @@ public final class PcLinks<C: AnyObject> {
     private var lives = [String: (channel: C, at: Int64)]()
     private var refused = Set<String>()
     private var used: String?
+    private var wanted: String?
+    private var wantedUntil: Int64 = 0
 
     public init(closed: @escaping (C) -> Bool) { self.closed = closed }
 
@@ -130,14 +133,23 @@ public final class PcLinks<C: AnyObject> {
         retryAt = retryAt.filter { flaps[$0.key] != nil }
     }
 
+    /// Until `until` the page belongs on `fp` whenever a channel to it is up; while there is none it stays where it is.
+    public func want(_ fp: String, until: Int64) {
+        lock.lock(); defer { lock.unlock() }
+        wanted = fp
+        wantedUntil = until
+    }
+
     /// Settles the page's device (see the header) and returns its channel, or nil when none is up.
-    public func pick(order wanted: [String]) -> C? {
+    public func pick(order: [String], now: Int64 = Clock.nowMs()) -> C? {
         lock.lock(); defer { lock.unlock() }
         var willing = false // a linked device that has not refused the page
-        for fp in wanted { willing = willing || (live(fp) && !refused.contains(fp)) }
+        for fp in order { willing = willing || (live(fp) && !refused.contains(fp)) }
+        if now >= wantedUntil { wanted = nil }
+        if let fp = wanted, order.contains(fp), usable(fp, willing) { used = fp }
         if let current = used, usable(current, willing) { return channels[current] } // the page stays on an open channel
         used = nil
-        for fp in wanted where usable(fp, willing) { used = fp; break }
+        for fp in order where usable(fp, willing) { used = fp; break }
         guard let current = used else { return nil }
         return channels[current]
     }
