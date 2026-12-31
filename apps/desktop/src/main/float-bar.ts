@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { BubbleCall } from '../shared/api/desktop.ts';
 import { upload } from './float-upload.ts';
 import { askToHear } from './moon-hears.ts';
+import type { MoonWords } from './moon-window.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { SpokenTakes } from './float-spoken.ts';
@@ -370,11 +371,12 @@ export class FloatBar {
 
 
   /** What Moonwalk's panel hears. A sentence still being spoken is read quickly and kept nowhere. */
-  async moonWords(wav: string, take: { before: string; live: boolean }): Promise<string> {
+  async moonWords(wav: string, take: { before: string; live: boolean }): Promise<MoonWords> {
     const data = Buffer.from(wav, 'base64');
     const fileId = await upload(this.deps.rpc, 'moonwalk.wav', 'audio/wav', data);
     try {
-      return (await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000)).text.trim();
+      const heard = await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000);
+      return { words: heard.text.trim(), ...(heard.small || heard.fallback ? { small: true as const } : {}) };
     } catch (error) { await askToHear(this.deps); throw error; }
   }
 

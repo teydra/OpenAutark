@@ -50,7 +50,7 @@ export function moonLine(deps: MoonLineDeps): MoonLineEnd {
       if (!wanted || now < again) return;
       id = Math.random().toString(36).slice(2) + now.toString(36);
       again = now + AGAIN;
-    } else if (quiet && !wanted) { close(); return; } else if (up && quiet && now - asked < IDLE) return;
+    } else if (quiet && !wanted) { close(); deps.lost(); return; } /* the next line counts its pieces from 0 again: the ear forgets this one's words */ else if (up && quiet && now - asked < IDLE) return;
     busy = true;
     asked = now;
     const mine = id, stop = out.indexOf(undefined);
