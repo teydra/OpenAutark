@@ -59,6 +59,19 @@ final class PairCompanyTests: XCTestCase {
         }
     }
 
+    /// The first tries of a join get lost on the way: the person sees no error, and the PC hears one request.
+    func testAJoinGetsInThoughTheFirstTriesAreLost() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first)
+        relay.addPc(mine)
+        mine.remote.decision.complete(true)
+        relay.lostDials.value = 2
+        let run = start(relay, company: first.pub)
+        XCTAssertEqual(try run.done.get(timeout: 15).by, mine.fingerprint)
+        XCTAssertEqual(run.codes.value, [mine.remote.code])
+        XCTAssertEqual(mine.remote.cancels, 0)
+        XCTAssertEqual(relay.helloCount, 1, "the same connection to the meeting server")
+    }
+
     func testWithTheKeyAnotherCompanysDeviceIsNoAnswer() {
         let relay = FakeRelay(), other = pc(0x23, second)
         relay.addPc(other)

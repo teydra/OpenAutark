@@ -648,6 +648,10 @@ final class FakeRelay: WebSocketConnector {
     var hellos: [JSONObject] { lock.lock(); defer { lock.unlock() }; return hellosStore }
     var onFind: (() -> Void)?
     var failIntroduction: Int?
+    /// So many next channels never open although both descriptions arrived; the seconds each dial was given.
+    let lostDials = Locked(0)
+    let dials = Locked<[TimeInterval]>([])
+    var onLostDial: (() -> Void)?
     private var findsStore = [JSONObject]()
     /// The searches the phones sent. Like an older server this one passes over what a search adds to its digits.
     var finds: [JSONObject] { lock.lock(); defer { lock.unlock() }; return findsStore }
@@ -897,8 +901,13 @@ final class FakeSocket: WebSocketLink, DirectDialer {
          "a=fingerprint:sha-256 " + String(repeating: "AB:", count: 31) + "AB", "a=setup:" + setup,
          "a=sctp-port:5000", "a=candidate:1 1 udp 100 192.0.2.1 5000 typ host", "a=end-of-candidates", ""].joined(separator: "\r\n")
     }
-    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+    func dial(_ fp: String, pairing: Bool, within: TimeInterval, exchange: (String) throws -> String) throws -> LinkPipe {
         _ = try exchange(Self.sdp("actpass"))
+        relay.dials.with { $0.append(within) }
+        if relay.lostDials.with({ left -> Bool in guard left > 0 else { return false }; left -= 1; return true }) {
+            relay.onLostDial?()
+            throw NoDirectPath()
+        }
         return try relay.peerPipe(self, fp, pairing)
     }
     private let relay: FakeRelay
