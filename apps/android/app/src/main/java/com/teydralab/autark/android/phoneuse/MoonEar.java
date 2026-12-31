@@ -1,12 +1,10 @@
-// Moonwalk's ear on the phone: hears the person while they speak. The live line gives the words one by one as they fall; what counts in the
-// end is the whole sentence read at once, because heard in one go it is understood best. Each stands in for the other: without the line
-// the sentence so far is read once a second, and without an answer to the whole sentence the line's words count. The PC does the same
-// (main/moon-ear.ts), with the same times.
-// A pause ends a part; a short one is enough where the line's words are a finished command (moonwalk.warm `ends` says so).
-// Owns: the sound of the sentence that is being spoken, and where a part begins and ends: at a pause, or, when they talk on without one,
-// after a few seconds where it is quietest, so that Moonwalk starts in the middle of a long order. Pure Java: the microphone, the voice
-// net, the hearing and the line come from outside (MoonSession).
-// Never: keeps sound after its words are out, or knows what the words mean.
+// Moonwalk's ear on the phone: hears the person while they speak. The live line hears them without a break, pauses too, and only its text is
+// cut into parts: sound cut at a pause loses the words around the cut and the sense that makes them clear. A pause ends a part once the words
+// stand still; a short one is enough where they are a finished command (moonwalk.warm `ends` says so).
+// Without the line, or where it has no words for what was said, the sound since the last part is read with the sound before it in front,
+// and only the words that are new count (NewWords). The PC does the same (main/moon-ear.ts), with the same times.
+// Owns: where a part begins and ends, and the last seconds of sound while the session is open. Pure Java: the microphone, the voice net,
+// the hearing and the line come from outside (MoonSession). Never: knows what the words mean.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayDeque;
@@ -53,7 +51,7 @@ final class MoonEar {
         void open(MoonEar ear);
         boolean up();
         void sound(short[] samples);
-        /** What was sent since the last end is one piece. */
+        /** What was sent since the last end is one piece. Told after a long silence only, never at a pause. */
         void end();
         /** It took sound and gave no words: a new connection, please. */
         void dead();
@@ -61,47 +59,74 @@ final class MoonEar {
     }
 
     private static final int PAUSE = SpokenAudio.samples(600), OPEN = SpokenAudio.samples(1000), LONG = SpokenAudio.samples(6000);
-    private static final int EVERY = SpokenAudio.samples(1000), SOON = SpokenAudio.samples(500), FLOWS = SpokenAudio.samples(1500);
-    /** After the last voice so much sound belongs to its word; a reading that reaches this far knows the whole sentence. */
-    private static final int TAIL = SpokenAudio.samples(200);
+    private static final int EVERY = SpokenAudio.samples(1000), SOON = SpokenAudio.samples(500);
+    /** After the last voice so much sound belongs to its word; before the first one so much may. */
+    private static final int TAIL = SpokenAudio.samples(200), LEAD = SpokenAudio.samples(SpokenAudio.PRE_ROLL_MS);
     /** A word the line gives so long before the voice ends may still be the last one. */
     private static final int HINT = SpokenAudio.samples(128);
+    /** Less voice than this is a knock or a breath, no word. */
+    private static final int WORD = SpokenAudio.samples(160);
     /** Where a sentence without a pause may be cut: its last so many ms. */
     private static final int CUT_MS = 2000;
-    /** So long the whole sentence may take before the line's words count. */
+    /** On the line. So long without a new word, and the words stand. */
+    private static final int SETTLE = SpokenAudio.samples(250);
+    /** On the line. So long a silence after the voice before its words stand: the line's last word can arrive this late (Deepgram ~200 ms, OpenAI 400-500 ms). */
+    private static final int LAST_WORD = SpokenAudio.samples(750);
+    /** They spoke for so long and no word came; and a word so long after the last voice was never said. */
+    private static final int STALL = SpokenAudio.samples(1500), LATE = SpokenAudio.samples(2000);
+    /** So much silence ends a piece; BREAK is enough once the piece holds FULL. */
+    private static final int HUSH = SpokenAudio.samples(8000), BREAK = SpokenAudio.samples(1500), FULL = SpokenAudio.samples(60_000);
+    /** A reading holds up to NEAR of sound, the part itself included; after APART something new begins. */
+    private static final int NEAR = SpokenAudio.samples(8000), APART = SpokenAudio.samples(3000);
+    /** So long a reading may take before the line's words count. */
     private static final long LATE_MS = 2000;
     /** So much of what was said before helps the next hearing. */
     private static final int BEFORE_CHARS = 2000;
     private static final int TRIES = 3, READS = 4;
     private static final long AGAIN_MS = 500;
+    private static final short[] NONE = new short[0];
+    /** Cut in the middle: no reading so far ends there. */
+    private static final long PAST = Long.MAX_VALUE / 2;
     /** Words that end like this go on after a breath: the pause that ends them is OPEN. */
     private static final Pattern GOES_ON = Pattern.compile("(?:[,;:–-]|(?:^|[^\\p{L}])(?:und|oder|aber|dann|dass|weil|wenn|mit|auf|in|im|am|zu|zum|zur|bei|von|vom|für|nach|der|die|das|den|dem|ein|eine|einen|and|or|but|then|that|because|if|with|at|to|for|from|the|a|of|äh|ähm|uh|um))[.…\\s]*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
-    /** A finished part on its way to its words. */
-    private static final class Part {
-        final int take;
-        /** So far a reading has to reach to know all of it. */
-        final int to;
-        final short[] sound;
-        /** On the line; -1 without it. */
-        int piece;
-        /** The line was there, also for a part cut in the middle. */
-        boolean up;
-        String words, read;
-        /** The line's words count for it. */
-        boolean own;
-        /** When the speech in it ended (System.nanoTime). */
-        long spoken;
-        Part(int take, int to, short[] sound, int piece, String words) { this.take = take; this.to = to; this.sound = sound; this.piece = piece; this.words = words; }
+    /** What a reading heard. `joined`: with the words of the sound in front. */
+    private static final class Said {
+        final String raw;
+        final boolean joined;
+        Said(String raw, boolean joined) { this.raw = raw; this.joined = joined; }
+        String fresh(String known) { return joined ? NewWords.since(known, raw, false) : raw; }
     }
 
     /** One reading of a sentence so far. */
     private static final class Reading {
         final int take, to;
-        String words;
+        Said said;
         Reading(int take, int to) { this.take = take; this.to = to; }
-        boolean covers(int take, int to) { return this.take == take && this.to >= to; }
+        /** Its sound reached a little further than `to`, where the last voice ended. */
+        boolean covers(int take, long to) { return this.take == take && this.to >= to + HINT / 2; }
+    }
+
+    /** A finished part on its way to its words. */
+    private static final class Part {
+        /** The line's words, final; null: the sound is read, and `words` stand in when that fails. */
+        String say;
+        String words;
+        int take;
+        long to;
+        short[] sound, front;
+        /** Nothing was said just before. */
+        boolean alone;
+        /** Where its words stand on the line, behind `given`; -1 when no more come. */
+        int piece = -1;
+        String given;
+        /** The line was there. */
+        boolean up;
+        /** A reading that knows it already. */
+        Said read;
+        /** When the speech in it ended (System.nanoTime). */
+        long spoken;
     }
 
     private final Voice voice;
@@ -115,25 +140,33 @@ final class MoonEar {
         reader.setDaemon(true);
         return reader;
     });
-    // ---- the running sentence, all under lock ----
+    // ---- what is being said, all under lock ----
+    private boolean open = true;
+    /** The sound since the last part. */
     private short[] sound = new short[LONG * 2];
     private int length;
-    /** Where the last voice in it ended; 0: nobody spoke yet, and only the moment before a first word is kept. */
-    private int voiceTo;
-    private int askedTo, take;
+    /** Where the blocks with a voice end in it, and how long each is; `voiced`: all of them together. */
+    private final ArrayDeque<int[]> marks = new ArrayDeque<>();
+    private int voiced;
+    private int asked, take;
     /** The last reading of a sentence so far. */
     private Reading seen;
     private final List<Reading> reads = new ArrayList<>();
     private final ArrayDeque<Part> parts = new ArrayDeque<>();
     private String before = "";
-    private boolean open = true;
+    /** The sound of the parts before, the words in it, and when the last of them ended. */
+    private short[] near = NONE;
+    private String old = "";
+    private long ended;
+    /** Samples heard in all; until the line's newest word; until the last voice. */
+    private long clock, fell, spoke;
     // ---- the line, under lock too ----
-    private int piece, sentTo, mute;
+    private int piece, sent, mute;
+    private long poured;
     private boolean pours;
-    /** Its words for the running sentence, and when the last one fell, in samples of the microphone. */
-    private String flow = "";
-    private long clock, fell;
-    /** What was shown last; and the line's words that are a finished command after the pause `overAt`. */
+    /** Its words in this piece, those a part has already, and the rest. */
+    private String flow = "", given = "", text = "";
+    /** What was shown last; and the words that are a finished command after the pause `overAt`. */
     private String shown = "", over;
     private int overAt;
 
@@ -155,7 +188,10 @@ final class MoonEar {
 
     /** What was not heard yet is dropped. */
     void close() {
-        synchronized (lock) { open = false; }
+        synchronized (lock) {
+            open = false;
+            near = NONE;
+        }
         worker.interrupt();
         readers.shutdownNow();
         if (line != null) line.close();
@@ -170,17 +206,19 @@ final class MoonEar {
             System.arraycopy(block, 0, sound, length, count);
             length += count;
             clock += count;
-            if (spoken) voiceTo = length;
-            else if (voiceTo == 0) drop(length - SpokenAudio.samples(SpokenAudio.PRE_ROLL_MS));
-            if (voiceTo == 0) return;
+            if (spoken) {
+                marks.add(new int[] { length, count });
+                voiced += count;
+                spoke = clock;
+            }
             pour();
-            cut();
+            look();
             peek();
         }
     }
 
-    /** The person is in the middle of a sentence, or a part of theirs is still being read. */
-    boolean speaking() { synchronized (lock) { return voiceTo > 0 || !parts.isEmpty(); } }
+    /** Someone speaks, or a part of theirs is not out yet. */
+    boolean speaking() { synchronized (lock) { return open && (voiced >= WORD || !parts.isEmpty() || !text.isEmpty()); } }
 
     // ---- from the line ----
 
@@ -190,20 +228,22 @@ final class MoonEar {
             if (!open) return;
             Part told = null;
             for (Part part : parts) if (part.piece == n) told = part;
-            if (told != null) told.words = said;
-            else if (pours && n == piece && !said.equals(flow)) {
+            if (told != null) told.words = NewWords.rest(told.given, said);
+            else if (!pours || n != piece || said.equals(flow)) return;
+            else {
                 flow = said;
+                text = NewWords.rest(given, flow);
                 fell = clock;
-            } else return;
-            show("");
+            }
+            show(text);
         }
     }
 
     /** The words live() told are a finished command once they fall silent for so many ms. Void as soon as they speak on. */
     void over(String words, long ms) {
         synchronized (lock) {
-            if (!open || !pours || flow.trim().isEmpty() || !words.equals(shown)) return;
-            over = flow;
+            if (!open || !pours || text.isEmpty() || !words.equals(shown)) return;
+            over = text;
             overAt = Math.max(TAIL, Math.min(PAUSE, SpokenAudio.samples((int) Math.min(ms, 1000))));
         }
     }
@@ -211,134 +251,225 @@ final class MoonEar {
     /** The line is gone; the next one counts from 0. */
     void lost() {
         synchronized (lock) {
-            for (Part part : parts) { part.piece = -1; part.up = false; }
-            piece = sentTo = 0;
-            pours = false;
-            flow = "";
+            if (!open) return;
+            for (Part part : parts) if (part.say == null) { part.piece = -1; part.up = false; }
+            if (!text.isEmpty() && voiced < WORD) tell(text, flow, Math.max(0, length - LEAD)); // nothing is left to read it from
+            piece = 0;
+            fresh();
         }
     }
 
-    // ---- under lock ----
+    // ---- under lock: the sound ----
 
-    private boolean flows() { return pours && !flow.trim().isEmpty() && clock - fell < FLOWS; }
+    private int last() { return marks.isEmpty() ? 0 : marks.getLast()[0]; }
 
-    /** Once somebody speaks, the line gets everything up to the end of the part, short pauses too. */
-    private void pour() {
-        if (!pours && line != null && line.up()) {
-            pours = true;
-            fell = clock;
-        }
-        if (!pours || length <= sentTo) return;
-        line.sound(Arrays.copyOfRange(sound, sentTo, length));
-        sentTo = length;
-    }
+    private int first(int none) { return marks.isEmpty() ? none : marks.getFirst()[0]; }
 
-    private void cut() {
-        int quiet = length - voiceTo;
-        if (quiet >= pause(quiet) || (length >= LONG && quiet >= TAIL)) finish(length, voiceTo + TAIL);
-        else if (length >= (pours ? 2 * LONG : LONG)) finish(SpokenAudio.quietCut(sound, length, CUT_MS), Integer.MAX_VALUE); // what was read so far goes past the cut
-    }
+    private boolean alone() { return near.length == 0 || clock - length + first(length) - ended >= APART; }
 
-    /** The pause that ends this part. A word still on its way counts: they spoke after the line's newest one. */
-    private int pause(int quiet) {
-        if (quiet < TAIL) return OPEN; // none is shorter
-        if (goesOn()) return OPEN;
-        return pours && flow.equals(over) && clock - fell <= quiet + HINT ? overAt : PAUSE;
-    }
+    /** What was said just before `own` samples, for the reading of them. */
+    private short[] front(int own) { return alone() ? NONE : tail(near, Math.max(0, NEAR - own)); }
 
-    private boolean goesOn() { return GOES_ON.matcher(seen != null && seen.covers(take, voiceTo + TAIL) ? seen.words : flow).find(); }
+    private static short[] tail(short[] sound, int most) { return sound.length <= most ? sound : Arrays.copyOfRange(sound, sound.length - most, sound.length); }
 
-    /** The first `end` samples are a part; a reading that reaches `to` knows its words already. */
-    private void finish(int end, int to) {
-        boolean past = to == Integer.MAX_VALUE; // cut in the middle: the line has heard past the cut, so only the reading counts and the line gets the rest again
-        Part part = new Part(take, to, Arrays.copyOf(sound, end), pours && !past ? piece : -1, flow);
-        if (seen != null && seen.covers(take, to)) part.read = seen.words;
-        part.spoken = System.nanoTime() - (length - Math.min(voiceTo, end)) / SpokenAudio.samples(1) * 1_000_000L;
-        part.up = pours;
-        parts.add(part);
-        if (pours) {
-            piece++;
-            line.end();
-        }
-        pours = false;
-        flow = "";
-        over = null;
-        drop(end);
-        sentTo = 0;
-        take++;
-        lock.notifyAll();
+    private static short[] join(short[] a, short[] b) {
+        if (a.length == 0) return b;
+        short[] both = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, both, a.length, b.length);
+        return both;
     }
 
     /** The first `count` samples are through. */
     private void drop(int count) {
-        if (count <= 0) return;
         System.arraycopy(sound, count, sound, 0, length - count);
         length -= count;
-        voiceTo = Math.max(0, voiceTo - count);
-        sentTo = Math.max(0, sentTo - count);
-        askedTo = 0;
+        while (!marks.isEmpty() && marks.getFirst()[0] <= count) voiced -= marks.remove()[1];
+        for (int[] mark : marks) mark[0] -= count;
+        sent = Math.max(0, sent - count);
+        asked = 0;
+        take++;
     }
 
-    /** The sentence so far is worth reading again: a second went by, or a pause begins that may be its end. */
+    /** Nothing said: only the breath before the next word stays. */
+    private void breath() { if (length > LEAD) drop(length - LEAD); }
+
+    // ---- under lock: the parts ----
+
+    /** The first `end` samples are a part. */
+    private void cut(int end, Part part) {
+        short[] own = Arrays.copyOf(sound, end);
+        part.take = take;
+        part.alone = alone();
+        part.given = given;
+        part.up = pours;
+        if (part.say == null) {
+            part.sound = own;
+            part.front = front(end);
+            if (seen != null && seen.covers(take, part.to)) part.read = seen.said;
+        }
+        parts.add(part);
+        near = tail(join(part.alone ? NONE : near, own), NEAR);
+        ended = clock - length + end;
+        over = null;
+        drop(end);
+        lock.notifyAll();
+    }
+
+    /** The line has nothing of this piece any more. */
+    private void fresh() {
+        pours = false;
+        sent = 0;
+        poured = 0;
+        flow = given = text = "";
+    }
+
+    /** The piece on the line ends; the next voice begins a new one. */
+    private void shut() {
+        line.end();
+        piece++;
+        fresh();
+    }
+
+    /** A part whose sound has to be read; the last voice in it ended at `to`. */
+    private void finish(int end, long to) {
+        Part part = new Part();
+        part.words = text;
+        part.to = to;
+        if (pours && to != PAST) part.piece = piece; // cut in the middle: the line has heard past the cut, so its further words don't count and it gets the rest again
+        part.spoken = System.nanoTime() - ms(length - Math.min(to, end)) * 1_000_000L;
+        cut(end, part);
+        if (pours) shut();
+    }
+
+    /** The line's words are a part, up to `upto`; the line hears on. */
+    private void tell(String words, String upto, int end) {
+        Part part = new Part();
+        part.say = part.words = words;
+        part.spoken = System.nanoTime() - ms(clock - spoke) * 1_000_000L;
+        cut(end, part);
+        given = upto;
+        text = NewWords.rest(given, flow);
+        mute = 0;
+    }
+
+    private static long ms(long samples) { return samples / SpokenAudio.samples(1); }
+
+    // ---- under lock: what each block of sound changes ----
+
+    /** Once there is a word, the line gets everything that follows, pauses too. */
+    private void pour() {
+        if (!pours && voiced >= WORD && line != null && line.up()) {
+            pours = true;
+            fell = clock;
+        }
+        if (!pours || length <= sent) return;
+        line.sound(Arrays.copyOfRange(sound, sent, length));
+        poured += length - sent;
+        sent = length;
+    }
+
+    /** How long, up to `till`, the line has had something said and no word for it. */
+    private long waits(long till) { return voiced < WORD ? 0 : till - Math.max(fell, clock - length + first(0)); }
+
+    private void look() {
+        int last = last(), quiet = length - last;
+        if (pours) follow(last);
+        else if (voiced == 0 || (voiced < WORD && quiet >= PAUSE)) breath();
+        else if (quiet >= (seen != null && seen.covers(take, last) && goesOn(seen.said.raw) ? OPEN : PAUSE) || (length >= LONG && quiet >= TAIL)) finish(last + Math.min(TAIL, quiet), last);
+        else if (length >= LONG) finish(SpokenAudio.quietCut(sound, length, CUT_MS), PAST); // what was read so far goes past the cut
+    }
+
+    /** On the line: is what stands there a part? */
+    private void follow(int last) {
+        boolean said = voiced >= WORD;
+        long quiet = clock - spoke;
+        if (!text.isEmpty() && !said && fell - spoke > LATE) { given = flow; text = ""; }
+        if (said && (text.isEmpty() || waits(spoke) > STALL)) { // no words for this, or none for the end of it
+            if (length >= 2 * LONG) finish(SpokenAudio.quietCut(sound, length, CUT_MS), PAST);
+            else if (quiet >= STALL) finish(last + TAIL, last);
+        } else if (!text.isEmpty()) {
+            boolean still = clock - fell >= SETTLE && quiet >= LAST_WORD;
+            if (still && (quiet >= pause() || (length >= LONG && quiet >= TAIL))) tell(text, flow, said ? last + TAIL : Math.max(0, length - LEAD));
+            else if (length >= 2 * LONG) { // not one pause: the newest word may be half of one
+                String upto = flow.substring(0, Math.max(0, flow.replaceAll("\\s+$", "").lastIndexOf(' ')));
+                String whole = NewWords.rest(given, upto);
+                tell(whole.isEmpty() ? text : whole, whole.isEmpty() ? flow : upto, SpokenAudio.quietCut(sound, length, CUT_MS));
+            }
+        } else {
+            if (voiced == 0 || length - last >= PAUSE) breath();
+            if (quiet >= HUSH || (quiet >= BREAK && poured >= FULL)) shut();
+        }
+    }
+
+    /** The pause that ends the line's words. Spoken on after the newest one: more is on its way. */
+    private int pause() { return goesOn(text) ? OPEN : text.equals(over) && fell >= spoke - HINT ? overAt : PAUSE; }
+
+    private static boolean goesOn(String words) { return GOES_ON.matcher(words).find(); }
+
+    /** The sentence so far is worth reading (again): a second went by, or a pause begins that may be its end. Never while the line gives the words. */
     private boolean wanted() {
-        int quiet = length - voiceTo;
-        if (voiceTo == 0 || voiceTo <= askedTo - TAIL) return false;
-        return flows() ? quiet >= TAIL : length - askedTo >= EVERY || (quiet >= TAIL && length - askedTo >= SOON);
+        if (pours && waits(clock) < STALL) return false;
+        int last = last();
+        return voiced >= WORD && last > asked - TAIL && (length - asked >= EVERY || (length - last >= TAIL && length - asked >= SOON));
     }
 
     /** Reads the sentence so far, beside whatever is still being read: its end must not wait for an older question. */
     private void peek() {
-        if (!open || !wanted() || reads.size() >= READS) return;
-        int same = 0;
-        for (Reading one : reads) if (one.take == take) same++;
-        if (same > (flows() ? 1 : 0)) return;
+        if (!open || reads.size() >= READS || !wanted()) return;
+        for (Reading one : reads) if (one.take == take) return;
         Reading one = new Reading(take, length);
-        byte[] wav = SpokenAudio.wav(sound, 0, length);
+        short[] ahead = front(length), all = join(ahead, Arrays.copyOf(sound, length));
         String said = before;
-        askedTo = length;
+        asked = length;
         reads.add(one);
-        try { readers.execute(() -> read(one, wav, said)); } catch (RejectedExecutionException over) { reads.remove(one); }
+        try { readers.execute(() -> read(one, all, ahead.length > 0, said)); } catch (RejectedExecutionException closed) { reads.remove(one); }
     }
 
-    /** What is said and not finished yet, `last` before it: a part still being read stays in sight while the next one begins. */
-    private void show(String last) {
+    /** What is said and not finished yet: a part still being read stays in sight while the next one begins. */
+    private void show(String now) {
         String all = "";
         for (Part part : parts) all = SpokenAudio.join(all, part.words.trim());
-        all = SpokenAudio.join(all, (last.isEmpty() ? flow : last).trim());
+        all = SpokenAudio.join(all, now.trim());
         if (!all.isEmpty()) words.live(shown = all);
     }
 
     // ---- the readers' threads ----
 
-    private void read(Reading one, byte[] wav, String said) {
+    private void read(Reading one, short[] all, boolean joined, String said) {
         String got = null;
-        try { got = hearer.hear(wav, said).trim(); }
+        try { got = hearer.hear(SpokenAudio.wav(all, 0, all.length), said).trim(); }
         catch (HeldAudio.Unheard | RuntimeException later) { /* the next one holds these words too */ }
         catch (InterruptedException closed) { return; }
         synchronized (lock) {
             reads.remove(one);
             lock.notifyAll();
             if (got != null) {
-                one.words = got;
+                one.said = new Said(got, joined);
                 if (seen == null || seen.take < one.take || (seen.take == one.take && seen.to < one.to)) seen = one;
-                for (Part part : parts) if (part.read == null && one.covers(part.take, part.to)) part.read = got;
-                if (open && one.take == take && !got.isEmpty() && !flows()) show(got);
+                for (Part part : parts) if (part.say == null && part.read == null && one.covers(part.take, part.to)) part.read = one.said;
+                if (open && one.take == take && (!pours || waits(clock) >= STALL)) {
+                    String known = old;
+                    for (Part part : parts) known = SpokenAudio.join(known, part.words);
+                    String now = one.said.fresh(known);
+                    if (!now.isEmpty()) show(now);
+                }
             }
             peek();
         }
     }
 
-    /** A finished part's words, from the reading that knows them or a new one; null when nobody could hear it. */
-    private String whole(Part part) throws InterruptedException {
+    /** What was said in a part, from the reading that knows it or a new one; null when nobody could hear it. */
+    private Said whole(Part part) throws InterruptedException {
         String said;
         synchronized (lock) {
             while (part.read == null && underway(part)) lock.wait();
             if (part.read != null) return part.read;
             said = before;
         }
-        byte[] wav = SpokenAudio.wav(part.sound, 0, part.sound.length);
+        short[] all = join(part.front, part.sound);
+        byte[] wav = SpokenAudio.wav(all, 0, all.length);
         for (int tried = 1; ; tried++) {
-            try { return hearer.hear(wav, said).trim(); }
+            try { return new Said(hearer.hear(wav, said).trim(), part.front.length > 0); }
             catch (HeldAudio.Unheard | RuntimeException why) { if (tried == TRIES) return null; }
             Thread.sleep(AGAIN_MS);
         }
@@ -359,46 +490,48 @@ final class MoonEar {
                     while (open && parts.isEmpty()) lock.wait();
                     if (!open) return;
                     part = parts.element();
+                    if (part.alone) old = "";
                 }
-                String read = best(part);
+                Said said = part.say == null ? best(part) : null;
                 boolean silent = false;
                 synchronized (lock) {
                     if (!open) return;
-                    String told = part.words.trim();
-                    if (part.piece >= 0) mute = told.isEmpty() && read != null && !read.isEmpty() ? mute + 1 : 0;
+                    boolean own = said == null; // the line's words count
+                    String now = own ? part.words : said.fresh(old);
+                    boolean unheard = own && part.say == null && now.isEmpty();
+                    if (part.say == null && part.up) mute = !part.words.isEmpty() || now.isEmpty() ? 0 : mute + 1;
                     if (mute > 1) { mute = 0; silent = true; }
-                    if (read == null && !told.isEmpty()) { read = told; part.own = true; }
+                    if (!own && !said.raw.isEmpty()) old = said.raw;
+                    if (own) old = kept(old, now);
+                    before = kept(before, now);
                     parts.remove();
-                    if (read != null) before = SpokenAudio.join(before, read);
-                    if (before.length() > BEFORE_CHARS) before = before.substring(before.length() - BEFORE_CHARS);
-                    if (read == null) words.unheard(); else words.part(read, how(part));
-                    show(""); // what was said since
+                    if (unheard) words.unheard();
+                    else words.part(now, new How(part.up ? "line" : "pieces", own ? "line" : "whole", (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000)));
+                    show(text); // what was said since
                 }
                 if (silent) line.dead();
             }
         } catch (InterruptedException | RejectedExecutionException closed) { /* the session is over */ }
     }
 
-    private static How how(Part part) {
-        int firm = (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000);
-        return new How(part.up ? "line" : "pieces", part.own ? "line" : "whole", firm);
+    private static String kept(String before, String now) {
+        String all = SpokenAudio.join(before, now);
+        return all.length() > BEFORE_CHARS ? all.substring(all.length() - BEFORE_CHARS) : all;
     }
 
-    /** The whole part as it was read; the line's words when that takes too long. */
-    private String best(Part part) throws InterruptedException {
-        Future<String> whole = readers.submit(() -> whole(part));
+    /** What the reading of a part says; null when the line's words count: it failed, or takes too long. */
+    private Said best(Part part) throws InterruptedException {
+        Future<Said> whole = readers.submit(() -> whole(part));
         try {
-            boolean onLine;
-            synchronized (lock) { onLine = part.piece >= 0; }
-            if (!onLine) return whole.get();
+            boolean up;
+            synchronized (lock) { up = part.up; }
+            if (!up) return whole.get();
             try { return whole.get(LATE_MS, TimeUnit.MILLISECONDS); }
             catch (TimeoutException late) {
-                String told;
-                synchronized (lock) { told = part.words.trim(); }
-                if (told.isEmpty()) return whole.get();
+                synchronized (lock) { if (part.words.isEmpty()) up = false; }
+                if (!up) return whole.get();
                 whole.cancel(true);
-                part.own = true;
-                return told;
+                return null;
             }
         } catch (ExecutionException failed) { return null; }
     }

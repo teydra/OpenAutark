@@ -5,9 +5,9 @@
 // runtimes and keyless servers are free; every other sign-in is a plan – Codex, Claude Code and the ACP CLIs (Gemini CLI,
 // Copilot, Kimi Code) alike. Plus the UI's "first usable account" of a model (SG cost-guide labels) and which accounts
 // can hold plan credits at all, and (17.11.2026) which plan can go on past its limit on the provider's extra usage.
-// Owns: this rule and what an entered key is. Never: I/O, prices, or which account a turn really gets (routing).
+// Owns: this rule and what counts as a key. Never: I/O, prices, or which account a turn really gets (routing).
 
-import { DECISION_PROVIDER, HEARING_ONLY_PROVIDERS, MEDIA_ONLY_PROVIDERS, type Account } from './providers.ts';
+import type { Account } from './providers.ts';
 
 export const PROVIDER_EXTRA_USAGE_GUIDE = 'To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.';
 
@@ -23,24 +23,15 @@ const PAID_AUTH: ReadonlySet<string> = new Set(['api_key', 'env']);
  *  plain failure, so a used-up login would never cool and stay the routed work plan). */
 const CREDIT_PROVIDERS: ReadonlySet<string> = new Set(['anthropic', 'openai', 'compatible']);
 
-/** The key an account runs on now – its catalog entry or its environment variable –, as Account.personKey names it. */
+/** An account that runs on an API or environment key somebody connected here: it is there to be used (31.12.2026, accounts/paid-lock.ts). */
+export function onKey(account: Pick<Account, 'auth'>): boolean {
+  return PAID_AUTH.has(account.auth);
+}
+
+/** The key an account runs on now: its catalog entry or its environment variable. */
 export function keyOf(account: Pick<Account, 'auth' | 'envVar' | 'secretId'>): string | undefined {
   if (!PAID_AUTH.has(account.auth)) return undefined;
   return account.auth === 'env' ? account.envVar : account.secretId?.replace(/^secret:\/\//, '');
-}
-
-/** A key a person entered here themselves: it is there to be used, so work runs on it without a second yes (owner 22.12.2026).
- *  Any other key – an agent connected or swapped it, settings.json brought it, it is from before that was kept – is not. */
-export function enteredKey(account: Pick<Account, 'auth' | 'envVar' | 'secretId' | 'personKey'>): boolean {
-  const key = keyOf(account);
-  return key !== undefined && account.personKey === key;
-}
-
-/** A key switched on here that no person entered: agents' work stays off it while paid use is off. The person lets them use it
- *  with one click at the key (settings/AccountRow.tsx "Let agents use it"). Never a key no agent's turn runs on (pictures, voice) – but one for hearing only, which works by the same yes. */
-export function keyWaits(account: Account): boolean {
-  return account.enabled && keyOf(account) !== undefined && accountCharge(account) === 'paid' && !enteredKey(account)
-    && account.provider !== DECISION_PROVIDER && (!MEDIA_ONLY_PROVIDERS.includes(account.provider) || HEARING_ONLY_PROVIDERS.includes(account.provider));
 }
 
 export function accountCharge(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'credits'> | undefined): AccountCharge {

@@ -358,7 +358,7 @@ async function main() {
   await part('With the accessibility service, the app closed: a fresh position each time', async () => {
     if (phone.withPage) await person.letsAgentsUseIt(); else {
       await phone.open(); await phone.screenUse(true);
-      await until(async () => /Service\[label=Use this phone/.test(await look('dumpsys accessibility')), Boolean, 'Android to run Autark’s phone use', 40_000, 1000);
+      await until(async () => /Service\[label=Autark Control/.test(await look('dumpsys accessibility')), Boolean, 'Android to run Autark’s phone use', 40_000, 1000);
     }
     await usable(); await home(); await sleep(12_000);
     for (const name of ['Vienna', 'Paris']) {

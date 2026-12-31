@@ -13,7 +13,6 @@ import android.content.Intent;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.UpdatePhoneGate;
-import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import java.util.Map;
@@ -25,15 +24,14 @@ public final class AgentCode {
 
     private AgentCode() { }
 
-    /** Not in the Lite app: it has no switch "Agents may work on this phone" to stand in front. */
-    public static boolean available(Context context) { return UseConsent.available(context); }
+    /** Whether this app has the code field at all (Google Play's has none). */
+    public static boolean available(Context context) { return true; }
 
     public static void open(Activity activity, String device) { if (available(activity) && device != null) activity.startActivity(CodeSetup.intent(activity, device)); }
 
     /** One request (the link's thread, so nothing here waits). */
     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) {
         Context app = context.getApplicationContext();
-        if (!available(app)) { reply.error("unavailable", "The Lite edition of the Autark app has no code field; the full one from openautark.com has it."); return; }
         if (!CodeGate.possible()) { reply.error("unavailable", CodeGate.NEEDS_64); return; }
         if (!CodeSwitch.on(app, device)) {
             if (CodeSwitch.asks(app, device)) ask(app, device);

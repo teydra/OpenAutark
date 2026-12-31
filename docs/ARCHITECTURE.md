@@ -15,7 +15,7 @@
 Windows desktop broker installation: `resources/broker/install.ps1` stages the shipped image into `%ProgramFiles%/AutarkDesktopBroker/<SHA256>/AutarkDesktopBroker.exe`, verifies owners, write ACLs and reparse-free ancestors before switching LocalSystem service configuration with elevation. Existing pipe SID and key are preserved; rollback targets must pass the same image/path checks. The new NSIS setup embeds `preflight.ps1` and refuses legacy/unknown service paths before replacing app files. Silent protected app updates do not update/restart the privileged broker, and an install for the current user leaves it to the app: a start with a window runs the read-only `install.ps1 -Check` (not key-existence detection), and with migration, changed bits or repair due Autark first explains the broker in its own dialog ("Set up now" / "Later") and has Windows ask only after "Set up now" (section on the desktop broker below). The prompt names the signed Autark.exe, which runs the shipped script elevated. An elevated all-users install puts changed bits in place itself. A --background start asks nothing; one company of the PC asks at a time (0.3.28). Uninstall (0.3.28): `resources/broker/uninstall-plan.ps1` decides read-only – the service is removed with elevation (retaining protected versions/data) only when it serves this Windows user and no other user profile has Autark; a broker of another user (`sc query` error 5, another SID), another profile with Autark or anything unclear keeps the broker and its firewall rule, removes the app and says so in one line. A silent uninstall that would have to remove the service aborts. These are source contracts, not yet installed/live-verified behavior.
 
 
-Android APK update channels: `UpdateCheck` reads `R.bool.lite_updates` (false in main, true in the playLite resource overlay). `UpdateRelease` selects `latest-android.json` for full builds and `latest-android-lite.json` for Lite; Lite updates require `channel: lite` plus the Lite APK filename. Google Play installs still update through Play only. Signed build records are emitted by `apps/android/build.ps1`; real-device installation is a separate check.
+Android updates: there is one Android app. `UpdateCheck` reads `latest-android.json`. A release carries the same APK a second time as `autark-android-lite.apk` with `latest-android-lite.json` (`channel: lite`), the only names the ended Lite app takes an update from. Google Play installs still update through Play only. Phone use needs Autark Control (module `hand`), a small add-on that is signed and published once (tag `autark-control-N`) and never with a release; the app fetches it and checks it against `hand/release.json`. Signed build records are emitted by `apps/android/build.ps1`; real-device installation is a separate check.
 
 One person runs an AI company on their PC: a manager, teams of specialist agents (video, web, research, social,
 finance …) and a private secretary, across company, personal brand and private life. The person talks to agents
@@ -1711,9 +1711,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
   (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists. On an API key the mark also says "no payment method there"
-  (`prepaidOnly`, `accounts/repo.ts`), which frees the key of the paid lock; so while paid use is off only the person sets it
-  (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode), an agent only takes it off, and a key that already has it keeps it.
-  Another key behind the same account starts without it and without the person's yes (`accounts/new-key.ts`): by a new key at the
+  (`prepaidOnly`, `accounts/repo.ts`), so its use counts as costing nothing beyond the plans and serves helpers that may not spend;
+  so while paid use is off only the person sets it (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode, kept 31.12.2026),
+  an agent only takes it off, and a key that already has it keeps it.
+  Another key behind the same account starts without it (`accounts/new-key.ts`): by a new key at the
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
@@ -1779,10 +1780,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (`agents/route-line.ts`) and a line under the profile's model; when nothing can run, the chat where a person waits says so once
   with what to do (`agents/held-line.ts`). What a company excludes (`models.setPolicy` without an agent, `avoid`: a connection, a
   maker or a model id, `routing/policies.ts excludes`) is never chosen, named or stood in with; an agent's own `avoid` yields to
-  its own pin. A key a person entered here themselves runs agents' work after the plans without `allowPaidFallback`
-  (`paid-lock.ts workCause`): `accounts.person_key` holds which key that was – set by a person's add, new key or switching on
-  (`isPersonScope`), taken back by their switching off, never touched by an agent's call in any mode –, and a key that is another
-  one by now, or was there before the column, stays behind the lock until the person's click (`charge.ts keyWaits`).
+  its own pin. An API key connected here and switched on runs after the plans without `allowPaidFallback`, whoever connected it
+  (`paid-lock.ts paidCause`, since 31.12.2026: connecting it is the yes, switching it off takes it out); `accounts.person_key`
+  (migration 154), which until then held whose key it was, is no longer read.
   How it was until then (KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
   measured 15.–17.11.: 177 model switches in 1,474 runs, 147 on a live one-hour cache, 60 % undone within two runs, and a
   model that comes back does not find its old cache), one route per turn in this order: category (the mode's, refined by a
@@ -1863,9 +1863,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   or `<provider>:<model>`; `work` can also name a plan (`codex`: that plan's best model each turn); the media uses can
   be `off`. They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
-  3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
-  pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
-  Codex past a used-up or unverified window), no account of unknown billing; an API key marked as plan credits runs (B-083 above). Who
+  3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – except on
+  an API key connected here, which is there to be used (since 31.12.2026, 2.1.381): no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
+  Codex past a used-up or unverified window), no account of unknown billing. Who
   may switch it on: §7.6 Approval requests, the person's click. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a

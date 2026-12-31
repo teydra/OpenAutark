@@ -44,7 +44,7 @@ test('accounts.test: the engine gets the typed key for this call only; nothing i
   const h = harness({ answers: 'OK', listModels: async (account, key) => { seen.push([account.provider, account.baseUrl, key]); return [{ model: 'kimi-k3' }, { model: 'kimi-k3-mini' }]; } });
   const call = rpc(h.service);
   const answer = await call('accounts.test', { provider: 'compatible', baseUrl: 'https://api.moonshot.ai/v1', apiKey: KEY });
-  assert.deepEqual(answer, { models: ['kimi-k3', 'kimi-k3-mini'], untried: 'paid' }); // paid use is off: an agent's test sends no message
+  assert.deepEqual(answer, { models: ['kimi-k3', 'kimi-k3-mini'], answered: 'kimi-k3' }); // paid use is off: a key is tested all the same
   assert.deepEqual(seen, [['compatible', 'https://api.moonshot.ai/v1', KEY]]);
   assert.equal(h.service.list().length, 0, 'no account is added');
   assert.equal(h.vault.size, 0, 'the key never reaches the vault');

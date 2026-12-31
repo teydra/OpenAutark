@@ -74,7 +74,7 @@ for (const mode of ['trust', 'secure'] as const) {
     const h = await setup(mode);
     const requests: Array<string | undefined> = [];
     const keys = new Map<string, string>();
-    const engine = { listModels: async (account: { id: string }) => { requests.push(keys.get(account.id)); return [{ model: 'm1' }]; } } as unknown as Engine;
+    const engine = { listModels: async (account: { id: string }) => { requests.push(keys.get(account.id)); return [{ model: 'm1', efforts: [] }]; }, run: async () => ({ stop: 'done', text: 'OK' }) } as unknown as Engine;
     const deps = { engine: () => engine, keys, secrets: h.secrets, now: () => 1 };
     for (const handle of [h.handles.card, h.handles.payment]) {
       for (const as of [undefined, 'ag_tom']) {

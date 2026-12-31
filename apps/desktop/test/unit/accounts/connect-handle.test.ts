@@ -34,9 +34,9 @@ test('a handle without a stored value is refused with a clear line', async () =>
 test('accounts.test reads the value behind the handle for this one call', async () => {
   const keys = new Map<string, string>();
   let seen: string | undefined;
-  const engine = { listModels: async (account: { id: string }) => { seen = keys.get(account.id); return [{ model: 'qwen' }]; } } as unknown as Engine;
+  const engine = { listModels: async (account: { id: string }) => { seen = keys.get(account.id); return [{ model: 'qwen', efforts: [] }]; }, run: async () => ({ stop: 'done', text: 'OK' }) } as unknown as Engine;
   const result = await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.deepinfra.com/v1/openai', apiKey: 'secret://deepinfra-key' }, { engine: () => engine, keys, secrets: secrets(), now: () => 1 });
-  assert.deepEqual(result, { models: ['qwen'], untried: 'paid' }); // a key billed per use, paid use off: no message sent
+  assert.deepEqual(result, { models: ['qwen'], answered: 'qwen' });
   assert.equal(seen, 'sk-real');
   assert.equal(keys.size, 0, 'gone after the call');
 });

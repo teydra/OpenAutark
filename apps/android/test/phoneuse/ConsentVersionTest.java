@@ -26,7 +26,7 @@ public final class ConsentVersionTest {
         check(connected > 0 && service.substring(connected, connected + 200).contains("new Intent(this, UseDisclosure.class)"));
         String disclosure = read(base + "UseDisclosure.java");
         check(disclosure.contains("UseConsent.agree(this);"));
-        check(disclosure.contains("decline.setOnClickListener"));
+        check(disclosure.contains("if (!UseConsent.agreed(this)) UseService.turnOff(); finish();"));
         // the wording the person agrees to names what is kept
         check(DisclosureText.body().toLowerCase().contains("notification"));
         System.out.println("ConsentVersionTest ok (" + assertions + " checks)");

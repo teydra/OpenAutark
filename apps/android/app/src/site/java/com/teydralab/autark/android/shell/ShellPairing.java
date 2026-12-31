@@ -11,10 +11,9 @@ import android.content.Context;
 import android.content.pm.ResolveInfo;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import com.teydralab.autark.android.phoneuse.UseService;
 import java.io.IOException;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -109,22 +108,17 @@ final class ShellPairing {
 
     private static ShellPairing read(String settings) {
         UseService service = UseService.current();
-        if (service != null) for (AccessibilityWindowInfo window : service.getWindows()) {
-            AccessibilityNodeInfo root = window.getRoot();
-            if (root == null || !settings.contentEquals(String.valueOf(root.getPackageName()))) continue;
+        if (service != null) for (List<String> window : service.texts(settings)) {
             ShellPairing here = new ShellPairing();
-            here.read(root, 0);
+            for (String text : window) here.take(text);
             if (here.code != null) return here;
         }
         return new ShellPairing();
     }
 
-    private void read(AccessibilityNodeInfo node, int depth) {
-        if (node == null || depth > 40) return;
-        String text = String.valueOf(node.getText()).trim();
+    private void take(String text) {
         if (CODE.matcher(text).matches()) code = text;
         Matcher address = ADDRESS.matcher(text);
         if (address.matches()) port = Integer.parseInt(address.group(1));
-        for (int i = 0; i < node.getChildCount(); i++) read(node.getChild(i), depth + 1);
     }
 }

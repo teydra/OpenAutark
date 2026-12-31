@@ -10,7 +10,7 @@
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
-import { accountCharge, enteredKey } from '../../shared/model/charge.ts';
+import { accountCharge, onKey } from '../../shared/model/charge.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
@@ -113,8 +113,8 @@ export function continueWithoutAi(models: readonly ModelInfo[], accounts: readon
 /**
  * 08.12.2026: a CLI is signed in with an API key and paid use is off (the default), so no turn would run on it (runtime
  * accounts/paid-lock.ts holds the work) – the AI card asks before the person goes on, and after setup the Tasks page's
- * AI notice (ai-notice.ts) says it with [Allow]. 22.12.2026: a key the person entered here themselves
- * (charge.ts enteredKey) asks nothing, the team runs on it; one an agent connected, or from before that was kept, still asks.
+ * AI notice (ai-notice.ts) says it with [Allow]. 31.12.2026: a connected API key asks nothing,
+ * the team runs on it (charge.ts onKey); a CLI login that happens to be on a key still asks.
  */
 export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null | undefined): boolean {
   // Only when such a login is all there is: beside a plan or a local server the work runs without it, and the
@@ -122,7 +122,7 @@ export function asksPaidUse(accounts: readonly Account[], settings: Pick<Setting
   // is not asked about paying.
   // A media-only key (images, voice) runs no turn, so allowing paid use would not start the team (as firstQuotaReset).
   const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state) && !MEDIA_ONLY_PROVIDERS.includes(account.provider));
-  return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid' && !enteredKey(account));
+  return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid' && !onKey(account));
 }
 
 /** The About card's profile write: trimmed name and company, only what changed. */

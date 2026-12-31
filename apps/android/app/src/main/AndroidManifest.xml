@@ -6,8 +6,8 @@
      call accepted from a ring runs,
      mediaProjection while a dictation take hears the phone's sound or a call shows the phone's screen – PhoneAudioAsk asks the person each time), the camera app's files for a capture the
      page asked for (CaptureFiles, not exported, a one-time grant per file), the phone's text-to-speech engines
-     (PhoneSpeech), the phone-use AccessibilityService (reads
-     nothing until the PC asks; phoneuse/UseService – it also carries the person's to-do button, phoneuse/TodoButton, whose
+     (PhoneSpeech), phone use (reads
+     nothing until the PC asks; phoneuse/UseService, through the control add-on that holds Android's accessibility service, phoneuse/HandLink – it also carries the person's to-do button, phoneuse/TodoButton, whose
      dictation and call the PC hears, and whose open panel lives in phoneuse/BubbleTyping, a floating activity
      in a task of its own, not in Recents, so the keyboard stays under the navigation bar, and whose plus menu reaches the
      camera permission and the file picker through phoneuse/BubblePick, an invisible activity (the camera itself is the bubble's own preview, phoneuse/BubbleCamera); its lock-screen choice is
@@ -17,15 +17,18 @@
      the next start), the job that tells a PC a kept "All my devices" (LeaveJob, kept over a restart: RECEIVE_BOOT_COMPLETED),
      the link that comes back by itself after a restart or an update (LinkReturn, not exported),
      the person's browser for a plan's sign-in (PhoneSignIn: its page opens there, over the app), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
-     activity on purpose, so the night theme applies. Incoming phone and app calls for Meetings (CallWatch, a notification listener): inactive until
-     the person allows notification access in Android, reads call notices only, not in playLite. Never: embedded credentials or
-     SMS access, or another app's notification read through that listener. -->
+     activity on purpose, so the night theme applies. Incoming phone and app calls for Meetings (CallWatch): inactive until
+     the person allows the add-on notification access in Android, reads call notices only. Never: an accessibility service or a
+     notification listener of its own, embedded credentials or
+     SMS access, or another app's notification read there. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- My ID (24.12.2026, off): the person's own devices call each other by a broadcast on the own network; without this lock many
          phones never hear one. Held only while person/LanNet listens. Android asks the person nothing for it. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- The bubble over other apps (phoneuse/FloatBubble). The person allows it in Android's settings, asked only when they tap its icon. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -97,6 +100,9 @@
         </intent>
         <!-- Google Play: without this line Android 11+ hides it from an app that did not come from there, and WebViewScreen would lead to the system update instead. -->
         <package android:name="com.android.vending" />
+        <!-- The control add-on, beside each kind of the app its own (phoneuse/HandKit). -->
+        <package android:name="com.teydralab.autark.hand" />
+        <package android:name="com.teydralab.autark.hand.preview" />
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"
@@ -161,8 +167,9 @@
         <!-- A saved file for the app that opens it, on Android 8–9 (SavedFiles). -->
         <provider android:name=".SavedFiles" android:authorities="${applicationId}.saved"
             android:exported="false" android:grantUriPermissions="true" />
-        <activity android:name=".phoneuse.UseDisclosure" android:exported="false" android:excludeFromRecents="true"
-            android:launchMode="singleTop" />
+        <!-- The few basic rights on a new phone, one after another, right after the terms. -->
+        <activity android:name=".FirstRights" android:exported="false" android:enableOnBackInvokedCallback="true" />
+        <activity android:name=".phoneuse.UseDisclosure" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".phoneuse.BubbleTyping" android:exported="false"
             android:theme="@style/BubblePanelTheme" android:launchMode="singleInstance"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
@@ -198,18 +205,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <service android:name=".phoneuse.UseService" android:exported="true"
-            android:label="@string/use_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <!-- The control add-on's line into the app: it holds Android's switches for accessibility and notification access. HandLink
+             itself refuses every app that is not signed with our key. -->
+        <service android:name=".phoneuse.HandLink" android:exported="true">
             <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service" />
-        </service>
-        <service android:name=".CallWatch" android:exported="true" android:label="@string/app_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
+                <action android:name="com.teydralab.autark.HAND" />
             </intent-filter>
         </service>
     </application>

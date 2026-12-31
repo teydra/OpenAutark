@@ -92,7 +92,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'listed' | 'icon' | 'requires
   { id: 'devices', listed: 'All devices', icon: 'monitor', requires: [], keywords: [
     'this pc', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'use this phone as a pc', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'agents may work on this phone', 'phone use', 'autark control', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'use this phone as a pc', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.

@@ -215,7 +215,7 @@ public final class BubbleFoldTest {
         check(part(button, "void microphone() {", "\n    }").contains("if (talk == null) { if (sendAfter == null) leaveCallTake(); finishDictation(); }")
                 && part(button, "private void collapse() {", "\n    }").contains("if (sendAfter == null) leaveCallTake();"), "Autark's page takes the microphone over, and no call is made from half a take");
         check(part(button, "private void open() {", "\n    }").contains("if (busy && dictation != null && !transcribing) { finishDictation(); return; }"), "behind a file picker the dot still stops the take");
-        check(mark.contains("wakeHushed") && part(button, "public void onRecordingConfigChanged", "\n        }").contains("renderTake();"), "a take another app silences does not look like it hears");
+        check(mark.contains("wakeHushed") && part(button, "    private void recorded(", "\n    }").contains("renderTake();"), "a take another app silences does not look like it hears");
         check(part(button, "void dodgeAgent() {", "\n    }").contains("at[2] == 1 && takeShown == 0"), "a recording dot never hides");
         check(button.contains("\"Dictation ended \u2013 your words are kept in the bubble.\""), "a take that ends out of sight says so");
     }

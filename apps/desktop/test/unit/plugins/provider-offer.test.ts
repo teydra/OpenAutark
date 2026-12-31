@@ -6,7 +6,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enteredKey } from '../../../src/shared/model/charge.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 import { buildModel, type Listing } from '../../../src/runtime/models/catalog-merge.ts';
 import { withNamedModels } from '../../../src/runtime/models/catalog-named.ts';
@@ -140,12 +139,11 @@ test('the address shown, stored and called is one and the same', async () => {
     w.plug.answer = () => ({ value: FIRST, expiresAt: w.clock.now() + HOUR });
     await w.settle();
     assert.deepEqual([w.entry()?.url, w.account()?.baseUrl, w.account() && endpointFor(w.account()!)], [stands, stands, stands], given);
-    w.service.keyByPerson(ID, true);
     await w.offers(w.plug.offers);
     assert.equal(w.plug.asks.length, 1, `${given}: no change where there is none`);
     w.plug.answer = SECOND;
     await w.pass(56 * MINUTE);
-    assert.deepEqual([await w.key(), enteredKey(w.account()!)], [SECOND, true], `${given}: a renewal, and the yes goes on`);
+    assert.equal(await w.key(), SECOND, `${given}: a renewal`);
   }
 });
 

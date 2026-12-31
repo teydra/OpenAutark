@@ -2,8 +2,8 @@
 // model servers on this PC: "Plan A" has Claude Opus 5.5, which the company chose, "Plan B" has GPT-6.1 Terra. Plan A goes:
 // the next message is answered at once by Terra, the chat says once which and why, the agent's page too; Plan A is back:
 // the next message runs on Opus again. What the company excludes never stands in: then the chat says what to do, and the
-// answer follows by itself. The same when Plan A is removed. Last, only a key is left that no person entered: no agent runs
-// on it until the person clicks "Let agents use it" at it, and paid use stays off.
+// answer follows by itself. The same when Plan A is removed. Last, only a connected key is
+// left: the agent answers on it at once, and paid use stays off.
 // Run: npm run build && node --test test/ui/model-stand-in-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -168,33 +168,13 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   assert.deepEqual(planB.asked.filter((model) => model !== 'gpt-6.1-terra' && model !== 'gpt-6-luna'), []);
   await shot('5-end');
 
-  // an agent or a script connects a key (this session has the owner's token but is not the person): nothing is billed on it
+  // only a connected key is left (31.12.2026): it is there to be used, nobody clicks a second time
   await rpc.call('accounts.update', { id: 'planb', enabled: false });
   const key = await rpc.call('accounts.add', { provider: 'compatible', label: 'Work key', baseUrl: planC.url, apiKey: 'test-key-0123456789' });
   await until('the models of the key', async () => (await rpc.call('models.list')).some((model) => model.available && model.accounts.includes(key.id)));
-  await send('Can you go on?');
-  const asks = await until('the line that names the click', async () => (await held()).find((line) => line.includes('Let agents use it')));
-  assert.match(asks, /^Vera cannot answer yet\. .*In Settings → Models, choose "Let agents use it" at the key or connect another account\. The answer follows by itself/);
-  assert.equal(planC.asked.length, 0, 'no agent ran on the key');
-  await rpc.call('accounts.update', { id: key.id, enabled: false });
-  await rpc.call('accounts.update', { id: key.id, enabled: true });
-  await page.waitForTimeout(1500);
-  assert.equal(planC.asked.length, 0, 'switching it off and on without the person opens nothing');
-  await open('#/settings/models');
-  const yes = page.getByRole('button', { name: 'Let agents use it' });
-  /** The page replaces its rows once after loading: an element found just before may be gone, so it is looked up again. */
-  const show = () => until('the button in view', async () => { try { await yes.scrollIntoViewIfNeeded({ timeout: 2000 }); return true; } catch { return false; } });
-  await yes.waitFor({ timeout: 15_000 });
-  await show();
-  await shot('6-key-waits');
-  await size(420, 860);
-  await show();
-  await shot('7-key-waits-narrow');
-  await size(1180, 820);
-  const paid = await turn(() => yes.click());
-  assert.deepEqual([paid.status, paid.model], ['done', `${key.id}:claude-sonnet-5`], paid.error);
+  const keyed = await say('Can you go on?');
+  assert.deepEqual([keyed.status, keyed.model], ['done', `${key.id}:claude-sonnet-5`], keyed.error);
   assert.ok(planC.asked.length > 0);
-  await yes.waitFor({ state: 'detached', timeout: 15_000 });
-  await shot('8-key-in-use');
+  await shot('6-key-in-use');
   assert.equal((await rpc.call('settings.get')).routing.allowPaidFallback, false, 'paid use stayed off');
 });

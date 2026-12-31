@@ -1,5 +1,5 @@
-// The plans in the phone's top row: one round icon, a ring with one line – what is left of the plan used first, in its
-// provider's one colour (lib/plan-ink.ts). A tap widens the icon into a bubble in the same row, over Settings and the
+// The plans in the phone's top row: one round icon with a ring for each provider in use – what is left of its plan, in the
+// provider's one colour (lib/plan-ink.ts); the second stands around the first, a third inside. A tap widens the icon into a bubble in the same row, over Settings and the
 // account: every plan with its ring, its percent and the time to its reset, the ones in use first; more plans than fit are a
 // swipe away, and nothing below the row moves. A tap on the bubble or beside it, Escape or the phone's Back makes it the
 // icon again; the arrow at its end opens every limit in Settings › Models. A plan whose readings are unknown has a dashed
@@ -16,14 +16,14 @@ import { usage } from '../lib/store.ts';
 import { refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
 import { numbersFor, titled, useFreshUsage } from './QuotaRail.tsx';
-import { planNow, planTurns, waitInOne } from './plan-rings.ts';
+import { plansNow, planTurns, waitInOne } from './plan-rings.ts';
 import type { PlanTurn } from './plan-rings.ts';
 
 /** From this share down the percent has the warning colour. */
 const LOW = 10;
-/** The ring in a 24 px box. */
+/** A ring, 3 px wide, in its 24 px box; in the icon the second is around it and the third inside, 1.5 px apart. */
 const RADIUS = 10;
-const LENGTH = 2 * Math.PI * RADIUS;
+const RADII = [RADIUS, 14.5, 5.5];
 
 /** The top row's cell; none while no plan has a reading. */
 export function planCells(): HeaderCell[] {
@@ -34,17 +34,21 @@ export function planCells(): HeaderCell[] {
 const said = ({ entry, left }: PlanTurn, numbers: ReadonlyMap<string, number>): string =>
   `${titled(entry, numbers)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}${entry.limits?.stale ? ', stale reading' : ''}`;
 
-function Ring(props: { plan: PlanTurn }) {
-  const { entry, left } = props.plan;
+function Rings(props: { plans: PlanTurn[] }) {
+  const size = props.plans.length > 1 ? 32 : 24;
   return (
-    <svg class="plan-ring" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      <circle class={`plan-ring-track${left === undefined ? ' unknown' : ''}`} cx="12" cy="12" r={RADIUS} />
-      {left !== undefined && left > 0 && (
-        <circle
-          class={`plan-ring-arc${entry.limits?.stale ? ' stale' : ''}`} cx="12" cy="12" r={RADIUS}
-          stroke-dasharray={`${(left / 100) * LENGTH} ${LENGTH}`} transform="rotate(-90 12 12)"
-        />
-      )}
+    <svg class="plan-ring" viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} width={size} height={size} aria-hidden="true">
+      {props.plans.map(({ entry, left }, at) => {
+        const length = 2 * Math.PI * RADII[at]!;
+        return (
+          <g key={entry.provider} class={planInk(entry.provider)}>
+            <circle class={`plan-ring-track${left === undefined ? ' unknown' : ''}`} r={RADII[at]} />
+            {left !== undefined && left > 0 && (
+              <circle class={`plan-ring-arc${entry.limits?.stale ? ' stale' : ''}`} r={RADII[at]} stroke-dasharray={`${(left / 100) * length} ${length}`} transform="rotate(-90)" />
+            )}
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -57,7 +61,7 @@ function Plan(props: { plan: PlanTurn; numbers: ReadonlyMap<string, number>; now
   const { entry, turn, left, resetsAt } = props.plan;
   return (
     <li class={`plan-row ${planInk(entry.provider)}${turn > 0 ? ' later' : ''}${entry.limits?.stale ? ' stale' : ''}`}>
-      <Ring plan={props.plan} />
+      <Rings plans={[props.plan]} />
       <span class="plan-row-text">
         <span class="plan-row-name">{titled(entry, props.numbers)}</span>
         <span class="sr-only">{aside(props.plan)}</span>
@@ -100,16 +104,15 @@ export function PlanRings() {
   const now = Date.now();
   const plans = planTurns(usage.value, now);
   const numbers = numbersFor(usage.value);
-  const shown = planNow(plans);
   const close = () => { setOpen(false); button.current?.focus({ preventScroll: true }); }; // however it closes, the icon has the focus again
   return (
     <>
       <button
-        ref={button} type="button" class={`plan-rings${shown ? ` ${planInk(shown.entry.provider)}` : ''}`} aria-expanded={open} aria-haspopup="dialog"
+        ref={button} type="button" class="plan-rings" aria-expanded={open} aria-haspopup="dialog"
         aria-label={`Plans: ${plans.map((plan) => said(plan, numbers)).join('; ')}`}
         onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}
       >
-        {shown && <Ring plan={shown} />}
+        <Rings plans={plansNow(plans)} />
       </button>
       <Popover anchor={button.current} open={open} onClose={close} floats class="plan-list" label="Plans">
         <Bubble icon={button} plans={plans} numbers={numbers} now={now} onClose={close} />

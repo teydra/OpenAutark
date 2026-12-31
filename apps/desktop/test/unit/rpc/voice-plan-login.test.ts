@@ -153,7 +153,7 @@ test('18.1.15: the pass for live hearing goes to the same proven phone, for its 
   t.after(() => { restDeepgram(0); http.close(); });
   const logs: unknown[] = [];
   const log = (...told: unknown[]) => { logs.push(told); };
-  const account = { id: 'acc_dg', provider: 'deepgram', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1', state: 'ok', enabled: true, baseUrl: `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1` };
+  const account = { id: 'acc_dg', provider: 'deepgram', auth: 'api_key', secretId: 'sec_1', state: 'ok', enabled: true, baseUrl: `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1` };
   const services = {
     clock: { now: () => clock },
     db: { get: (_sql: string, params: unknown[]) => ROWS[String(params[0])] },
@@ -168,6 +168,7 @@ test('18.1.15: the pass for live hearing goes to the same proven phone, for its 
 
   const once = proven('live'), pass = await ask(once);
   assert.equal(pass.token, 'pass-test');
+  assert.equal(pass.scheme, 'Bearer');
   assert.equal(pass.expiresAt, clock + 600_000);
   assert.match(pass.url, /^ws:\/\/127\.0\.0\.1:\d+\/v2\/listen\?/);
   await assert.rejects(ask(once), refused, 'a proof counts once');

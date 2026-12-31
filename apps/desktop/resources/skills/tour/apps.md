@@ -32,7 +32,7 @@ Autark looks are theirs to choose.
 - **A model for calls, dictation, reading aloud, pictures, video, music and sound:** Settings › Models. The one for my
   work and decisions Autark picks itself.
 - **Several accounts** take over from each other at a limit; bars show what is used and when it starts again.
-- **Paid use** starts after their own click and not before; a call on a key shows its price per minute.
+- **API keys** work once they are connected, after the plans; switched off, they stay out. A plan's paid extra usage starts after their own click and not before. A call on a key shows its price per minute.
 - **From a Claude to a ChatGPT plan and back:** our chats, my notes and my tasks stay.
 - **Other plans and models:** I can also run on plans such as GitHub Copilot or Kimi, or on a model on their own PC
   (Ollama, LM Studio). Claude and ChatGPT are the best tried.
