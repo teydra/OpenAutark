@@ -65,6 +65,9 @@ export function recordingPlain(nav: { userAgent: string; maxTouchPoints?: number
 
 /** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */
 export async function openMicrophone(onSamples?: SampleListener, options: MicrophoneOptions = {}): Promise<Microphone> {
+  // The iPhone Store build refuses every microphone that is not a call's, and WebKit then keeps that refusal for the page: a real call
+  // that follows would get none. So the page does not ask at all.
+  if (iosStoreTextOnly() && !options.call && !options.stream) throw new DOMException('The microphone is only for calls in this app.', 'NotAllowedError');
   const capture = await openCapture({
     ...(onSamples ? { onSamples } : {}),
     ...(options.sampleRate ? { sampleRate: options.sampleRate } : {}),
