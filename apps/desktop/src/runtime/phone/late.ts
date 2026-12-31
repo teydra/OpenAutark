@@ -22,10 +22,11 @@ export function phoneLate(ms: number, dropped: boolean, acts = true): string {
 }
 
 /** How long the PC waits for a step where `ms` is too short for an iPhone's control part: a look takes it up to 17 s, an opening 22 s,
- *  and a step's first touch goes out up to 12 s after the step came (HandDesk.touchMs). */
+ *  and a step's first touch goes out up to 12 s after the step came (PhoneUseResponder.touchMs). `lasts`: how long the touch or the
+ *  typing itself goes on; the iPhone answers after 60 s at the latest (PhoneUseResponder.handMs). */
 export function phoneWaits(op: string, iphone: boolean, ms: number, lasts = 0): number {
   if (!iphone) return ms;
-  return Math.max(ms, op === 'state' ? 20_000 : op === 'open' ? 35_000 : op === 'gesture' ? lasts + 20_000 : 0);
+  return Math.max(ms, op === 'state' ? 20_000 : op === 'open' ? 35_000 : ['gesture', 'swipe', 'type'].includes(op) ? Math.min(lasts, 60_000) + 20_000 : 0);
 }
 
 /** What I read when the phone's last socket ended while a step of it waited (task_cjh2j9p3). */

@@ -40,7 +40,8 @@ extension RunnerOps {
         }
         let base = anchor()
         if pathReady {
-            let places = onScreen(points, base)
+            // upright, the points are the screen's own: no look needed
+            let places = screen.interface == 1 ? points.map { CGPoint(x: $0.x, y: $0.y) } : onScreen(points, base)
             let why = ATKRunnerBridge.swipe(xs: places.map { NSNumber(value: Double($0.x)) }, ys: places.map { NSNumber(value: Double($0.y)) },
                                             offsets: RunnerSwipe.offsets(points).map { NSNumber(value: $0) }, orientation: screen.interface)
             if why == nil { return .done(["mode": "path"]) }

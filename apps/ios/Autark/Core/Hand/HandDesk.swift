@@ -9,9 +9,8 @@ public final class HandDesk: HandWork {
     public static let setupOp = PhoneUseResponder.setupOp
     /// How long a started control part may take until it answers.
     static let startMs = 25_000
-    /// A step makes its first touch at most this long after it came, whatever took the time: steps before it, the start of the control
-    /// part, a slow look. A tap takes up to 7 s and the PC waits 20 s.
-    static let touchMs: Int64 = 12_000
+    /// What may take a step past its last moment: steps before it, the start of the control part, a slow look.
+    static let touchMs = PhoneUseResponder.touchMs
 
     /// `ready` changed – on the hand's queue.
     public var onReady: (Bool) -> Void = { _ in }

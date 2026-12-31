@@ -31,6 +31,10 @@ public final class PhoneUseResponder {
     public static let openMs = 10_000
     /// How long a step of the hand may take before the next one runs.
     public static let handMs = 60_000
+    /// A step makes its first touch, or opens something, at most this long after it reached this phone: a tap takes up to 7 s and the PC
+    /// waits 20 s. The time on the way here is not in it, so after a stalled link a step can still run although the PC gave up.
+    static let touchMs: Int64 = 12_000
+    static let late = "The iPhone took too long to get to this step. Nothing was touched; the step can be done again now."
     static let openWaits = "iOS has not said that it opened. It may be asking the person whether Autark may open that app: they tap Open."
 
     /// One step of the PC (phoneUse.request's data).
@@ -40,7 +44,7 @@ public final class PhoneUseResponder {
         public let args: JSONObject
         public let job: String?
         public let by: String?
-        /// When it reached this phone: the PC waits only so long from then on (HandDesk.touchMs).
+        /// When it reached this phone: a step that waits too long is not begun any more (touchMs).
         public let came: Int64
 
         public init(id: String, op: String, args: JSONObject = [:], job: String? = nil, by: String? = nil, came: Int64 = Clock.nowMs()) {
@@ -163,7 +167,7 @@ public final class PhoneUseResponder {
     @discardableResult
     public func pause(job: String?) -> Bool {
         guard isLive(job), rules.pause() else { return false }
-        control("pause")
+        control("pause", job)
         restate()
         return true
     }
@@ -172,7 +176,7 @@ public final class PhoneUseResponder {
     @discardableResult
     public func resume(job: String?) -> Bool {
         guard isLive(job), rules.resume() else { return false }
-        control("continue")
+        control("continue", job)
         restate()
         return true
     }
@@ -192,7 +196,7 @@ public final class PhoneUseResponder {
         let waiting = queue.filter { PhoneUseResponder.same($0.job, live.job) }
         queue.removeAll { PhoneUseResponder.same($0.job, live.job) }
         lock.unlock()
-        control("stop")
+        control("stop", live.job)
         if let open = open { reply(PhoneUseResponder.refusal(open.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         for request in waiting { reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         tell()
@@ -296,6 +300,11 @@ public final class PhoneUseResponder {
         lock.lock()
         if left { lock.unlock(); return }
         if let refused = rules.step(request.job) { lock.unlock(); reply(PhoneUseResponder.refusal(request.id, refused)); return }
+        if now() - request.came > PhoneUseResponder.touchMs {
+            lock.unlock()
+            reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "unavailable", message: PhoneUseResponder.late)))
+            return
+        }
         switch found {
         case .no(let code, let message):
             lock.unlock()
@@ -461,9 +470,10 @@ public final class PhoneUseResponder {
         onReply(value)
     }
 
-    private func control(_ action: String) {
+    /// `job`: the one the person acted on; another job's step may be shown by now.
+    private func control(_ action: String, _ job: String?) {
         lock.lock()
-        let job = shown?.job ?? rules.currentJob ?? ""
+        let job = job ?? rules.currentJob ?? ""
         lock.unlock()
         onControl(["job": job, "action": action])
     }

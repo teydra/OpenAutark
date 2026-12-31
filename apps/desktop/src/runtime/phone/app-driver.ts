@@ -348,7 +348,7 @@ export class AppPhones implements PhoneDriver {
       return Promise.reject(new WorkforceError('conflict', 'The person is using Moonwalk on this phone. Wait until it ends.'));
     }
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
-    const deadline = phoneWaits(op, isIphone(this.hardwareModel(deviceId)), limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, Number(args.durationMs) || 0);
+    const deadline = phoneWaits(op, isIphone(this.hardwareModel(deviceId)), limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, op === 'type' ? String(args.text).length * 100 : Number(args.durationMs) || 0); // 11 characters took 1.1 s in the Simulator
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, room: step.room }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)

@@ -96,7 +96,7 @@ public final class RunnerClient {
         if !stopped { try connectIfNeeded() }
         if stopped { throw Failure("ended", UseState.ended) } // also a Stop that came while it connected
         if RunnerClient.touches.contains(op) && !mayTouch() {
-            throw Failure("late", "The iPhone took too long to get to this step. Nothing was touched; the step can be done again now.")
+            throw Failure("late", PhoneUseResponder.late)
         }
         do {
             return try ask(op, args, waitMs: waitMs + 2000)

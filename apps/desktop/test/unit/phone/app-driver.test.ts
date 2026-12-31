@@ -227,7 +227,8 @@ test('a sent step that times out or loses its phone says it may have run and to 
   await assert.rejects(gone, (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /went offline/.test(error.message) && mayHaveRun.test(error.message));
   assert.equal(phoneGone(false).includes('may have run'), false);
   assert.equal(phoneLate(6_000, true, false).includes('may have run'), false);
-  assert.deepEqual(['state', 'open', 'tap', 'gesture'].map((op) => phoneWaits(op, true, 6_000, 3_000)), [20_000, 35_000, 6_000, 23_000], 'an iPhone looks and opens more slowly');
+  assert.deepEqual(['state', 'open', 'tap', 'gesture', 'swipe', 'type'].map((op) => phoneWaits(op, true, 6_000, 3_000)), [20_000, 35_000, 6_000, 23_000, 23_000, 23_000], 'an iPhone looks and opens more slowly');
+  assert.equal(phoneWaits('type', true, 20_000, 400_000), 80_000, 'it answers after 60 s at the latest');
   assert.equal(phoneWaits('state', false, 6_000), 6_000);
 
   // nothing left for the phone: the PC says so
