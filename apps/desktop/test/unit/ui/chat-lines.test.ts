@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { linesBefore } from '../../../src/ui/lib/chat-lines.ts';
-import { dropBefore, dropMessage, forgetChat, listIsLive, loadMessages, messages, messagesFor, onListChange, putMessage, restoreList } from '../../../src/ui/lib/store.ts';
+import { dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, messages, messagesFor, onListChange, putMessage, restoreList } from '../../../src/ui/lib/store.ts';
 
 const line = (conversationId: string, id: string, seq: number, extra: Partial<Message> = {}): Message => ({
   id, conversationId, seq, authorId: 'ag_1', authorKind: 'agent', kind: 'text', body: id, attachments: [], mentions: [],
@@ -156,4 +156,27 @@ test('a list restored from the copy is replaced by the PC\'s page, and is live o
   await loadMessages('ch_page');
   assert.deepEqual(ids('ch_page'), ['cached', 'fresh']);
   assert.equal(listIsLive('ch_page'), true);
+});
+
+test('loadOlder: the newest page replaces the list while older lines are on their way: the lines between them are asked for, not skipped', async () => {
+  // A long call: the chat's summary names the call's row, older than the 60 lines of the call that make the newest page.
+  const pc = [line('ch_call', 'older note', 1), line('ch_call', 'call row', 2), ...Array.from({ length: 60 }, (_, index) => line('ch_call', `said ${index}`, index + 3))];
+  const releases: Array<() => void> = [];
+  const calls = stubList((params) => new Promise<Message[]>((resolve) => {
+    const before = (params.beforeSeq as number | undefined) ?? Infinity;
+    releases.push(() => resolve(pc.filter((message) => message.seq < before).slice(-60)));
+  }));
+  putMessage(pc[1], true, false);
+  const newest = loadMessages('ch_call');
+  const older = loadOlder('ch_call');
+  await tick();
+  releases[0]();
+  await newest;
+  releases[1]();
+  await tick();
+  releases[2]?.();
+  assert.equal(await older, 2);
+  assert.deepEqual(ids('ch_call'), pc.map((message) => message.id), 'the call row is there, and nothing is missing');
+  assert.deepEqual(calls.map((params) => params.beforeSeq), [undefined, 2, 3]);
+  assert.equal(historyComplete.has('ch_call'), true);
 });

@@ -342,7 +342,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     on: rpc.on,
     peer: () => new RTCPeerConnection({ bundlePolicy: 'max-bundle' }) as unknown as LegPeer,
     // the app's one door to the microphone (lib/microphone.ts arms the desktop gate first); the leg stops the stream's tracks
-    mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
+    mic: async (constraints) => (await openMicrophone(undefined, { constraints, call: true })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
     sight: (id) => new VoiceSight(id, rpc.call),

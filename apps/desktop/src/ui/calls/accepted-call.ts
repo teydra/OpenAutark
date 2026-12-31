@@ -76,7 +76,7 @@ export function openedCallLeft(chatId: string, waitMs: number = OPENED_WAIT_MS, 
 
 /**
  * Asks the app to put the phone's page on `pc`, the PC that rang; true once the page rides it (the app pins it there for a
- * minute, also across a link flap), false when the app gave up, did not answer or is not there. Only the Android app does
+ * minute, also across a link flap), false when the app gave up, did not answer or is not there. Only the phone apps do
  * this (its 'status' says callPc).
  */
 export function atRingingPc(pc: string, waitMs: number = MOVE_WAIT_MS): Promise<boolean> {

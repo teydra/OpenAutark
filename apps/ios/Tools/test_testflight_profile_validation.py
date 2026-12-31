@@ -37,9 +37,10 @@ class Content(unittest.TestCase):
             p = copy.deepcopy(self.p); p['Entitlements'][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError): self.check(p)
 
-    def test_app_profile_without_push_is_valid(self):
-        p = copy.deepcopy(self.p); del p['Entitlements']['aps-environment']
-        self.assertEqual(self.check(p), UUID)
+    def test_app_profile_must_allow_production_push(self):
+        for value in (None, 'development'):
+            p = copy.deepcopy(self.p); p['Entitlements']['aps-environment'] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'does not allow Push'): self.check(p)
 
     def test_extensions(self):
         for bundle in BUNDLES[1:]:

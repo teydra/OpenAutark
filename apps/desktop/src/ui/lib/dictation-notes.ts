@@ -24,9 +24,13 @@ export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this'
 /** Said when a voice message was asked for and the take is larger than a file of a message may be. */
 export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 300 MB, so only its words go out.' } as const;
 
-/** Why this browser cannot record, or undefined. */
+/** Why this app cannot record (the iPhone Store build never does), or undefined. */
 export function recordingProblem(): string | undefined {
-  if (iosStoreTextOnly()) return 'Dictation is unavailable in this app.';
+  return iosStoreTextOnly() ? 'Dictation is unavailable in this app.' : microphoneProblem();
+}
+
+/** Why this browser has no microphone for a call, or undefined. */
+export function microphoneProblem(): string | undefined {
   const supported = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined';
   if (supported) return undefined;
   if (typeof isSecureContext === 'boolean' && !isSecureContext) return 'Open the HTTPS address to dictate: browsers allow the microphone only there.';

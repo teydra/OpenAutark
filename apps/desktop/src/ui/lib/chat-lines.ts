@@ -403,6 +403,9 @@ export async function loadOlder(conversationId: string): Promise<number> {
     conversationId, ...(chatRef ? { chatRef } : {}), ...(local ? { before: oldest.id } : { beforeSeq: oldest.seq }), limit: PAGE,
   });
   if (connection !== epoch || messages.get(conversationId) !== list || currentRef(conversationId) !== chatRef) return 0;
+  // The newest page took the list's place meanwhile and starts later than asked: what lies between is in neither, so it is asked for from there.
+  const first = list.peek().find((message) => !isSending(message));
+  if (!local && first && first.seq > oldest.seq) return loadOlder(conversationId);
   const page = local ? answer.map(placedLocally) : answer;
   if (page.length < PAGE) historyComplete.add(conversationId);
   if (page.length) pageFloor.set(conversationId, Math.min(pageFloor.get(conversationId) ?? oldest.seq, ...page.map((message) => message.seq)));

@@ -193,10 +193,19 @@ final class PagePushSink: PushSink {
     }
 }
 
-/// The app delegate only carries the push token callbacks (SwiftUI has no scene-level twin).
+/// The app delegate carries what has no scene-level twin in SwiftUI: the launch itself (iOS also starts the app for a ring, without a scene)
+/// and the push token callbacks.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     static var onToken: ((Bytes) -> Void)?
     static var onFailure: ((String) -> Void)?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return true }
+        RingPhone.begin()
+        // the notices' delegate has to be there before the launch ends; before the first unlock the model waits for the scene (RingPhone)
+        if KeychainStore().readable { RingPhone.shared?.model = AppModel.shared }
+        return true
+    }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { AppDelegate.onToken?(Bytes(deviceToken)) }
 

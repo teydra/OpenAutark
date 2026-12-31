@@ -9,7 +9,6 @@ import { roomEntry, roomMatching, type RoomAction, type RoomTopic } from '../../
 import { conversationMap } from '../lib/chat-map.ts';
 import { rpc } from '../lib/rpc.ts';
 import { negotiated, session, sessionConfirmed } from '../lib/session.ts';
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
 type Room = { id: string; settings: ConversationSettings };
 type Live = { conversationId: string; callId: string; state: string };
@@ -35,7 +34,6 @@ export function roomDoor(chat: Room, callId: string | undefined, list: readonly 
 
 /** The live list includes the other devices' meetings. The holder's own state can arrive before that list. */
 export function watchRoomTopics(calls: () => readonly Live[]): () => void {
-  if (iosStoreTextOnly()) return () => {};
   // Changes to the roster, clock or last line must not start another read.
   const key = computed(() => {
     const rooms = new Set<string>();

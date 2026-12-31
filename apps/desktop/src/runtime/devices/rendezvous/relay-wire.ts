@@ -10,6 +10,7 @@ import { overIpv6 } from '../net-change.ts';
 import { isKey, longOf, personNumberOf, proofOk, type Verify } from '../../../shared/person/index.ts';
 import { bindOf, certOk, newCompanyIdOf } from '../../../shared/company/index.ts';
 import type { FindBy, NumberReply, RelayCompany, RelayEntry, RelayPerson } from './relay-shapes.ts';
+import type { RingOutcome } from '../../contracts/phone-ring.ts';
 
 export const FINGERPRINT = /^[0-9a-f]{64}$/;
 export const SOURCE_TAG = /^[0-9a-f]{16}$/;
@@ -101,6 +102,10 @@ export const PROBE_MS = 5_000;
 export const OPEN_TIMEOUT_MS = 10_000;
 /** `take` and `have` wait for the server's database; a lost answer is asked again (My ID). */
 export const NUMBER_TIMEOUT_MS = 20_000;
+export const RING_REPLY_MS = 15_000; // the server asks Apple first
+
+/** The server's answer to a ring: a code this PC does not know is 'failed'. */
+export const ringOutcome = ({ ok, code }: Record<string, unknown>): RingOutcome => ok === true ? 'ok' : code === 'off' || code === 'gone' || code === 'busy' ? code : 'failed';
 export const MAX_INCOMING_PER_PEER = 2;
 export const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
