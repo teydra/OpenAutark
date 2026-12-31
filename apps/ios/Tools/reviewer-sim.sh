@@ -3,24 +3,39 @@
 # that was built. The run log is public: only the test's own fixed lines and its outcome are printed, everything else stays in the file.
 # usage: reviewer-sim.sh pc <simulator-udid> <derived-data-dir> <pc-out-dir>
 #        reviewer-sim.sh live <simulator-udid> <derived-data-dir> <setup.json from reviewer-id.mjs>
+# REVIEWER_WAY=digits (default) types the Company ID; picture lays its QR code into the Simulator's photos and chooses it there.
 MODE=$1; UDID=$2; DD=$3; FROM=$4
 SETUP=/tmp/autark-reviewer.json
 LOG="${RUNNER_TEMP:-/tmp}/reviewer-test.log"
 umask 077
-trap 'rm -f "$SETUP"' EXIT
+QR="${RUNNER_TEMP:-/tmp}/reviewer-qr"
+trap 'rm -rf "$SETUP" "$QR"' EXIT
 node -e '
-  const fs = require("node:fs"); const [mode, from, to] = process.argv.slice(1);
+  const fs = require("node:fs"); const [mode, from, to, way] = process.argv.slice(1);
+  const write = ({ link, ...rest }) => {
+    if (way === "picture" && !link) throw new Error("no link");
+    fs.writeFileSync(to, JSON.stringify(way === "picture" ? { ...rest, link } : rest));
+  };
   if (mode === "pc") {
     const pc = JSON.parse(fs.readFileSync(from + "/pc.json", "utf8"));
-    fs.writeFileSync(to, JSON.stringify({ mode, id: pc.companyId, name: "Mia Test", chat: "Reviewer chat", relay: pc.relay, out: from }));
-  } else fs.writeFileSync(to, JSON.stringify({ ...JSON.parse(fs.readFileSync(from, "utf8")), mode: "live" }));
-' "$MODE" "$FROM" "$SETUP" || { echo "AUTARK-E2E-STATUS no reviewer setup"; exit 1; }
+    const [address, key] = pc.link.split("#"); // the My ID link: the same company key with the Company ID behind it is what the company QR code holds
+    write({ mode, id: pc.companyId, link: [address, key, pc.companyId].join("#"), name: "Mia Test", chat: "Reviewer chat", relay: pc.relay, out: from });
+  } else write({ ...JSON.parse(fs.readFileSync(from, "utf8")), mode: "live" });
+' "$MODE" "$FROM" "$SETUP" "${REVIEWER_WAY:-digits}" 2> /dev/null || { echo "AUTARK-E2E-STATUS no reviewer setup"; exit 1; }
 
 xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
 # XCTest waits until the app rests; its loader moves for ever without this (see e2e-sim.sh)
 xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true > /dev/null 2>&1 || true
 # the software keyboard, as on a phone
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false > /dev/null 2>&1 || true
+
+if [[ "${REVIEWER_WAY:-digits}" == picture ]]; then
+  mkdir -p "$QR"
+  node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).link' "$SETUP" | tr -d '\n' > "$QR/text"
+  swift "$(dirname "$0")/qr-png.swift" "$QR/text" "$QR/code.png" > "$QR/log" 2>&1 || { echo "AUTARK-E2E-STATUS no QR picture, exit $?"; exit 1; }
+  xcrun simctl addmedia "$UDID" "$QR/code.png" > "$QR/log" 2>&1 || { echo "AUTARK-E2E-STATUS the picture did not reach the photos"; exit 1; }
+  echo "AUTARK-E2E-STATUS QR picture in the photos"
+fi
 
 date -u '+AUTARK-E2E-STATUS reviewer test starts %H:%M:%S UTC'
 xcodebuild test-without-building \

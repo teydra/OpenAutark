@@ -45,6 +45,11 @@ on:
         type: choice
         options: ['off', pc, live]
         default: 'off'
+      way:
+        description: How the reviewer run gives the Company ID, typed digits or a picture of its QR code
+        type: choice
+        options: [digits, picture]
+        default: digits
       app_commit:
         description: The app's commit for the reviewer run (full SHA)
         type: string
@@ -54,7 +59,7 @@ env:
   AUTARK_E2E_HOME: ${{ (inputs.phone_home || contains(github.event.head_commit.message, '[phone-home]')) && 'phone' || 'pc' }}
 
 concurrency:
-  group: ios-e2e-${{ github.ref }}-${{ inputs.reviewer || 'off' }}
+  group: ios-e2e-${{ github.ref }}-${{ inputs.reviewer || 'off' }}-${{ inputs.way || 'digits' }}
   cancel-in-progress: true
 
 permissions:
@@ -251,6 +256,7 @@ jobs:
       AUTARK_E2E_STORE: '1'
       APP_COMMIT: ${{ inputs.app_commit }}
       REVIEWER: ${{ inputs.reviewer }}
+      REVIEWER_WAY: ${{ inputs.way }}
     steps:
       - name: The app's commit is named in full
         run: '[[ "$APP_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "app_commit must be a full SHA"; exit 1; }'

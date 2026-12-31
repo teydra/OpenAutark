@@ -1,5 +1,5 @@
-// A new person joins a company by typing its Company ID, the way an App Store reviewer does: AI consent, "Enter a code instead", nine
-// digits, their name, the wait screen, then the company's chats in the page; they write a question and must see an answer on screen.
+// A new person joins a company by its Company ID, the way an App Store reviewer does: AI consent, "Enter a code instead" and nine digits,
+// or "Choose from gallery" and a picture of its QR code (which goes on as a scan does; the Simulator has no camera), their name, the wait screen, then the company's chats in the page; they write a question and must see an answer on screen.
 // Everything goes through what is on the screen (taps, the keyboard, accessibility labels). No hook of the app is used, so the app can
 // be built with APP_STORE alone, as the shipped one is.
 //   pc    the runner's own throw-away PC with the fake engine: the answer is an "Echo: …". That engine writes into a chat only for the
@@ -16,6 +16,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         var name: String      // the name to join with
         var chat: String      // words of the chat row to open
         var join: String?     // live: "already" (nil too) or "plain", the Join button for someone who is a member already
+        var link: String?     // the QR code's text: its picture lies in the photos, and the test chooses it there; nil: the digits are typed
         var relay: String?    // the runner's own meeting server; nil: the app's own
         var out: String?      // the PC's folder (typed-code)
     }
@@ -44,16 +45,20 @@ final class CompanyIdJoinUITests: XCTestCase {
         agree.tap()
         let enter = app.buttons["enter-code"]
         guard step("start screen", enter.waitForExistence(timeout: 20)) else { return }
-        enter.tap()
 
-        // 2. the Company ID, typed
-        let field = app.textFields["code-field"]
-        guard step("code screen", field.waitForExistence(timeout: 20)) else { return }
-        field.tap()
-        field.typeText(setup.id)
-        let connect = app.buttons["connect"]
-        guard step("company id typed", wait(10) { connect.exists && connect.isEnabled }) else { return }
-        connect.tap()
+        // 2. the Company ID, as a picture of its QR code or typed
+        if setup.link != nil {
+            guard step("QR picture chosen", choosesPicture()) else { return }
+        } else {
+            enter.tap()
+            let field = app.textFields["code-field"]
+            guard step("code screen", field.waitForExistence(timeout: 20)) else { return }
+            field.tap()
+            field.typeText(setup.id)
+            let connect = app.buttons["connect"]
+            guard step("company id typed", wait(10) { connect.exists && connect.isEnabled }) else { return }
+            connect.tap()
+        }
 
         // 3. the name step
         let name = app.textFields["who-name"]
@@ -81,11 +86,14 @@ final class CompanyIdJoinUITests: XCTestCase {
 
         // 4. the company lets them in. The runner's PC wants the digits the phone shows; the live company accepts by itself, so its
         // wait screen may be gone before anyone looks.
+        // Typed digits alone show eight (four are the phone's own, which a person has to carry over), a QR code read here four.
         let shown = app.staticTexts["pair-code"]
         if live {
-            say(wait(20) { shown.exists } ? "wait screen seen" : "wait screen not seen")
+            var count = 0
+            let seen = wait(20) { if shown.exists { count = self.digits(shown.label).count }; return count > 0 }
+            say(seen ? "wait screen seen, it shows \(count) digits" : "wait screen not seen")
         } else {
-            guard step("wait screen", wait(60) { shown.exists && self.digits(shown.label).count == 8 }), let out = setup.out else { return }
+            guard step("wait screen", wait(60) { shown.exists && self.digits(shown.label).count == (setup.link == nil ? 8 : 4) }), let out = setup.out else { return }
             try Data(digits(shown.label).utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
         }
         let page = app.webViews.firstMatch
@@ -149,18 +157,49 @@ final class CompanyIdJoinUITests: XCTestCase {
 
     // MARK: what it needs
 
+    /// "Choose from gallery": the newest picture first, then the others (the Simulator brings a few of its own), until the app goes on.
+    @MainActor private func choosesPicture() -> Bool {
+        let gallery = app.descendants(matching: .any)["gallery"].firstMatch
+        guard gallery.waitForExistence(timeout: 10) else { say("no gallery button"); return false }
+        let pictures = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'"))
+        let message = app.staticTexts["message"].firstMatch
+        var tried = Set<Int>()
+        for round in 0..<8 {
+            gallery.tap()
+            guard wait(40, { pictures.count > 0 }) else { say("the photo picker shows no picture"); return false }
+            Thread.sleep(forTimeInterval: 2) // the grid settles
+            let all = pictures.allElementsBoundByIndex
+            // the Simulator's own pictures carry dates up to 2018
+            let own = all.indices.filter { all[$0].label.range(of: "20(0[0-9]|1[0-9])", options: .regularExpression) == nil }
+            guard let next = (own + Array(all.indices)).first(where: { !tried.contains($0) }) else { say("no picture left"); return false }
+            tried.insert(next)
+            say("picture \(next + 1) of \(all.count), \(own.count) not from the Simulator")
+            all[next].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if round > 0 { Thread.sleep(forTimeInterval: 6) } // the line about the picture before stands until this one is read
+            var none = false
+            let on = wait(45) {
+                none = message.exists && message.label.contains("No QR code")
+                return none || self.app.textFields["who-name"].exists || self.app.staticTexts["pair-code"].exists || (message.exists && !message.label.isEmpty)
+            }
+            if !none { return on }
+            say("no QR code in it")
+        }
+        return false
+    }
+
     @MainActor private func say(_ line: String) { print("REVIEWER-E2E \(line)") }
 
     /// One fixed line for the step, and on failure what kind of screen stood there, by yes and no alone.
     @MainActor private func step(_ what: String, _ ok: Bool) -> Bool {
         say("\(ok ? "ok" : "FAILED") \(what)")
         if ok { return true }
-        for id in ["ai-consent-agree", "enter-code", "code-field", "connect", "who-name", "who-join", "pair-code", "message", "who-note"] {
+        for id in ["ai-consent-agree", "enter-code", "code-field", "connect", "who-name", "who-join", "pair-code", "message", "who-note", "gallery"] {
             if app.descendants(matching: .any)[id].firstMatch.exists { say("on screen \(id)") }
         }
         let words = ["Pairing failed", "nine digits", "digits", "not found", "No company", "offline", "did not answer", "No answer", "Declined", "declined",
                      "network", "internet", "too old", "update", "expired", "try again", "Try again", "reach", "in time", "connection",
-                     "with this code is online", "Several companies", "Someone called", "meeting server", "Update Autark", "Too many requests", "did not accept", "prove its identity", "Cancelled"]
+                     "with this code is online", "Several companies", "Someone called", "meeting server", "Update Autark", "Too many requests", "did not accept", "prove its identity", "Cancelled",
+                     "not an Autark pairing code", "not complete"]
         for id in ["message", "who-note"] {
             let text = app.staticTexts[id].firstMatch
             if text.exists, !text.label.isEmpty {
