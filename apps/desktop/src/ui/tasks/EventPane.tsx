@@ -9,6 +9,7 @@ import { useState } from 'preact/hooks';
 import { wallOf, wallTime, addDays } from '../../shared/text/when.ts';
 import { COMPANY_CALENDAR, LOCAL_SOURCE_ID, type CalendarEvent } from '../../shared/model/calendar.ts';
 import { firstMeetingUrl, joinLink, LINK_PROBLEM, splitNotes, withNotesLink } from '../../shared/model/meeting-addresses.ts';
+import { isShared } from '../lib/people.ts';
 import { can } from '../lib/session.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { hhmm, minuteOf } from './calendar-model.ts';
@@ -83,7 +84,7 @@ function Form(props: PaneProps & { draft: Draft }) {
   return (
     <form class="event-pane" onSubmit={(event) => void save(event)} aria-label={row ? 'Entry' : 'New entry'}>
       <div class="event-head">
-        <h3>{row ? (source?.label ?? (company ? 'Company calendar' : 'My calendar')) : 'New entry'}</h3>
+        <h3>{row ? (source?.label ?? (company && isShared() ? 'Company calendar' : 'My calendar')) : 'New entry'}</h3>
         <IconButton icon="x" size="small" label="Close" onClick={close} />
       </div>
       <input type="text" class="event-title" aria-label="Title" placeholder="Title" value={title} disabled={readOnly} readOnly={busy} autoFocus={!row}
@@ -98,7 +99,7 @@ function Form(props: PaneProps & { draft: Draft }) {
         <div class="event-kind">
           <label><input type="radio" name="kind" checked={kind === 'event'} disabled={busy} onChange={() => setKind('event')} />Appointment</label>
           <label><input type="radio" name="kind" checked={kind === 'todo'} disabled={busy} onChange={() => setKind('todo')} />To-do</label>
-          {kind === 'event' && <label><input type="checkbox" checked={company} disabled={busy} onChange={(event) => setCompany(event.currentTarget.checked)} />Company calendar</label>}
+          {kind === 'event' && isShared() && <label><input type="checkbox" checked={company} disabled={busy} onChange={(event) => setCompany(event.currentTarget.checked)} />Company calendar</label>}
         </div>
       )}
       {row?.meeting?.location && <p class="event-fact">{row.meeting.location}</p>}

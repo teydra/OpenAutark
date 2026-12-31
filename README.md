@@ -5,7 +5,7 @@
 <!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
 ![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://openautark.com/get/android) · [iPhone companion](https://apps.apple.com/app/id6842164989)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android app](https://openautark.com/get/android) · [iPhone companion](https://apps.apple.com/app/id6842164989)
 
 - **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
 - **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
@@ -93,7 +93,10 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 - **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
   The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
 
-**Connect an Android phone:** choose **Connect with My ID** on its first screen. On your PC, open **My ID** in the profile menu
+**Android without a computer:** choose **New company** on the first screen. The phone then runs the company itself
+(64-bit phone, about 45 MB more to download, a ChatGPT plan, a paid Claude plan or an API key).
+
+**Connect an Android phone to your PC:** choose **Connect with My ID** on its first screen. On your PC, open **My ID** in the profile menu
 and scan its QR code with the phone, or type its nine digits there. Then type the two digits the phone shows on your PC.
 To open a company on the phone, choose it under **On your other devices** and tap **Add to this device**.
 
@@ -111,8 +114,8 @@ small helper runs the installer silently and starts the new version (the window 
 the AppImage is replaced in place; on a Mac Autark replaces its own app bundle where macOS allows it, otherwise the
 button opens the download. The Android app compares its version with
 [latest-android.json](https://github.com/teydra/OpenAutark/releases/latest/download/latest-android.json) and offers the
-new APK. When you let the AI use your phone, the app fetches Autark Control, a small add-on that reads the screen and taps, and
-leads you through switching it on. Each step of a Windows or Linux update writes one line to `update-helper.log` in Autark's log folder
+new APK. So that agents can use the phone's screen or read other apps' notifications, the app fetches a small add-on,
+**Autark Control**, and leads you through Android's switches. Each step of a Windows or Linux update writes one line to `update-helper.log` in Autark's log folder
 (`%APPDATA%\Autark\logs`, `~/.config/Autark/logs`).
 
 ## Building from source
@@ -176,7 +179,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | Path | What it is |
 |---|---|
 | `apps/desktop/` | The Electron desktop app (TypeScript): agent runtime, UI, and the skills, prompts and modes it ships in `resources/` |
-| `apps/android/` | The Android app, a thin client that shows the PC's phone interface through the encrypted device link |
+| `apps/android/` | The Android app: your PC's company through the encrypted device link, or a company on the phone itself; `hand/` is the add-on Autark Control |
 | `apps/website/` | The product website, a dependency-free static site generator |
 | `services/remote-relay/` | The meeting server for devices in different networks |
 | `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |

@@ -43,7 +43,7 @@ export const screens = {
   connectButton: 'role=button[name="Connect"]',
 
   /** The device that has My ID. */
-  myIdShow: 'button.my-id-show',
+  myIdShow: 'button.my-id-small-code, button.my-id-show',
   myIdLarge: '.my-id-large',
   myIdQr: '.my-id-code img[alt="QR code of My ID"]',
 

@@ -43,8 +43,8 @@ export interface AcceptDeps {
   endPhones?(ids: string[]): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
-  /** An employee's PC was accepted here: their person is in. */
-  joinedPc?(personId: string, device: { id: string; name: string }): void;
+  /** An employee's device was accepted here: their person is in. */
+  joinedWith?(personId: string, device: { id: string; name: string }): void;
   /** The company's name as it shows (its profile). */
   companyName(): string;
   /** The device is in: one notice for the person (which device, as whose). */
@@ -108,7 +108,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const byHand = accepted.byHand === true && user === self.user;
   if (byHand || !listed) keepHand(deps.db, entry, byHand); // listed: the same device joins again with its key, an earlier proof stays
   deps.company.letIn(info.pub); // whoever said yes here: the others hear from this device that it let the new one in (company/heard.ts)
-  if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
+  if (relation.personId) deps.joinedWith?.(relation.personId, { id: ref, name: info.name });
   const grant = grantFor(deps, info.pub, ref);
   if (old.length) deps.endPhones?.(old);
   deps.linked?.({

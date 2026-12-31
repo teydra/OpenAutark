@@ -106,6 +106,9 @@ test('a task thread and a message that answers a waiting task still wake without
 
 test('sync leaves pending and claimed snapshots intact until use, where changed mentions fail', async t => {
   const { anna, direct, chats, services, db, wakes } = await setup(t);
+  const welcome = wakes.claim('ag_manager'); // Anna's first device: the manager's wake about her, no message
+  assert.deepEqual(welcome.map((wake) => wake.reason), ['event']);
+  wakes.done(welcome.map((wake) => wake.id));
   const recipients = ['ag_manager', 'ag_research'];
   const group = chats.create({ agentIds: recipients, people: [anna.person.id], createdBy: 'human' });
   const sent = await anna.client.call<Message>('messages.send', {

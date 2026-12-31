@@ -92,7 +92,7 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   await menu.waitFor({ timeout: 5_000 });
   await shot('devices-08-menu-no-number');
   assert.equal(await menu.getByText(grouped(myId)).count(), 0, 'not the code of the open company');
-  assert.equal(await menu.locator('.my-id-show').count(), 0, 'no empty button where the number would be');
+  assert.equal(await menu.locator('.my-id-show, .my-id-small-code').count(), 0, 'no empty button where the number would be');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 });
 
