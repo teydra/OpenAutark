@@ -366,7 +366,7 @@ const saveTool = defineTool<SaveArgs>({
       repeat: REPEAT_PROPERTY,
       when: { type: 'object', description: 'Wakes its agent at each change, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
       after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last one ends. A new list replaces the old one.' },
-      waiting: { type: 'string', description: 'What it waits on, one line, beginning with the name or task id where there is one. This alone marks it waiting; "" ends the wait.' },
+      waiting: { type: 'string', description: 'What it waits on, one line, beginning with the name or task id where there is one. A person named there reads the line in their Tasks list, so it says to them what I need ("Anna: try one call on your phone"). This alone marks it waiting; "" ends the wait.' },
       quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default: the quest this turn began in.' },
       priority: { type: 'string', enum: [...PRIORITIES] },
       minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs; their calendar shows it.' },

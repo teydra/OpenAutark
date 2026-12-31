@@ -1,6 +1,6 @@
 // The Tasks page's view state: list or calendar where there is room for one only, the calendar's view, day and chips, the
-// entry in the form, "Done today" and "Watches" open or closed, and the one unsent input line (main zone and side pane show the same; it
-// survives a switch to another view, a restart and a lost link: line-sync.ts). Where the page is drawn: the main zone or the side pane.
+// entry in the form, "Done today", "Watches" and the agents' waits open or closed, and the one unsent input line
+// (main zone and side pane show the same; it survives a switch to another view, a restart and a lost link: line-sync.ts). Where the page is drawn: the main zone or the side pane.
 // Owns: these signals. Never: data, renders or decides lists.
 
 import { signal, type Signal } from '@preact/signals';
@@ -17,6 +17,8 @@ export type PageScope = 'main' | 'pane';
 export const oneColumn = signal<'list' | 'calendar'>('list');
 export const doneOpen = signal(false);
 export const watchesOpen = signal(false);
+/** The agents' work that waits for the person; null until they open or close it: open only while they have no to-do of their own. */
+export const waitsOpen = signal<boolean | null>(null);
 /** Someone asked to see the watches (showWatches): the page scrolls to them once and clears it. */
 export const watchesWanted = signal(false);
 /** The calendar's view, the day it is at (null: today) and the chips switched off ('mine', 'company'). */
