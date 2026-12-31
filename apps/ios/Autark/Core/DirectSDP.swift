@@ -8,7 +8,13 @@ import Glibc
 #endif
 
 public protocol DirectDialer: AnyObject {
-    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe
+    /// `within`: the seconds the channel has to open once both descriptions are there. NoDirectPath: it did not.
+    func dial(_ fp: String, pairing: Bool, within: TimeInterval, exchange: (String) throws -> String) throws -> LinkPipe
+}
+
+/// Both sides had each other's description, but no channel opened. Nothing was said over it, so another try repeats nothing.
+public struct NoDirectPath: Error {
+    public init() {}
 }
 
 enum DirectSDP {

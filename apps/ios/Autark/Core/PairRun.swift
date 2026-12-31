@@ -21,6 +21,7 @@ public enum PairRun {
         }
     }
 
+    static let again = "No connection yet. Trying again, this can take half a minute…"
     public static let question = "Which code does your other device show?"
     public static let hint = "Type the 4 digits you see there. No code there? Then a different device answered: cancel."
     public static let wrong = "That is not the code of this request. Look again."
@@ -34,6 +35,10 @@ public enum PairRun {
                              back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, who: ((_ note: String?) -> Void)? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
         let running = Pairing(), alone = PhonePairing.digitsAlone(company, opened: opened)
         running.whoJoins = who
+        let answered = Locked(false) // a code or a question stands on the screen: it stays there
+        running.lostTry = { [weak running] in
+            if running?.cancelled == false, !answered.value { status(Wait(line: again, code: nil)) }
+        }
         status(Wait(line: "Finding a device of the company through Autark's meeting server…", code: nil))
         spawn("autark-pair") {
             var result: Paired? = nil
@@ -41,6 +46,7 @@ public enum PairRun {
             do {
                 result = try PhonePairing.pair(relay: relay, code: code, company: company, opened: opened, name: name, pairing: running, connector: connector, have: have, mark: mark, back: back, person: person, codes: { digits, pcName, joining, there in
                     if running.cancelled { return }
+                    answered.value = true
                     guard let digits = digits else { return status(Wait(line: question, code: nil, asks: true)) }
                     if there && alone { return status(Wait(line: CodeWords.typeThere, code: digits, there: true)) }
                     if there { return status(Wait(line: "\(joining). \(CodeWords.type(pcName))", code: digits, there: true, pcName: pcName)) }

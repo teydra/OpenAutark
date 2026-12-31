@@ -24,12 +24,12 @@ final class BridgeLink: LinkPipe {
         frames = DirectFrames(pairing: pairing)
     }
 
-    func open(_ exchange: (String) throws -> String) throws {
+    func open(within: TimeInterval, _ exchange: (String) throws -> String) throws {
         spawn("bridge-reader") { [self] in read() }
         tell("start")
         let answer = try exchange(try described.get(timeout: 10))
         tell("answer", ["sdp": answer])
-        _ = try opened.get(timeout: 10)
+        do { _ = try opened.get(timeout: within) } catch { throw NoDirectPath() }
     }
 
     func listen(_ target: PipeListener) { lock.guarded { listener = target } }
