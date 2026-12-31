@@ -1,5 +1,5 @@
 """Drives the simulated iPhone through iCTRL and writes down what worked and how long it took."""
-import base64, importlib.util, json, math, os, statistics, sys, time
+import base64, http.server, importlib.util, json, math, os, re, statistics, sys, threading, time
 
 spec = importlib.util.spec_from_file_location("ictrl_rpc", sys.argv[1])
 rpc = importlib.util.module_from_spec(spec)
@@ -82,9 +82,12 @@ def read(name, *wanted):
 
 def tap(label, **more):
     r, find = call("find_element", element_id=label, **more)
-    if not r.get("ref"):
-        raise RuntimeError(f"no ref for {label}: {json.dumps(r)[:300]}")
-    r, ms = call("tap", ref=r["ref"])
+    if r.get("ref"):
+        r, ms = call("tap", ref=r["ref"])
+    elif r.get("center_x") and r.get("center_y"):
+        r, ms = call("tap", x=r["center_x"], y=r["center_y"])
+    else:
+        raise RuntimeError(f"no place for {label}: {json.dumps(r)[:300]}")
     return f"find {find} ms, tap with settling {ms} ms, {json.dumps(r.get('settle'))}"
 
 
@@ -97,6 +100,8 @@ def speed():
 def typing():
     call("launch_app", bundle_id="com.apple.MobileAddressBook")
     tap("Add")
+    if "sliding your finger" in json.dumps(screen()[0]):
+        tap("Continue")  # iOS shows this keyboard hint once on a new phone
     tap("First name", match="contains")
     r, ms = call("type", text="Moonwalk")
     if "Moonwalk" not in json.dumps(screen()[0]):
@@ -104,13 +109,51 @@ def typing():
     return f"typed in {ms} ms and read back"
 
 
+PAGE = b"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<style>body{margin:0;overflow:hidden;font:20px sans-serif}canvas{display:block;touch-action:none;background:#fff}</style>
+<p id=n>strokes 0</p><canvas id=c width=440 height=600></canvas><script>
+const c=document.getElementById("c"),g=c.getContext("2d"),n=document.getElementById("n");g.lineWidth=5;
+let s=0,m=0,box;const at=e=>[e.offsetX,e.offsetY];
+c.onpointerdown=e=>{s++;m=0;box=[1e9,1e9,-1e9,-1e9];g.beginPath();g.moveTo(...at(e))};
+c.onpointermove=e=>{const[x,y]=at(e);m++;box=[Math.min(box[0],x),Math.min(box[1],y),Math.max(box[2],x),Math.max(box[3],y)];g.lineTo(x,y);g.stroke()};
+c.onpointerup=()=>{n.textContent="strokes "+s+" moves "+m+" width "+Math.round(box[2]-box[0])+" height "+Math.round(box[3]-box[1])};
+</script>"""
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(PAGE)
+
+    def log_message(self, *_):
+        pass
+
+
 def draw():
-    call("launch_app", bundle_id="com.apple.Maps")
-    time.sleep(3)
-    points = [{"x": round(200 + 80 * math.cos(a * math.pi / 12)), "y": round(350 + 80 * math.sin(a * math.pi / 12))}
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8300), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    call("open_url", url="http://127.0.0.1:8300/")
+    for _ in range(20):
+        if "strokes 0" in json.dumps(screen()[0]):
+            break
+        time.sleep(1)
+    else:
+        keep("04-drawing", screen()[0])
+        raise RuntimeError("the drawing page did not open")
+    points = [{"x": round(220 + 90 * math.cos(a * math.pi / 12)), "y": round(420 + 90 * math.sin(a * math.pi / 12))}
               for a in range(25)]
-    r, ms = call("drag", points=points, duration=1)
-    return f"circle through 25 points in {ms} ms, {json.dumps(r)[:200]}"
+    _, ms = call("drag", points=points, duration=1)
+    text = json.dumps(screen()[0])
+    m = re.search(r"strokes (\d+) moves (\d+) width (\d+) height (\d+)", text)
+    if not m:
+        raise RuntimeError("the page got no finished stroke")
+    strokes, moves, width, height = map(int, m.groups())
+    note = f"{strokes} stroke, {moves} moves, {width} x {height} points for a circle of 180, {ms} ms"
+    if strokes != 1 or abs(width - 180) > 12 or abs(height - 180) > 12:
+        raise RuntimeError(note)
+    return note
 
 
 step("runner answers", start)
@@ -128,9 +171,9 @@ if not failed:
     step("type into Contacts", typing)
     step("picture of Contacts", lambda: shot("03-contacts"))
     step("draw one curve", draw)
-    step("picture of Maps", lambda: shot("04-maps"))
+    step("picture of the drawing", lambda: shot("04-drawing"))
     step("home", lambda: f"{call('home')[1]} ms")
-    step("read the home screen", lambda: read("05-home", "Settings"))
+    step("read the home screen", lambda: read("05-home", "Safari"))
 with open(os.path.join(OUT, "result.md"), "w") as f:
     f.write("| step | ok | what |\n|---|---|---|\n")
     for a, b, c in rows:
