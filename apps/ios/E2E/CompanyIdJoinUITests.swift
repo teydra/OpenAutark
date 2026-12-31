@@ -83,10 +83,9 @@ final class CompanyIdJoinUITests: XCTestCase {
         join.tap()
         if plain {
             // The company may refuse a new account under a name it has; the screen then says so, and the other button is the way on.
-            let note = app.staticTexts["who-note"]
-            _ = wait(40) { (note.exists && !note.label.isEmpty) || self.app.webViews.firstMatch.exists }
-            if note.exists, !note.label.isEmpty {
-                say(note.label.contains("is already in this company") ? "Join refused: the name is taken" : "Join refused: another reason")
+            _ = wait(40) { self.shows("who-note") || self.app.webViews.firstMatch.exists }
+            if shows("who-note") {
+                say(shows("who-note", "is already in this company") ? "Join refused: the name is taken" : "Join refused: another reason")
                 guard step("button for a member", wait(10) { already.exists && already.isEnabled }) else { return }
                 already.tap()
             } else { say("Join was not refused") }
@@ -106,10 +105,9 @@ final class CompanyIdJoinUITests: XCTestCase {
         }
         let page = app.webViews.firstMatch
         if setup.until == "declined" {
-            let message = app.staticTexts["message"].firstMatch
-            _ = wait(90) { (message.exists && !message.label.isEmpty) || page.exists }
+            _ = wait(90) { self.shows("message") || page.exists }
             guard step("not let in", !page.exists) else { return }
-            guard step("declined, the screen says to scan the QR code", message.exists && message.label.contains("scan the QR code")) else { return }
+            guard step("declined, the screen says to scan the QR code", shows("message", "scan the QR code")) else { return }
             say("done live")
             return
         }
@@ -189,7 +187,6 @@ final class CompanyIdJoinUITests: XCTestCase {
         let gallery = app.descendants(matching: .any)["gallery"].firstMatch
         guard gallery.waitForExistence(timeout: 10) else { say("no gallery button"); return false }
         let pictures = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'"))
-        let message = app.staticTexts["message"].firstMatch
         var tried = Set<Int>()
         for round in 0..<8 {
             gallery.tap()
@@ -205,13 +202,21 @@ final class CompanyIdJoinUITests: XCTestCase {
             if round > 0 { Thread.sleep(forTimeInterval: 6) } // the line about the picture before stands until this one is read
             var none = false
             let on = wait(45) {
-                none = message.exists && message.label.contains("No QR code")
-                return none || self.app.textFields["who-name"].exists || self.app.staticTexts["pair-code"].exists || (message.exists && !message.label.isEmpty)
+                none = self.shows("message", "No QR code")
+                return none || self.app.textFields["who-name"].exists || self.app.staticTexts["pair-code"].exists || self.shows("message")
             }
             if !none { return on }
             say("no QR code in it")
         }
         return false
+    }
+
+    /// Is there a line with this identifier that holds these words (none: any text)? Asked in one query: an element's label read after
+    /// `exists` ends the test when the screen has changed between the two.
+    @MainActor private func shows(_ id: String, _ words: String = "") -> Bool {
+        let line = NSPredicate(format: "identifier == %@ AND label != ''", id)
+        let query = app.staticTexts.matching(line)
+        return (words.isEmpty ? query : query.matching(NSPredicate(format: "label CONTAINS %@", words))).count > 0
     }
 
     @MainActor private func say(_ line: String) { print("REVIEWER-E2E \(line)") }
@@ -275,10 +280,9 @@ final class CompanyIdJoinUITests: XCTestCase {
                      "with this code is online", "Several companies", "Someone called", "meeting server", "Update Autark", "Too many requests", "did not accept", "prove its identity", "Cancelled",
                      "not an Autark pairing code", "not complete", "scan the QR code", "needs a person", "person declined"]
         for id in ["message", "who-note"] {
-            let text = app.staticTexts[id].firstMatch
-            if text.exists, !text.label.isEmpty {
+            if shows(id) {
                 say("\(id) is set")
-                for word in words where text.label.contains(word) { say("\(id) holds the words: \(word)") }
+                for word in words where shows(id, word) { say("\(id) holds the words: \(word)") }
             }
         }
         let page = app.webViews.firstMatch

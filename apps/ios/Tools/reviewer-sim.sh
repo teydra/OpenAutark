@@ -50,6 +50,8 @@ xcodebuild test-without-building \
 STATUS=$?
 grep -oE '^REVIEWER-E2E [A-Za-z0-9 (),:'"'"'-]+$' "$LOG" | grep -vE '[0-9]{4,}' || true
 grep -oE 'CompanyIdJoinUITests[.]swift:[0-9]+: error' "$LOG" | sort -u || true
+# what kind of failure, in XCTest's fixed words alone
+grep -oE 'No matches found|Multiple matching elements found|Failed to get matching snapshot|Failed to (tap|synthesize event|scroll to visible)|Timed out while|crashed in|Test exceeded execution time' "$LOG" | sort | uniq -c || true
 date -u '+AUTARK-E2E-STATUS reviewer test ended %H:%M:%S UTC'
 if [[ "$STATUS" == 0 ]] && ! grep -qx "REVIEWER-E2E done $MODE" "$LOG"; then echo "AUTARK-E2E-STATUS the test did not run to its end"; STATUS=1; fi
 echo "AUTARK-E2E-STATUS reviewer test exit $STATUS"
