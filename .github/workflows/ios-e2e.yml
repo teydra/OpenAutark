@@ -46,9 +46,9 @@ on:
         options: ['off', pc, live]
         default: 'off'
       way:
-        description: How the reviewer run gives the Company ID, typed digits or a picture of its QR code
+        description: How the reviewer run gives the Company ID, typed digits or a picture of its QR code; dials = only the direct connection to a live company, several times
         type: choice
-        options: [digits, picture]
+        options: [digits, picture, dials]
         default: digits
       app_commit:
         description: The app's commit for the reviewer run (full SHA)
@@ -243,7 +243,7 @@ jobs:
 
   reviewer:
     name: A new person joins by Company ID and gets an answer (Simulator, App Store configuration)
-    if: github.event_name == 'workflow_dispatch' && (inputs.reviewer == 'pc' || inputs.reviewer == 'live')
+    if: github.event_name == 'workflow_dispatch' && inputs.way != 'dials' && (inputs.reviewer == 'pc' || inputs.reviewer == 'live')
     runs-on: macos-15
     timeout-minutes: 50
     permissions:
@@ -384,3 +384,49 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/live.json" /tmp/autark-reviewer.json
           if [ -d "$RUNNER_TEMP/pc-out" ]; then touch "$RUNNER_TEMP/pc-out/stop"; sleep 3; fi
+
+  dials:
+    name: Only the direct connection to the live company, several times (uses up no join)
+    if: github.event_name == 'workflow_dispatch' && inputs.reviewer == 'live' && inputs.way == 'dials'
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      statuses: write # the run's public key for the live ID (reviewer-id.mjs)
+    env:
+      APP_COMMIT: ${{ inputs.app_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tests
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ inputs.app_commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: What kind of network this Mac has
+        continue-on-error: true
+        run: node tests/apps/ios/Tools/nat-kind.mjs
+      - name: The two packages the desktop's client needs
+        run: |
+          mkdir "$RUNNER_TEMP/two" && cd "$RUNNER_TEMP/two" && npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund werift@0.27.0 ws@8.23.0 > /dev/null
+          ln -s "$RUNNER_TEMP/two/node_modules" "$GITHUB_WORKSPACE/app/apps/desktop/node_modules"
+      - name: Receive the live company's ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/apps/ios/Tools/reviewer-id.mjs receive "$RUNNER_TEMP/live.json"
+      - name: Dial, and what was offered, sent and heard (types, counts and times only)
+        env:
+          ICE_TAP: ${{ runner.temp }}/ice.jsonl
+        run: |
+          node --no-warnings --import "$GITHUB_WORKSPACE/tests/apps/ios/Tools/ice-tap.mjs" tests/apps/ios/Tools/direct-dials.mjs app/apps/desktop "$RUNNER_TEMP/live.json" 12 2> /dev/null || echo "AUTARK-E2E-STATUS the dials ended early"
+          node tests/apps/ios/Tools/ice-lines.mjs "$RUNNER_TEMP/ice.jsonl" 2> /dev/null
+          node tests/apps/ios/Tools/nat-kind.mjs
+      - name: Remove the ID
+        if: always()
+        run: rm -f "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/ice.jsonl"
