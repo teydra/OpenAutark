@@ -78,14 +78,14 @@ public final class FloatBubbleTest {
     }
 
     private static void question() throws Exception {
-        String lite = source(APP + "phoneuse/FloatBubble.java");
-        String look = method(lite, "public static void look(");
+        String bubble = source(APP + "phoneuse/FloatBubble.java");
+        String look = method(bubble, "public static void look(");
         check(look.indexOf("if (!BubbleHost.floats(carrier)) return;") >= 0
                 && look.indexOf("BubbleHost.floats") < look.indexOf("Settings.canDrawOverlays") && look.indexOf("Settings.canDrawOverlays") < look.indexOf("new TodoButton("),
                 "no bubble without the person's yes");
         check(!look.contains("ask(") && !source(APP + "MainActivity.java").contains("FloatBubble") && !source(APP + "KeepAlive.java").contains("FloatBubble.ask("),
                 "the question never comes by itself");
-        check(method(lite, "private static void back(").contains("away == null ? null"), "the second hint only after the person went to the list");
+        check(method(bubble, "private static void back(").contains("away == null ? null"), "the second hint only after the person went to the list");
         String pull = source(APP + "phoneuse/BubblePull.java");
         String enable = method(pull, "static void enable(");
         check(enable.indexOf("FloatBubble.ask(activity)") >= 0 && enable.indexOf("FloatBubble.ask(activity)") < enable.indexOf("UseConsent.possible(activity)"),

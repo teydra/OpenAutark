@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { answersIn, nextTap, outcome, readScreen, wantsCopy } from '../../../../android/tools/first-scan/next-tap.mjs';
 
-const FILE = 'autark-android-lite.apk';
+const FILE = 'autark-android.apk';
 const INSTALLER = 'com.google.android.packageinstaller', STORE = 'com.android.vending', CHROME = 'com.android.chrome', SETTINGS = 'com.android.settings', FILES = 'com.google.android.documentsui';
 type Part = string | { text: string; checkable?: boolean; id?: string };
 const dump = (app: string, ...parts: Part[]) => `<?xml version='1.0'?><hierarchy rotation="0">${parts.map((part, row) => {
@@ -48,8 +48,8 @@ test('the switch is tapped once per source; the page that stays open is left, an
 
 test('only this file is opened, also under the name a second download gets', () => {
   assert.deepEqual(taps([
-    dump(FILES, 'Files in Downloads', 'autark-android.apk', FILE), dump(FILES, 'Files in Downloads', 'autark-android-lite (1).apk'), dump(FILES, 'Files in Downloads', 'autark-android.apk'),
-  ]), [FILE, 'autark-android-lite (1).apk', null]);
+    dump(FILES, 'Files in Downloads', 'autark-control.apk', FILE), dump(FILES, 'Files in Downloads', 'autark-android (1).apk'), dump(FILES, 'Files in Downloads', 'autark-control.apk'),
+  ]), [FILE, 'autark-android (1).apk', null]);
 });
 
 test('an app that is slow is waited for, and Google’s sign-in page is left', () => {

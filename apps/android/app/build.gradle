@@ -38,7 +38,7 @@ android {
         // B-084 (08.11. evening): QR scanner, companies, reconnect, notifications - above the public 0.3.6/code 6.
         // B-084 start crash fix: 0.3.7 closed at once on Android 11+ (SystemBars before setContentView); crash report.
         // B-084 phone linked to all PCs of the company (M1): a channel to every PC online, the page on the newest.
-        // 10.11.: 0.3.9 phone-use main-thread fix; 0.3.10 updates and the phone-use build download by themselves (owner 10.11.).
+        // 10.11.: 0.3.9 phone-use main-thread fix; 0.3.10 updates download by themselves (owner 10.11.).
         // 16.11.: 0.3.15 feedback round – quiet notice with the Autark mark, phone-use bubble (ask, status, auto-continue),
         // camera capture, window picture and crash report for feedback, company switch off the main thread.
         // 19.11.: 0.3.16 – the phone-use bubble goes when the AI's run ends and carries the AI's own buttons; offline screen

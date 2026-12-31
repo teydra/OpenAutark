@@ -451,7 +451,7 @@ A clone an agent puts elsewhere in its home folder is not shown.
 
 ## An agent's own code in the app
 
-"Code from agents" (Settings › Devices, off at first, in the website's full app alone) needs no Linux. An agent sends a short JavaScript with
+"Code from agents" (Settings › Devices, off at first, in the website's app alone) needs no Linux. An agent sends a short JavaScript with
 `phone.script`; it runs inside the Autark app with Android's own classes and the app's permissions, and its answer goes back. The person
 allows it once per company with the fingerprint or the phone's lock, and Android asks for each permission itself. The code is in
 `app/src/site/java/…/code/`: `AgentCode` takes the request, `CodeService` runs it in a process of its own (`:code`), one piece at a time, and
