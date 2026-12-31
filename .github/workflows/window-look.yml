@@ -1,0 +1,66 @@
+# Look only, never for main: one window test alone.
+name: Window look
+on:
+  push:
+    branches: [sara/window-look]
+permissions:
+  contents: read
+env:
+  AUTARK_NO_COUNT: '1'
+jobs:
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # the same slow-mirror margin as above
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Install Electron test system dependencies
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+          # Ubuntu 24.04 bars unprivileged user namespaces; Electron's sandbox needs them where a test starts it as it is
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: |
+          node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
+          node scripts/build.mjs # every target: some window tests start the headless runtime or the phone page
+      - name: Window tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the app.
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/window-keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash ../../.github/release-ci/secret-service-ready.sh
+            printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
+            # One window at a time per display.
+            list=test/ui/side-pane-window.test.mjs; export SCREENSHOTS="$RUNNER_TEMP/shots"
+            mapfile -t files <<< "$list"
+            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./test/shards/test-file-times.mjs --test-reporter-destination=stdout "${files[@]}"
+          '
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shots
