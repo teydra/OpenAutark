@@ -27,6 +27,7 @@ jobs:
           ./Scripts/stamp-build.sh || true
           # The Simulator needs the XCTest frameworks that the phone build strips.
           python3 -I "$GITHUB_WORKSPACE/keep_frameworks.py" project.yml
+          python3 -I "$GITHUB_WORKSPACE/no_prompt.py" iCTRLUITests/iCTRLUITests.swift
           xcodegen generate --quiet
       - name: Boot the newest iPhone simulator
         id: sim
