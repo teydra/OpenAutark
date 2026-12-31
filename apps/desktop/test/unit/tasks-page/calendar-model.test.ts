@@ -61,5 +61,7 @@ test('a drag keeps the length, and the time of day when only the day changes; on
   assert.deepEqual(movedTo(row, '2026-12-16', undefined, TZ), { startAt: DAY + 57 * H, endAt: DAY + 58.5 * H });
   assert.deepEqual(movedTo(row, '2026-12-14', 14 * 60, TZ), { startAt: DAY + 14 * H, endAt: DAY + 15.5 * H });
   assert.deepEqual([movable(row), movable(event('b', 1, 2, { sourceId: 'cal_1' })), movable(event('c', 1, 2, { state: 'done' }))], [true, false, false]);
-  assert.deepEqual([chipOf(row), chipOf(event('d', 1, 2, { ownerId: 'company' })), chipOf(event('e', 1, 2, { sourceId: 'cal_1' }))], ['mine', 'company', 'cal_1']);
+  const chips = (shared: boolean) => [row, event('d', 1, 2, { ownerId: 'company' }), event('e', 1, 2, { sourceId: 'cal_1' })].map((one) => chipOf(one, shared));
+  assert.deepEqual(chips(true), ['mine', 'company', 'cal_1']);
+  assert.deepEqual(chips(false), ['mine', 'mine', 'cal_1'], 'alone in the company, its entries are the person’s own');
 });

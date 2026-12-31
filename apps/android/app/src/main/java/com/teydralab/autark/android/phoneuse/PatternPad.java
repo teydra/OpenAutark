@@ -11,7 +11,6 @@
 // Never: a point, a dot or the picture kept, logged or sent – the picture is a luminance array in memory that goes once read.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.annotation.TargetApi;
 import android.content.Context;
@@ -65,7 +64,7 @@ final class PatternPad {
 
     private enum State { HIDDEN, IDLE, DRAWING, REPLAYING }
 
-    private final AccessibilityService service;
+    private final Hands service;
     private final WindowManager windows;
     private final Listener listener;
     private final BooleanSupplier locked;
@@ -85,9 +84,9 @@ final class PatternPad {
     private long downMs;
 
     /** `locked`: whether the keyguard still shows – a replay after a fingerprint or face unlock is not sent. */
-    PatternPad(AccessibilityService service, BooleanSupplier locked, Listener listener) {
+    PatternPad(Hands service, BooleanSupplier locked, Listener listener) {
         this.service = service;
-        this.windows = service.getSystemService(WindowManager.class);
+        this.windows = new Overlay(service);
         this.locked = locked;
         this.listener = listener;
     }
@@ -141,7 +140,7 @@ final class PatternPad {
     private boolean add() {
         Context context = service;
         surface = new Surface(context);
-        params = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        params = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -215,8 +214,8 @@ final class PatternPad {
         try {
             service.takeScreenshot(Display.DEFAULT_DISPLAY, command -> {
                 try { work.execute(command); } catch (RejectedExecutionException closedPad) { /* the pad went */ }
-            }, new AccessibilityService.TakeScreenshotCallback() {
-                @Override public void onSuccess(AccessibilityService.ScreenshotResult result) {
+            }, new Hands.ShotCallback() {
+                @Override public void onSuccess(Hands.Shot result) {
                     float[] found = null;
                     try (HardwareBuffer buffer = result.getHardwareBuffer()) {
                         found = analyse(buffer, result.getColorSpace(), at, display.width(), display.height());
@@ -342,7 +341,7 @@ final class PatternPad {
             // Unlocked meanwhile (a fingerprint, the face): no drag on the home screen; the try counts as not sent.
             if (locked.getAsBoolean()) {
                 GestureDescription gesture = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, duration)).build();
-                sent = service.dispatchGesture(gesture, new AccessibilityService.GestureResultCallback() {
+                sent = service.dispatchGesture(gesture, new Hands.GestureCallback() {
                     @Override public void onCompleted(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, true); }
                     // Android cancels an injected gesture when a real finger comes down meanwhile; that finger then draws on
                     // the view, so these dots were never what the keyguard checked (review of PR 910, F1): not kept.

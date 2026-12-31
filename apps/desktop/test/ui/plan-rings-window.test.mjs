@@ -1,6 +1,6 @@
 // The phone's top row with the plan icon and the Settings gear (shell/PlanRings.tsx): the real phone frame
 // (MobileShell.tsx) and its real styles in a real renderer. What it holds: the row fits a narrow phone with nothing
-// overlapping; the icon is one ring with one line, an unknown share none; a tap widens it into a bubble that stays inside
+// overlapping; the icon is one ring for each provider in use, each with its line, an unknown share none; a tap widens it into a bubble that stays inside
 // the row and moves nothing below, every plan with its percent and reset, the last one a swipe away; a second tap, a tap
 // beside it, Back and Escape make it the icon again; its arrow and the gear open Settings; without a reading there is no icon and
 // the gear stays. Made-up names and numbers. SCREENSHOTS=<folder> keeps the pictures.
@@ -208,8 +208,8 @@ test('the phone top row: the plan icon and the Settings gear', { timeout: 300_00
       await rings.waitFor();
       await shoot(`header-${width}`);
       await fits(page, width);
-      assert.equal(await page.locator('.plan-rings circle').count(), 2, 'one ring: its track');
-      assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), 1, 'and one line');
+      assert.equal(await page.locator('.plan-rings circle').count(), 4, 'two providers in use: two rings, each with its track');
+      assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), 2, 'and its line');
       const places = () => page.locator('.mobile-shell').evaluate((shell) => [...shell.querySelectorAll('*')].map((one) => { const box = one.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }));
       const before = await places();
       const icon = await rings.boundingBox();
@@ -254,7 +254,7 @@ test('the phone top row: the plan icon and the Settings gear', { timeout: 300_00
     plan('a7', 'codex', 'Night', 55, inDays(4)),
     plan('a8', 'gemini-cli', 'Lab', 83, { active: true, ...inDays(7) }),
   ];
-  const CASES = [['one', [PLANS[0]], 1], ['many', MANY, 1], ['unknown', [plan('u1', 'claude', 'Studio', undefined, { limits: unread })], 0]];
+  const CASES = [['one', [PLANS[0]], 1], ['many', MANY, 3], ['unknown', [plan('u1', 'claude', 'Studio', undefined, { limits: unread })], 0]];
   for (const [kind, plans, arcs] of CASES) {
     for (const width of [412, 360, 320]) {
       await t.test(`${kind} at ${width}px: every plan is in the bubble`, async () => {
@@ -262,7 +262,7 @@ test('the phone top row: the plan icon and the Settings gear', { timeout: 300_00
         const rings = page.getByRole('button', { name: /^Plans:/ });
         await rings.waitFor();
         await fits(page, width);
-        assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), arcs, 'one line, none without a share');
+        assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), arcs, 'a line for each provider in use, none without a share');
         await shoot(`header-${kind}-${width}`);
         await rings.tap();
         const list = page.getByRole('dialog', { name: 'Plans' });

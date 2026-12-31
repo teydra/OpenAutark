@@ -478,7 +478,7 @@ public final class TodoTest {
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(session, deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
-        String startup = service.substring(service.indexOf("private void startButton()"), service.indexOf("public boolean onUnbind("));
+        String startup = service.substring(service.indexOf("private void startButton()"), service.indexOf("void onGone()"));
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
@@ -498,7 +498,7 @@ public final class TodoTest {
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
-        check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
+        check(button.contains("WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,")); // Overlay carries it, on the lock screen in the add-on's frame
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
@@ -548,7 +548,7 @@ public final class TodoTest {
                 && service.contains("root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))")
                 && tree.contains("if (state.presenting(step)) target.looked(step, pkg, field);")
                 && tree.contains("if (!asSeen) return describeTree(root);") && tree.contains("app == null ? null : new Wrapped(app)"));
-        check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
+        check(service.contains("UiNode root = front();") && service.contains("UiNode front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
         check(button.contains("\"Send task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (tooSoon()) return; if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); })")

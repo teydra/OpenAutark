@@ -2,7 +2,8 @@
 // phone's own noise handling for speech), read on a thread of its own and handed on block by block (SpokenAudio's
 // format). One recording at a time per Mic; a microphone that opens but hears nothing, or stops answering, is opened again
 // by itself (LiveMic, 19.12.2026); one that cannot be brought back (another app took it, the right went) tells the owner
-// once (`lost`). Never: keeps audio, or records without the microphone right (start says false).
+// once (`lost`). Where Autark Control is there it records for the bubble: beside another app that records Android gives an ordinary
+// app only silence, but not an accessibility service. Never: keeps audio, or records without the microphone right (start says false).
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -12,8 +13,15 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Log;
+import com.teydralab.autark.hand.HandCode;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.concurrent.locks.LockSupport;
 
@@ -70,9 +78,12 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
 
     /** The recorder's microphone: what it is, and an outside one's own name. */
     private static String nameOf(AudioDeviceInfo device) {
-        if (device == null) return null;
-        String own = device.getProductName() == null ? "" : device.getProductName().toString().trim();
-        switch (device.getType()) {
+        return device == null ? null : nameOf(device.getType(), device.getProductName());
+    }
+
+    private static String nameOf(int type, CharSequence product) {
+        String own = product == null ? "" : product.toString().trim();
+        switch (type) {
             case AudioDeviceInfo.TYPE_BUILTIN_MIC: return "the phone's own microphone";
             case AudioDeviceInfo.TYPE_WIRED_HEADSET: return "wired headset";
             case AudioDeviceInfo.TYPE_BLUETOOTH_SCO: case AudioDeviceInfo.TYPE_BLE_HEADSET: return own.isEmpty() ? "Bluetooth headset" : "Bluetooth headset (" + own + ")";
@@ -86,17 +97,53 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
         return open();
     }
 
+    private static void keep(int session) {
+        synchronized (OWN) { OWN.addLast(session); while (OWN.size() > OWN_KEPT) OWN.removeFirst(); }
+    }
+
+    /** The recording Autark Control began for us; null when it could not (it has no microphone right, or nothing records). */
+    private LiveMic.Recorder through(Parcel out) {
+        if (out.readInt() == 0) return null;
+        keep(out.readInt());
+        new Handler(Looper.getMainLooper()).post(() -> { // Android may have listed it before we knew that it is ours
+            UseService service = UseService.current();
+            if (service != null && service.todo() != null) service.todo().recordings();
+        });
+        name = nameOf(out.readInt(), out.readString());
+        InputStream sound = new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.CREATOR.createFromParcel(out));
+        return new LiveMic.Recorder() {
+            private byte[] raw = new byte[0];
+            /** Only what is there, as above; whole samples. */
+            @Override public int read(short[] into, int from, int count) {
+                try {
+                    int size = Math.min(sound.available(), count * 2) & ~1;
+                    if (size == 0) return 0;
+                    if (raw.length < size) raw = new byte[size];
+                    for (int had = 0; had < size; ) { int got = sound.read(raw, had, size - had); if (got < 0) return -1; had += got; }
+                    for (int at = 0; at < size / 2; at++) into[from + at] = (short) (raw[at * 2] & 0xff | raw[at * 2 + 1] << 8);
+                    return size / 2;
+                } catch (IOException gone) { return -1; }
+            }
+            @Override public void close() { try { sound.close(); } catch (IOException already) { /* closed */ } }
+        };
+    }
+
     /** One recorder, recording; null when the microphone cannot be had. */
     private LiveMic.Recorder open() {
         // The check stands here (not only in allowed()) so lint sees it before AudioRecord is built.
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
+        LiveMic.Recorder through = HandDoor.ask(HandCode.MIC, (in) -> {
+            in.writeInt(MediaRecorder.AudioSource.VOICE_RECOGNITION); in.writeInt(SpokenAudio.RATE); in.writeInt(AudioFormat.CHANNEL_IN_MONO);
+            in.writeInt(AudioFormat.ENCODING_PCM_16BIT); in.writeInt(bytes);
+        }, this::through, null);
+        if (through != null) return through;
         int min = AudioRecord.getMinBufferSize(SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord record = null;
         try {
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, bytes));
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return null; }
-            synchronized (OWN) { OWN.addLast(record.getAudioSessionId()); while (OWN.size() > OWN_KEPT) OWN.removeFirst(); } // before Android lists it
+            keep(record.getAudioSessionId()); // before Android lists it
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { record.release(); return null; } // another app holds it
             name = nameOf(record.getRoutedDevice());

@@ -44,6 +44,7 @@
 // 29.12.2026: a phone without a company runs it too as soon as its person has a friend by My ID (FriendNotice.keeps): their lines and rings
 // come in over My ID, which lives as long as this service. A call with such a friend (friendTalk) holds what the page's call holds; no
 // AI speaks in it, so its notice does not say so.
+// Where the build holds no accessibility service, it also carries the bubble (phoneuse/FloatBubble).
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -57,6 +58,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -64,7 +66,7 @@ import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import com.teydralab.autark.android.person.Start;
-import java.util.Locale;
+import com.teydralab.autark.android.phoneuse.FloatBubble;
 import java.util.Objects;
 
 public final class KeepAlive extends Service {
@@ -248,10 +250,16 @@ public final class KeepAlive extends Service {
         follow(context);
     }
 
+    /** Phone use no longer carries the bubble: it floats from here again, where this runs. Main thread. */
+    public static void carry() {
+        KeepAlive created = service;
+        if (created != null) FloatBubble.look(created);
+    }
+
     private static void follow(Context context) {
         tellVoice();
         KeepAlive created = service;
-        if (created != null) { created.apply(); return; }
+        if (created != null) { created.apply(); FloatBubble.look(created); return; }
         if (!pageVoice && !nativeCall && !hotword) return;
         Context app = context.getApplicationContext();
         try { app.startService(new Intent(app, KeepAlive.class).putExtra(LIVE, true)); }
@@ -288,11 +296,18 @@ public final class KeepAlive extends Service {
         if (intent != null && HOTWORD_OFF.equals(intent.getAction())) { com.teydralab.autark.android.phoneuse.Hotword.off(this); return START_NOT_STICKY; }
         if (intent != null && intent.hasExtra(LIVE)) apply(); // what is wanted now – an 'off' that came meanwhile included
         else if (!running) foreground(); // already in the foreground: its notice is not posted again
+        FloatBubble.look(this);
         // A killed process starts fresh from the launcher; the service then comes back with the connection.
         return START_NOT_STICKY;
     }
 
+    @Override public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        FloatBubble.screenTurned();
+    }
+
     @Override public void onDestroy() {
+        FloatBubble.close();
         if (beat != null) beat.close();
         beat = null;
         if (com.teydralab.autark.android.person.Parts.ON) {

@@ -33,6 +33,7 @@ public final class CrashReport extends Application {
         super.onCreate();
         com.teydralab.autark.android.relay.RtcMeet.use(new com.teydralab.autark.android.relay.rtc.WebRtc(this));
         FindSetup.use(this);
+        com.teydralab.autark.android.phoneuse.HandLink.awake(this);
         File file = new File(getFilesDir(), FILE);
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception unknown) { version = "?"; }

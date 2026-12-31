@@ -7,7 +7,8 @@
 // change of access is audited (people_audit). A person may manage agents and people, and an agent
 // or a person may manage a person (managerId: one org chart).
 // F13: Accept of a device in Settings › Devices may make the person (remote.decide newPerson → save) when that device
-// links; an employee's PC that linked marks its person joined (joinedWith), as a phone's pairing does (pwa/service.ts).
+// links; a device of theirs that is accepted, PC or phone, marks its person joined (joinedWith, from remote/accept.ts); the
+// first one also wakes the personal manager to welcome them (org/member-welcome.ts).
 // F14: a person who never joined is removed for good (remove: offboarded like a revocation, then `forget` – row, audit
 // lines, tokens – and person.removed, which my other PCs apply the same way, devices/sync/tables.ts); 2.1.83: one who
 // joined, once their access ended, too.
@@ -28,6 +29,7 @@ import type { Clock, Logger, RuntimeServices, SettingsService } from '../contrac
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
 import { holdsDevice } from '../company/rules.ts';
+import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { keepRights, memberRights } from '../devices/sync/kinds/assigned.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
 import { companyPeople } from './company-people.ts';
@@ -240,14 +242,21 @@ export class PeopleService {
     try { this.deps.bus.emit('person.removed', { id }); } catch (error) { this.deps.log.warn('person event not sent', { error: String((error as Error)?.message ?? error) }); }
   }
 
-  /** An employee's PC linked for this person (remote/service.ts): the person is in now – active, one 'joined' line. */
+  /** A device of this person was accepted (remote/accept.ts): the person is in now – active, one 'joined' line; welcomed when it is their first. */
   joinedWith(id: string, device: { id: string; name: string }): Person {
     const person = this.repo.get(id);
     if (!person || person.owner || person.status === 'revoked') throw new WorkforceError('forbidden', 'This person no longer has access.');
     const now = this.deps.clock.now();
     this.repo.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
     this.record(id, HUMAN_ID, 'joined', { deviceId: device.id, device: device.name });
+    this.welcome(person);
     return this.emit(id);
+  }
+
+  /** B-078: `person` as they were before this device – on their first one the personal manager gets its one wake about them. */
+  private welcome(person: Person): void {
+    const s = this.deps.services();
+    if (person.joinedAt === undefined && canWelcome(s)) welcomeMember(s, { id: person.id, label: this.label(person) });
   }
 
   /** An invited person is in (active, joined now), or only invited again: a part of a gift of devices, which writes the one audit line (company/give.ts). */
@@ -256,6 +265,7 @@ export class PeopleService {
     if (!person || person.owner || person.status !== (joined ? 'invited' : 'active')) throw new WorkforceError('conflict', 'This person\'s access was changed meanwhile.');
     const now = this.deps.clock.now();
     this.repo.save({ ...person, status: joined ? 'active' : 'invited', joinedAt: joined ? person.joinedAt ?? now : undefined, updatedAt: now });
+    if (joined) this.welcome(person);
     return this.emit(id);
   }
 

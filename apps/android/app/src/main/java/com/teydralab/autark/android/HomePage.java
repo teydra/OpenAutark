@@ -39,6 +39,7 @@ final class HomePage {
         void homeSilent(String code);
         /** It did not stand in time for the first time: once more. */
         void homeAgain();
+        void termsAccepted();
         boolean linked();
         /** A company on this phone itself: the question first, then the pairing levels while it is made. */
         void newCompanyFromHome(int slot, String name, String company);
@@ -316,7 +317,7 @@ final class HomePage {
             case "accept": {
                 int version = params(in).optInt("version");
                 String no = version < 1 || version > 1_000_000 ? "unknown terms" : saved(() -> user.accept(version));
-                if (no == null) look(answer, id); else end(answer, id, "error", no);
+                if (no == null) { look(answer, id); host.termsAccepted(); } else end(answer, id, "error", no);
                 break;
             }
             case "rename": {

@@ -1,10 +1,10 @@
 // The plans of the phone's top row as numbers (ui/shell/plan-rings.ts): whose turn it is, what is left before a plan stops
-// and when it is back, and the one plan the closed icon shows.
+// and when it is back, and the plans the closed icon shows.
 // Owns: these assertions. Never: draws.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planNow, planTurns, waitInOne } from '../../../src/ui/shell/plan-rings.ts';
+import { plansNow, planTurns, waitInOne } from '../../../src/ui/shell/plan-rings.ts';
 import type { UsageSummary } from '../../../src/shared/model/providers.ts';
 
 const NOW = Date.parse('2026-12-26T20:00:00Z');
@@ -50,12 +50,14 @@ test('the reset is the one of the limit that stops the plan first; on a tie the 
   assert.deepEqual([full!.left, full!.resetsAt], [100, week], 'nothing is used up: the known reset stands');
 });
 
-test('the closed icon shows one plan: the first in use with a known share, else the first in turn', () => {
-  const shown = (list: UsageSummary[]) => planNow(planTurns(list, NOW))?.entry.accountId;
-  assert.equal(shown([plan('next', 'claude', 90), plan('used', 'claude', 20, { active: true }), plan('other', 'codex', 50, { active: true })]), 'used');
-  assert.equal(shown([plan('unknown', 'claude', 5, { active: true, weeklyResetsAt: NOW - 1 }), plan('known', 'codex', 50, { active: true })]), 'known');
-  assert.equal(shown([plan('first', 'claude', 40), plan('second', 'claude', 90)]), 'first');
-  assert.equal(shown([]), undefined);
+test('the closed icon shows one plan per provider in use, a known share first; with none in use the first in turn', () => {
+  const shown = (list: UsageSummary[]) => plansNow(planTurns(list, NOW)).map((one) => one.entry.accountId);
+  const used = { active: true };
+  assert.deepEqual(shown([plan('next', 'claude', 90), plan('used', 'claude', 20, used), plan('other', 'codex', 50, used), plan('idle', 'copilot', 70)]), ['used', 'other']);
+  assert.deepEqual(shown([plan('unknown', 'claude', 5, { ...used, weeklyResetsAt: NOW - 1 }), plan('known', 'claude', 50, used)]), ['known']);
+  assert.deepEqual(shown([plan('a', 'claude', 1, used), plan('b', 'codex', 2, used), plan('c', 'copilot', 3, used), plan('d', 'antigravity', 4, used)]), ['a', 'b', 'c']);
+  assert.deepEqual(shown([plan('first', 'claude', 40), plan('second', 'claude', 90)]), ['first']);
+  assert.deepEqual(shown([]), []);
 });
 
 test('after the plan in use the turns follow the router\'s order (rank), whatever the order of the list', () => {

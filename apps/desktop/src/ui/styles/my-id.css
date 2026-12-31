@@ -1,17 +1,17 @@
 /* My ID in the profile menu (shell/my-id): what stands under the bar, and the views in the place of the menu's rows.
    Owns: what is only there. Never: the menu, its bar and its rows (shell.css), a device's row (shell.css .own-device). */
 
-/* ---- under the bar ---- */
-/* One button over the whole width. The number alone begins where the name does (picture 40 px, 10 px to each side of it); with
-   its QR code both stand in the middle. The number never shortens and never parts: large text puts it below "My ID". */
+/* ---- in the bar and under it ---- */
+/* The small QR code between the name and the gear: a button, the code to scan is the large one. */
+.my-id-small-code { box-sizing: border-box; flex: none; width: 44px; height: 44px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--qr-bg); }
+.my-id-small-code:hover, .my-id-small-code:focus-visible { border-color: var(--secondary); }
+.my-id-small-code > img { display: block; width: 100%; height: 100%; }
+/* Without a code, the number: one button over the whole width that begins where the name does (picture 40 px, 10 px to each side
+   of it). The number never shortens and never parts: large text puts it below "My ID". */
 .my-id-show { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 6px 14px 6px 60px; border-radius: var(--r-md); text-align: start; }
 .my-id-show:hover, .my-id-show:focus-visible { background: var(--hover); }
 .my-id-show > .icon { flex: none; margin-inline-start: auto; color: var(--secondary); }
-.my-id-show.coded { flex-direction: column; justify-content: center; padding: 8px 10px 10px; }
-.my-id-small-code { box-sizing: border-box; flex: none; width: 88px; height: 88px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--qr-bg); }
-.my-id-small-code > img { display: block; width: 100%; height: 100%; }
 .my-id-line-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
-.my-id-show.coded > .my-id-line-number { justify-content: center; }
 .my-id-number { color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .profile-company.my-id-under { white-space: normal; }
 .my-id-title { white-space: normal; overflow-wrap: anywhere; font-size: calc(15px * var(--ui-text, 1)); line-height: 1.3; }
