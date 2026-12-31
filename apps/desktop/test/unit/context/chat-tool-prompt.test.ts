@@ -1,13 +1,14 @@
 // CEO 20.12.2026, the chat as a tool call (Beta): with the Beta switch on, "# How I work" says that a line reaches someone
 // only through chat.send and that the text outside tool calls reaches nobody – in Autark's text, a company's copy from before
-// and an agent's own alike; without Beta the text stays as it was. The switch starts a session fresh.
+// and an agent's own alike; without Beta it says the <chat> block. The switch starts a session fresh.
+// 1.9.11: an old own copy still promised that closing words answer the person, so answers stayed in the run log unseen.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { promptKey } from '../../../src/runtime/agents/session-key.ts';
-import { CHAT_TOOL_LINE, withChatTool } from '../../../src/runtime/org/standard.ts';
+import { CHAT_TOOL_LINE, withDelivery } from '../../../src/runtime/org/standard.ts';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import { shippedPrompt } from './standard-file.ts';
 
@@ -45,17 +46,52 @@ test('Beta off: How I work sends by <chat> block, as before; Beta on: only throu
   assert.equal(f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() }).stable, off.stable, 'Beta off again: byte for byte as before');
 });
 
-test('Beta on: an own How I work with the block line gets the chat.send line in its place; one without stays as it is', () => {
-  const prompts = { standardText: (name: string) => (name === CHAT_TOOL_LINE ? `${TOOL}: \`to\` ….\n` : '') };
-  const own = `# How I work\nMine.\n${BLOCK}, with the id its messages show. Everything else I write is my working log.\nEnd.`;
-  assert.equal(withChatTool(prompts, own), `# How I work\nMine.\n${TOOL}: \`to\` ….\nEnd.`);
-  assert.equal(withChatTool(prompts, '# How I work\nMine.'), '# How I work\nMine.');
-  assert.equal(withChatTool({ standardText: () => '' }, own), own, 'without the shipped line the text stays whole');
+const prompts = { standardText: (name: string) => (name === CHAT_TOOL_LINE || name === 'work-talking' ? shippedPrompt(name) : '') };
+const shippedLine = (beta: boolean): string => prompts.standardText(beta ? CHAT_TOOL_LINE : 'work-talking').split('\n').find((line) => line.startsWith(beta ? TOOL : BLOCK))!;
+const count = (text: string, part: string): number => text.split(part).length - 1;
 
+test('an own How I work keeps a delivery line that is true now; an outdated one gives its place to the shipped line', () => {
+  const own = `# How I work\nMine.\n${BLOCK}, as I learned it.\nEnd.`;
+  assert.equal(withDelivery(prompts, own, false), own, 'Beta off: the owner\'s block line stands');
+  assert.equal(withDelivery(prompts, own, true), `# How I work\nMine.\n${shippedLine(true)}\nEnd.`);
+  const tool = '# How I work\nA line reaches someone only through chat.send, short.\nEnd.';
+  assert.equal(withDelivery(prompts, tool, true), tool, 'Beta on: the owner\'s chat.send line stands');
+  assert.equal(withDelivery(prompts, tool, false), `# How I work\n${shippedLine(false)}\nEnd.`);
+  assert.equal(withDelivery({ standardText: () => '' }, own, true), own, 'without the shipped line the text stays whole');
+  assert.equal(withDelivery(prompts, '', true), '');
+});
+
+test('1.9.11: every older wording that promises closing words to the person goes, Beta on and off', () => {
+  const PANE = 'What Ada should see I open in their pane or attach; a full path I write opens with one tap for them.';
+  const old = [
+    '- A line reaches someone only as a `<chat to="ID">text</chat>` block (ID as shown). Everything else I write is my run log. My closing words follow the newest "→ My closing words go to …" line.',
+    'A line reaches a chat as `<chat to="ID">text</chat>`, with the id its messages show; my closing words reach one only when the last line of my input says so.',
+    `- A line to someone exists only as a \`<chat>\` block in the text I answer with. My closing words answer the person whose line to me started the turn. ${PANE}`,
+    `- One mind across all my chats. A line to someone exists only as a \`<chat>\` block in the text I answer with. My closing words answer the person. ${PANE}`,
+    `- I address a chat with a \`<chat>\` block: I write \`<chat to="ch_…">text</chat>\`. My closing words are a message to the person in the latest cue. ${PANE}`,
+  ];
+  for (const beta of [false, true]) {
+    for (const line of old) {
+      const next = withDelivery(prompts, `# How I work\nBefore.\n${line}\n- After.`, beta);
+      const bullet = line.startsWith('- ') ? '- ' : '';
+      const pane = line.includes(PANE) ? `- ${PANE}\n` : '';
+      assert.equal(next, `# How I work\nBefore.\n${bullet}${shippedLine(beta)}\n${pane}- After.`);
+      assert.equal(withDelivery(prompts, next, beta), next, 'a second pass changes nothing');
+    }
+    const all = withDelivery(prompts, `# How I work\n${old.join('\n')}\n- When whoever wrote to me probably wants an answer, I send it as a \`<chat>\` block before I end.`, beta);
+    assert.equal(count(all, shippedLine(beta)), 1, 'said once');
+    assert.doesNotMatch(all, /closing words|probably wants/i);
+    assert.equal(withDelivery(prompts, '# How I work\nMine.', beta), `# How I work\nMine.\n\n${shippedLine(beta)}`, 'a text that says nothing about it gets the line at its end');
+  }
+});
+
+test('1.9.11: the prompt of an agent with an old own How I work carries the true line, and nothing else of it changes', () => {
   const f = fixture();
-  withBeta(f, true);
-  const mine = f.org.add({ ...f.vid, instructions: `# How I work\nShort cuts.\n${BLOCK}, as I learned it.\n\n## My role\nVideo editor.` });
-  const stable = f.context.prompt({ agent: mine, mode: VIDEO_MODE, route: route() }).stable;
-  assert.ok(stable.includes(`Short cuts.\n${TOOL}`));
-  assert.ok(!stable.includes('as I learned it'));
+  const mine = f.org.add({ ...f.vid, instructions: '# How I work\nShort cuts.\n- A line to someone exists only as a `<chat>` block in the text I answer with. My closing words answer the person.\n- Last.\n\n## My role\nVideo editor.' });
+  for (const beta of [false, true]) {
+    withBeta(f, beta);
+    const stable = f.context.prompt({ agent: mine, mode: VIDEO_MODE, route: route() }).stable;
+    assert.ok(stable.includes(`Short cuts.\n- ${shippedLine(beta)}\n- Last.`), how(stable));
+    assert.doesNotMatch(how(stable), /closing words/i);
+  }
 });
