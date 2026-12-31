@@ -31,6 +31,14 @@ public final class OwnIntent {
         return first && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
     }
 
+    /** What take would say, with the mark left on: a cold start asks which company it is for before the page opens. */
+    static boolean marked(Context context, Intent intent) {
+        String mark = intent.getStringExtra(EXTRA);
+        int dot = mark == null ? -1 : mark.indexOf('.');
+        return dot > 0 && MessageDigest.isEqual(mark.substring(0, dot).getBytes(StandardCharsets.UTF_8), value(context).getBytes(StandardCharsets.UTF_8))
+                && !UsedOnce.has(kept(context).getString(USED, ""), mark.substring(dot + 1)) && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+    }
+
     /** Whether this one was never used before; from now on it was. */
     private static synchronized boolean first(Context context, String one) {
         SharedPreferences kept = kept(context);

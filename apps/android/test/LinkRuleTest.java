@@ -1,4 +1,4 @@
-// Owns: when the current company's link opens by itself, without a screen (LinkRule), against the real Companies, ForgetJournal and
+// Owns: which companies' links open by themselves, with a screen or without one (LinkRule), against the real Companies, ForgetJournal and
 // LeaveWishes on a store in memory; and that every way back goes through MainActivity.linkBehind.
 // Never: substitutes for a phone that restarts, updates the app or ends its process.
 package com.teydralab.autark.android;
@@ -32,16 +32,20 @@ public final class LinkRuleTest {
 
         String second = phone.rows().add(b);
         phone.rows().setCurrent(first);
-        check(first.equals(phone.rows().currentId()) && opens(phone, null, false), "of two companies the current one comes back");
-        check(!opens(phone, first, false) && opens(phone, second, false), "a Delete… that waits for its PC holds its own company only");
+        // Until 30.12.2026 only the current one: the phone was offline for every company that was not open.
+        check(first.equals(phone.rows().currentId()) && all(phone, null).equals(Arrays.asList(first, second)), "of two companies both come back, the one on screen first");
+        phone.rows().setCurrent(second);
+        check(all(phone, null).equals(Arrays.asList(second, first)), "whichever is the current one");
+        phone.rows().setCurrent(first);
+        check(all(phone, first).equals(Arrays.asList(second)) && all(phone, second).equals(Arrays.asList(first)), "a Delete… that waits for its PC holds its own company only");
 
         phone.wishes().keep(second, b, 1_000);
-        check(opens(phone, null, false), "another company the person left holds nothing up");
+        check(all(phone, null).equals(Arrays.asList(first)), "another company the person left holds nothing up");
         phone.wishes().drop(second);
         phone.wishes().keep(first, a, 1_000);
-        check(!opens(phone, null, false), "the company the person left gets no link again");
+        check(all(phone, null).equals(Arrays.asList(second)), "the company the person left gets no link again");
         phone.wishes().drop(first);
-        check(opens(phone, null, false), "without the wish it does");
+        check(all(phone, null).size() == 2, "without the wish it does");
 
         phone.owed().begin(first, "http://127.0.0.1:47920", "dev_a");
         check(!opens(phone, null, false), "a Forget that did not end goes first");
@@ -51,14 +55,15 @@ public final class LinkRuleTest {
 
     private static void ways() throws Exception {
         String main = source("java/com/teydralab/autark/android/MainActivity.java");
-        String behind = part(main, "public static void linkBehind(", "\n    }\n");
-        check(behind.contains("if (current != null || forgetting != null) return;") && behind.indexOf("LinkRule.opens(") < behind.indexOf("CompanyLink.open("), "a screen and a Forget win, and the rule is asked first");
-        check(behind.contains("if (link == null) {"), "a link that runs stays the one link");
-        check(behind.contains("link.connection.front(false);"), "nobody is looking: the link pauses like one behind a closed app");
-        check(behind.contains("if (LinkRule.opens(rows, journal(app), leaving, deleting, false)) MAIN.postDelayed(AGAIN, pause + 1_000);") && main.contains("Runnable AGAIN = () -> linkBehind(app);"), "after a crash it comes back once the ten minutes are over");
+        String behind = part(main, "public static void linkBehind(", "\n    }\n"), all = part(main, "private static void linkAll(", "\n    }\n");
+        check(behind.contains("if (current != null || forgetting != null) return;") && behind.contains("linkAll(app, rows);") && all.indexOf("LinkRule.opens(") > 0 && all.indexOf("LinkRule.opens(") < all.indexOf("CompanyLink.open("), "a screen and a Forget win, and the rule is asked first");
+        check(all.contains("if (CompanyLink.LINKS.of(company) != null) continue;"), "a link that runs stays the company's one link");
+        check(behind.contains("if (link == null) show(CompanyLink.LINKS.of(rows.currentId()));"), "what follows the screen goes to the current company");
+        check(all.contains(".connection.front(false);"), "nobody is looking: the link pauses like one behind a closed app");
+        check(all.contains("if (missing) MAIN.postDelayed(AGAIN, pause > 0 ? pause + 1_000 : LINK_AGAIN_MS);") && main.contains("if (shown != null) shown.others(); else linkBehind(app);"), "after a crash they come back once the ten minutes are over, and one whose port was taken gets another try");
         check(part(main, "private void start(Bundle state) {", "\n    }\n").contains("app = getApplicationContext();"), "a link that outlives its screen keeps storing what it hears");
         String forget = part(main, "private static void forgetNative(", "\n    }\n");
-        check(forget.contains("if (linked) linkBehind(app);") && forget.indexOf("endedWhen(") < forget.indexOf("linkBehind("), "after a Forget without a screen the next company takes the link, once the Forget ended");
+        check(forget.contains("if (linked || !CompanyLink.LINKS.all().isEmpty()) linkBehind(app);") && forget.indexOf("endedWhen(") < forget.indexOf("linkBehind("), "after a Forget without a screen the next company takes the link, once the Forget ended");
         String events = part(main, "CompanyLink.Events EVENTS", "\n    };\n");
         for (String kept : new String[]{"rows.setPcs(company, pcs)", "rows.setCompany(company, paired)"}) check(events.contains(kept), "kept without a screen too: " + kept);
         check(!events.contains("shown.companies"), "no company change hangs on a screen");
@@ -74,7 +79,11 @@ public final class LinkRuleTest {
     }
 
     private static boolean opens(Phone phone, String deleting, boolean crashed) {
-        return LinkRule.opens(phone.rows(), phone.owed(), phone.wishes().unfinished(), deleting, crashed);
+        return !LinkRule.opens(phone.rows(), phone.owed(), phone.wishes().unfinished(), deleting, crashed).isEmpty();
+    }
+
+    private static java.util.List<String> all(Phone phone, String deleting) {
+        return LinkRule.opens(phone.rows(), phone.owed(), phone.wishes().unfinished(), deleting, false);
     }
 
     private static String source(String path) throws Exception {

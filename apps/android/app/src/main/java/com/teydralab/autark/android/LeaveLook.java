@@ -1,5 +1,5 @@
-// Owns: the short look at the companies behind the one on screen (2.1.118): only the one on screen has a link, so a company
-// its person left on another device would stand on the list until it is tapped. When the app comes to the front, and when
+// Owns: the short look at the companies behind the one on screen (2.1.118) that have no link of their own. Since 30.12.2026 every
+// company has one (CompanyLinks), which hears {t:'left'} itself; this look is for one whose link could not open (its port was taken). When the app comes to the front, and when
 // the company on screen reaches a PC (so the network is back), each company behind gets one quiet connection – one after
 // the other, ended LINKED_MS after it reached a PC or after TRY_MS without one –, and its {t:'left'} goes the same way as
 // that of the company on screen. A company that shares its device key with the one on screen, or with a wish that is told
@@ -32,7 +32,7 @@ final class LeaveLook {
         List<String> due = new ArrayList<>();
         synchronized (LAST) {
             if (running) return;
-            for (String id : CompanyLink.companies(app).behind().keySet()) if (Math.abs(now - LAST.getOrDefault(id, 0L)) >= gap) due.add(id);
+            for (String id : CompanyLink.companies(app).behind().keySet()) if (CompanyLink.LINKS.of(id) == null && Math.abs(now - LAST.getOrDefault(id, 0L)) >= gap) due.add(id);
             if (due.isEmpty()) return;
             running = true;
         }
@@ -47,9 +47,9 @@ final class LeaveLook {
 
     private static void one(Context app, String id, CompanyLink.Events events) {
         PhoneConnection.Paired paired = CompanyLink.companies(app).behind().get(id); // read again: it may have gone, or come to the front
-        if (paired == null || !free(app, paired)) return;
+        if (paired == null || CompanyLink.LINKS.of(id) != null || !free(app, paired)) return;
         synchronized (LAST) { LAST.put(id, System.currentTimeMillis()); }
-        LeaveTeller.look(paired, TRY_MS, LINKED_MS, () -> free(app, paired) && CompanyLink.companies(app).behind().containsKey(id),
+        LeaveTeller.look(paired, TRY_MS, LINKED_MS, () -> CompanyLink.LINKS.of(id) == null && free(app, paired) && CompanyLink.companies(app).behind().containsKey(id),
                 heard -> events.left(app, id, heard), line -> Log.i("AutarkRelay", line));
     }
 

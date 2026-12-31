@@ -92,6 +92,17 @@ final class Companies {
 
     String currentId() { return screen == null ? current : bySign(screen); }
 
+    /** Every company this phone can link to, the one on screen first – also on an agent's screen, which moves only what is shown. */
+    List<String> linkable() {
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> row : list) if (paired(row) != null) out.add((String) row.get("id"));
+        if (out.remove(currentId())) out.add(0, currentId());
+        return out;
+    }
+
+    /** The kept pairing of one company, or null. */
+    PhoneConnection.Paired pairedOf(String id) { return paired(byId(id)); }
+
     /** The current company's pairing, or null when the phone is paired with none. */
     PhoneConnection.Paired current() { return paired(byId(currentId())); }
 

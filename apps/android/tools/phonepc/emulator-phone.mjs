@@ -309,12 +309,12 @@ export class EmulatorPhone {
   }
   /** Whether the phone shows its person the request "Let the AI use this phone" (EnablePrompt's notification). */
   async asked() { return new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=4107\\b`).test(await shell('dumpsys notification')); }
-  /** Whether Android shows the app's notification with this tag (AppNotices); only their number leaves the phone, never what one says. */
-  async notified(tag) { return Number(await look(`dumpsys notification --noredact | grep -cE 'NotificationRecord[(].*pkg=${APP.replaceAll('.', '[.]')} .* tag=${tag} '`)) > 0; }
+  /** Whether Android shows the app's notification with this tag, behind its company's (NoticeTag); only their number leaves the phone, never what one says. */
+  async notified(tag) { return Number(await look(`dumpsys notification --noredact | grep -cE 'NotificationRecord[(].*pkg=${APP.replaceAll('.', '[.]')} .* tag=[^ ]*${tag} '`)) > 0; }
   /** How often the app gave Android the notification with this tag, and how often Android sounded, buzzed or lit for it (its event log). */
   async rang(tag) {
     const lines = async (pattern) => Number(await look(`logcat -b events -d | grep -cE '${pattern}'`));
-    return { given: await lines(`notification_enqueue.*,${tag},`), alerts: await lines(`notification_alert.*[|]${tag}[|]`) };
+    return { given: await lines(`notification_enqueue.*,[^,]*${tag},`), alerts: await lines(`notification_alert.*[|][^|]*${tag}[|]`) };
   }
   /** How many notices of the PC the app has given Android so far, under whatever tag (AppNotices.ID). */
   async notices() { return Number(await look(`logcat -b events -d | grep -cE 'notification_enqueue.*,${APP.replaceAll('.', '[.]')},4120,'`)); }
