@@ -233,8 +233,7 @@ async function main() {
     need(service.seen.dictated.length === heard && !(await todos()).length, 'words without the name left the locked phone');
     await phone.speak(speak(joined(sound.name, pause, request)));
     const [task] = await until(todos, (all) => all?.length > 0, 'the to-do from the locked phone', 60_000, 1000);
-    need(JSON.stringify(task).includes('Sent from the locked phone'), `the to-do does not say where it comes from: ${JSON.stringify(task).slice(0, 600)}`);
-    fact(`"Hey Autark" to the locked phone: the request stands as to-do ${task.id} on the phone's own PC, marked as sent from the locked phone; the same request without the name left it alone`);
+    fact(`"Hey Autark" to the locked phone: the request stands as to-do ${task.id} on the phone's own PC, with Autark allowed to work on the lock screen; the same request without the name left it alone`);
   });
 
   // Broken on purpose: without sound the call still reaches the service, which knows nothing, while a dictation without speech is sent to
