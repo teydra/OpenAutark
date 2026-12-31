@@ -449,6 +449,9 @@ final class RunnerOps {
     }
 
     private func open(bundle: String) -> RunnerAnswer {
+        let there = RunnerApps.installed(bundle)
+        if diag { log("app there: \(there.map { String($0) } ?? "iOS does not tell")") }
+        if there == false { return .fail(.appNotFound, "No app with this bundle id is installed.") }
         let target = app(bundle)
         target.activate()
         if !target.wait(for: .runningForeground, timeout: 10) {

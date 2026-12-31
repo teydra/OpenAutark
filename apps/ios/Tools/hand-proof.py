@@ -126,6 +126,18 @@ def star(box, points=10):
     return flat + [round(corners[0][0], 1), round(corners[0][1], 1)]
 
 
+def missing(app):
+    """An app that is not there: said at once, and the control part goes on (a launch would block it for a minute)."""
+    try:
+        app.ask("open", {"package": "com.example.none"}, note="an app that is not there")
+    except Refused as told:
+        assert "not_found" in str(told), told
+    else:
+        raise AssertionError("an app that is not there was opened")
+    assert app.times[-1]["ms"] < 5000, app.times[-1]
+    app.ask("state", note="right after it")
+
+
 def settings(app):
     app.ask("open", {"app": "Settings"}, note="Settings")
     general = until(lambda: find(app.nodes("Settings"), "General"), "General in Settings")
@@ -191,6 +203,7 @@ def main():
         assert wrong["ready"] is False, "a wrong secret was accepted"
         until(lambda: app.ask("runner", {"port": a.port, "token": a.token}, note="set up")["ready"], "the control part", tries=120)
         settings(app)
+        missing(app)
         safari(app, server.server_address[1])
         time.sleep(a.behind)
         still = app.ask("state", note="after %d s without a step, behind Safari" % a.behind)

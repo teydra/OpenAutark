@@ -3,7 +3,7 @@
 // requiredInterfaceType .loopback and acceptLocalOnly resetting every connection in the Simulator; a socket bound to 127.0.0.1 is
 // unreachable from outside by construction and needs no network policy. Each connection is a RunnerSession (the protocol's state
 // machine in AutarkCore); this file only moves bytes, keeps the clock, hands operations to the main thread with their time limit,
-// and ends the runner (end, idle, five wrong proofs, a main thread stuck for 60 s). Logs carry operation names, durations and error
+// and ends the runner (end, idle, five wrong proofs, a main thread stuck for 180 s). Logs carry operation names, durations and error
 // codes – never text, trees or pictures.
 import Darwin
 import Foundation
@@ -332,8 +332,8 @@ final class RunnerServer {
             log("no authenticated connection for \(hub.idleMs / 1000) s: the runner ends")
             finish(reason: "idle")
         }
-        if let since = mainBusySince, DispatchTime.now().uptimeNanoseconds - since > 60_000_000_000 {
-            log("the main thread is stuck for 60 s: exit")
+        if let since = mainBusySince, DispatchTime.now().uptimeNanoseconds - since > 180_000_000_000 { // a launch XCTest gives up by itself takes over a minute
+            log("the main thread is stuck for 180 s: exit")
             exit(1)
         }
     }

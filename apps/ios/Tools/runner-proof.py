@@ -376,7 +376,7 @@ class Proof:
         self.check("ping", ping.get("ok") and ping.get("uptimeMs", 0) > 0, "uptime %s ms" % ping.get("uptimeMs"))
         missing, _, ms = self.call("open-unknown-app", "open", bundle="com.example.none")
         got = missing.get("error", {}).get("code") if not missing.get("ok") else "ok"
-        self.check("open unknown bundle answers app_not_found", got == "app_not_found", "got %s in %d ms" % (got, ms), required=False)
+        self.check("open unknown bundle answers app_not_found", got == "app_not_found", "got %s in %d ms" % (got, ms))
 
         if self.udid:
             self.guarded("the lock walk", self.lock_walk, w, h)
