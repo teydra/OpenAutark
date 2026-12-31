@@ -121,7 +121,7 @@ export class DirectIntros {
     if (typeof from !== 'string' || typeof sdp !== 'string' || !isKey(pub) || !keyOf(pub, from)
       || (known ? known !== pub : !this.deps.findable())) { reply(); return; }
     this.rtc.answer(from, {
-      sdp, reply,
+      sdp, reply, ...(known ? {} : { door: this.deps.client.door }),
       accept: (socket) => {
         const timer = setTimeout(() => socket.close(), 10_000);
         timer.unref?.();

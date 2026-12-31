@@ -5,6 +5,7 @@
 import type WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../mesh.ts';
+import type { OpenJoinDoor } from './join-door.ts';
 import type { RelayAddressFile } from './relay-dial.ts';
 import type { SocketLike } from '../channel.ts';
 import type { Cert } from '../../../shared/company/index.ts';
@@ -62,6 +63,8 @@ export interface RelayClientDeps {
   events: RelayEvents;
   /** Absent on the company-independent My ID and courier connections: default STUN. */
   stun?(): readonly string[] | undefined;
+  /** Opens a router port for a device that joins (join-door.ts). Absent: none opens. */
+  door?: OpenJoinDoor;
   timers?: Timers;
   random?: () => number;
   socket?: (url: string) => WebSocket;
