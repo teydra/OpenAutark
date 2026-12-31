@@ -1,0 +1,69 @@
+name: iPhone control trial
+# A look, never for main: can the open-source runner iCTRL (Apache-2.0) read, tap and type on an iPhone simulator, and how fast?
+on:
+  push:
+    branches: [look/iphone-control]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      ICTRL_COMMIT: 3776b77c00c2783832084baf6e3a8eff9f311817
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Fetch iCTRL at the fixed commit
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          brew install xcodegen >/dev/null
+          mkdir -p "$RUNNER_TEMP/ictrl" "$GITHUB_WORKSPACE/out" && cd "$RUNNER_TEMP/ictrl"
+          git init -q && git remote add origin https://github.com/OpenMinis/iCTRL.git
+          git fetch -q --depth 1 origin "$ICTRL_COMMIT" && git checkout -q FETCH_HEAD
+          git rev-parse HEAD
+          IDEVICE_WITH_SIM=1 ./Scripts/fetch-idevice.sh 2>&1 | tail -2
+          ./Scripts/stamp-build.sh || true
+          # The Simulator needs the XCTest frameworks that the phone build strips.
+          python3 -I "$GITHUB_WORKSPACE/keep_frameworks.py" project.yml
+          xcodegen generate --quiet
+      - name: Boot the newest iPhone simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -I "$GITHUB_WORKSPACE/pick_sim.py")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b | tail -1
+      - name: Build the runner for the Simulator
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/ictrl"
+          PREFIX=$(sed -nE 's/^ICTRL_BUNDLE_PREFIX[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' Config/Signing.xcconfig)
+          xcodebuild build-for-testing -project iCTRL.xcodeproj -scheme iCTRL \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= ICTRL_BUNDLE_PREFIX="$PREFIX" \
+            > "$GITHUB_WORKSPACE/out/build.log" 2>&1 || { grep -E "error:|BUILD FAILED" "$GITHUB_WORKSPACE/out/build.log" | sort -u | head -30; exit 1; }
+          tail -3 "$GITHUB_WORKSPACE/out/build.log"
+      - name: Start the runner and drive the phone
+        env:
+          # iCTRL's own developer switch: the first pairing after this start needs no tap. Only on our throw-away simulator.
+          TEST_RUNNER_ICTRL_ALLOW_AUTH_ONCE: "1"
+        run: |
+          set +e
+          cd "$RUNNER_TEMP/ictrl"
+          xcodebuild test-without-building -project iCTRL.xcodeproj -scheme iCTRL \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -only-testing:iCTRLUITests/iCTRLUITests/testStartServer \
+            > "$GITHUB_WORKSPACE/out/runner.log" 2>&1 &
+          RUNNER_PID=$!
+          python3 -I "$GITHUB_WORKSPACE/drive.py" "$RUNNER_TEMP/ictrl/Scripts/ictrl_rpc.py" "$GITHUB_WORKSPACE/out"; CODE=$?
+          xcrun simctl io "${{ steps.sim.outputs.udid }}" screenshot "$GITHUB_WORKSPACE/out/99-end.png"
+          kill $RUNNER_PID 2>/dev/null
+          [ $CODE = 0 ] || tail -40 "$GITHUB_WORKSPACE/out/runner.log"
+          cat "$GITHUB_WORKSPACE/out/result.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $CODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-control, path: out, retention-days: 7 }
