@@ -1,0 +1,16 @@
+/* A picture or video large over the app (workspace/Viewer.tsx): black in every theme, as a phone shows its pictures. Under menus, toasts and a call.
+   Owns: .viewer and what stands in it. Never: the players' own look (blocks.css). */
+.viewer { position: fixed; z-index: 48; inset: 0; display: flex; flex-direction: column; background: var(--media-backdrop); color: var(--media-mark-fg); outline: none; }
+.viewer-bar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); }
+.viewer .icon-button { color: inherit; }
+.viewer-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: calc(14px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.viewer-count { flex: none; padding: 0 8px; font-size: calc(13px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; }
+.viewer-stage { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+/* zoom.ts grows the room, and the picture in it with the room */
+.viewer-room { display: grid; place-items: center; box-sizing: border-box; width: calc(100% * var(--zoom, 1)); height: calc(100% * var(--zoom, 1)); padding-bottom: env(safe-area-inset-bottom); }
+.viewer-room > img, .viewer-room > .b-media-video { display: block; width: 100%; height: 100%; min-height: 0; max-height: none; object-fit: contain; border-radius: 0; background: none; }
+.viewer-note { margin: 0; padding: 16px; font-size: calc(14px * var(--ui-text, 1)); text-align: center; }
+.viewer-step { position: absolute; top: 50%; background: var(--media-mark-bg); }
+.viewer-step.back { left: calc(8px + env(safe-area-inset-left)); }
+.viewer-step.on { right: calc(8px + env(safe-area-inset-right)); }
+@media (pointer: coarse) { .viewer-step { display: none; } } /* a finger swipes */

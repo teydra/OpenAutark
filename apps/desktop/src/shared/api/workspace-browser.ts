@@ -1,5 +1,5 @@
 // The person's browser (desktop only): native views with no app preload or runtime access. Tabs live in spaces (a page's
-// `space`): the global pane shows GLOBAL_SPACE, a chat's tabs show in its area above the messages, an agent's in its area
+// `space`): the global pane shows GLOBAL_SPACE, a chat's tabs show in its area beside the messages, an agent's in its area
 // on its agent page (the agent keeps it). One shown tab per
 // space ('show' puts it on its slot, 'hide' takes it off); <data>/side-tabs.json holds the spaces, panels and shown tabs
 // ('layout' and onLayout are the window's way to that file). Tabs come back after a restart (`restored` until shown again

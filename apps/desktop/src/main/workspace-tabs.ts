@@ -1,4 +1,4 @@
-// <data>/side-tabs.json: the tabs in spaces – 'global' (the person's pane), 'chat:<id>' (that chat's area above its
+// <data>/side-tabs.json: the tabs in spaces – 'global' (the person's pane), 'chat:<id>' (that chat's area beside its
 // messages, shared by everyone in it) and 'agent:<id>' (that agent's area on its agent page, which the agent keeps) –
 // each with its shown tab and its tabs in order: a website {id, url, by?} (by: the agent that
 // opened it) or one of the app's panels {id, panel, …}. Main owns the file and takes over what an AI or an editor writes

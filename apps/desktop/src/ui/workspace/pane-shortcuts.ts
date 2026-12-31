@@ -1,6 +1,6 @@
 // The surfaces' browser shortcuts, Chrome's keys (shared/api/workspace-browser-keys.ts): Ctrl+T a new tab, Ctrl+W closes
 // the shown tab, Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+1…9 choose a tab in the strip's order, Ctrl+L the address field (the
-// path field on a file or folder tab, a new tab on another app tab), Ctrl+F the find field of a website tab, Ctrl+H
+// path field on a folder tab, a new tab on another app tab), Ctrl+F the find field of a website tab, Ctrl+H
 // history, Ctrl+Shift+T reopens a closed tab; a website tab's own keys (reload, back, zoom …) go to main as commands. Each
 // acts on one space: pressed in the app, the surface the keyboard is in (`data-space` of its .workspace-pane) – not in an
 // agent's browser taken over, but in the picture of a page on another PC (B-076, `data-app-keys`) as in a page here –;
@@ -25,7 +25,7 @@ function run(shortcut: Exclude<BrowserKeyAction, 'send-page' | 'pick'>, space: s
   else if (shortcut === 'find') return openFind(space);
   else if (shortcut === 'history') askFor(historyAsk, space);
   else if (shortcut === 'address') {
-    if (shown?.kind === 'file' || shown?.kind === 'folder') askFor(pathFocus, space);
+    if (shown?.kind === 'folder') askFor(pathFocus, space);
     else if (shown?.kind === 'remote') askFor(addressFocus, space); // its own address row (RemoteWebTab), as in a local website tab
     else if (isAppTab(shown)) addPage(space);
     else askFor(addressFocus, space);

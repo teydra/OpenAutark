@@ -1,4 +1,4 @@
-// Agents in the person's browser tabs (the global pane, a chat's area above its messages) – the call the runtime sends to
+// Agents in the person's browser tabs (the global pane, a chat's area beside its messages) – the call the runtime sends to
 // main (host op `sideBrowser`, main/side-driver/**) and its answer. Agents reach its tabs through the DevTools protocol,
 // with their named cursor drawn in the page and the person's input going first; a tab an agent opens carries the agent
 // and the chat. Its tabs live in spaces: 'global' (where the person works), 'chat:<id>' (shared by everyone in that chat)

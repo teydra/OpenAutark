@@ -1,5 +1,5 @@
 // browser.* tools. An agent browses in its own browser (its own profile: the logins it made stay – service.ts) or in the
-// person's browser – `where: 'chat'` (this chat's area above its messages, shared by everyone in the chat, where that
+// person's browser – `where: 'chat'` (this chat's area beside its messages, shared by everyone in the chat, where that
 // chat's work goes) or 'global' (the person's own pane, theirs across chats), one session: a login the person makes in
 // one of those tabs holds in both (side.ts). A call goes where the agent worked last in this chat unless `where` or a
 // tab id says otherwise (place.ts); a page opened there without newTab takes the agent's preview tab (show-tool.ts
@@ -226,7 +226,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open', replaces: { 'browser.navigate': true },
-    description: "Opens a web page and returns its snapshot: refs for one browser.act or a whole job with browser.moonwalk. I close my tabs in a person's browser when done (browser.tabs). where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
+    description: "Opens a web page and returns its snapshot: refs for one browser.act or a whole job with browser.moonwalk. I close my tabs in a person's browser when done (browser.tabs). where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area beside its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {

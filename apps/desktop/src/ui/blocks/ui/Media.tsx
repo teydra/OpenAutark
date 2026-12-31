@@ -7,14 +7,13 @@
 // streaming route: its bytes come over the link (media-link.tsx: loads, the Load button, or the line saying why not).
 // A file that cannot be shown or played says so, never a bare icon. A PWA player's URL carries the
 // device token, so it gets playerGuard() (no download, casting or context menu).
-// A stored image opens as a tab on a click (desktop): inside a tab area in that area, in a message in its chat's area
-// (chat/side-pane.ts), else where the frame says (workspace/pages.ts openMedia); players keep their own
+// A stored image opens large over the app on a click (workspace/Viewer.tsx); inside a tab area it opens as a tab there
+// (desktop, workspace/pages.ts openMedia); players keep their own
 // controls. Owns: useMediaUrl, MediaImage, MediaPlayer, the media block. Never: auto-loads remote media
 // or shows a local path on a device that cannot open it.
 
 import { useContext, useEffect, useState } from 'preact/hooks';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { showMedia } from '../../chat/side-pane.ts';
 import { fileUrlReady, useFileUrl } from '../../lib/files.ts';
 import { playerGuard, streamUrl } from '../../lib/media-stream.ts';
 import { platform } from '../../lib/platform.ts';
@@ -27,6 +26,7 @@ import { onPhoneLink } from '../../pwa/phone-link.ts';
 import { viewKind } from '../../workspace/media-facts.ts';
 import { openMedia } from '../../workspace/pages.ts';
 import { SpaceContext } from '../../workspace/space.ts';
+import { openViewer } from '../../workspace/viewer.ts';
 import { isFileId, isRemoteUrl } from '../host.ts';
 import { CantShow, useLinkFile, type LinkKind } from './media-link.tsx';
 import { items, s } from './util.ts';
@@ -107,11 +107,11 @@ export function MediaImage(props: { src: string; fileId?: string; alt?: string }
   const media = useMediaUrl(props.src, props.fileId);
   const area = useContext(SpaceContext); // drawn in a tab area: that area's space
   const stored = storedId(props.src, props.fileId);
-  if (media.url && stored && platform === 'desktop') {
+  if (media.url && stored && (!area || platform === 'desktop')) {
     const open = () => {
       const file = { fileId: stored, ...(props.alt ? { name: props.alt } : {}) };
       const chat = shownConversationId.peek();
-      if (!area && chat) showMedia(chat, file); else openMedia(file, area);
+      if (area) openMedia(file, area); else openViewer(file, chat ?? undefined);
     };
     return <img class="b-media-img openable" src={media.url} alt={props.alt ?? ''} loading="lazy" onClick={open} />;
   }
