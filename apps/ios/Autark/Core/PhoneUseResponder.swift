@@ -148,9 +148,9 @@ public final class PhoneUseResponder {
         }
         if label != SayChoices.no && label != SayChoices.yes && !open.labels.contains(label) { lock.unlock(); return false }
         question = nil
-        lock.unlock()
         let answer = SayChoices.answer(label)
         if answer == "yes" { rules.agreed(open.request.job) }
+        lock.unlock()
         reply(["id": open.request.id, "result": ["answer": answer] as JSONObject])
         show(open.request, line: nil, ask: false, labels: [])
         drain()
@@ -180,9 +180,10 @@ public final class PhoneUseResponder {
     public func stop(job: String?) -> Bool {
         lock.lock()
         // in one go with the hand's rest: a step is either handed over before it (and rests) or refused after it (work)
-        guard let live = shown, live.state != .ended, PhoneUseResponder.same(live.job, job), rules.end() else { lock.unlock(); return false }
+        guard let live = shown, live.state != .ended, PhoneUseResponder.same(live.job, job), rules.end(live.job) else { lock.unlock(); return false }
         _ = over()
         let open = question?.request ?? opening?.request ?? working?.request
+        early = nil // a ✓ from before does not undo it
         question = nil
         opening = nil
         working = nil
@@ -198,13 +199,15 @@ public final class PhoneUseResponder {
 
     /// The app lets go of this company (another one opens, or it is forgotten): nothing more is done for it, and nobody hears an answer.
     public func leave() {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         left = true
-        hand?.rest(ObjectIdentifier(self))
+        let changed = over()
         queue = []
         question = nil
         opening = nil
         working = nil
+        lock.unlock()
+        if changed { tell() }
     }
 
     // MARK: steps
@@ -229,6 +232,10 @@ public final class PhoneUseResponder {
     }
 
     private func run(_ request: Request) {
+        lock.lock()
+        let gone = left
+        lock.unlock()
+        if gone { return }
         if let hand = hand, hand.takes(request) { work(request, hand); return }
         switch request.op {
         case "done":
@@ -282,24 +289,32 @@ public final class PhoneUseResponder {
 
     /// phone.open: answered once iOS says whether it opened (or after openMs).
     private func open(_ request: Request) {
-        if let refused = rules.step(request.job) { reply(PhoneUseResponder.refusal(request.id, refused)); return }
-        switch QuickOpen.find(request.args, pages: pages()) {
+        let found = QuickOpen.find(request.args, pages: pages())
+        lock.lock()
+        if left { lock.unlock(); return }
+        if let refused = rules.step(request.job) { lock.unlock(); reply(PhoneUseResponder.refusal(request.id, refused)); return }
+        switch found {
         case .no(let code, let message):
+            lock.unlock()
             reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: code, message: message)))
         case .open(let target):
             guard let opener = onOpen else {
+                lock.unlock()
                 reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "unavailable", message: "This app cannot open anything right now.")))
                 return
             }
-            lock.lock()
             serial += 1
             let mine = serial
             opening = (request, target.title, mine)
+            put(request, line: nil, ask: false, labels: [])
             lock.unlock()
             // before it opens: the activity can start only while Autark is in front, and it is the person's way back
-            show(request, line: nil, ask: false, labels: [])
+            tell()
             after(PhoneUseResponder.openMs) { [weak self] in self?.opened(mine, .no(PhoneUseResponder.openWaits)) }
-            opener(target) { [weak self] outcome in self?.opened(mine, outcome) }
+            lock.lock()
+            let wanted = opening?.serial == mine // no Stop came meanwhile
+            lock.unlock()
+            if wanted { opener(target) { [weak self] outcome in self?.opened(mine, outcome) } }
         }
     }
 
@@ -342,9 +357,9 @@ public final class PhoneUseResponder {
         if let tap = early, tap.job == (request.job ?? ""), now() - tap.at <= Int64(PhoneUseResponder.askMs),
            tap.label == SayChoices.yes || tap.label == SayChoices.no || labels.contains(tap.label) {
             early = nil
-            lock.unlock()
             let answer = SayChoices.answer(tap.label)
             if answer == "yes" { rules.agreed(request.job) }
+            lock.unlock()
             reply(["id": request.id, "result": ["answer": answer] as JSONObject])
             show(request, line: text, ask: false, labels: [])
             return
@@ -374,9 +389,9 @@ public final class PhoneUseResponder {
     /// The activity after a step of `request`: its job and agent, the new line (nil keeps the last one), asking or not.
     private func show(_ request: Request, line: String?, ask: Bool, labels: [String]) {
         lock.lock()
-        put(request, line: line, ask: ask, labels: labels)
+        let changed = put(request, line: line, ask: ask, labels: labels)
         lock.unlock()
-        tell()
+        if changed { tell() }
     }
 
     /// The newest content goes out, one at a time: a step's "working" never overtakes the Stop that came after it.
@@ -385,14 +400,18 @@ public final class PhoneUseResponder {
         if let latest = current { onShow(latest) }
     }
 
-    /// Lock held.
-    private func put(_ request: Request, line: String?, ask: Bool, labels: [String]) {
+    /// Lock held. After leave() nothing changes any more; a job the person ended shows only its question.
+    @discardableResult
+    private func put(_ request: Request, line: String?, ask: Bool, labels: [String]) -> Bool {
+        let job = request.job ?? ""
+        if left { return false }
+        if !ask && rules.isEnded(job) { return shown?.job == job && over() }
         if let by = request.by, !by.isEmpty { who = by }
         let previous = shown
-        let job = request.job ?? ""
         let keep = previous.flatMap { $0.job == job ? $0.line : nil } ?? ""
         let phase: LiveState.Phase = ask ? .asking : (rules.mode == .paused ? .paused : .working)
         shown = LiveState(job: job, by: who, line: line ?? keep, ask: ask, buttons: labels, state: phase, at: now())
+        return true
     }
 
     /// The same content with the mode the person's button set (paused / working).
@@ -428,13 +447,14 @@ public final class PhoneUseResponder {
 
     /// A reply to the PC, remembered by its request id for the PC's resend.
     private func reply(_ value: JSONObject) {
+        lock.lock()
+        if left { lock.unlock(); return }
         if let id = Json.str(value, "id") {
-            lock.lock()
             answered.removeAll { $0.id == id }
             answered.append((id, value))
             if answered.count > PhoneUseResponder.answeredKept { answered.removeFirst() }
-            lock.unlock()
         }
+        lock.unlock()
         onReply(value)
     }
 

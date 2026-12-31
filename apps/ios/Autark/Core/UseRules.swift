@@ -80,13 +80,16 @@ public final class UseState {
         return true
     }
 
-    /// The person's Stop: the current job ends for good (from active or paused).
+    /// The person ended this job, and no ✓ gave it back.
+    public func isEnded(_ job: String?) -> Bool { lock.lock(); defer { lock.unlock() }; return endedJobs.contains(UseState.key(job)) }
+
+    /// The person's Stop: `job`, the one they saw, ends for good (from active or paused); another job may have asked for a step since.
     @discardableResult
-    public func end() -> Bool {
+    public func end(_ job: String?) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if modeValue == .ended { return false }
         modeValue = .ended
-        endedJobs.append(job ?? "")
+        endedJobs.append(UseState.key(job))
         if endedJobs.count > UseState.endedKept { endedJobs.removeFirst() }
         return true
     }
