@@ -49,8 +49,7 @@ listed SHA-256 no longer matches. A new file needs a new version.
    GitHub latest lookup in the build. Upload a file to R2 only for a version that
    gets a pinned URL (below), under a **new immutable prefix**.
 2. Update `worker/release-map.mjs`, `src/config.mjs` (platform versions, dates,
-   sizes and names), and `src/data/release-sums.json` together. Keep the Lite
-   Android alias unless intentionally changing that route.
+   sizes and names), and `src/data/release-sums.json` together. There is one Android app: `android`, and the older links `android-lite` and `android-full`, lead to the same `autark-android.apk`.
    List the Mac ZIP and DMG together, both with their line in the checksums
    (`MAC_DMG` in the release map; `null` when the DMG is missing or does not
    match its published SHA-256).

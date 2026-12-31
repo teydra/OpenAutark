@@ -26,13 +26,13 @@ export default {
     "bytes": 133718852
   },
   "android": {
-    "key": "v0.3.76/autark-android-lite.apk",
-    "name": "autark-android-lite.apk",
+    "key": "v0.3.76/autark-android.apk",
+    "name": "autark-android.apk",
     "bytes": 15979418
   },
   "android-lite": {
-    "key": "v0.3.76/autark-android-lite.apk",
-    "name": "autark-android-lite.apk",
+    "key": "v0.3.76/autark-android.apk",
+    "name": "autark-android.apk",
     "bytes": 15979418
   },
   "android-full": {

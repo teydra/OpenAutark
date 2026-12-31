@@ -35,7 +35,8 @@ test('not in Google Play: no Play address or badge anywhere, the direct download
   assert.doesNotMatch(all, /play\.google\.com|Get it on Google Play|data-play/);
   assert.equal(mainButtons(mainOf(android)).length, 1);
   assert.ok(mainButtons(mainOf(android))[0].includes(`href="${site.url}/get/android" data-dl="android"`));
-  inOrder(mainOf(android), ['data-open-chrome hidden', '/get/android"', 'class="small android-id"', 'What happens next', '<ol>', 'My ID', 'id="full"', '/get/android-full"']);
+  inOrder(mainOf(android), ['data-open-chrome hidden', '/get/android"', 'class="small android-id"', 'What happens next', '<ol>', 'New company', 'My ID', 'id="get"', 'Autark Control']);
+  assert.doesNotMatch(android, /android-full/);
 });
 
 test('in Google Play: its button comes first and is the main one, the direct download the second', () => {
@@ -43,17 +44,16 @@ test('in Google Play: its button comes first and is the main one, the direct dow
   const main = mainOf(android);
   assert.equal(mainButtons(main).length, 1);
   assert.ok(mainButtons(main)[0].includes(`href="${PLAY}"`));
-  assert.ok(main.includes('You need Autark on a computer.') && main.includes('If you downloaded Lite from this website'));
   assert.ok(main.includes('Use the Google Play button above instead.'));
   assert.doesNotMatch(main, /switch it off|from inside the app/i);
-  inOrder(main, [`href="${PLAY}"`, '/get/android"', 'class="small android-id"', 'What happens next', 'In Google Play', 'My ID', '<details', androidDialogs.keep[0], 'id="full"', '/get/android-full"']);
+  inOrder(main, [`href="${PLAY}"`, '/get/android"', 'class="small android-id"', 'What happens next', 'In Google Play', 'My ID', '<details', androidDialogs.keep[0], 'New company']);
 });
 
 test('a Samsung phone that blocks the app: whose choice it is, off, install, on again; with Google Play that way comes first', () => {
   const steps = ['The choice is yours.', 'Switch Auto Blocker off.', 'Settings › Security and privacy › Auto Blocker', `Install ${release.app.name}.`, 'Switch Auto Blocker on again.', 'Only an update'];
   const today = mainOf(pages('').android);
-  inOrder(today, ['Unbekannte App gesperrt', 'That is Samsung’s', ...steps, '</details>', 'id="full"', 'the Samsung steps above']);
-  inOrder(mainOf(pages(PLAY).android), ['<details', 'Use the Google Play button above instead.', 'If you still want the direct download', ...steps, '</details>', 'id="full"', 'the Samsung steps above']);
+  inOrder(today, ['Unbekannte App gesperrt', 'That is Samsung’s', ...steps, '</details>']);
+  inOrder(mainOf(pages(PLAY).android), ['<details', 'Use the Google Play button above instead.', 'If you still want the direct download', ...steps, '</details>']);
   // The page's HowTo data for search engines keeps the main steps only.
   const howTo = JSON.parse(pages('').android.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.doesNotMatch(JSON.stringify(howTo), /Auto Blocker/);
@@ -64,22 +64,22 @@ test('today the app is not in Google Play, and no page of the site says it is', 
   assert.doesNotMatch(platformPages(rel).map((p) => p.html).join('') + download(rel), /play\.google\.com/);
 });
 
-test('both files name version, size and developer from the release facts', () => {
+test('the one file names version, size and developer from the release facts, and the older links serve it too', () => {
   const { android } = pages('');
-  for (const [id, v] of [['android', rel.android], ['android-full', rel.androidFull]]) {
-    assert.ok(v.version && worker[id].key.startsWith(`v${v.version}/`), `${id}: the version on the page is the one the button serves`);
-    assert.equal(v.sizeMb, Math.round(worker[id].bytes / 1e6), `${id}: the size on the page is the size of the file`);
+  for (const id of ['android', 'android-lite', 'android-full']) {
+    assert.ok(rel.android.version && worker[id].key === `v${rel.android.version}/${release.files.android}`, `${id}: the version on the page is the one the link serves`);
+    assert.equal(rel.android.sizeMb, Math.round(worker[id].bytes / 1e6), `${id}: the size on the page is the size of the file`);
   }
-  const other = { ...rel, android: { ...rel.android, version: '9.8.7', sizeMb: 41 }, androidFull: { ...rel.androidFull, version: '9.8.6', sizeMb: 42 } };
+  const other = { ...rel, android: { ...rel.android, version: '9.8.7', sizeMb: 41 } };
   const html = platformPages(other).find((p) => p.slug === 'download/android').html;
-  inOrder(mainOf(html), [`version 9.8.7 · about 41 MB · made by ${maker.company}`, 'id="full"', `version 9.8.6 · about 42 MB · made by ${maker.company}`]);
+  assert.ok(mainOf(html).includes(`version 9.8.7 · about 41 MB · made by ${maker.company}`));
   assert.ok(android.includes(`version ${rel.android.version}`));
 });
 
 test('the words of the phone’s dialogs come from androidDialogs, in the order a person meets them', () => {
   const main = mainOf(pages('').android);
   const steps = main.slice(main.indexOf('id="steps"'));
-  inOrder(steps, ['keep', 'open', 'settings', 'allow', 'install', 'scan'].map((w) => `>${androidDialogs[w][0]}`));
+  inOrder(steps, ['keep', 'open', 'settings', 'allow', 'install', 'update', 'scan'].map((w) => `>${androidDialogs[w][0]}`));
   assert.ok(steps.includes('If Chrome asks') && !steps.includes('Chrome warns about every app'));
   inOrder(steps, ['Connect with My ID', 'On the computer, enter the two digits shown on the phone', 'On your other devices', 'Add to this device', 'Enter ID', 'My ID', 'Connect', 'Company ID']);
   assert.doesNotMatch(steps, /Connect to my other device/);

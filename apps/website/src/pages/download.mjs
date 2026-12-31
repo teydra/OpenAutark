@@ -12,14 +12,14 @@ export default function downloadPage(rel) {
   const W = rel.windows;
   const mac = platforms.find((p) => p.id === 'mac');
   const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, id: 'macZip', os: 'macOS (ZIP)', file: mac.alt.file }];
-  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : p.id === 'linux' ? [{ ...p, id: 'linuxDeb', os: 'Linux (.deb)', file: release.files.linuxDeb }, { ...p, os: 'Linux (AppImage)' }] : [p])), { id: 'androidFull', os: 'Android, the whole version', file: release.files.androidFull }];
+  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : p.id === 'linux' ? [{ ...p, id: 'linuxDeb', os: 'Linux (.deb)', file: release.files.linuxDeb }, { ...p, os: 'Linux (AppImage)' }] : [p]))];
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
-    android: stores.play ? `Get Lite from Google Play or this website. You need Autark on a computer.` : `Start with Lite. One download, with each step shown. Connect to your computer with your My ID.`,
+    android: stores.play ? `Get it from Google Play or this website. Connect to your computer with your My ID. The app from this website also works without a computer.` : `Each step is shown. Run your company on the phone itself, or connect it to your computer.`,
     iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it to your company using the code for <em>iPhone or older Autark app</em> in the PC’s My ID menu.`,
   };
 
@@ -52,7 +52,7 @@ ${pageHero({
     <div class="prose">
       <h2 id="needs">What you need</h2>
       <ul>
-        <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. Your phone joins a company that runs on a PC.</li>
+        <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. Your phone joins a company on your computer, or an Android phone runs one by itself.</li>
         <li><strong>At least one AI.</strong> A ChatGPT plan (used through OpenAI Codex), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
         <li><strong>An internet connection</strong> for your AI provider, for updates and for the local search model, which is downloaded the first time it is needed (about 135 MB).</li>
       </ul>
