@@ -101,9 +101,9 @@ steps <<'TABLE'
 reached test-started|AUTARK-E2E PC ready
 reached paired-chat-visible|AUTARK-E2E input by Simulator WebView DOM
 reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E verified both visible messages
-reached phone-home (the iPhone came through the meeting server)|AUTARK-E2E the iPhone reached the Android phone's company
+reached phone-home (the iPhone came straight to the Android phone)|AUTARK-E2E the iPhone reached the Android phone's company
 reached phone-home (the page says it is not reachable while it is away)|AUTARK-E2E the page says the Android phone is not reachable
-reached phone-home-again (meeting server only after restart)|AUTARK-E2E verified relay only after restart
+reached phone-home-again (straight after restart)|AUTARK-E2E verified the direct way after restart
 reached phone-home-again (second message and Echo without opening the app anew)|AUTARK-E2E verified the second message after
 reached store-devices-hint|AUTARK-E2E verified the native Devices hint
 store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
@@ -128,13 +128,13 @@ failed at echo (harness injected a message)|the PC harness injected a message
 failed at echo (not visible in the chat)|the written message and its Echo must be visible in the chat
 failed at own interface (no request answered by the app)|the app answered no interface request itself
 failed at own interface (PC marker page reached the phone)|the PC's marker page reached the phone
-failed at phone-home (no bytes through the meeting server)|the iPhone's bytes did not go through the meeting server
+failed at phone-home (no direct way)|the iPhone has no direct way to the Android phone
 failed at phone-home (its runtime did not end)|the Android phone's runtime did not end
 failed at phone-home (its runtime did not start again)|the Android phone's runtime did not start again
 failed at phone-home-again (second word not ready to send)|the composer does not have the second word ready
 failed at phone-home-again (no second message and Echo)|no second message and Echo after
 failed at phone-home-again (not visible in the chat)|the second message and its Echo are not visible
-failed at phone-home-again (not relay only)|the iPhone did not use only the meeting server after restart
+failed at phone-home-again (not straight)|the iPhone did not go straight to the Android phone after restart
 failed at phone-home (missing app process)|no app process before restart
 failed at phone-home-again (the app was started again)|the app was started again in between
 failed at server-off (it did not go away)|the meeting server did not go away

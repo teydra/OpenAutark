@@ -1,11 +1,11 @@
 // Owns: the Swift core against the REAL meeting server and a REAL headless desktop runtime (apps/desktop: app/runtime-cli.mjs with the
-// fake engine), on Linux (WebSocket: RawWebSocket.swift): Tools/link-pc.mjs starts services/remote-relay and the runtime, prints the
+// fake engine), on Linux (WebSocket: RawWebSocket.swift, data channel: BridgeLink.swift): Tools/e2e-pc.mjs starts services/remote-relay and the runtime, prints the
 // person's My ID and the Company ID and accepts the phone's request the way a person does (remote.decide with the code the phone shows,
 // which this test puts into `typed-code` beside the harness's log). This test pairs by nine digits (identity-sync P5: the certificate,
-// the 8 digits typed on the desktop, the grant), links through a real tunnel and the real PhoneBridge (identity-sync P8: link protocol 3,
+// the 8 digits typed on the desktop, the grant), links over a real introduced data channel and the real PhoneBridge (identity-sync P8: link protocol 3,
 // the one frame set), attaches (phoneUse.attach: its answer lists the company's PCs)
 // and makes RPC calls over the link (chats.list, a message into a chat the harness made). Skipped unless AUTARK_REAL_RELAY,
-// AUTARK_REAL_CODE and AUTARK_REAL_LOG are set (Tools/interop-linux.sh sets them).
+// AUTARK_REAL_RTC, AUTARK_REAL_CODE and AUTARK_REAL_LOG are set (.github/workflows/ios-e2e.yml sets them).
 // A Company ID tests a new person: check the real PC's request and the name in the granted membership, not another person's chats.
 // With AUTARK_REAL_RESTART (e2e-pc.mjs's restart file; AUTARK_E2E_HOME=phone, a company that lives only on an Android phone) the runtime
 // ends and starts again at the end: the open connection must link again by itself, and the agent answers a second message.
@@ -24,10 +24,11 @@ final class RealPcInteropTests: XCTestCase {
 
     func testPairByCodeLinkAndCallTheRealDesktop() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let relay = env["AUTARK_REAL_RELAY"], let code = env["AUTARK_REAL_CODE"], let log = env["AUTARK_REAL_LOG"] else {
-            throw XCTSkip("no real desktop: run Tools/interop-linux.sh (it sets AUTARK_REAL_RELAY, AUTARK_REAL_CODE, AUTARK_REAL_LOG)")
+        guard let relay = env["AUTARK_REAL_RELAY"], let code = env["AUTARK_REAL_CODE"], let log = env["AUTARK_REAL_LOG"],
+              let rtc = env["AUTARK_REAL_RTC"].flatMap(Int.init) else {
+            throw XCTSkip("no real desktop: .github/workflows/ios-e2e.yml starts one and sets AUTARK_REAL_…")
         }
-        let connector = RawWebSocketConnector() // plain TCP WebSocket: Linux URLSession has none (RawWebSocket.swift)
+        let connector = RawWebSocketConnector(rtc: rtc) // plain TCP WebSocket: Linux URLSession has none (RawWebSocket.swift)
         let ready = harnessEvents(log).first { Json.str($0, "event") == "ready" } ?? [:]
 
         // A second test phone can join the same PC. Its request must be new, not the earlier phone's.
@@ -80,7 +81,7 @@ final class RealPcInteropTests: XCTestCase {
             return
         }
 
-        // linking: a real tunnel, the real PhoneBridge (link protocol 3), the phone's row admitted by its certificate
+        // linking: a real data channel, the real PhoneBridge (link protocol 3), the phone's row admitted by its certificate
         let statuses = Locked([String]())
         let connection = PhoneConnection(paired: paired, connector: connector, status: { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } })
         _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi(["index.html": Crypto.utf8("<html>own</html>")])))
@@ -175,8 +176,8 @@ final class RealPcInteropTests: XCTestCase {
             return
         }
         guard let restart = env["AUTARK_REAL_RESTART"], let chat = Json.str(ready, "chatId") else { return }
-        eventually(20, "the phone reached the meeting server before restart") {
-            self.harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }
+        eventually(20, "the phone is linked straight before the restart") {
+            self.harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["direct"] as? Bool == true }
         }
         let before = statuses.value.count
         XCTAssertTrue(FileManager.default.createFile(atPath: restart, contents: nil))
@@ -186,13 +187,10 @@ final class RealPcInteropTests: XCTestCase {
         try checkPhoneTerms()
         _ = try use.request("messages.send", ["conversationId": chat, "body": "Nochmal vom Linux-Telefon", "clientId": "interop-2"], timeoutMs: 20_000)
         eventually(30, "the agent answered the second message") { self.harnessEvents(log).contains { Json.str($0, "event") == "message" && Json.str($0, "author") == "agent" && (Json.str($0, "body") ?? "").contains("Nochmal vom Linux-Telefon") } }
-        let ways = harnessEvents(log).filter { Json.str($0, "event") == "phone-way" }
-        guard ways.contains(where: { $0["afterRestart"] as? Bool == true && $0["relay"] as? Bool == true }),
-              !ways.contains(where: { $0["direct"] as? Bool == true }) else {
-            XCTFail("the phone did not use only the meeting server after restart")
-            return
+        eventually(20, "the phone is linked straight after the restart") {
+            self.harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["afterRestart"] as? Bool == true && $0["direct"] as? Bool == true }
         }
-        print("AUTARK-INTEROP reached relay-only-after-restart")
+        XCTAssertFalse(harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }, "the meeting server carries nothing")
         print("AUTARK-INTEROP reached linked-again-after-restart")
     }
 }
