@@ -9,6 +9,7 @@ import android.graphics.Region;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
+import android.view.AttachedSurfaceControl;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceControlViewHost;
@@ -40,7 +41,8 @@ final class Frames {
         /** Null: all of it. */
         void touchable(Region region) {
             touchable = region;
-            android.view.AttachedSurfaceControl root = Build.VERSION.SDK_INT >= 33 ? getRootSurfaceControl() : null;
+            if (Build.VERSION.SDK_INT < 33) return;
+            AttachedSurfaceControl root = getRootSurfaceControl();
             if (root != null) root.setTouchableRegion(region);
         }
 
@@ -48,13 +50,14 @@ final class Frames {
 
         @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             IBinder token = Build.VERSION.SDK_INT >= 30 ? getHostToken() : null;
-            android.view.AttachedSurfaceControl root = Build.VERSION.SDK_INT >= 35 ? getRootSurfaceControl() : null;
+            AttachedSurfaceControl root = Build.VERSION.SDK_INT >= 35 ? getRootSurfaceControl() : null;
             Line.tell(HandCode.TOKEN, (out) -> {
                 out.writeInt(id);
                 out.writeInt(width);
                 out.writeInt(height);
                 out.writeStrongBinder(token);
-                out.writeTypedObject(root == null ? null : root.getInputTransferToken(), 0);
+                if (Build.VERSION.SDK_INT >= 35 && root != null) out.writeTypedObject(root.getInputTransferToken(), 0);
+                else out.writeTypedObject(null, 0);
             });
         }
 

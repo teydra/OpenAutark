@@ -53,7 +53,7 @@ final class Door extends Binder {
         switch (code) {
             case HandCode.STATE: out.writeInt(HandCode.VERSION); Line.state(out); return;
             case HandCode.MIC: Mike.open(context, in, out); return;
-            case HandCode.PICTURE: Frames.picture(in.readInt(), SurfaceControlViewHost.SurfacePackage.CREATOR.createFromParcel(in)); return;
+            case HandCode.PICTURE: if (Build.VERSION.SDK_INT >= 30) Frames.picture(in.readInt(), SurfaceControlViewHost.SurfacePackage.CREATOR.createFromParcel(in)); return;
             case HandCode.UNFRAME: Frames.drop(in.readInt()); return;
             case HandCode.NOTICES: notices(out); return;
             case HandCode.NOTICE: notice(in.readString(), out); return;
