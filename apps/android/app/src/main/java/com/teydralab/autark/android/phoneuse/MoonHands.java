@@ -42,6 +42,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         String pkg = UseService.str(root.getPackageName());
         MoonScreen.Shot shot = new MoonScreen.Shot(READINGS.incrementAndGet(), mine.getId(), pkg, UseService.str(mine.getTitle()), size[0], size[1]);
         shot.read(new UseService.Wrapped(root));
+        ReadProof.look(service, root, fresh);
         Rect at = place(mine), own = new Rect();
         root.getBoundsInScreen(own); // since Android 13 the window of a dialog says where it takes a finger, and that is everywhere
         shot.front = mine.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && MoonScreen.dialog(own.left, own.right, size[0]);

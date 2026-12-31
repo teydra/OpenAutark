@@ -26,6 +26,7 @@ if (!appRoot || !relayDir || !out || !apk || !existsSync(shopApk)) {
   process.exit(2);
 }
 const { log, fact, step, cleanup, run } = proof(out);
+const many = Number(arg('ahead') ?? 0); // proof branch only: the job "ahead" this many times and nothing else
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 const SHOP = 'Probe shop', SETTINGS = 'Settings'; // the names under their icons
@@ -199,7 +200,7 @@ async function main() {
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);
   }, true);
 
-  await step('one tap on the moon in Autark opens the bubble that listens; a job there is stopped, the next one answers there', async () => {
+  if (!many) await step('one tap on the moon in Autark opens the bubble that listens; a job there is stopped, the next one answers there', async () => {
     // The first return after screen use is on asks about the battery: that question comes before the film, declined with Back.
     await phone.home();
     await phone.launch();
@@ -342,6 +343,40 @@ async function main() {
     const bank = (await pc.call('secrets.groups')).find((group) => group.label === 'Probe bank');
     need(/^bank\.localhost/.test(bank?.source ?? ''), `the bank's login was saved for "${bank?.source}"`);
   }, true);
+
+  if (many) {
+    fact(`Chrome here: ${(await look('dumpsys package com.android.chrome | grep -m1 versionName')).trim()}`);
+    const began = Date.now(), notes = path.join(out, 'moon', 'axproof.txt');
+    const found = (text) => text.match(/ FOUND on /g)?.length ?? 0;
+    let rounds = 0, missed = 0, seen = 0;
+    while (rounds < many && Date.now() - began < 38 * 60_000) {
+      const nth = ++rounds, name = `ahead-${nth}`;
+      sites.bankAt = undefined; sites.got.length = 0;
+      const plays = [toTheBank, (screen) => (playing.asked.length > 9 ? 'x "The page stays without its button."' : untilTheBank(screen))];
+      let ended = 'right', said = '';
+      try {
+        await fresh('Chrome', 'none', true);
+        playing = { job: { ...JOBS.ahead, plays, most: 100 }, asked: [], sent: [] };
+        const { asked } = playing;
+        try { said = (await turn(`moon-${name}`))[0] ?? ''; await right('ahead', undefined, asked); } catch (error) { ended = clip(error.message, 200); } finally { playing = undefined; }
+        const text = await look('logcat -d -v time -s AXPROOF');
+        writeFileSync(notes, text); // all of it so far
+        const more = found(text) - seen; seen = found(text);
+        if (more > 0 || ended !== 'right') {
+          missed += 1;
+          await phone.picture(`moon-${name}`).catch(() => undefined);
+          writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
+        }
+        if (ended !== 'right') { // a second reader beside the app: does another service get the button?
+          await adb('push', path.join(path.dirname(apk), 'probe', 'read.jar'), '/data/local/tmp/read.jar'); await shell('chmod 444 /data/local/tmp/read.jar');
+          writeFileSync(path.join(out, 'moon', `${name}-second-reader.txt`), await look('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read', 30_000));
+        }
+        log(`round ${nth}: ${ended}; button missing for longer: ${more}`);
+      } catch (error) { log(`round ${nth} itself went wrong: ${clip(error.message, 300)}`); }
+    }
+    fact(`"ahead" ${rounds} times: ${missed} with a fault, ${seen} readings where "Sign in" stayed away`);
+    return;
+  }
 
   for (const [name, job] of Object.entries(JOBS)) {
     await step(`Moonwalk: ${name}`, async () => {
