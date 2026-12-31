@@ -11,7 +11,7 @@ import https from 'node:https';
 import type { Account, RouteDecision } from '../../shared/model/providers.ts';
 import { entryModels, servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import { assertChargeAllowed, paidAllowed, workCause } from '../accounts/paid-lock.ts';
+import { assertChargeAllowed, paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { PlanDecisions } from '../engines/acp/copilot-decisions.ts';
 import { streamOver } from '../engines/http/base.ts';
@@ -65,7 +65,7 @@ export function quickAccount(s: RuntimeServices): Account | undefined {
     const { providers } = s.settings.get();
     return s.accounts.candidates('openai', QUICK_MODEL).find((account) => new URL(endpointFor(account)).hostname === 'api.openai.com'
       && opens(account, providers)
-      && (paidAllowed(s.settings) || !workCause(account, now, QUICK_MODEL))
+      && (paidAllowed(s.settings) || !paidCause(account, now, QUICK_MODEL))
       && (resting.get(s)?.get(account.id)?.until ?? 0) <= now);
   } catch { return undefined; }
 }
@@ -77,7 +77,7 @@ function planAccount(s: RuntimeServices): Account | undefined {
     const now = s.clock.now();
     const { providers } = s.settings.get();
     return s.accounts.candidates('acp').find((account) => account.provider === PLAN && opens(account, providers)
-      && (paidAllowed(s.settings) || !workCause(account, now)));
+      && (paidAllowed(s.settings) || !paidCause(account, now)));
   } catch { return undefined; }
 }
 
@@ -105,7 +105,7 @@ async function keyOf(s: RuntimeServices, account: Account): Promise<string> {
   const key = await s.accounts.apiKey(account.id);
   const current = s.accounts.get(account.id);
   if (!key || !current?.enabled || current.baseUrl !== account.baseUrl || current.secretId !== account.secretId) throw new Error('The connection changed.');
-  assertChargeAllowed(s.settings, current, 'helper call', { now: s.clock.now(), model: QUICK_MODEL, work: true });
+  assertChargeAllowed(s.settings, current, 'helper call', { now: s.clock.now(), model: QUICK_MODEL });
   return key;
 }
 

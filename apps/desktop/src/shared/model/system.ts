@@ -111,7 +111,7 @@ export interface RoutingSettings {
   music: string;
   sound: string;
   costMode: 'economy' | 'balanced' | 'best';
-  allowPaidFallback: boolean; // false: a hard lock on paid use beyond the plans, only agents' work may run on a key a person entered themselves (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
+  allowPaidFallback: boolean; // false: a hard lock on a plan's paid extra usage and a CLI signed in with an API key; a connected key runs after the plans (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
   /** The person's own text for a model, by its name or id: in the agents' model table and models.list in place of our note (22.12.2026). */
   notes?: Record<string, string>;
 }

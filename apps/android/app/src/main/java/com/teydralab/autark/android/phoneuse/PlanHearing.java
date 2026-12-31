@@ -23,7 +23,7 @@
 // the company takes back (paired again: its old row goes first) gets a login at its next link (returned).
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
 // 3.1.71: line() opens the live line with the same login (MoonLine: words while they are spoken), at api.openai.com.
-// 18.1.15: with a Deepgram key on the PC that line runs there first, with a pass of a few minutes (FluxPass).
+// 18.1.15: with a Deepgram key on the PC that line runs there first, with the phone's own access (FluxPass).
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
 // token anywhere but OpenAI's endpoints named here and in HearingModel and MoonLine, or the live line's sound to the address of a FluxPass; follows a redirect; refreshes a token itself.
 package com.teydralab.autark.android.phoneuse;
@@ -90,7 +90,7 @@ public final class PlanHearing {
         Map<String, Object> login(String language, boolean fresh) throws Missed, InterruptedException;
         String place();
         String id();
-        /** Its voice.liveLogin answer: {url, token, expiresAt} for a line at Deepgram. */
+        /** Its voice.liveLogin answer: {url, token, scheme, expiresAt} for a line at Deepgram. */
         default Map<String, Object> live(String language) throws Missed, InterruptedException { throw new Missed("no live login"); }
     }
 
@@ -201,7 +201,7 @@ public final class PlanHearing {
         FluxPass pass = FluxPass.of(pc, place, asked, clock.getAsLong());
         if (pass == null) return null;
         Runnable lost = () -> FluxPass.rest(place, clock.getAsLong());
-        try { return new MoonLine.Open(WebSocketClient.connect(pass.url, listener, "Authorization: Bearer " + pass.token + "\r\n"), lost); }
+        try { return new MoonLine.Open(WebSocketClient.connect(pass.url, listener, pass.header()), lost); }
         catch (IOException | RuntimeException refused) {
             lost.run();
             return null;

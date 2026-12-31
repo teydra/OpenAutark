@@ -77,8 +77,10 @@ test('without any account the agent gets one sentence and knows that nothing was
   assert.equal(isPaidLock(error), false);
 });
 
-test('a key nobody released stays locked while paid use is off, and the sentence says so', async () => {
-  const h = await company([account('acc_key', 'anthropic', { secretId: 'sec_x' })], { paid: false });
+test('a connected key presses with paid use off; a command line signed in with an API key stays locked, and the sentence says so', async () => {
+  const keyed = await company([account('acc_key', 'anthropic', { secretId: 'sec_x' })], { paid: false });
+  assert.equal(pickSeat(keyed.services, 'work').account.id, 'acc_key');
+  const h = await company([plan('acc_cli', 'claude', { plan: 'api' })], { paid: false });
   const error = sentence(() => pickSeat(h.services, 'work'));
   assert.match(error.message, /costs extra, and paid use is off in Settings/);
   assert.equal(isPaidLock(error), true);

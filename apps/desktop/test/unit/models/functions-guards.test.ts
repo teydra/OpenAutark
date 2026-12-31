@@ -84,7 +84,7 @@ test('router: old stored chat values do not make specialists routable', async ()
   await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat') }), (error: unknown) => error instanceof WorkforceError && /No model is connected/.test(error.message));
 });
 
-test('automatic speech-to-text pick: free server before an API key, keys only as spill-over', async () => {
+test('automatic speech-to-text pick: free server before an API key, a chosen key first', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_openai', 'openai'), false); // api_key
   h.accounts.upsert(account('acc_lan', 'compatible', { auth: 'none', baseUrl: 'http://192.168.1.20:8000/v1' }), false);
@@ -98,12 +98,10 @@ test('automatic speech-to-text pick: free server before an API key, keys only as
   assert.deepEqual(stt(), { modelId: 'compatible:Systran/faster-whisper-large-v3', accountId: 'acc_lan', provider: 'compatible', model: 'Systran/faster-whisper-large-v3', source: 'auto' });
   h.settings.update({ routing: { allowPaidFallback: true } });
   assert.equal(stt()?.accountId, 'acc_lan', 'paid fallback allowed: free still comes first');
-  // A pin is not permission to spend: while off the free endpoint remains.
+  // The model chosen in Settings runs on the connected key, also with paid use off.
   h.settings.update({ routing: { allowPaidFallback: false, stt: 'openai:gpt-4o-mini-transcribe' } });
-  assert.equal(stt()?.accountId, 'acc_lan');
-  h.settings.update({ routing: { allowPaidFallback: true } });
   assert.deepEqual([stt()?.accountId, stt()?.source], ['acc_openai', 'settings']);
-  // Nothing free left: the API key is the spill-over.
+  // Nothing free left: the API key serves.
   h.settings.update({ routing: { stt: 'auto', image: 'auto', work: 'auto' } });
   h.accounts.upsert(account('acc_lan', 'compatible', { auth: 'none', baseUrl: 'http://192.168.1.20:8000/v1', enabled: false }), false);
   assert.equal(stt()?.accountId, 'acc_openai');

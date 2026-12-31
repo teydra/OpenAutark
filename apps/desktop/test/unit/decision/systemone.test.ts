@@ -85,8 +85,8 @@ test('a failing connection rests while the next backend answers; a stopped calle
   assert.equal(backend.available(), true, 'the caller ended it');
 });
 
-test('accounts.try on a decision connection: one real question (a free one; a paid one is refused)', async () => {
-  const connectionFree = { ...connection, auth: 'local' as const }; // a paid key is refused now (no consent flag)
+test('accounts.try on a decision connection: one real question', async () => {
+  const connectionFree = { ...connection, auth: 'local' as const };
   const good = (async () => new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } }))) as unknown as typeof fetch;
   const result = await tryDecisionConnection(services('typesafe:jev', [], [connectionFree]), connectionFree, good);
   assert.deepEqual([result.ok, result.ok && result.model], [true, 'typesafe:jev']);
@@ -96,22 +96,12 @@ test('accounts.try on a decision connection: one real question (a free one; a pa
 });
 
 
-test('account test rechecks the live account after deferred credentials and refuses a paid one', async () => {
-  const free = { ...connection, auth: 'local' as const };
-  let live: Account | undefined = free;
-  let release!: (key: string) => void;
-  let entered!: () => void;
-  const waiting = new Promise<void>(r => { entered = r; });
-  const key = new Promise<string>(r => { release = r; });
+test('account test of a connected key asks its question, also with paid use off', async () => {
   let sends = 0;
-  const s = { accounts: { get: () => live, apiKey: async () => { entered(); return key; } }, settings: { get: () => ({ routing: { decision: 'typesafe:jev', allowPaidFallback: false } }) } } as never;
-  const pending = tryDecisionConnection(s, free, async () => { sends++; return new Response('{}'); });
-  await waiting;
-  live = connection; release('sk-test');
-  const result = await pending;
-  assert.equal(result.ok, false);
-  assert.equal((result as { reason: string }).reason, 'paid');
-  assert.equal(sends, 0);
+  const s = { accounts: { get: () => connection, apiKey: async () => 'sk-test' }, settings: { get: () => ({ routing: { decision: 'typesafe:jev', allowPaidFallback: false } }) } } as never;
+  const result = await tryDecisionConnection(s, connection, async () => { sends++; return new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } })); });
+  assert.equal(result.ok, true);
+  assert.equal(sends, 1);
 });
 
 

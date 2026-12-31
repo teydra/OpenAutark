@@ -44,7 +44,7 @@ import type { Account, Effort, EngineId, RouteDecision } from '../../shared/mode
 import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router, SettingsService } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
-import { accountPaidError, assertChargeAllowed, isPaidLock, paidAllowed, paidCause, paidSince, workCause } from '../accounts/paid-lock.ts';
+import { accountPaidError, assertChargeAllowed, isPaidLock, paidAllowed, paidCause, paidSince, costCause } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { localRuntime } from '../engines/provider-outage.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
@@ -91,7 +91,7 @@ export interface EngineRunnerDeps {
 
 /** The accounts that would cost money now: a call that may never pay (`allowPaid` false) leaves them out. */
 function payingNow(deps: Pick<EngineRunnerDeps, 'accounts' | 'clock'>): string[] {
-  return (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id);
+  return (deps.accounts.list?.() ?? []).filter((one) => costCause(one, deps.clock.now()) !== undefined).map((one) => one.id);
 }
 
 /** B-089: the connections that are the same account at the provider as `account` (same key and address), itself excluded. */
@@ -135,11 +135,11 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
   const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
   let refused: WorkforceError | undefined;
-  const work = deps.settings ? { work: true as const } : {}; // no settings (allowPaid false): nothing may cost, an entered key neither
+  const free = deps.settings ? {} : { free: true as const }; // no settings (allowPaid false): nothing may cost, a connected key neither
   const onEvent = (event: EngineEvent) => {
     if (event.type === 'limits' && !refused) {
       const account = asNow(deps, target.account);
-      const at = { now: deps.clock.now(), model: target.model, ...work };
+      const at = { now: deps.clock.now(), model: target.model, ...free };
       const cause = paidSince(deps.settings, account, event.limits, at);
       if (cause) { refused = accountPaidError(account, cause, 'helper call', at); held.abort(); }
     }
@@ -147,7 +147,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   };
   const beforeDispatch = () => {
     const account = asNow(deps, target.account);
-    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model, ...work });
+    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model, ...free });
   };
   beforeDispatch();
   const result = await deps.engines.get(engine).run({
@@ -307,8 +307,8 @@ interface Ran { on: Held; kept: boolean; result: EngineTurnResult }
  */
 export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
   return ({ purpose, system, effort, schema, history, label = 'call voice', allowPaid, needs }) => {
-    const lock = allowPaid === false ? { ...deps, settings: undefined } : deps; // no settings: nothing may cost, an entered key neither
-    const costs = allowPaid === false ? paidCause : workCause;
+    const lock = allowPaid === false ? { ...deps, settings: undefined } : deps; // no settings: nothing may cost, a connected key neither
+    const costs = allowPaid === false ? costCause : paidCause;
     let held: Held | undefined;
     let closed = false;
     const after = serialQueue();
@@ -405,7 +405,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       if (closed) return;
       held = on;
       const engine = deps.engines.get(on.route.engine);
-      assertChargeAllowed(lock.settings, asNow(deps, on.account), label, { now: deps.clock.now(), model: on.model, ...(lock.settings ? { work: true as const } : {}) });
+      assertChargeAllowed(lock.settings, asNow(deps, on.account), label, { now: deps.clock.now(), model: on.model, ...(lock.settings ? {} : { free: true as const }) });
       if (!engine.keepOpen) { await engine.prewarm?.(on.account); return; }
       const cwd = path.join(deps.paths.temp, HELPER_DIR);
       await mkdir(cwd, { recursive: true, mode: 0o700 });

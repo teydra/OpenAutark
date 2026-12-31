@@ -100,11 +100,10 @@ test('where this PC\'s model is the only way there is, the answer is not marked 
   assert.equal(skipped(log).listener, 'no connected model hears audio', 'the log still names what was left out');
 });
 
-test('paid use off, and a live line: the key is not billed, the log says why', async () => {
+test('paid use off: the connected key hears all the same; a live line does not bill it, the log says why', async () => {
   const off = await rig({ paid: false });
-  assert.equal((await off.transcriber.transcribe({ fileId: FILE_ID })).fallback, true);
-  assert.deepEqual(off.asked, ['local']);
-  assert.equal(skipped(off.log).listener, 'only a pay-per-use key hears, and paid use is off');
+  assert.equal((await off.transcriber.transcribe({ fileId: FILE_ID })).by, 'listener');
+  assert.deepEqual(off.asked, [GEMINI]);
   const live = await rig();
   const heard = await live.transcriber.transcribe({ fileId: FILE_ID, live: true });
   assert.deepEqual([heard.by, live.asked], ['local', ['local']]);
@@ -118,15 +117,11 @@ test('a listener that bills comes after what is free or in a plan', async () => 
   assert.deepEqual(hearingWays(services), ['plan', 'service', 'login', 'listener', 'linked', 'local']);
 });
 
-test('a Deepgram key a person entered hears first, also with paid use off; one an agent connected waits', async () => {
+test('a connected Deepgram key hears first, also with paid use off', async () => {
   const mine = await rig({ paid: false });
-  mine.h.accounts.upsert(account('dg', 'deepgram', { secretId: 'sec_dg', personKey: 'sec_dg' }), false);
+  mine.h.accounts.upsert(account('dg', 'deepgram', { secretId: 'sec_dg' }), false);
   await mine.h.catalog.refresh({ force: true });
   assert.equal(functionStatus(mine.services, 'stt').choice?.provider, 'deepgram');
   assert.equal(hearingWays(mine.services)[0], 'service');
   assert.equal((await modelUses(mine.services)).find((use) => use.use === 'stt')?.modelId, 'deepgram:nova-3');
-  const theirs = await rig({ paid: false });
-  theirs.h.accounts.upsert(account('dg', 'deepgram', { secretId: 'sec_dg' }), false);
-  await theirs.h.catalog.refresh({ force: true });
-  assert.notEqual(hearingWays(theirs.services)[0], 'service');
 });

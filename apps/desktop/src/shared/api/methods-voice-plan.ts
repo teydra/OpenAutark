@@ -16,7 +16,7 @@ declare module '../api/methods.ts' {
      * hint), a token of ten minutes and when it ends (ms). The Deepgram key stays on the PC. `proof`: as for voice.planLogin, over the
      * lines autark-live-login, <deviceId> and <at>. unavailable: no Deepgram key hears here now, or its role gives no passes.
      */
-    'voice.liveLogin': { params: { language?: string; at: number; proof: string }; result: { url: string; token: string; expiresAt: number } };
+    'voice.liveLogin': { params: { language?: string; at: number; proof: string }; result: { url: string; token: string; scheme: 'Bearer' | 'Token'; expiresAt: number } };
   }
 }
 
