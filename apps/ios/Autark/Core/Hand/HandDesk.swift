@@ -9,9 +9,9 @@ public final class HandDesk: HandWork {
     public static let setupOp = PhoneUseResponder.setupOp
     /// How long a started control part may take until it answers.
     static let startMs = 25_000
-    /// A step that touches is not begun later than this after it came.
-    static let lateMs: Int64 = 6000
-    static let looks: Set<String> = ["alive", "state", "screenshot", "ui_tree"]
+    /// A step makes its first touch at most this long after it came, whatever took the time: steps before it, the start of the control
+    /// part, a slow look. A tap takes up to 7 s and the PC waits 20 s.
+    static let touchMs: Int64 = 12_000
 
     /// `ready` changed – on the hand's queue.
     public var onReady: (Bool) -> Void = { _ in }
@@ -133,7 +133,7 @@ public final class HandDesk: HandWork {
 
     private func step(_ request: PhoneUseResponder.Request, _ mine: Step) throws -> JSONObject {
         guard let client = current else { throw UseState.Refusal(code: "unavailable", message: "The control part is not set up on this iPhone.") }
-        let began = Clock.nowMs()
+        client.begin(touchBy: request.came + HandDesk.touchMs)
         do { _ = try client.hello() } catch let failure as RunnerClient.Failure {
             guard failure.code == "gone", start({ !self.isOver(mine) }) else {
                 if isOver(mine) { throw UseState.Refusal(code: "ended", message: UseState.ended) }
@@ -142,13 +142,9 @@ public final class HandDesk: HandWork {
             }
         }
         say(true)
-        // the PC may have stopped waiting while the control part started: then nothing may be touched any more
-        if Clock.nowMs() - began > HandDesk.lateMs && !HandDesk.looks.contains(request.op) {
-            throw UseState.Refusal(code: "unavailable", message: "The control part on this iPhone has only just started. Nothing was touched; the step can be done again now.")
-        }
         let hand = RunnerHand(client: client, pause: pause)
         guard request.op == "moon" else { return try hand.run(request.op, request.args) }
-        let answer = try MoonOnHand.step(request.args, last: seen, hand: hand)
+        let answer = try MoonOnHand.step(request.args, last: seen, hand: hand, came: request.came)
         seen = answer.shot
         return answer.reply
     }

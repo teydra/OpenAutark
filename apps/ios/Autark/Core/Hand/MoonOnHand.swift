@@ -9,7 +9,7 @@ final class MoonOnHand {
     static let every: Int64 = 250, confirm: Int64 = 120, soon: Int64 = 50, breath: Int64 = 20
     /// So long a touch may take to show something; after `enough` a running clock no longer counts as moving.
     static let reacts: Int64 = 1200, enough: Int64 = 1000, longest: Int64 = 3000, opens: Int64 = 8000
-    /// Past this point of a step nothing is waited for: its answer has to be on its way before the PC gives up (20 s).
+    /// So long after a step came nothing is waited for: its answer has to be on its way before the PC gives up (20 s).
     static let late: Int64 = 11_000
 
     private let args: JSONObject
@@ -22,8 +22,8 @@ final class MoonOnHand {
     private var number: Int
     private var why = "", over: String?
 
-    static func step(_ args: JSONObject, last: MoonShot?, hand: RunnerHand, clock: @escaping () -> Int64 = Clock.nowMs) throws -> (reply: JSONObject, shot: MoonShot?) {
-        let step = MoonOnHand(args, last, hand, clock)
+    static func step(_ args: JSONObject, last: MoonShot?, hand: RunnerHand, came: Int64, clock: @escaping () -> Int64 = Clock.nowMs) throws -> (reply: JSONObject, shot: MoonShot?) {
+        let step = MoonOnHand(args, last, hand, came, clock)
         do {
             switch Json.str(args, "act") {
             case nil: return try step.look()
@@ -33,9 +33,9 @@ final class MoonOnHand {
         } catch let failure as RunnerClient.Failure { throw RunnerHand.refusal(failure) }
     }
 
-    private init(_ args: JSONObject, _ last: MoonShot?, _ hand: RunnerHand, _ clock: @escaping () -> Int64) {
+    private init(_ args: JSONObject, _ last: MoonShot?, _ hand: RunnerHand, _ came: Int64, _ clock: @escaping () -> Int64) {
         self.args = args; self.last = last; self.hand = hand; self.clock = clock
-        began = clock()
+        began = came
         number = last?.id ?? Int.random(in: 1...1_000_000) // a number the PC still has from before a restart must not fit by chance
     }
 
@@ -92,7 +92,7 @@ final class MoonOnHand {
     /// something loads that did not load there (`loads`), it waits longer.
     private func settled(_ before: MoonShot?, loads: Bool) throws -> MoonShot? {
         let start = clock()
-        if start - began > MoonOnHand.late { return nil }
+        if before != nil && start - began > MoonOnHand.late { return nil }
         var from = start
         var was = try read()
         while true {

@@ -40,9 +40,11 @@ public final class PhoneUseResponder {
         public let args: JSONObject
         public let job: String?
         public let by: String?
+        /// When it reached this phone: the PC waits only so long from then on (HandDesk.touchMs).
+        public let came: Int64
 
-        public init(id: String, op: String, args: JSONObject = [:], job: String? = nil, by: String? = nil) {
-            self.id = id; self.op = op; self.args = args; self.job = job; self.by = by
+        public init(id: String, op: String, args: JSONObject = [:], job: String? = nil, by: String? = nil, came: Int64 = Clock.nowMs()) {
+            self.id = id; self.op = op; self.args = args; self.job = job; self.by = by; self.came = came
         }
 
         /// The request in an event's data (nil without id or op).

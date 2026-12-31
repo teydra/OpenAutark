@@ -43,6 +43,8 @@ public final class RunnerClient {
         }
     }
 
+    /// The commands that change what is on the screen.
+    static let touches: Set<String> = ["tap", "swipe", "text", "button", "open"]
     /// A connection silent for longer is replaced before use.
     static let freshMs: Int64 = 45_000
 
@@ -51,6 +53,7 @@ public final class RunnerClient {
     private let lock = NSLock()
     private let flag = NSLock()
     private var halted = false
+    private var touchBy: Int64?
     private var line: TcpConnection?
     private var reader = RunnerFrameReader(jsonMax: RunnerWire.answerJsonMax, binMax: RunnerWire.answerBinMax)
     private var usedAt: Int64 = 0
@@ -77,11 +80,24 @@ public final class RunnerClient {
     public func resume() { flag.lock(); halted = false; flag.unlock() }
     private var stopped: Bool { flag.lock(); defer { flag.unlock() }; return halted }
 
+    /// A step begins: its first touch goes out by `touchBy` or not at all, since the PC may have given up by then and ask for it again.
+    /// What follows that touch belongs to the same step and runs on.
+    public func begin(touchBy: Int64) { flag.lock(); self.touchBy = touchBy; flag.unlock() }
+    private func mayTouch() -> Bool {
+        flag.lock(); defer { flag.unlock() }
+        if let until = touchBy, now() > until { return false }
+        touchBy = nil
+        return true
+    }
+
     /// One command and its answer. `waitMs`: the runner's own limit for it; the line gets a little more.
     public func call(_ op: String, _ args: JSONObject = [:], waitMs: Int) throws -> (json: JSONObject, binary: Bytes) {
         lock.lock(); defer { lock.unlock() }
         if !stopped { try connectIfNeeded() }
         if stopped { throw Failure("ended", UseState.ended) } // also a Stop that came while it connected
+        if RunnerClient.touches.contains(op) && !mayTouch() {
+            throw Failure("late", "The iPhone took too long to get to this step. Nothing was touched; the step can be done again now.")
+        }
         do {
             return try ask(op, args, waitMs: waitMs + 2000)
         } catch let failure as Failure {

@@ -92,10 +92,10 @@ private final class FakePhone {
 }
 
 final class HandTests: XCTestCase {
-    private func ask(_ desk: HandDesk, _ op: String, _ args: JSONObject = [:]) throws -> JSONObject {
+    private func ask(_ desk: HandDesk, _ op: String, _ args: JSONObject = [:], came: Int64 = Clock.nowMs()) throws -> JSONObject {
         // through JSON, as it comes from the PC
         let read = try Json.object(Json.write(args))
-        let request = PhoneUseResponder.Request(id: "r", op: op, args: read, job: "run_1", by: "Juri")
+        let request = PhoneUseResponder.Request(id: "r", op: op, args: read, job: "run_1", by: "Juri", came: came)
         XCTAssertTrue(desk.takes(request), op)
         let done = expectation(description: op)
         var out: Result<JSONObject, UseState.Refusal>?
@@ -107,6 +107,30 @@ final class HandTests: XCTestCase {
     private func shot(_ answer: JSONObject) throws -> (id: Int, nodes: [JSONObject]) {
         let screen = try XCTUnwrap(answer["screen"] as? JSONObject)
         return (try XCTUnwrap(screen["id"] as? Int), try XCTUnwrap(screen["nodes"] as? [JSONObject]))
+    }
+
+    /// The PC gives up after 20 s and may ask again: a step that reaches its first touch too late leaves it.
+    func testALateStepTouchesNothing() throws {
+        let phone = try FakePhone()
+        defer { phone.stop() }
+        let desk = HandDesk(kept: "\(phone.port):\(FakePhone.token)", keep: { _ in }, launch: { false })
+        let tap: JSONObject = ["x": 990, "y": 240]
+        func late(_ op: String, _ args: JSONObject, ago: Int64) {
+            XCTAssertThrowsError(try ask(desk, op, args, came: Clock.nowMs() - ago), op) { error in
+                XCTAssertEqual((error as? UseState.Refusal)?.message.contains("Nothing was touched"), true, "\(error)")
+            }
+            XCTAssertEqual(phone.touched, 0, op)
+        }
+        late("tap", tap, ago: HandDesk.touchMs + 1000) // it waited behind other steps
+        late("key", ["key": "home"], ago: HandDesk.touchMs + 1000)
+        XCTAssertNoThrow(try ask(desk, "state", came: Clock.nowMs() - HandDesk.touchMs - 1000), "looking is never too late")
+
+        phone.hold() // it came in time, and the look before its touch takes too long
+        Thread.detachNewThread { phone.arrived.wait(); Thread.sleep(forTimeInterval: 2.5); phone.release() }
+        late("tap", tap, ago: HandDesk.touchMs - 2000)
+
+        XCTAssertNoThrow(try ask(desk, "tap", tap))
+        XCTAssertEqual(phone.touched, 1)
     }
 
     func testMoonTouchesOnlyWhatItSaw() throws {
