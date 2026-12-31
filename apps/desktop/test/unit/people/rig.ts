@@ -1,7 +1,7 @@
 // Test rig for people of the organisation (F-52): the RPC fixture (real chats, tasks, settings,
 // journal, blobs; fake dispatcher) with the people module, session.info and a real PeopleService
 // an org with two spaces and agents, and helpers that make a person, give their device its person token (what accepting a
-// device ends in, remote/accept.ts → pwa.pairPhone: the token and the person marked joined) and connect it as a person client.
+// device ends in, remote/accept.ts: the token and the person marked joined) and connect it as a person client.
 // Owns: fixtures only. Never imported by src/.
 
 import { agent, FakeOrg } from '../chat/harness.ts';
