@@ -140,6 +140,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
+            -only-testing:AutarkTests/RingDeskTests -only-testing:AutarkTests/RingSearchTests -only-testing:AutarkTests/AiConsentTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/AppLeaveTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
             -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests -only-testing:AutarkTests/DictationTests -only-testing:AutarkTests/TalkTests -only-testing:AutarkTests/VoiceInboxTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
@@ -253,6 +254,41 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           ls -la "$SHOTS"
+
+      # An agent's call: what the Simulator shows of Apple's call screen (-AutarkRingDemo goes the push's way after 6 s, the name comes 2 s
+      # later) and whether it delivers a VoIP push. A look, not a gate: the pictures and the app's own log lines say what happened.
+      - name: Look at an agent's call on Apple's call screen
+        if: env.IOS_CONFIGURATION == 'Debug'
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          UDID="${{ steps.sim.outputs.udid }}"
+          SHOTS="$GITHUB_WORKSPACE/screens"
+          shot() { xcrun simctl io "$UDID" screenshot "$SHOTS/ring-$1.png" || true; }
+          ring() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"; sleep 2; }
+          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
+          xcrun simctl install "$UDID" "$APP"
+          ring # behind another app
+          xcrun simctl launch "$UDID" com.apple.Preferences || true
+          sleep 5; shot 1-behind; sleep 3; shot 2-behind-named
+          ring # locked
+          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "l" using command down' || echo "UI scripting refused"
+          sleep 5; shot 3-locked; sleep 3; shot 4-locked-named
+          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}' || true
+          sleep 2
+          ring # in front: reported and ended at once
+          sleep 7; shot 5-in-front
+          xcrun simctl launch "$UDID" com.apple.Preferences || true
+          sleep 2
+          printf '{"aps":{}}' > "$RUNNER_TEMP/ring.apns"
+          for topic in com.teydralab.autark com.teydralab.autark.voip; do
+            echo "== push to $topic"
+            xcrun simctl push "$UDID" "$topic" "$RUNNER_TEMP/ring.apns" || true
+            sleep 4
+          done
+          shot 6-after-pushes
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'eventMessage CONTAINS "ring: "' || true
+          echo "== what iOS says"
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate '(process == "callservicesd" OR process == "Autark") AND (eventMessage CONTAINS[c] "voip" OR eventMessage CONTAINS[c] "incoming call")' | cut -c1-300 | tail -40 || true
 
       # An action that iOS does not know as a recording one gets no microphone while Autark is closed, and nothing else would show it.
       - name: Verify that "Talk to Autark" is known to iOS as a recording action

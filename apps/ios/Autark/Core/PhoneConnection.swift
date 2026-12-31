@@ -75,6 +75,7 @@ public final class PhoneConnection: RelayEvents {
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
     private var leftKept = false
     private var turnedAwayHandler: ((_ pc: String) -> Void)?
+    private var channelHandlers = [(_ pc: String, _ channel: PeerChannel) -> Void]()
     /// What the answer {t:'leftHeard'} gets to go out before its channel may end.
     public static let leftFlushMs = 500
     /// P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one).
@@ -150,6 +151,15 @@ public final class PhoneConnection: RelayEvents {
     /// refused in this connection; when every linked one refused, the page stays where it is.
     public func refused() { if links.refuse(links.usedPc()) { nudge() } }
 
+    /// The page answers a ring of the PC `deviceId`: for a minute it belongs there. True once its frames go there; asked again until then.
+    public func pageTo(deviceId: String) -> Bool {
+        guard !deviceId.isEmpty, let fp = paired.pcs.first(where: { $0.deviceId == deviceId })?.fingerprint else { return false }
+        links.want(fp, until: Clock.nowMs() + 60_000)
+        if links.usedPc() == fp, state.guarded({ shownPc }) == fp { return true }
+        nudge()
+        return false
+    }
+
     /// Try now instead of after the pause.
     public func nudge() { turn(news: true) }
 
@@ -190,6 +200,12 @@ public final class PhoneConnection: RelayEvents {
 
     /// Runs on the connection's thread when a pinned PC (its fingerprint) that is online ended this phone's handshake.
     public func onTurnedAway(_ listener: @escaping (_ pc: String) -> Void) { state.guarded { turnedAwayHandler = listener } }
+
+    /// Runs on the connection's threads for every channel that opens, to each PC and each time it links again (the ring's token and search).
+    public func onChannel(_ listener: @escaping (_ pc: String, _ channel: PeerChannel) -> Void) { state.guarded { channelHandlers.append(listener) } }
+
+    /// The open channels with their PCs' fingerprints.
+    public var openChannels: [(pc: String, channel: PeerChannel)] { links.kept().compactMap { pc in links.open(pc).map { (pc: pc, channel: $0) } } }
 
     /// {t:'left'}: true when it was one (nobody else reads it).
     private func heardLeft(_ channel: PeerChannel, _ fp: String, _ message: JSONObject) -> Bool {
@@ -385,7 +401,6 @@ public final class PhoneConnection: RelayEvents {
             let back = next !== shown && (shown.map { $0.isClosed || $0.late } ?? true) // late: what the PC said on it may be lost, as on one that ended
             let moved = next !== shown
             shown = next
-            shownPc = pc
             let others = links.live() - 1
             let line = "Connected to \(nameOf(pc))" + (next.direct ? " directly" : "") + (others > 0 ? " (+\(others))" : "") + "."
             if next.direct { // the page's status carries both: a new line takes the end of the limit along, the same one goes out again for it
@@ -393,6 +408,7 @@ public final class PhoneConnection: RelayEvents {
             }
             say(line, true)
             if moved || otherPc { pageLink.linked(next, pc: nameOf(pc), otherPc: otherPc || back) }
+            state.guarded { shownPc = pc } // after the page's frames moved: pageTo's answer means they go there
             if (otherPc || back) && !isStopped { listener?() }
             return
         }
@@ -682,7 +698,9 @@ public final class PhoneConnection: RelayEvents {
         condition.lock(); links.put(fp, channel); condition.unlock()
         listener?.bind(channel)
         if isLetGo(fp) { channel.close() }
-        if channel.isClosed { pageLink.channelClosed(channel) } else { enrol.opened(channel, member: paired.company != nil) }
+        if channel.isClosed { return pageLink.channelClosed(channel) }
+        enrol.opened(channel, member: paired.company != nil)
+        for heard in state.guarded({ channelHandlers }) { heard(fp, channel) }
     }
 
     private func pause(_ ms: Int64, unless over: () -> Bool = { false }) {

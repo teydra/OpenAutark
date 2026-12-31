@@ -6,7 +6,8 @@
      to the person, no tracking, purpose App Functionality: the meeting server wss://telecoding-relay.onrender.com sees the
      phone's IP address, its public device key and the connection time to reach the person's own PC, and its hosts Render and
      Cloudflare keep connection data under their own terms (apps/ios/app-store/privacy-labels.md). Chats, photos and text go
-     end-to-end encrypted to the person's own PC only; the App Store build has no feedback form, no usage signal and no push.
+     end-to-end encrypted to the person's own PC only, and so does the voice of a call; the App Store build has no feedback form and
+     no usage signal. Its push token goes to the person's own PCs, and with a ring through that server to Apple (also a Device ID).
      App Store Connect is set to the same single entry only after release approval. -->
 <plist version="1.0">
 <dict>

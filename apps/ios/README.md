@@ -166,8 +166,20 @@ schickt **eine** versiegelte Anfrage `{op:'wake', at, nonce, sig}` – `sig` ist
 `wakeText` des Desktops (Vektor in `WakeTests`, derselbe wie in Androids `WakeTest.java` und `phone-wake.test.ts`) – und meldet der Seite `woken` mit oder ohne Fehlersatz. Das geht **nur im Vordergrund**
 (der Treffpunkt-Socket lebt nur dort) und nur auf Wunsch der Person; die App weckt nichts von selbst. Dass ein echter geschlossener PC davon aufwacht, belegt nur ein echtes Handy mit einem echten PC.
 
-**Was ohne Hintergrund nicht geht:** iOS hält keine Dauerverbindung; im Hintergrund sind die Sockets weg. Der PC kann das Handy also nicht „anrufen“ – bei jedem Vordergrundwechsel verbindet die App
-sofort neu (`check()`), das ist alles, was ohne APNs geht. Alles, was das Handy von sich aus **melden** soll (Antwort der KI, fällige To-dos, ein Anruf, eine Frage), braucht APNs.
+**Was ohne Hintergrund nicht geht:** iOS hält keine Dauerverbindung; im Hintergrund sind die Sockets weg. Bei jedem Vordergrundwechsel verbindet die App
+sofort neu (`check()`), das ist alles, was ohne APNs geht. Alles, was das Handy von sich aus **melden** soll (Antwort der KI, fällige To-dos, eine Frage), braucht APNs. Gebaut ist davon genau eines: der Anruf eines Agenten (nächster Abschnitt).
+
+## Ein Agent ruft an – Apples Anrufbildschirm (31.12.2026)
+
+Klingelt ein Agent, schickt der PC das Push-Token dieses iPhones an den Treffpunkt und der einen **leeren** VoIP-Push an Apple: kein Name, keine Firma, keine Anrufnummer. `RingPhone` (App, dünn: PushKit, CallKit)
+meldet ihn sofort als „Autark“ an CallKit – iOS beendet eine App, die das versäumt. `RingSearch` (Core) verbindet derweil **alle** Firmen direkt und fragt ihre PCs mit `calls.live`; `RingDesk` (Core) entscheidet: Name des
+Agenten auf den Schirm, anderswo abgenommen oder vorbei → weg, nach `RingDesk`s Frist ohne PC → nicht angenommen. Ablehnen geht als `calls.decline` an den PC, auch wenn die Leitung erst danach steht. Das Token (`phone.ringToken`) bekommt jeder verbundene PC
+bei jedem Verbinden neu; ein älterer PC lehnt die Anfrage ab, und das ist alles.
+
+**Annehmen:** WebKit gibt einer Seite unter einem CallKit-Anruf kein Mikrofon, und der Ton des Anrufs lebt in der Seite. Darum ist der Anruf als Video gemeldet (iOS fragt nach Face ID und holt die App nach vorn), dann endet
+der CallKit-Anruf, und die Seite öffnet ihn über `?answer=<Anruf>&autoAudio=1` wie bei Android. Kommt die App nicht nach vorn, sagt eine Mitteilung, dass der Anruf wartet. Nativer Ton (libwebrtc) kann später an
+derselben Stelle ansetzen (`takenRing`, `openRing`). Ist die App schon vorn, klingelt die Seite selbst, und der gemeldete Anruf endet gleich. Zum Probieren ohne Push: `-AutarkRingDemo <Name>` (nur Debug).
+**Nur ein echtes iPhone zeigt:** ob Apples Push die geschlossene App weckt, den Weg vom Sperrbildschirm nach vorn und das Mikrofon der Seite danach.
 
 ## Benachrichtigungen – was jetzt geht und was APNs braucht
 
@@ -183,7 +195,7 @@ Solange die App läuft, werden die `notify`-Live-Rahmen des Geräts (Thema `syst
 bis die Senke ihn nahm; Vergessen meldet „kein Token mehr“. Die Senke der App (`PagePushSink`) schickt `{t:'push.token', token, env, bundle, platform:'apns'}` über den vorhandenen Port an die Seite (jeder neuen Seite nachgeliefert).
 `Info.plist` trägt `AutarkPushEnabled: false`: solange der Schalter aus ist, fragt nichts und registriert nichts.
 
-**Was fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) das **Apple Developer Program** (der Inhaber, 99 USD/Jahr), die Push-Berechtigung `aps-environment` im signierten Profil und – für Anrufe – `com.apple.developer.usernotifications.time-sensitive`;
+**Was für gewöhnliche Mitteilungen fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) ein Ja dazu, dass ihr Inhalt durch Apples Server geht (der Anruf-Push oben ist leer);
 (2) **wer APNs sendet.** Die PCs sprechen heute nur Web Push (VAPID, `runtime/pwa/push.ts`) – eine `WKWebView`-App bekommt das nicht. APNs verlangt einen Schlüssel (.p8) des Entwicklerkontos, den ein PC der Nutzer nicht halten darf:
 es braucht einen kleinen Server (am ehesten der Treffpunkt, `services/remote-relay`), dem der PC „diese Mitteilung an dieses Gerät“ meldet (der Treffpunkt kennt die Geräteschlüssel); (3) auf dem PC einen Ort für das Token
 (Vorschlag: `phone.pushToken {token, env, bundle}`, an die Geräte-Zeile des Handys; `phone.forget` löscht es) und die Seite, die `push.token` weiterreicht; (4) `UIBackgroundModes: remote-notification` und ein stilles `clear`, damit gelesene
@@ -211,7 +223,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 
 **Token (Kern, `LiveTokens`).** Die App meldet **`phone.liveToken`** mit `{kind:'start'|'activity', token, env, bundle, job?}`. `token:null` vergisst einen Token. Jeder Token geht einmal raus, bis der PC ihn annimmt, und nur neu, wenn er sich ändert.
 
-**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil das bezahlte Konto und `aps-environment` fehlen. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|silent|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
+**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil noch nichts diese Pushes sendet. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|silent|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
 
 **Schnellzugriffe.**
 - **App Intents** (unter „Autark“ in Kurzbefehle, Action-Taste, Zurücktippen, Spotlight, Siri; `AutarkShortcuts`):
@@ -239,7 +251,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 **Nur am Gerät oder mit Konto zu belegen.**
 - Knöpfe der Live Activity auf dem Sperrbildschirm und in der Island: Läuft `perform` in der App, auch wenn die App beendet war?
 - Antwort an einen echten PC.
-- Live-Activity-Push (Konto, `aps-environment`, Teil D2): Start per Push, Token, Updates, Ende.
+- Live-Activity-Push (Teil D2): Start per Push, Token, Updates, Ende.
 - Steuerelemente in der Steuerzentrale: Öffnen sie die App wirklich (`openAppWhenRun` in der Erweiterung)?
 - Sperrbildschirm-Widgets mit Knöpfen.
 - Action-Taste und Zurücktippen mit dem Kurzbefehl.
@@ -345,9 +357,9 @@ große Dateien, WLAN ↔ Mobilfunk, Schlafen/Aufwachen, blockiertes UDP ohne err
   ohne weitere Ausnahme zulässt, ist **am Gerät zu bestätigen** (scheitert es, springt der Tunnel ein).
 - **Local Network:** `NSLocalNetworkUsageDescription` (Text in `project.yml`); kein Bonjour, also kein `NSBonjourServices`. Verweigert die Person den Zugriff
   oder hat sie noch nicht geantwortet, scheitert der Direktversuch binnen 1,5 s und der Tunnel dient (`Route.open`; was die Person dann sieht, steht oben beim Direktweg unter Berechtigung).
-- **Hintergrund:** iOS beendet die Sockets im Hintergrund. Die App versucht nichts, um wach zu bleiben (kein `UIBackgroundModes`, keine Keep-alive-Tricks):
+- **Hintergrund:** iOS beendet die Sockets im Hintergrund. Die App versucht nichts, um wach zu bleiben (keine Keep-alive-Tricks; `UIBackgroundModes` nennt nur `voip` für den Push eines Anrufs):
   bei `scenePhase == .active` und bei jedem Netzwechsel (`NWPathMonitor`) prüft `check()` die Leitungen und verbindet sofort neu; eine Kopplung
-  im Warten meldet sich neu an (`Pairing.resumed()`). Push bleibt **nur vorbereitet** (APNs, `AutarkPushEnabled: false`, siehe „Benachrichtigungen“).
+  im Warten meldet sich neu an (`Pairing.resumed()`). Push für gewöhnliche Mitteilungen bleibt **nur vorbereitet** (`AutarkPushEnabled: false`, siehe „Benachrichtigungen“).
 - **Keychain:** die Firmenliste mit Geräteschlüssel, Firmenzertifikat und dem privaten Firmenschlüssel liegt im Keychain mit
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`KeychainStore`; kein iCloud-Abgleich, kein Backup auf ein anderes Gerät). Kein Token mehr.
 - **Kamera und Mikrofon:** `NSCameraUsageDescription` (QR-Code einer Company ID / My ID, Fotos und Videoanrufe), `NSMicrophoneUsageDescription`

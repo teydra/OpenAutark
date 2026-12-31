@@ -125,7 +125,7 @@ final class AppModel: ObservableObject {
     var newKey: String?
     var offerRun = 0 // two requests to the same company are still different requests
     let connector: WebSocketConnector
-    private var connection: PhoneConnection?
+    private(set) var connection: PhoneConnection?
     var running: Pairing?
     private var leftFrom: Screen = .start
     /// Counts the pairings of the connect level and their cancels: what an earlier one still reports is not for the screen.
@@ -144,6 +144,8 @@ final class AppModel: ObservableObject {
     private let ui: PhoneUi
     /// The page's voice is live (its 'voice.live'): a newer interface waits until the call ends (Android's voiceLive).
     private(set) var voiceLive = false
+    /// The agent's call the person took on this phone, and until when the page may still ask for it (RingPhone.swift).
+    var takenRing: (ring: LiveRing, until: Int64)?
     private var retryGeneration = 0
     /// Launch arguments of a CI run against a real PC (see start()).
     private var relayOverride: String?
@@ -175,7 +177,10 @@ final class AppModel: ObservableObject {
         if let notices = notices {
             let notifier = Notifier(center: notices)
             notifier.onOpen = { [weak self] url in
-                onMain { if url == TalkLook.link(.tap)?.absoluteString { TalkCenter.shared.tapped() } else { self?.bridge.open(url: url) } }
+                onMain {
+                    if RingPhone.shared?.tapped(url) == true { return }
+                    if url == TalkLook.link(.tap)?.absoluteString { TalkCenter.shared.tapped() } else { self?.bridge.open(url: url) }
+                }
             }
             notifier.onAnswer = { [weak self] id, answer in
                 onMain { var message: [String: Any] = ["t": "notice.answer", "answer": answer]; if let id = id { message["id"] = id }; self?.bridge.send(message) }
@@ -219,12 +224,19 @@ final class AppModel: ObservableObject {
         return await withCheckedContinuation { answer in notifier.talk(phase, sound: sound) { answer.resume(returning: $0) } }
     }
 
+    /// The person took an agent's call, and iOS did not bring the app to the front: one tap does, and the call goes on (RingPhone).
+    func ringNotice(_ ring: LiveRing, shown: Bool) {
+        let tag = "ring-" + ring.callId
+        notifier?.receive(shown ? PushPayload(title: ring.name + " is calling", body: "Tap to answer.", url: RingPhone.noticeUrl(ring), tag: tag, ring: true) : PushPayload(clear: tag))
+    }
+
     // MARK: start
 
     /// Opens the current company's page, or the connect level; `arguments` are launch arguments (screenshots, tests).
     func start(arguments: [String] = ProcessInfo.processInfo.arguments) {
         if started { return } // the scene's onAppear after an intent already started it (or a second appearance)
         started = true
+        RingPhone.shared?.model = self
         if companies.currentPaired == nil { QuickCenter.selectChats(company: nil) }
 #if !APP_STORE
         refreshHeld()
@@ -335,6 +347,7 @@ final class AppModel: ObservableObject {
             // the interface is the app's own: the entrance answers it from `ui`; the page's data travels as frames over the link
             let origin = try link.start(port: companies.port, gate: gate, ui: ui.files)
             connection = link
+            RingPhone.shared?.opened(companyId, link)
             connectionLine = "Reaching the meeting server…"
             connected = false
             offline = nil
@@ -387,6 +400,7 @@ final class AppModel: ObservableObject {
 #endif
         retryGeneration += 1
         closeOffers()
+        RingPhone.shared?.closed()
         let gone = connection, use = useLink
         connection = nil
         useLink = nil
@@ -515,6 +529,7 @@ final class AppModel: ObservableObject {
     func answerAiConsent(_ agree: Bool) {
         aiConsent.set(agree ? .agreed : .declined)
         askingAiConsent = false
+        ringConsented(agree)
         if agree {
             TalkCenter.shared.sendWaiting(self)
 #if APP_STORE
@@ -761,6 +776,8 @@ final class AppModel: ObservableObject {
         case "ai.consent": askAiConsent() // Settings › Devices › AI data use
         case "hey.setup": showHeyAutark() // Settings › General › Hey Autark
         case "voice.live": voiceLive = message["on"] as? Bool == true
+        case "call.accepted": bridge.send(["t": "call.accepted", "callId": acceptedCall()]) // the address alone opens no microphone
+        case "call.pc": if let pc = Json.str(message, "pc") { movePage(pc, until: Clock.nowMs() + 5_000) }
         case "refused": connection?.refused()
         case "wake": wakePc(message)
         case "notify.enable": enableNotifications()
@@ -800,8 +817,8 @@ final class AppModel: ObservableObject {
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
         // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); leave: it may send {t:'leave'} (shell/ProfileMenu.tsx); signIn: a plan's
         // sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here; offers: it may send
-        // {t:'offers'} and {t:'offerAdd'} (AppOffers); heyAutark: it may send {t:'hey.setup'} (settings/GeneralPage.tsx)
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
+        // {t:'offers'} and {t:'offerAdd'} (AppOffers); callPc: it may send {t:'call.pc'}; heyAutark: {t:'hey.setup'} (settings/GeneralPage.tsx)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true, "callPc": true]
         if AppModel.hasHeyAutark { status["heyAutark"] = true }
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if !isConnected, let hint = RelayLink.connectionHint(text) { status["connectionHint"] = hint }
