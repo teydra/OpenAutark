@@ -60,7 +60,7 @@ function world(t: TestContext, options: { files?: Partial<FileOps>; device?: str
   const handlers = new Set<(run: any) => void>();
   const bus = { on: (event: string, handler: (run: any) => void) => { if (event !== 'run.upserted') return () => {}; handlers.add(handler); return () => { handlers.delete(handler); }; } } as any;
   const folders = [workspace];
-  const sweep = new SessionSweep({ db, clock: clock as any, log, bus, device: () => device, accounts: () => accounts, folders: () => folders, copy: () => undefined, engine: (id) => (id === 'claude' ? claude : undefined) });
+  const sweep = new SessionSweep({ db, clock: clock as any, log, bus, device: () => device, accounts: () => accounts, folders: () => folders, stores: () => [], copy: () => undefined, engine: (id) => (id === 'claude' ? claude : undefined) });
   const sessions = new SessionStore({ db, clock: clock as any } as any);
 
   /** A transcript last written `age` hours ago, with its folder of sub-agent files, and this company's mark of it unless `mark` is false. */
@@ -255,19 +255,19 @@ test('Claude Code: of a folder only our own calls run in, every old session goes
   assert.deepEqual(await at(`${folderName(long).slice(0, 200)}-1x2y3z`, long), []);
 });
 
-test('it runs when a turn ended, once an hour, never at the start; Codex only for the account whose turn ended; after stop never', async (t) => {
+test('it runs when a turn ended, once an hour, never at the start, both engines after a turn of either; after stop never', async (t) => {
   const w = world(t);
   const swept: string[] = [];
-  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => [], folders: () => [], copy: () => undefined, engine: () => undefined });
-  sweep.sweep = async (engine, only) => { swept.push(only ? `${engine}:${only}` : engine); return { deleted: 0, failed: 0 }; };
+  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => [], folders: () => [], stores: () => [], copy: () => undefined, engine: () => undefined });
+  sweep.sweep = async (engine) => { swept.push(engine); return { deleted: 0, failed: 0 }; };
   sweep.start();
   const emit = async (run: Record<string, unknown>) => { for (const handler of [...w.handlers]) handler(run); await sweep.settled(); return swept.splice(0); };
   assert.deepEqual(swept, []);
   assert.deepEqual(await emit({ status: 'running', engine: 'codex', accountId: 'acc_x' }), []);
-  assert.deepEqual(await emit({ status: 'done', endedAt: 1, engine: 'codex', accountId: 'acc_x' }), ['claude', 'codex:acc_x']);
-  assert.deepEqual(await emit({ status: 'done', endedAt: 1, engine: 'codex', accountId: 'acc_y' }), ['codex:acc_y']);
+  assert.deepEqual(await emit({ status: 'done', endedAt: 1, engine: 'codex', accountId: 'acc_x' }), ['claude', 'codex']);
+  assert.deepEqual(await emit({ status: 'done', endedAt: 1, engine: 'codex', accountId: 'acc_y' }), []);
   w.clock.at += EVERY_MS;
-  assert.deepEqual(await emit({ status: 'failed', endedAt: 1, engine: 'claude', accountId: 'acc_c' }), ['claude']);
+  assert.deepEqual(await emit({ status: 'failed', endedAt: 1, engine: 'claude', accountId: 'acc_c' }), ['claude', 'codex']); // a Codex login without turns is cleaned too
   sweep.stop();
   w.clock.at += EVERY_MS;
   assert.deepEqual(await emit({ status: 'done', endedAt: 1 }), []);
@@ -302,7 +302,8 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   for (const acc of [foundCodex, ownCodex]) w.store.pending({ engine: 'codex', account: acc.id, ref: `thr_${acc.id}` });
   w.clock.at = NOW;
   const threads: string[] = [];
-  const codex = { deleteSession: async (_account: unknown, ref: string) => { threads.push(ref); return 'deleted'; } };
+  const stores: (readonly string[])[] = [];
+  const codex = { staleFiles: async (dirs: readonly string[]) => { stores.push(dirs); return async () => 0; }, deleteSession: async (_account: unknown, ref: string) => { threads.push(ref); return 'deleted'; } };
   const s = {
     db: w.db, clock: w.clock, bus: w.bus, log: w.log, settings: { get: () => ({}) }, paths: { workspace: w.workspace, accounts: w.accountsRoot, data: path.join(w.root, 'company-3') },
     accounts: { list: () => [w.own, detected, personal, linked, foundCodex, ownCodex] }, engines: { get: (id: string) => (id === 'codex' ? codex : w.claude) },
@@ -317,12 +318,13 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   assert.deepEqual([own.there(), threads, w.logged.map((line) => line.data?.reason)], [true, [], ['this start does not know the other companies here']]);
   s.host = { app: { dataDir: path.join(w.root, 'company-3') } };
   w.clock.at += EVERY_MS;
-  for (const acc of [foundCodex, ownCodex]) await w.ended({ engine: 'codex', accountId: acc.id }); // one after another: ours is the last
+  await w.ended({ engine: 'claude', accountId: w.own.id });
   for (let i = 0; i < 500 && (own.there() || inProject.there() || inPart.some((p) => p.marked()) || !threads.includes('thr_acc_xo')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual([own.there(), inProject.there(), ...stay.map((session) => session.there())], [false, false, true, true, true]);
   assert.deepEqual([...inPart, ...outside].map((p) => p.there()), [false, false, true, true, true]);
   assert.deepEqual(stay.map((session) => session.marked()), [true, true, true]);
   assert.deepEqual(threads, ['thr_acc_xo']);
+  assert.ok(stores.length === 1 && stores[0]!.includes(path.dirname(codexHome('acc_xo'))));
 });
 
 test('headless (no companies known): it sweeps the logins in its own data folder; in a copied folder the original\'s login stays', async (t) => {
@@ -387,7 +389,7 @@ test('a copy in a folder with capital letters is one too; our own folder in anot
   mkdirSync(w.companies.first);
   const old = w.put(24 * 5);
   const copy = company(path.join(w.companies.dir, 'Company-4'), 'dev_self', w.clock.now); // starts as --company=company-4 where case does not count
-  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, device: () => 'dev_self', accounts: () => w.accounts, folders: () => w.folders, copy: () => copyBeside(app, 'dev_self'), engine: () => w.claude });
+  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, device: () => 'dev_self', accounts: () => w.accounts, folders: () => w.folders, stores: () => [], copy: () => copyBeside(app, 'dev_self'), engine: () => w.claude });
   await sweep.sweep('claude');
   assert.deepEqual([old.there(), copyBeside(app, 'dev_self')], [true, 'Company-4 has the same device id: one is a copy of the other']);
   copy.db.run("UPDATE devices SET id = 'dev_four' WHERE self = 1");
@@ -424,7 +426,7 @@ test('a busy Claude sweep holds up neither Codex nor shutdown; no further file g
   let release!: () => void;
   const hold = new Promise<void>((resolve) => { release = resolve; });
   const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => w.accounts,
-    folders: () => w.folders, copy: () => undefined, engine: () => w.claude });
+    folders: () => w.folders, stores: () => [], copy: () => undefined, engine: () => w.claude });
   const real = sweep.sweep.bind(sweep);
   sweep.sweep = async (engine) => {
     started.push(engine);

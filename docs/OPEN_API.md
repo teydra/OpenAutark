@@ -106,7 +106,7 @@ it and does not write as the person; one with `internet` could also send out wha
 Autark is open source: <https://github.com/teydra/OpenAutark>. The RPC methods live in
 `apps/desktop/src/runtime/rpc/handlers/` (one file per area), their params in
 `apps/desktop/src/shared/api/methods-*.ts`, the door in `apps/desktop/src/runtime/http/rpc.ts`
-and `http/ws.ts`. `docs/MAP.md` maps the rest.
+and `http/ws.ts`. `docs/map-areas/` maps the rest.
 
 ## Chat bridges
 

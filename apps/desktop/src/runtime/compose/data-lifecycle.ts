@@ -41,6 +41,7 @@ export function createDataLifecycle(s: RuntimeServices, outputs?: Pick<OutputCle
     engine: (id) => { try { return s.engines?.get(id); } catch { return undefined; } },
     copy: () => (s.host?.app ? copyBeside(s.host.app, selfId(s.db)) : 'this start does not know the other companies here'),
     worktrees: () => splitSessionFolders(s.db, s.paths.workspace),
+    stores: (engine) => homeRoots(s.paths).map((root) => path.join(root, engine)), // <root>/<provider>/<account> (accounts/cli-homes.ts)
     folders: () => [s.paths.workspace, ...(s.org?.list() ?? []).flatMap((agent) => {
       try { return s.agentCore?.homes.usable(agent.id) ?? []; } catch { return []; }
     })],

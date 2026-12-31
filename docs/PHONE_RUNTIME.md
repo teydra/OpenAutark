@@ -61,7 +61,7 @@ Autark app (its own process, foreground service PhonePcService)
 ## The switch: this phone as one of your PCs
 
 **One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
-work on this phone", decides for the whole phone, its screen and apps with it; beneath it stand "Full access", the shared files, "Code from agents" and "Use this
+work on this phone", decides for the whole phone, its screen and apps with it; beneath it stand the shared files, "Code from agents" and "Use this
 phone as a PC", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
 still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
 step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)
@@ -147,7 +147,7 @@ chat says so: "… works on Office PC, and that PC can't be reached right now. Y
 The person can move them to the phone meanwhile. Nothing moves by itself.
 
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
-phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
+phone's screen with the PC off as well: the app's link for that company then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
 **Moonwalk runs in the phone.** A Moonwalk job from the bubble runs in the runtime inside the phone when that is on and has a plan or key

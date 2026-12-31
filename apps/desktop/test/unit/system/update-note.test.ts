@@ -12,6 +12,7 @@ import path from 'node:path';
 import { agent, FakeOrg } from '../chat/harness.ts';
 import { record } from '../devices/sync-net.ts';
 import { clock, memoryDb, RESOURCES, tempDir } from '../store/helpers.ts';
+import { waitingNotes } from '../../../scripts/update-note.mjs';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
@@ -172,8 +173,8 @@ test('the lead is the manager\'s own will: first person, no permission or must w
   }
 });
 
-test('owner: "My day" is gone everywhere – the shipped updates.md (read by the manager, quoted to people) never names it', () => {
-  const text = readFileSync(path.join(RESOURCES, 'updates.md'), 'utf8');
+test('owner: "My day" is gone everywhere – the update notes (read by the manager, quoted to people) never name it', () => {
+  const text = [path.join(RESOURCES, 'updates.md'), ...waitingNotes()].map((file) => readFileSync(file, 'utf8')).join('\n');
   assert.doesNotMatch(text, /\bmy[ -]?day\b/i, 'the page is Tasks since the Quests round of 20.11.2026');
 });
 

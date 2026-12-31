@@ -46,6 +46,18 @@ test('"Code from agents" is a row beneath the switch, opens the app\'s own page,
   assert.match(site('CodeSetup.java'), /"Code from agents/);
 });
 
+test('Full access has one row, in Meetings, wherever agents may work on this phone, and what an agent says leads there', () => {
+  const read = (at: string) => readFileSync(new URL(`../../../src/${at}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('ui/settings/PhoneAgentsGroup.tsx'), /autark-app:full-access|to="full-access"/);
+  const calls = read('ui/settings/PhoneCalls.tsx');
+  assert.match(calls, /const agents = usePhoneAgents\(\);/);
+  assert.match(calls, /const fullAccess = FULL_APP && \(answers \|\| agents\?\.on\);/, 'not only for calls: a second screen needs it too');
+  assert.match(calls, /\{fullAccess && \([\s\S]*autark-app:full-access/);
+  for (const at of ['app-maintenance', 'connect-tools', 'second-screen-words']) {
+    assert.match(read(`runtime/phone/${at}.ts`), /switches on Full access in the settings of the Autark app on the phone \(Settings, Meetings\)/, at);
+  }
+});
+
 test('one sentence each: off says that it holds, or that an agent has to ask; on says for what', () => {
   const asks = false;
   assert.match(agentsHint({ on: false, asks: true, screen: 'off' }), /^Off\. An agent that wants to use this phone has to ask you here first/);

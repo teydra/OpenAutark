@@ -45,6 +45,8 @@ export async function twoSites(password) {
   sites.bank = `http://bank.localhost:${port}/`;
   /** Chrome on the shop's page, without its welcome and its question about notifications. */
   sites.open = async () => {
+    sites.got.length = 0;
+    sites.bankAt = undefined;
     await adb('reverse', `tcp:${port}`, `tcp:${port}`);
     await shell("echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line");
     await shell(`am set-debug-app --persistent ${CHROME}`);

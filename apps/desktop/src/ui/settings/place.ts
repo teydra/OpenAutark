@@ -15,6 +15,6 @@ export const thePc = PLACE === 'pc' ? 'this PC' : 'your PC';
 /** Where the PC is, as one word seen from here: "here" in its own window, "there" on a phone or in a browser. */
 export const pcThere = PLACE === 'pc' ? 'here' : 'there';
 /** The PC as a title, seen from here: "This PC – Studio", on a phone "Your PC – Studio". */
-export const pcTitle = (name?: string): string => `${PLACE === 'pc' ? 'This' : 'Your'} PC${name ? ` – ${name}` : ''}`;
+export const pcTitle = (name?: string, place: SettingsPlace = PLACE): string => `${place === 'pc' ? 'This' : 'Your'} PC${name ? ` – ${name}` : ''}`;
 /** The phone or browser Settings is open on, where it is not the PC. */
 export const hereTitle = (): string => (isMobile.value || isPhoneApp() ? 'This phone' : 'This browser');

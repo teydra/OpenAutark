@@ -2,7 +2,7 @@
 // runtime/tasks/draft.ts, handlers task-center.ts). It may be the only copy of what somebody dictated: it stays with its files until
 // it is emptied, an older state empties nothing, no new words come in, and a person of the organisation neither reads, empties nor
 // hears of it. And whose copy stays when a device meets it for the first time: handover.
-// Owns: these assertions only. Never: the page's side (tasks-page/line-handover.test.ts) or the phone's (DraftHandoverTest.java).
+// Owns: these assertions only. Never: the page's side (tasks-page/line-sync.test.ts) or the phone's (DraftHandoverTest.java).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

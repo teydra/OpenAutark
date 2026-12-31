@@ -144,7 +144,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Fingerprint and PIN prompts show on the person's screen | The app waits; the person confirms | [AuthController][auth] (read, not tried) |
 | An app with a single window that the person has open right now | "open in front of the person right now"; nothing moves | [ActivityStarter][starter] |
 | Autark's own app while a live voice call runs in it | "open in front of the person right now": the call stays with them | `speaks` in `PhoneDisplay.java` |
-| Autark's own app has one link to one company. While an agent has it open for another company than the person's | The person's company sends no notices or rings to the phone until the agent's screen ends or the person opens the app. The screen lives as long as the agent works on the phone and up to 10 minutes after its last step, so in a long job that can be hours | `MainActivity.link` |
+| Autark's own app shows one company at a time. While an agent has it open for another company than the person's | The bubble follows the agent's company until its screen ends or the person opens the app. Notices, rings and shared folders of every company go on (since 30.12.2026 each has its own link) | `CompanyLinks`, `MainActivity.link` |
 | A person who uses Autark on another display (DeX, a monitor) switches paid use on there | "in Autark on the phone's own screen, or on a PC": the app cannot tell that display from an agent's | `AgentScreen.aside` |
 | A person switches paid use on with a screen reader, a mouse or a mirrored phone within ten seconds of an agent's step on the phone's own screen | "Try again 10 seconds after the agent stops, or use your PC."; the request stays open | `LastTap.java` |
 | The same app lying in the background moves to the second screen and ends with it | Works | [ActivityStarter][starter] |
@@ -179,7 +179,7 @@ If a step goes differently, that step and the log line `second screen` with its 
 
 Full access through the app:
 
-6. In the Autark app: Settings › Devices › Full access, Turn on, finger (without a usable one: screen lock, then hold the button
+6. In the Autark app: Settings › Meetings › Full access on this phone, Turn on, finger (without a usable one: screen lock, then hold the button
    or a volume key for three seconds), "Open Wireless debugging". There: switch it on, allow
    the Wi-Fi with "Always", tap "Pair device with pairing code" and wait. *Right:* Autark comes to the front by itself and says
    "It is on", and Wireless debugging is off again. (Do the switches react, or did Auto Blocker grey them out?)

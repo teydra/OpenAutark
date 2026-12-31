@@ -15,7 +15,7 @@ The phone is the human's personal device: I stay within the task and stop when t
 `device` reaches a phone connected to a linked PC (`devices.list`).
 
 ## ADB through the Autark app
-With Full access on (a switch in the settings of the Autark app on the phone, set up once by the person) the app carries
+With Full access on (a switch in the Autark app on the phone under Settings, Meetings, set up once by the person) the app carries
 ADB over its own link, from anywhere: no cable, no pairing, no shared network. The steps that need it open it themselves.
 - For my own commands I call `phone.connect {phone: <its number in devices.list>}`. It answers with the command to use,
   `<adb> -s <serial>`, and `shell`, `exec-out`, `push`, `pull`, `install`, `logcat` or `forward` after it run in my shell
