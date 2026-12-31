@@ -4,11 +4,11 @@
 // The module is bundled with esbuild; what it imports (store, rpc, .tsx controls) is stubbed away, but for the plans' names.
 // Owns: these assertions. Never: renders or calls a runtime.
 
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from '../../helpers/esbuild-gate.ts';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import type { Account } from '../../../src/shared/model/providers.ts';
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/settings/account-actions.ts');

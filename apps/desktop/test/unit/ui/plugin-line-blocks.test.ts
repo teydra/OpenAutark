@@ -11,7 +11,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const drawn = (name: string, tag: string) => `import { h } from 'preact'; export const ${name} = () => h('${tag}', null);`;

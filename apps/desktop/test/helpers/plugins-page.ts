@@ -14,7 +14,7 @@ import type { ResultOf } from '../../src/shared/api/methods.ts';
 import type { PluginChoice } from '../../src/shared/model/plugins.ts';
 import type { MenuItem, MenuSection } from '../../src/ui/lib/popover.tsx';
 import { Node, tinyDocument } from './dom-node.ts';
-import { build } from './esbuild-gate.ts';
+import { build } from '../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
 const REAL = /(settings[\\/]((PluginsPage|PluginDiscover|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;

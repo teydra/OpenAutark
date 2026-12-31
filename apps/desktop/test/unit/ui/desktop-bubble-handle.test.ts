@@ -7,12 +7,12 @@
 // 22.12.2026: grey (out) and "it can't come here" say so at the icon; a click or pull here also gets the reason as a notice.
 // Owns: these assertions. Never: lays anything out.
 
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build } from '../../helpers/esbuild-gate.ts';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 
