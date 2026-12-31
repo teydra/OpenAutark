@@ -19,6 +19,7 @@
 import type { Account, Effort, ModelInfo } from '../../shared/model/providers.ts';
 import type { AccountService, ModelCatalog, SettingsService } from '../contracts.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PAID_HINT, paidAllowed, paidCause, paidOffError, paidOffText } from '../accounts/paid-lock.ts';
@@ -61,8 +62,11 @@ function providerEntries(deps: Pick<ListenerDeps, 'settings'>): ProviderEntries 
   try { return deps.settings.get().providers; } catch { return undefined; }
 }
 
-/** What listening can run on right now (cheap: no network). `paid` holds every account that would cost money now. */
-export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<ListenerDeps, 'clock'>>, use?: 'stt'): ListenOptions {
+/**
+ * What listening can run on right now (cheap: no network). `paid` holds every account that would cost money now. `plan`:
+ * whose use of a plan it is (plan-reserve.ts) – without it an agent's, which a plan at its reserve does not take.
+ */
+export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<ListenerDeps, 'clock'>>, use?: 'stt', plan?: PlanUse): ListenOptions {
   const entries = providerEntries(deps);
   const allowPaid = paidAllowed(deps.settings);
   const now = deps.clock?.now() ?? Date.now();
@@ -74,7 +78,7 @@ export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 
   const eligible = new Set<string>();
   let free = false;
   for (const model of models) {
-    for (const account of deps.accounts.candidates(model.engine, model.model)) {
+    for (const account of deps.accounts.candidates(model.engine, model.model, plan)) {
       if (account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
       if (!canListen(account.id, model.model, entries, use)) { scoped.add(account.id); continue; }
       eligible.add(account.id);

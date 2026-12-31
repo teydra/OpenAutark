@@ -16,6 +16,7 @@
 // reads the key of an account.
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, listenOptions, type ListenInput, type Listener } from '../decision/listener.ts';
@@ -97,9 +98,9 @@ type Listens = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Part
  * Why no listener takes a recording now (no `skip`: one does); cheap, no network. `paid` false (a live conversation
  * line): free and plan accounts only. `billed`: the one that would hear it is a pay-per-use key.
  */
-function listening(s: Listens, paid: boolean): { skip?: string; billed: boolean } {
+function listening(s: Listens, paid: boolean, plan?: PlanUse): { skip?: string; billed: boolean } {
   try {
-    const options = listenOptions(s, 'stt');
+    const options = listenOptions(s, 'stt', plan);
     if (options.free) return { billed: false };
     if (options.mayPay && paid) return { billed: true };
     if (options.paid.length) return { skip: options.mayPay ? 'only a pay-per-use key hears, not used for a live line' : 'only a pay-per-use key hears, and paid use is off', billed: false };
@@ -118,10 +119,10 @@ export function listenerBills(s: Listens): boolean {
 }
 
 /** Why the listener way is left out for this take: its format or size, or no model that may hear it. */
-export function listenSkip(s: Listens, ref: Pick<FileRef, 'mime' | 'name' | 'size'>, paid: boolean): string | undefined {
+export function listenSkip(s: Listens, ref: Pick<FileRef, 'mime' | 'name' | 'size'>, paid: boolean, plan?: PlanUse): string | undefined {
   if (!audioFormat(ref.mime, ref.name)) return 'not WAV or MP3';
   if (!ref.size || ref.size > AUDIO_INPUT_BYTES) return 'recording too large';
-  return listening(s, paid).skip;
+  return listening(s, paid, plan).skip;
 }
 
 /** The listening model's transcript of a stored take ('' when it heard no speech); throws its user-safe error. `listener`: tests. */

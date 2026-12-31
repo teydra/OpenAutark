@@ -21,6 +21,7 @@ import type { MemoryFile, MemoryWriteInput, MemoryWriteResult } from '../../shar
 import type {
   Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, InstallableCli, ModelInfo, PhoneCli, ProviderId, RouteDecision, UsageSummary,
 } from '../../shared/model/providers.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { FileRef, Settings, SettingsPatch } from '../../shared/model/system.ts';
@@ -152,7 +153,7 @@ export interface AccountService {
   /** On a phone: whether npm has a newer release of a program that is there. Fetches nothing; rejects without a connection. */
   newer?(provider: PhoneCli): Promise<boolean>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
-  candidates(engine: EngineId, model?: string): Account[];
+  candidates(engine: EngineId, model?: string, use?: PlanUse): Account[];
   /** How the program of an ACP plan is started, once its detection confirmed it. `decisions`: a GitHub Copilot plan's model for quick presses (18.1.22). */
   acpLaunch?(account: Account): Promise<{ decisions?: PlanDecisions } | undefined>;
   markLimited(id: string, until: number, limits?: AccountLimits): void;

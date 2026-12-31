@@ -2,7 +2,8 @@
 // (engines/lean-codex.ts) with the recording as input_audio, instead of a whole Codex turn. Measured 22.12.2026 with
 // gpt-6.3-astra at low effort: 8.5 s of speech in 4.1 s, 871 tokens in and 92 out – a Codex turn reads its own tools and
 // instructions first. The login is picked as a dictation picks it (plan-transcribe.ts), not by the router: which models work
-// for the agents is another question than who writes down what the person says.
+// for the agents is another question than who writes down what the person says. So a plan at its reserve still hears the
+// person's dictation and says who spoke (PlanUse 'dictation'); for an agent's reading of a recording it does not.
 // Only ever the preferred way, as every lean call: without a plan that hears, or after any failure, the listener goes on.
 // One end is no failure: OpenAI's filter stopped the answer (AnswerBlocked). The same request then goes to no other login and
 // no other model; each one is a log line with the filter's name, so the log shows how often it happens.
@@ -14,6 +15,8 @@ import { readFile } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { paidCause } from '../accounts/paid-lock.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import type { VoicesAnswer, VoicesAsk } from '../../shared/voice/voices.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { listenOptions, strongestFirst, type Listener, type ListenInput } from '../decision/listener.ts';
@@ -34,10 +37,11 @@ export function planHearingModel(s: Hears, account: Pick<Account, 'id' | 'provid
   try { return strongestFirst(listenOptions(s, 'stt').models.filter((model) => runsOn(model, account)))[0]; } catch { return undefined; }
 }
 
-/** The plan logins that may hear now, each with its model, in the accounts' own order. */
-function ways(s: Hears, avoid: readonly string[]): Array<{ account: Account; model: ModelInfo }> {
-  return s.accounts.candidates('codex').filter((account) => account.provider === 'codex' && accountCharge(account) === 'plan' && !avoid.includes(account.id))
-    .flatMap((account) => { const model = planHearingModel(s, account); return model ? [{ account, model }] : []; });
+/** The plan logins that may hear now for `use`, each with its model, in the accounts' own order. None whose included quota is
+ *  gone: hearing never runs into paid extra use, also where paid use is allowed. */
+function ways(s: Hears & Pick<RuntimeServices, 'clock'>, avoid: readonly string[], use?: PlanUse): Array<{ account: Account; model: ModelInfo }> {
+  return s.accounts.candidates('codex', undefined, use).filter((account) => account.provider === 'codex' && accountCharge(account) === 'plan' && !avoid.includes(account.id))
+    .flatMap((account) => { const model = planHearingModel(s, account); return model && paidCause(account, s.clock.now(), model.model) !== 'extra_usage' ? [{ account, model }] : []; });
 }
 
 /** One log line per stopped answer: the filter's name, never a word of the recording. */
@@ -45,10 +49,10 @@ const blocked = (s: LeanServices, purpose: string, model: ModelInfo, error: Answ
   s.log.warn('lean call blocked', { purpose, model: model.id, filter: error.filters.join(', '), ms });
 
 /** What the plan's hearing model heard, or undefined: no plan login hears now, the recording is no WAV of its size, or every try failed. Throws AnswerBlocked. */
-async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): Promise<Awaited<ReturnType<Listener>> | undefined> {
+async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps, use?: PlanUse): Promise<Awaited<ReturnType<Listener>> | undefined> {
   if (audioFormat(input.audio.mime, input.audio.name) !== 'wav') return undefined;
   let open: ReturnType<typeof ways>;
-  try { open = ways(s, input.avoid ?? []); } catch { return undefined; }
+  try { open = ways(s, input.avoid ?? [], use); } catch { return undefined; }
   if (!open.length) return undefined;
   const sound = await readFile(input.audio.path);
   input.signal?.throwIfAborted();
@@ -76,7 +80,7 @@ async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): P
 /** Whose turns these are, asked on the first plan login that answers; its words and names stay out of the log. */
 export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortSignal, deps: LeanDeps = {}): Promise<VoicesAnswer> {
   let open: ReturnType<typeof ways>;
-  try { open = ways(s, []); } catch { return 'none'; }
+  try { open = ways(s, [], 'dictation'); } catch { return 'none'; }
   if (!open.length) return 'none';
   const parts = ask.pieces.flatMap((piece) => [
     { type: 'input_text' as const, text: piece.text },
@@ -101,9 +105,9 @@ export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortS
 }
 
 /** `listener` behind the direct request: it hears what the plan's own model did not – unless a filter stopped that answer (AnswerBlocked). */
-export function planFirst(s: LeanServices, listener: Listener, deps: LeanDeps = {}): Listener {
+export function planFirst(s: LeanServices, listener: Listener, deps: LeanDeps = {}, use?: PlanUse): Listener {
   return async (input) => {
-    const heard = await planHeard(s, input, deps).catch((error: unknown) => { if (error instanceof AnswerBlocked) throw error; return undefined; });
+    const heard = await planHeard(s, input, deps, use).catch((error: unknown) => { if (error instanceof AnswerBlocked) throw error; return undefined; });
     input.signal?.throwIfAborted();
     return heard ?? listener(input);
   };

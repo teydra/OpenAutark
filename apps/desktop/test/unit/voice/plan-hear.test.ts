@@ -8,10 +8,13 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { PlanUse } from '../../../src/shared/model/plan-reserve.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { AnswerBlocked, LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import { planFirst, planVoices } from '../../../src/runtime/voice/plan-hear.ts';
+import { retakeAvoid } from '../../../src/runtime/voice/retake.ts';
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { BLOCKED, listenNoted } from '../../../src/runtime/voice/listen-noted.ts';
 import { notesOf } from '../../../src/shared/voice/heard.ts';
 import { notesMissing } from '../../../src/shared/voice/notes.ts';
@@ -33,7 +36,7 @@ const model = (name: string, tier: string, audioIn: boolean): ModelInfo =>
   ({ id: `codex:${name}`, provider: 'codex', model: name, name, engine: 'codex', efforts: ['low', 'high'], caps: { audioIn }, tier, strengths: {}, available: true, accounts: [] }) as unknown as ModelInfo;
 const MODELS = [model('gpt-6-luna', 'small', true), model('gpt-6.3-astra', 'frontier', true), model('gpt-7-deaf', 'frontier', false)];
 
-function rig(accounts: Account[], answers: Array<{ status?: number; text?: string; stop?: 'filter' | 'other' }> = [{}]) {
+function rig(accounts: Account[], answers: Array<{ status?: number; text?: string; stop?: 'filter' | 'other' }> = [{}], use?: PlanUse) {
   const lines: Array<{ msg: string; data?: unknown }> = [];
   const line = (msg: string, data?: unknown) => { lines.push({ msg, data }); };
   const s = {
@@ -56,9 +59,9 @@ function rig(accounts: Account[], answers: Array<{ status?: number; text?: strin
   const logins: string[] = [];
   const deps = { fetch, readToken: (account: Pick<Account, 'home'>) => { logins.push(account.home ?? ''); return { token: 'token-secret-1234', accountId: 'acct-9' }; }, refresh: async () => false };
   const hear = planFirst(s, async (input) => { listened.push(input); return { text: 'from the listener', modelId: 'other', paid: false }; },
-    deps);
+    deps, use);
   const voices = (signal = new AbortController().signal) => planVoices(s, voicesAsk([{ label: 'Tomasz', pcm: new Uint8Array(64) }], [{ turn: 7, pcm: new Uint8Array(32) }], [{ label: 'Tomasz', words: 'Guten Morgen' }], 'Stefan'), signal, deps);
-  return { hear, voices, sent, listened, lines, logins };
+  return { s, hear, voices, sent, listened, lines, logins };
 }
 const input = (patch: Partial<ListenInput> = {}): ListenInput =>
   ({ audio: { path: take, name: 'take.wav', mime: 'audio/wav' }, system: 'The rules.', prompt: 'Names: hunter2', allowPaid: false, use: 'stt', effort: 'low', best: true, ...patch });
@@ -75,6 +78,37 @@ test('the plan\'s strongest hearing model gets the recording itself, in one requ
   assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'Names: [secret]' }, { type: 'input_audio', audio_url: `data:audio/wav;base64,${WAV.toString('base64')}` }]);
   assert.deepEqual([body.tools, body.store, body.reasoning.effort], [[], false, 'low']);
   assert.doesNotMatch(JSON.stringify(t.lines), /Tomasz|token-secret|acct-9/, 'no word and no login in the log');
+});
+
+test('a plan at its reserve still hears the person\'s dictation and says who spoke; an agent\'s reading stays out, a used-up week stops both', async () => {
+  const at = (usedPercent: number, use?: PlanUse) => {
+    const account = plan('a', { reservePercent: 30, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent, resetsAt: NOW + 1e8 }], readAt: NOW } });
+    const t = rig([account], [{}], use);
+    // the accounts service's own choice, which is what the reserve acts on
+    Object.assign(t.s.accounts, { candidates: (engine: 'codex', of?: string, by?: PlanUse) => selectCandidates([account], engine, NOW, of, by) });
+    return t;
+  };
+  const dictated = at(75, 'dictation');
+  assert.deepEqual(retakeAvoid(dictated.s as never, 'dictation'), []);
+  assert.equal((await dictated.hear(input())).accountId, 'a');
+  assert.notEqual(await dictated.voices(), 'none');
+
+  const agents = at(75);
+  assert.equal(retakeAvoid(agents.s as never), undefined);
+  assert.equal((await agents.hear(input())).text, 'from the listener');
+  assert.equal(agents.sent.length, 0);
+
+  const used = at(100, 'dictation');
+  assert.equal(retakeAvoid(used.s as never, 'dictation'), undefined);
+  assert.equal((await used.hear(input())).text, 'from the listener');
+  assert.equal(await used.voices(), 'none');
+  assert.equal(used.sent.length, 0);
+
+  // paid use allowed and the 5-hour window full: the week above the reserve is no reason to run into paid extra use
+  const full = rig([plan('a', { reservePercent: 30, extraUsage: true, limits: { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100, resetsAt: NOW + 1e6 }], readAt: NOW } })], [{}], 'dictation');
+  Object.assign(full.s.settings, { get: () => ({ routing: { allowPaidFallback: true }, voice: {} }) });
+  assert.equal((await full.hear(input())).text, 'from the listener');
+  assert.equal(full.sent.length, 0);
 });
 
 test('a failing login gives way to the next one, and when none hears, to the listener', async () => {

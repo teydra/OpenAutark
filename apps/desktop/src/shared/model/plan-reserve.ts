@@ -1,8 +1,9 @@
 // 29.12.2026 (a person's ask: a plan not under a share of its week): the share of a plan's week that stays for the person
 // (Account.reservePercent, Settings › Models › Details "Keep in reserve"). Agents stop using the plan there and take other
 // plans; live calls count against the same week, so they stop at it too. Where a plan carries live calls (Codex), agents
-// already stop RESERVE_MARGIN points above it, or their work would use up the person's voice. Dictation costs no week and
-// goes on. A turn or call that runs is not cut, so the last ones can go a little below the share.
+// already stop RESERVE_MARGIN points above it, or their work would use up the person's voice. The person's dictation goes
+// on into the reserve – hearing it again takes a little of the week – until the week is used up. A turn or call that runs
+// is not cut, so the last ones can go a little below the share.
 // Owns: which plans can keep a reserve and when it holds one back. Never: reads the clock or changes an account.
 
 import { accountCharge } from './charge.ts';
@@ -10,8 +11,8 @@ import { hasPools, monthlyPlan, quotaResetAt, windowPool } from './plan-quota.ts
 import { readsUsage } from './plan-roles.ts';
 import type { Account, AccountLimits } from './providers.ts';
 
-/** Who wants the plan: agents' own work, or a live call of the person's. */
-export type PlanUse = 'agents' | 'calls';
+/** Who wants the plan: agents' own work, a live call of the person's, or the person's own dictation. */
+export type PlanUse = 'agents' | 'calls' | 'dictation';
 
 /** How far above the reserve agents stop on a plan that also carries live calls, in points of the week. */
 export const RESERVE_MARGIN = 10;
@@ -22,9 +23,10 @@ export function canReserve(account: Account): boolean {
   return account.auth === 'cli' && readsUsage(account.provider) && accountCharge(account) === 'plan';
 }
 
-/** The share left at which `use` stops on this plan; undefined: it keeps no reserve. */
+/** The share left at which `use` stops on this plan (0: only once the week is used up); undefined: it keeps no reserve. */
 export function reserveOf(account: Account, use: PlanUse = 'agents'): number | undefined {
   if (!account.reservePercent || !canReserve(account)) return undefined;
+  if (use === 'dictation') return 0;
   return account.reservePercent + (use === 'agents' && account.provider === 'codex' ? RESERVE_MARGIN : 0);
 }
 
