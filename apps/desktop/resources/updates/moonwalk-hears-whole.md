@@ -1,2 +1,0 @@
-- **Moonwalk hears you without a break, on the PC and on the phone.** It used to cut the sound into short pieces at every small pause and had each piece written down alone, so quiet or quick speech came out as nonsense. Now the sound stays whole, your words are written while you speak, and only the written text is split into steps.
-- **Moonwalk says when only the small model on your PC hears you.** One line tells you that words may be wrong. On the PC a button beside it opens Settings › Models, where you choose what listens; on the phone the line names the place.
