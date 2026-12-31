@@ -179,5 +179,6 @@
 }
 .mobile-shell .todo-entry { font-size: calc(16px * var(--ui-text, 1)); }
 .mobile-shell .task-input-mirror, .mobile-shell .task-input-field { font-size: calc(16px * var(--ui-text, 1)); line-height: max(22px, calc(22px * var(--ui-text, 1))); } /* 16 px: no iOS zoom on focus */
+.mobile-shell .task-input-plus { width: 40px; height: 40px; } .mobile-shell .task-input-chips { padding-left: 42px; } /* as wide as the + there (mobile.css): what stands below begins under the text */
 .mobile-shell .tasks-list { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .mobile-shell .tasks-switch { margin-top: var(--stack-body-top); } /* the stack's one top inset (mobile.css) */
