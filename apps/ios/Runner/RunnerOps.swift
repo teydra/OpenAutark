@@ -168,10 +168,31 @@ final class RunnerOps {
     // MARK: front app
 
     private func frontApp() -> String? {
+        if let cards = RunnerApps.cards(springboard), let id = front.shown(cards) { return id }
         let started = Date()
         let budget: TimeInterval = front.last == nil ? 8 : 3
         return front.find(isForeground: { [unowned self] id in self.app(id).state == .runningForeground },
                           budget: { Date().timeIntervalSince(started) < budget })
+    }
+
+    /// An app that came to the front without XCTest (a link, a tapped icon) has to be made known to it before its tree and its
+    /// keyboard answer. `activate` on the app that already fills the screen changes nothing one sees.
+    private func reach(_ id: String) {
+        let target = app(id)
+        if id == Self.springboardId || target.state == .runningForeground || target.wait(for: .runningForeground, timeout: 1) { return }
+        guard RunnerApps.cards(springboard)?.contains(id) == true else { return }
+        target.activate()
+        let known = target.wait(for: .runningForeground, timeout: 3)
+        if diag { log("reached \(id): \(known)") }
+    }
+
+    /// Waits until the screen shows what was just asked for, so the next look does not meet the animation (where iOS names cards).
+    private func settle(_ done: ([String]) -> Bool) {
+        guard front.cardsNamed else { return }
+        for _ in 0..<8 {
+            if let cards = RunnerApps.cards(springboard), done(cards) { return }
+            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.15))
+        }
     }
 
     /// The element whose coordinates the input is anchored to: the app seen last if it is still in front, else SpringBoard.
@@ -293,6 +314,7 @@ final class RunnerOps {
             return .done(["front": Self.frontJSON(Self.springboardId), "screen": screenNow().json, "locked": true, "keyboard": keyboard, "alert": false])
         }
         let id = frontApp()
+        if let id = id { reach(id) }
         let target = app(id ?? Self.springboardId)
         let keyboard = target.keyboards.count > 0
         let alert = id != Self.springboardId && springboard.alerts.count > 0
@@ -340,6 +362,7 @@ final class RunnerOps {
         } else {
             frontId = frontApp()
             rootId = frontId ?? Self.springboardId
+            reach(rootId)
         }
         let snapshot: XCUIElementSnapshot
         do {
@@ -404,6 +427,7 @@ final class RunnerOps {
     }
 
     private func typeText(_ text: String) -> RunnerAnswer {
+        if let id = frontApp() { reach(id) }
         anchor().typeText(text)
         return .done(["typed": text.unicodeScalars.count])
     }
@@ -413,6 +437,7 @@ final class RunnerOps {
         switch name {
         case "home":
             device.press(.home)
+            settle { $0.isEmpty }
             front.didPressHome()
             return .done()
         case "action":
@@ -444,7 +469,7 @@ final class RunnerOps {
         guard let link = URL(string: url) else { return .fail(.badRequest, "The link is not valid.") }
         XCUIDevice.shared.system.open(link)
         _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 1.5))
-        front.didOpenLink() // which app took the link is not known (XCUIApplication.state did not tell, CI run 44951831619)
+        front.didOpenLink() // XCUIApplication.state does not tell which app took it (CI run 44951831619); its card does
         return .done(["front": Self.frontJSON(frontApp())])
     }
 
@@ -459,6 +484,7 @@ final class RunnerOps {
             if state == .unknown || state == .notRunning { return .fail(.appNotFound, "No app with this bundle id is installed.") }
             return .fail(.openFailed, "iOS did not bring the app to the front.")
         }
+        settle { $0 == [bundle] }
         front.didOpen(bundle)
         return .done(["front": ["bundle": bundle] as JSONObject])
     }

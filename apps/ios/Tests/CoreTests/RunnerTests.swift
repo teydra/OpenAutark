@@ -397,6 +397,22 @@ final class RunnerFrontTests: XCTestCase {
         XCTAssertFalse(front.left.contains("com.apple.Preferences"))
     }
 
+    /// Run 52969590615: Safari, opened by a link, stood in SpringBoard's tree as a card; the agent got the home screen instead.
+    func testTheCardOnTheScreenNamesTheApp() {
+        let screen = RunnerRect(x: 0, y: 0, width: 402, height: 874), small = RunnerRect(x: 60, y: 90, width: 280, height: 610)
+        let safari = "card:com.apple.mobilesafari:sceneID:com.apple.mobilesafari-1B17", settings = "card:com.apple.Preferences:sceneID:com.apple.Preferences-default"
+        XCTAssertEqual(RunnerFront.cards([(safari, screen)], screen: screen), ["com.apple.mobilesafari"])
+        XCTAssertEqual(RunnerFront.cards([(safari, small), (settings, small), ("card:", screen)], screen: screen), [], "the app switcher shows no app in front")
+        var front = RunnerFront()
+        XCTAssertNil(front.shown([]), "no card ever seen: this iOS says nothing")
+        front.didOpen("com.apple.Preferences")
+        front.didOpenLink()
+        XCTAssertEqual(front.shown(["com.apple.mobilesafari"]), "com.apple.mobilesafari")
+        XCTAssertEqual(front.shown([]), RunnerTree.springboard, "swiped home without our button")
+        XCTAssertEqual(front.shown(["com.apple.Preferences"]), "com.apple.Preferences", "an icon was tapped")
+        XCTAssertEqual(front.shown(["com.apple.mobilesafari", "com.apple.Preferences"]), "com.apple.Preferences", "in between: the app before")
+    }
+
     /// CI run 44951831619: after a link Safari was visible but never said runningForeground, Settings (behind it) still did.
     func testALinkLeavesTheFrontUnknownInsteadOfWrong() {
         var front = RunnerFront()

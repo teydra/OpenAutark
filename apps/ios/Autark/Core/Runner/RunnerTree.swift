@@ -170,8 +170,10 @@ public enum RunnerTree {
 /// Safari, opened by a link and visible, never did. So the runner trusts its own actions first – `open` with a bundle id (activate
 /// and wait) puts that app in front, the home button puts SpringBoard in front, a link leaves it unknown – and asks `state` only
 /// about apps it has no reason to think left the front: an app that went to the background through our own home button, link or
-/// another `open` is not asked again until it is opened again. Taps that switch apps (a link inside an app, an icon on the home
-/// screen) are not seen: the answer then stays the app before, until the PC opens one (the PC's phone.open does). Unknown is nil.
+/// another `open` is not asked again until it is opened again. Unknown is nil.
+/// Better than all of it is what SpringBoard's own tree says (`cards`, run 52969590615, iOS 18 Simulator): the app that fills the
+/// screen is there as `card:<bundle id>:sceneID:…`, on the home screen no card is. That also sees a tap on an icon or a link. Where
+/// an iOS names no cards, the way above stays.
 public struct RunnerFront {
     public var last: String?
     public private(set) var opened = [String]()
@@ -179,7 +181,37 @@ public struct RunnerFront {
     /// Apps that went to the background through our own action (not asked again until opened again).
     public private(set) var left = Set<String>()
 
+    /// This iOS names the app in front by its card (seen at least once): from then on "no card" means the home screen.
+    public private(set) var cardsNamed = false
+
     public init() {}
+
+    /// The bundle ids of the cards that fill the screen; the small ones of the app switcher do not count.
+    public static func cards(_ found: [(id: String, frame: RunnerRect?)], screen: RunnerRect?) -> [String] {
+        guard let screen = screen, screen.width > 0, screen.height > 0 else { return [] }
+        var out = [String]()
+        for card in found {
+            let parts = card.id.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count >= 2, parts[0] == "card", !parts[1].isEmpty, let frame = card.frame,
+                  frame.width >= screen.width * 0.95, frame.height >= screen.height * 0.95 else { continue }
+            if !out.contains(String(parts[1])) { out.append(String(parts[1])) }
+        }
+        return out
+    }
+
+    /// What SpringBoard shows now. nil: this iOS has not named a card yet, so it says nothing.
+    public mutating func shown(_ cards: [String]) -> String? {
+        guard let first = cards.first else {
+            guard cardsNamed else { return nil }
+            didPressHome()
+            return RunnerTree.springboard
+        }
+        cardsNamed = true
+        let before = last ?? ""
+        let app = cards.contains(before) ? before : first // two only while one app gives way to another
+        if app != before { didOpen(app) }
+        return app
+    }
 
     /// `open` with a bundle id succeeded: that app is in front, every other app went behind it.
     public mutating func didOpen(_ bundle: String) {

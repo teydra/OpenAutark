@@ -344,7 +344,7 @@ class Proof:
         self.call("screenshot-link", "screenshot", **self.jpeg())
         st, _, _ = self.call("state-link", "state")
         self.check("after the link the front is unknown or Safari, never the app behind it", self.front_of(st) in (None, "com.apple.mobilesafari"), json.dumps(st.get("front")))
-        self.check("after the link Safari is in front", self.front_of(st) == "com.apple.mobilesafari", json.dumps(st.get("front")), required=False)
+        self.check("after the link Safari is in front", self.front_of(st) == "com.apple.mobilesafari", json.dumps(st.get("front")))
         again, _, ms = self.call("open-settings-after-link", "open", bundle="com.apple.Preferences")
         time.sleep(1.2)
         st, _, _ = self.call("state-settings-after-link", "state")

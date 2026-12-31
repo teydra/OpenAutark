@@ -212,6 +212,9 @@ def main():
         assert still["pkg"] == "com.apple.mobilesafari" and app.times[-1]["autark"] == 2, "Autark did not stay behind: %s" % still
         app.ask("key", {"key": "home"}, note="home")
         until(lambda: app.ask("state").get("home"), "the Home Screen")
+        app.ask("tap", middle(find(app.nodes("Home Screen"), "Safari", cls="Icon")), note="an icon on the Home Screen")
+        until(lambda: page(app, "Safari again"), "the page behind the tapped icon")
+        app.picture("icon-tapped")
         app.ask("done", note="the run is over")
     except (Refused, AssertionError, KeyError, TypeError, StopIteration) as error:
         failed = "%s: %s" % (type(error).__name__, error)
