@@ -135,7 +135,7 @@ const newEar = () => moonEar({
   },
   live(words) {
     wordAt = Date.now();
-    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).catch(() => {});
+    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).then(({over}) => { if (over) ear.over(words,over); }).catch(() => {});
     live = words; now();
   },
   part(words, how) {

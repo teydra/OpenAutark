@@ -88,7 +88,10 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       else if (action.act === 'words' && typeof action.text === 'string') talk.words(action.text, action.how ?? { way: 'typed' });
       else if (action.act === 'partly' && typeof action.words === 'string') {
         // They still speak: a program they surely ask for opens already.
-        if (win && !talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, words: action.words }).catch(() => {});
+        if (!win) return Response.json({});
+        if (!talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, words: action.words }).catch(() => {});
+        const { over } = await deps.rpc.call('moonwalk.warm', { pc: true, words: action.words, ends: true });
+        return Response.json({ over });
       } else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
       else if (action.act === 'hear' && typeof action.wav === 'string') {
         // They pause and may be done: the job's first look runs beside the reading of their words.
