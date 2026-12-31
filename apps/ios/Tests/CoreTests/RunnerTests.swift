@@ -303,6 +303,30 @@ final class RunnerTreeTests: XCTestCase {
         XCTAssertFalse(all.truncated)
     }
 
+    /// Safari on its side, scrolled 641 points (run 53044978765): the box around the page is gone from the screen, its lines are not.
+    func testWhatIsSeenInsideABoxThatScrolledAwayStays() {
+        let wide = RunnerScreen(width: 874, height: 402, scale: 3, orientation: "landscape_left")
+        let page = RunnerElement(type: "WebView", frame: RunnerRect(x: 0, y: 0, width: 874, height: 402), children: [
+            RunnerElement(type: "Other", label: "box", frame: RunnerRect(x: 62, y: -633, width: 874, height: 402), children: [
+                RunnerElement(type: "StaticText", label: "Line 1", frame: RunnerRect(x: 78, y: -118, width: 60, height: 22)),
+                RunnerElement(type: "Other", label: "no frame", children: [
+                    RunnerElement(type: "StaticText", label: "Line 5", frame: RunnerRect(x: 78, y: 42, width: 60, height: 22), children: [
+                        RunnerElement(type: "StaticText", label: "inside line 5"),
+                    ]),
+                ]),
+                RunnerElement(type: "StaticText", label: "Line 60", frame: RunnerRect(x: 78, y: 2242, width: 60, height: 22)),
+                RunnerElement(type: "StaticText", label: "status", frame: RunnerRect(x: 70, y: 8, width: 546, height: 18)),
+            ]),
+            RunnerElement(type: "Button", label: "after", frame: RunnerRect(x: 400, y: 360, width: 60, height: 30)),
+        ])
+        let app = RunnerElement(type: "Application", label: "Safari", frame: RunnerRect(x: 0, y: 0, width: 874, height: 402), children: [page])
+        let seen = RunnerTree.flatten(roots: [(app, "com.apple.mobilesafari")], screen: wide, maxNodes: 1500, maxDepth: 40, all: false)
+        XCTAssertEqual(seen.nodes.map { $0["label"] as? String }, ["Safari", nil, "Line 5", "inside line 5", "status", "after"])
+        XCTAssertEqual(seen.nodes.map { $0["p"] as? Int }, [-1, 0, 1, 2, 1, 1])
+        XCTAssertEqual(seen.nodes.map { $0["d"] as? Int }, [0, 1, 2, 3, 2, 2])
+        XCTAssertFalse(seen.truncated)
+    }
+
     func testLimitsTruncate() {
         let few = RunnerTree.flatten(roots: [(settings(), "com.apple.Preferences")], screen: screen, maxNodes: 3, maxDepth: 40, all: false)
         XCTAssertEqual(few.nodes.count, 3)

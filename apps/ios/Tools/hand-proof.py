@@ -183,8 +183,13 @@ def safari(app, port):
     assert int(drawn["points"]) >= 25 and all(abs(a - b) <= 6 for a, b in zip(got, want)), "the star is another one"
     screen = app.ask("ui_tree")["screen"]
     w, h = screen["width"], screen["height"]
-    app.ask("swipe", {"x1": w / 2, "y1": h * 0.8, "x2": w / 2, "y2": h * 0.3, "durationMs": 300}, note="scroll")
-    until(lambda: int((page(app) or {}).get("scrolled", "0")) > 100, "a scrolled page")
+    for _ in range(5):  # further than one screen: the box around the whole page is then above the screen, what is in it is not
+        was = int(until(lambda: page(app), "the page while it scrolls", tries=10)["scrolled"])
+        if was > h:
+            break
+        app.ask("swipe", {"x1": w / 2, "y1": h * 0.8, "x2": w / 2, "y2": h * 0.3, "durationMs": 300}, note="scroll")
+        until(lambda: int((page(app) or {}).get("scrolled", "0")) > was + 100, "a scrolled page")
+    assert int(until(lambda: page(app), "the page, one screen further", tries=10)["scrolled"]) > h, "never one screen further"
     app.picture("safari-scrolled")
 
 
@@ -205,15 +210,13 @@ def sideways(app):
     turn(123)
     until(lambda: lies_wide(app, "Safari on its side"), "a wide screen", tries=10)
     app.picture("safari-sideways")
-    turned = time.monotonic()  # Safari's list is empty for a while after the turn, though the page is there to see
-    before = int(until(lambda: page(app), "the page after the turn", tries=60)["scrolled"])
-    print("the page is in the list again %.1f s after the turn's picture" % (time.monotonic() - turned), flush=True)
+    before = int(until(lambda: page(app), "the page after the turn")["scrolled"])
     screen = app.ask("ui_tree")["screen"]
     w, h = screen["width"], screen["height"]
-    for _ in range(12):
+    for _ in range(15):
         if int(until(lambda: page(app), "the page while it is dragged")["scrolled"]) <= 0:
             break
-        app.ask("swipe", {"x1": w / 2, "y1": h * 0.45, "x2": w / 2, "y2": h * 0.75, "durationMs": 400}, note="back to the top, on its side")
+        app.ask("swipe", {"x1": w * 0.7, "y1": h * 0.4, "x2": w * 0.7, "y2": h * 0.85, "durationMs": 400}, note="back to the top, on its side")
         time.sleep(0.7)
     after = until(lambda: page(app), "the page at its top")
     assert int(after["scrolled"]) <= 0 < before, "dragged from %d to %s" % (before, after["scrolled"])

@@ -90,19 +90,27 @@ public enum RunnerTree {
 
     /// The flat list. `roots`: the app (and, when a system dialog lies over it, SpringBoard's dialog as a second root), each with
     /// the bundle id it belongs to. Nodes deeper than `maxDepth` (root = 0) and nodes past `maxNodes` are left out and set
-    /// `truncated`. Without `all`, a node whose frame lies wholly outside the screen is left out with everything below it
-    /// (not counted as truncated); roots and nodes without a usable frame always stay.
+    /// `truncated`. Without `all`, a node whose frame lies wholly outside the screen is left out (not counted as truncated), and what
+    /// is on the screen below it moves up to the nearest node that stays: Safari puts a page into a box of one screen's size that
+    /// scrolls away with it, while the lines inside are still to be seen. Roots always stay; a node without a usable frame stays
+    /// unless the one above it was left out.
     public static func flatten(roots: [(element: RunnerElement, app: String)], screen: RunnerScreen, maxNodes: Int, maxDepth: Int, all: Bool) -> Result {
         var nodes = [JSONObject]()
         var truncated = false
-        // Iterative depth-first walk (a deep tree must not exhaust the stack): (element, parent index, depth, app of a root).
+        // Iterative depth-first walk (a deep tree must not exhaust the stack): (element, parent index, depth, app of a root, whether
+        // the element right above was left out).
         for root in roots.prefix(2) {
-            var stack: [(RunnerElement, Int, Int, String?)] = [(root.element, -1, 0, root.app)]
+            var stack: [(RunnerElement, Int, Int, String?, Bool)] = [(root.element, -1, 0, root.app, false)]
             while let item = stack.popLast() {
-                let (element, parent, depth, app) = item
+                let (element, parent, depth, app, orphan) = item
                 if nodes.count >= maxNodes { truncated = true; break }
-                if depth > 0, !all, let frame = element.frame, frame.isUsable, !frame.isEmpty, !frame.intersects(width: screen.width, height: screen.height) {
-                    continue
+                if depth > 0, !all {
+                    var away = orphan
+                    if let frame = element.frame, frame.isUsable, !frame.isEmpty { away = !frame.intersects(width: screen.width, height: screen.height) }
+                    if away {
+                        for child in element.children.reversed() { stack.append((child, parent, depth, nil, true)) }
+                        continue
+                    }
                 }
                 let index = nodes.count
                 nodes.append(node(element, index: index, parent: parent, depth: depth, app: app))
@@ -110,7 +118,7 @@ public enum RunnerTree {
                     if !element.children.isEmpty { truncated = true }
                     continue
                 }
-                for child in element.children.reversed() { stack.append((child, index, depth + 1, nil)) }
+                for child in element.children.reversed() { stack.append((child, index, depth + 1, nil, false)) }
             }
             if nodes.count >= maxNodes && !stack.isEmpty { truncated = true }
             if truncated && nodes.count >= maxNodes { break }
