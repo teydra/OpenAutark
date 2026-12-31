@@ -116,6 +116,7 @@ jobs:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
         run: |
           set -o pipefail
+          mkdir -p build/ui # the shared interface is not needed here, the app only wants its folder
           xcodebuild build \
             -project Autark.xcodeproj -scheme Autark -configuration Debug \
             -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd-app" \
