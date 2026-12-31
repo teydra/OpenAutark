@@ -14,8 +14,8 @@ import { bridge } from '../lib/platform.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, Spinner } from '../lib/ui.tsx';
 import { activeLineSync } from './line-sync.ts';
-import { source } from './line-delivery.ts';
 import type { Line } from './page-state.ts';
+import { source } from './unsent-line.ts';
 import type { FieldDictation } from './use-dictation.ts';
 
 /** The chip stands before any read or transfer; LineSync owns uploads and retries, even after leaving the page. */

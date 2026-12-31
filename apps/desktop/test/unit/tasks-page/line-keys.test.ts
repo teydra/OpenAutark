@@ -1,5 +1,5 @@
 // Round 56 E + F, the page's side: what the input line previews (timesOf – the phrases per task line, offsets in the whole
-// text, a key each), what × and a click turn into (drop, pick) and what sendLine sends to tasks.addLine, ending in the
+// text, a key each), what × and a click turn into (drop, pick) and what postLine sends to tasks.addLine, ending in the
 // to-dos the shared rule makes of that choice.
 // Owns: these assertions only. Never: the phrase finder (text/when.test.ts) or a real runtime (rpc.call is a fake).
 
@@ -10,7 +10,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 const sent: Array<Record<string, unknown>> = [];
 (rpc as unknown as { call: unknown }).call = async (_method: string, params: Record<string, unknown>) => { sent.push(params); return { tasks: [], failed: [] }; };
-const { sendLine } = await import('../../../src/ui/tasks/page-actions.ts');
+const { postLine } = await import('../../../src/ui/tasks/page-actions.ts');
 
 const NOW = Date.parse('2026-12-17T09:00Z');
 const ZONE = 'Europe/Vienna';
@@ -26,7 +26,7 @@ test('E: the preview gives repeated phrases their own keys; the second button pi
   assert.deepEqual(todosOf(text, choice), [['Call 9 Uhr', null], ['Shop', '2026-12-18T08:00:00.000Z']]);
   assert.deepEqual(todosOf(text, rule.pick(rule.NO_CHOICE, phrases[0])), [['Call', '2026-12-18T08:00:00.000Z'], ['Shop 9 Uhr', null]], 'the first keeps its plain key');
   sent.length = 0;
-  await sendLine(text, choice);
+  await postLine('up_1', text, choice, []);
   assert.equal(sent[0].picked, '9 uhr#2', 'the picked key goes to tasks.addLine as it is');
   const dropped = rule.drop(rule.NO_CHOICE, phrases[1]);
   assert.deepEqual(dropped.dropped, new Set(['9 uhr#2']), '× on the second drops the second only');

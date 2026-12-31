@@ -20,8 +20,8 @@ import { localAuthor } from '../lib/draft-author.ts';
 import { spokenFrom } from '../lib/spoken-from.ts';
 import { micKey, type Line } from './page-state.ts';
 
-/** `words`: how the take reads in the line now; `heard`: told before other words stand for them; `best`: this phone asked the hearing model itself, no PC needs to; `notes`: the hearing model's. */
-interface LineTake extends TakeSound { author: string; words: string; best?: true; notes?: string[] | undefined; heard?: ((from: string, to: string) => void) | undefined }
+/** `words`: how the take reads in the line now; `best`: this phone asked the hearing model itself, no PC needs to; `notes`: the hearing model's. */
+interface LineTake extends TakeSound { author: string; words: string; best?: true; notes?: string[] | undefined }
 
 let takes: LineTake[] = [];
 
@@ -37,11 +37,11 @@ const place = (text: string, take: LineTake): { start: number; end: number } | u
 };
 
 /** A take whose words are about to stand in the line: its sound is kept, and better words are asked for. */
-export function keepLineTake(line: Line, sound: TakeFile, words: string, heard?: LineTake['heard']): void {
+export function keepLineTake(line: Line, sound: TakeFile, words: string): void {
   const author = sound.author ?? localAuthor();
   if (!author || author !== localAuthor() || !words.trim()) return;
   takes = takes.filter((take) => place(line.text.peek(), take));
-  const take: LineTake = { author, name: sound.name, blob: sound.blob, words: words.trim(), heard };
+  const take: LineTake = { author, name: sound.name, blob: sound.blob, words: words.trim() };
   takes.push(take);
   setTimeout(() => void better(line, take), 0); // the words are in the line by then
 }
@@ -68,7 +68,6 @@ function replace(line: Line, take: LineTake, words: string): void {
   if (next.length > LINE_TEXT_MAX) return;
   take.words = next.slice(at.start, at.end + by);
   if (next === before) return;
-  take.heard?.(before.slice(at.start, at.end), take.words);
   const move = (caret: number) => (caret <= at.start ? caret : caret >= at.end ? caret + by : Math.min(caret, at.end + by));
   for (const scope of ['main', 'pane'] as const) swapWords(micKey(scope), before, next, move);
   line.choice.value = choiceAfterEdit(before, next, line.choice.peek(), Date.now(), dayZone.peek()); // a picked time stays with its line
@@ -79,31 +78,20 @@ function replace(line: Line, take: LineTake, words: string): void {
  * The recordings of the words that stand in `text`, uploaded, for the task made of it, and which words each one holds: a line
  * given before its better words came gets them on the PC (runtime/voice/retake.ts), and its title with them.
  */
-export function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
-  return sounds(takes, text, true);
-}
-
-/** Move the takes with the row, before another draft can repeat the words. A late correction no longer touches the field.
- *  Merely starting the next task must not wait for the network; park only recordings already on the PC. */
-export function parkLineTakes(text: string) {
-  const own = takes.filter((take) => place(text, take));
-  takes = [];
-  return own.length ? (words: string, send: boolean) => sounds(own, words, send) : undefined;
-}
-
-async function sounds(own: LineTake[], text: string, send: boolean): Promise<{ files: Attachment[]; marks?: TextMarks }> {
-  if (!own.length) return { files: [] };
+export async function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
+  if (!takes.length) return { files: [] };
   const late = new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SOUND_WAIT_MS); });
   const author = localAuthor();
-  const standing = own.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
+  const standing = takes.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
   const heard = await Promise.all(standing.map(async ({ take, at }) => {
-    const file = !send ? take.uploaded : await Promise.race([takeFile(take).catch(() => undefined), late]);
+    const file = await Promise.race([takeFile(take).catch(() => undefined), late]);
     return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}), ...(take.notes?.length ? { notes: take.notes } : {}) } }] : [];
   }));
   if (author !== localAuthor()) return { files: [] };
   const files = heard.flat().map((one) => one.file);
   return files.length ? { files, marks: { dictated: heard.flat().map((one) => one.span) } } : { files };
 }
+
 /** The line was given: its takes are done. */
 export function dropLineTakes(text: string): void {
   takes = takes.filter((take) => !place(text, take));

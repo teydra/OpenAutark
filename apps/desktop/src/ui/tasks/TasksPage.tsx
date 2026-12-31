@@ -60,7 +60,7 @@ export function TasksPage(props: { scope?: PageScope; task?: string }) {
           <TaskInput scope={scope} />
           <WaitingRows />
           {rows(todo, 'To do')}
-          {!todo.length && !lineOf(scope).aside.value && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
+          {!todo.length && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
           {later.length > 0 && <><h3 class="tasks-sec">Later</h3>{rows(later, 'Later')}</>}
           <TaskWatches />
           {done.length > 0 && (
