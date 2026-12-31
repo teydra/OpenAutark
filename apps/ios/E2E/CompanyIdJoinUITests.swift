@@ -30,6 +30,7 @@ final class CompanyIdJoinUITests: XCTestCase {
     }
 
     private var app: XCUIApplication!
+    private var shots: String? // Setup.shots, for the picture of a failed step
 
     @MainActor
     func testJoinByCompanyIdAndGetAnAnswer() throws {
@@ -37,6 +38,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         guard let data = FileManager.default.contents(atPath: "/tmp/autark-reviewer.json") else { throw XCTSkip("no reviewer setup") }
         let setup = try JSONDecoder().decode(Setup.self, from: data)
         let live = setup.mode == "live"
+        shots = setup.shots
 
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
             for name in ["Allow", "Allow While Using App", "OK"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
@@ -126,8 +128,13 @@ final class CompanyIdJoinUITests: XCTestCase {
             guard step("chats tab", wait(40) { chats.exists && chats.isHittable }) else { return }
             chats.tap()
             let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", setup.chat)).firstMatch
+            // Chats quiet for a week lie in a folded section (ChatList.tsx).
+            let older = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Older than")).firstMatch
+            _ = wait(60) { row.exists || older.exists }
+            shot("0-list")
+            if !row.exists, older.exists { say("the chat lies under Older, folded"); older.tap() }
             guard step("chat visible in the list", wait(90) { row.exists && row.isHittable }) else { return }
-            shot("1-chats", setup)
+            shot("1-chats")
             row.tap()
         }
         guard step("chat open", wait(40) { composer.exists && composer.isHittable }) else { return }
@@ -244,7 +251,7 @@ final class CompanyIdJoinUITests: XCTestCase {
             let words = (question.words ?? []).allSatisfy { answer.localizedCaseInsensitiveContains($0) }
             return answer.count >= 60 && words && Date().timeIntervalSince(since) > 10
         }
-        shot("\(nr + 1)-answer", setup)
+        shot("\(nr + 1)-answer")
         if limitTexts(page) > limits { say("the page names a usage limit") }
         guard step("answer \(nr) visible", whole && !answer.contains("Echo:")) else { return false }
         say("answer \(nr) at rest at \(clock()) UTC")
@@ -263,8 +270,8 @@ final class CompanyIdJoinUITests: XCTestCase {
         return format.string(from: Date())
     }
 
-    @MainActor private func shot(_ name: String, _ setup: Setup) {
-        guard let folder = setup.shots else { return }
+    @MainActor private func shot(_ name: String) {
+        guard let folder = shots else { return }
         do { try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(name).png")) } catch { say("no picture written") }
     }
 
@@ -272,6 +279,7 @@ final class CompanyIdJoinUITests: XCTestCase {
     @MainActor private func step(_ what: String, _ ok: Bool) -> Bool {
         say("\(ok ? "ok" : "FAILED") \(what)")
         if ok { return true }
+        shot("failed")
         for id in ["ai-consent-agree", "enter-code", "code-field", "connect", "who-name", "who-join", "pair-code", "message", "who-note", "gallery"] {
             if app.descendants(matching: .any)[id].firstMatch.exists { say("on screen \(id)") }
         }
