@@ -19,6 +19,20 @@ private final class FakePhone {
         Thread.detachNewThread { [self] in while let line = listener.accept() { Thread.detachNewThread { self.serve(line) } } }
     }
 
+    /// The next `state` waits until release(); `arrived` says that it came.
+    let arrived = DispatchSemaphore(value: 0)
+    private let gate = DispatchSemaphore(value: 0)
+    private var held = false
+    func hold() { lock.lock(); held = true; lock.unlock() }
+    func release() { gate.signal() }
+    private func waitIfHeld() {
+        lock.lock()
+        let wait = held
+        held = false
+        lock.unlock()
+        if wait { arrived.signal(); gate.wait() }
+    }
+
     var touched: Int { lock.lock(); defer { lock.unlock() }; return taps }
     var secret: String { lock.lock(); defer { lock.unlock() }; return secretText }
     /// Another page comes up under the same finger.
@@ -42,6 +56,7 @@ private final class FakePhone {
     private var screen: JSONObject { ["width": 390.0, "height": 844.0, "scale": 3.0, "orientation": "portrait"] }
 
     private func answer(_ op: RunnerOp) -> JSONObject {
+        if case .state = op { waitIfHeld() }
         lock.lock(); defer { lock.unlock() }
         switch op {
         case .state: return ["front": ["bundle": "com.example.list"] as JSONObject, "screen": screen, "locked": false, "keyboard": !focus.isEmpty, "alert": false]
@@ -84,7 +99,7 @@ final class HandTests: XCTestCase {
         XCTAssertTrue(desk.takes(request), op)
         let done = expectation(description: op)
         var out: Result<JSONObject, UseState.Refusal>?
-        desk.work(request) { out = $0; done.fulfill() }
+        desk.work(request, for: ObjectIdentifier(self)) { out = $0; done.fulfill() }
         wait(for: [done], timeout: 20)
         return try XCTUnwrap(out).get()
     }
@@ -147,6 +162,47 @@ final class HandTests: XCTestCase {
         XCTAssertThrowsError(try ask(desk, "tap", ["x": 990, "y": 240])) { XCTAssertEqual(($0 as? UseState.Refusal)?.code, "unavailable") }
         XCTAssertEqual(phone.touched, 0)
         XCTAssertFalse(desk.ready)
+    }
+
+    /// Stop holds for the step that runs and the one that waits, whatever another company asks meanwhile – and only for its own company.
+    func testStopHoldsForItsOwnCompanyAlone() throws {
+        let phone = try FakePhone()
+        defer { phone.stop() }
+        let desk = HandDesk(kept: "\(phone.port):\(FakePhone.token)", keep: { _ in }, launch: { false })
+        var busy = true
+        desk.onBusy = { busy = $0 }
+        let one = ObjectIdentifier(phone), two = ObjectIdentifier(desk)
+        let args = try Json.object(Json.write(["x": 990, "y": 240]))
+        func tap(_ who: ObjectIdentifier) -> () throws -> JSONObject {
+            let done = expectation(description: "tap")
+            var out: Result<JSONObject, UseState.Refusal>?
+            desk.work(.init(id: "r", op: "tap", args: args, job: "run_1", by: "Juri"), for: who) { out = $0; done.fulfill() }
+            return { self.wait(for: [done], timeout: 20); return try XCTUnwrap(out).get() }
+        }
+        func ended(_ step: () throws -> JSONObject) {
+            XCTAssertThrowsError(try step()) { XCTAssertEqual(($0 as? UseState.Refusal)?.code, "ended") }
+        }
+        phone.hold()
+        let runs = tap(one), waits = tap(one)
+        XCTAssertEqual(phone.arrived.wait(timeout: .now() + 20), .success)
+        desk.rest(one)
+        XCTAssertFalse(busy)
+        let other = tap(two)
+        phone.release()
+        ended(runs)
+        ended(waits)
+        XCTAssertNoThrow(try other())
+        XCTAssertEqual(phone.touched, 1)
+
+        phone.hold()
+        let goesOn = tap(two)
+        XCTAssertEqual(phone.arrived.wait(timeout: .now() + 20), .success)
+        desk.rest(one)
+        XCTAssertTrue(busy, "the other company still works")
+        phone.release()
+        XCTAssertNoThrow(try goesOn())
+        XCTAssertEqual(phone.touched, 2)
+        XCTAssertNoThrow(try tap(one)(), "a new step after Stop, once the person agreed again")
     }
 
     /// A web page as Safari gives it: the field has only its placeholder for a name, and texts and buttons claim the focus too.

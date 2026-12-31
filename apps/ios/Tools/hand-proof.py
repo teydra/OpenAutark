@@ -2,7 +2,7 @@
 """The whole way in the Simulator: this script stands where the PC's link stands and gives the Autark app phone use steps
 (App/HandProof.swift); Autark does them through its control part in other apps. Two apps: Settings (read, tap, back, scroll) and Safari
 with a page of our own that counts what really arrived (tap, type, one drawn star, a swipe). Then Autark stays behind for a while and has
-to answer still. Red when a step did not do what it says.
+to answer still. Safari and the Home Screen are also used with the iPhone turned on its side. Red when a step did not do what it says.
 usage: hand-proof.py --udid U --port P --token T --out DIR [--behind SECONDS]   (macOS; the control part and the app are installed)
 Writes DIR/summary.md, DIR/times.json and the pictures Autark took. Never prints the token.
 """
@@ -76,7 +76,8 @@ class Autark:
         self.shots += 1
         with open(os.path.join(self.out, "%d-%s.jpg" % (self.shots, name)), "wb") as f:
             f.write(base64.b64decode(got["data"]))
-        assert got["width"] > 300 and got["height"] > 600, "picture size"
+        assert min(got["width"], got["height"]) > 300 and max(got["width"], got["height"]) > 600, "picture size"
+        assert (got["width"] > got["height"]) == (got["screen"]["width"] > got["screen"]["height"]), "the picture lies otherwise than the screen: %s" % {k: v for k, v in got.items() if k != "data"}
 
     def nodes(self, note=""):
         return self.ask("ui_tree", note=note)["nodes"]
@@ -187,6 +188,36 @@ def safari(app, port):
     app.picture("safari-scrolled")
 
 
+def turn(key):
+    """Turns the Simulator (its menu Device > Rotate Left is Cmd and the left arrow, 123; right is 124)."""
+    subprocess.run(["osascript", "-e", 'tell application "Simulator" to activate', "-e", "delay 1",
+                    "-e", 'tell application "System Events" to key code %d using {command down}' % key], check=True, timeout=30)
+    time.sleep(2)
+
+
+def lies_wide(app, note):
+    screen = app.ask("ui_tree", note=note)["screen"]
+    return screen["width"] > screen["height"]
+
+
+def sideways(app):
+    """Safari turns with the iPhone: the same page is dragged back to its top and its button tapped."""
+    turn(123)
+    until(lambda: lies_wide(app, "Safari on its side"), "a wide screen", tries=10)
+    app.picture("safari-sideways")
+    screen, before = app.ask("ui_tree")["screen"], int(page(app)["scrolled"])
+    w, h = screen["width"], screen["height"]
+    for _ in range(12):
+        if int(page(app)["scrolled"]) <= 0:
+            break
+        app.ask("swipe", {"x1": w / 2, "y1": h * 0.45, "x2": w / 2, "y2": h * 0.75, "durationMs": 400}, note="back to the top, on its side")
+        time.sleep(0.7)
+    after = page(app)
+    assert int(after["scrolled"]) <= 0 < before, "dragged from %d to %s" % (before, after["scrolled"])
+    app.ask("tap", middle(find(app.nodes(), "Count up")), note="button, on its side")
+    until(lambda: int((page(app) or {}).get("count", "0")) == int(after["count"]) + 1, "one more count")
+
+
 def main():
     p = argparse.ArgumentParser()
     for name in ("udid", "token", "out"):
@@ -209,13 +240,18 @@ def main():
         settings(app)
         missing(app)
         safari(app, server.server_address[1])
+        sideways(app)
         time.sleep(a.behind)
         still = app.ask("state", note="after %d s without a step, behind Safari" % a.behind)
         assert still["pkg"] == "com.apple.mobilesafari" and app.times[-1]["autark"] == 2, "Autark did not stay behind: %s" % still
         app.ask("key", {"key": "home"}, note="home")
         until(lambda: app.ask("state").get("home"), "the Home Screen")
+        assert not lies_wide(app, "Home Screen, iPhone on its side"), "the Home Screen stays upright on an iPhone"
+        app.picture("home-sideways")
         app.ask("tap", middle(find(app.nodes("Home Screen"), "Safari", cls="Icon")), note="an icon on the Home Screen")
         until(lambda: page(app, "Safari again"), "the page behind the tapped icon")
+        turn(124)
+        until(lambda: not lies_wide(app, "Safari upright again"), "an upright screen", tries=10)
         app.picture("icon-tapped")
         app.ask("done", note="the run is over")
     except (Refused, AssertionError, KeyError, TypeError, StopIteration) as error:

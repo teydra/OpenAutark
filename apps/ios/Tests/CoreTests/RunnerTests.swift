@@ -241,6 +241,10 @@ final class RunnerRequestTests: XCTestCase {
         XCTAssertTrue(portrait.contains(x: 0, y: 0))
         XCTAssertFalse(portrait.contains(x: 402, y: 10))
         XCTAssertFalse(portrait.contains(x: -0.1, y: 10))
+        // a tilted iPhone with an upright app stays upright; the numbers are UIInterfaceOrientation's
+        XCTAssertEqual(RunnerScreen.lies(wide: false, device: "landscape_left"), "portrait")
+        XCTAssertEqual(RunnerScreen.lies(wide: true, device: "landscape_right"), "landscape_right")
+        XCTAssertEqual(["portrait", "landscape_left", "landscape_right"].map { RunnerScreen(width: 1, height: 1, scale: 1, orientation: $0).interface }, [1, 3, 4])
         XCTAssertEqual(Json.write(portrait.json), "{\"height\":874,\"orientation\":\"portrait\",\"scale\":3,\"width\":402}")
         XCTAssertEqual(RunnerScreen.round1(344.46), 344.5)
     }

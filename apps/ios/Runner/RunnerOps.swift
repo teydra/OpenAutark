@@ -17,7 +17,9 @@ final class RunnerOps {
     var front = RunnerFront()
     var caps = Set<String>()
     var pathReady = false
-    private var lastOrientation = "portrait"
+    /// The app in front lies sideways, as its frame last said, and the side the device was last turned to.
+    private var wide = false
+    private var side = "landscape_left"
     /// The XCUIDevice getter for "screen locked" when this XCTest runtime has one (found by name and signature at setup).
     private var lockGetter: String?
     /// At setup a lock source (notify state or getter) answered: `lock_state` is offered and the code entry is only looked for
@@ -113,27 +115,6 @@ final class RunnerOps {
 
     // MARK: screen
 
-    private func orientationName() -> String {
-        switch XCUIDevice.shared.orientation {
-        case .portrait: lastOrientation = "portrait"
-        case .portraitUpsideDown: lastOrientation = "portrait_upside_down"
-        case .landscapeLeft: lastOrientation = "landscape_left"
-        case .landscapeRight: lastOrientation = "landscape_right"
-        default: break // face up/down, unknown: the interface keeps its last orientation
-        }
-        return lastOrientation
-    }
-
-    /// UIInterfaceOrientation for the event record (the device's landscape left is the interface's landscape right).
-    func interfaceOrientation() -> Int {
-        switch orientationName() {
-        case "portrait_upside_down": return 2
-        case "landscape_left": return 4
-        case "landscape_right": return 3
-        default: return 1
-        }
-    }
-
     /// The panel in portrait points and its pixels per point. Not from UIScreen: the runner's own host app has no launch screen, so
     /// iOS runs it in the old 320×480 compatibility mode (CI run 44950636780: UIScreen said 320×480 on an iPhone 16 Pro Simulator).
     /// SpringBoard's frame is the screen in points; the screenshot's pixels give the scale.
@@ -157,10 +138,18 @@ final class RunnerOps {
         }
     }
 
-    func screenNow() -> RunnerScreen {
+    /// `frame`: the front app's, where the caller has it. Else the app is asked only when it may lie sideways, since asking takes time.
+    func screenNow(_ frame: CGRect? = nil) -> RunnerScreen {
         if portrait.height <= 0 { measureScreen() }
+        let device = XCUIDevice.shared.orientation
+        if device.isLandscape { side = device == .landscapeRight ? "landscape_right" : "landscape_left" }
+        if let frame = frame ?? (wide || device.isLandscape ? anchor().frame : nil), frame.width >= 1, frame.height >= 1 {
+            let was = wide
+            wide = frame.width > frame.height
+            if diag && was != wide { log("front app \(Int(frame.width))x\(Int(frame.height)) pt, device orientation \(device.rawValue)") }
+        }
         let screenNow = RunnerScreen.from(nativeWidth: portrait.width * portrait.scale, nativeHeight: portrait.height * portrait.scale,
-                                          scale: portrait.scale, orientation: orientationName())
+                                          scale: portrait.scale, orientation: RunnerScreen.lies(wide: wide, device: side))
         shared?.setScreen(screenNow)
         return screenNow
     }
@@ -332,8 +321,8 @@ final class RunnerOps {
             let height = image.cgImage?.height ?? Int(image.size.height * image.scale)
             return .done(["format": "png", "width": width, "height": height, "screen": screen.json], binary: Bytes(data))
         }
-        let pixelWidth = CGFloat(image.cgImage?.width ?? Int(image.size.width * image.scale))
-        let pixelHeight = CGFloat(image.cgImage?.height ?? Int(image.size.height * image.scale))
+        // as it is seen: the raw pixels of a sideways picture can lie upright
+        let pixelWidth = (image.size.width * image.scale).rounded(), pixelHeight = (image.size.height * image.scale).rounded()
         var size = CGSize(width: pixelWidth, height: pixelHeight)
         if let edge = maxEdge, max(pixelWidth, pixelHeight) > CGFloat(edge) {
             let factor = CGFloat(edge) / max(pixelWidth, pixelHeight)
@@ -379,7 +368,7 @@ final class RunnerOps {
                 roots.append((element: RunnerSnapshot.element(alertSnapshot, depth: 0, maxDepth: maxDepth, budget: &budget), app: Self.springboardId))
             }
         }
-        let screen = screenNow()
+        let screen = screenNow(rootId == frontId ? snapshot.frame : nil)
         let result = RunnerTree.flatten(roots: roots, screen: screen, maxNodes: maxNodes, maxDepth: maxDepth, all: all)
         return .done(RunnerTree.answer(front: frontId, screen: screen, result: result))
     }

@@ -212,7 +212,8 @@ public final class RunnerHand {
     private func type(_ args: JSONObject) throws -> JSONObject {
         guard let text = Json.str(args, "text"), !text.isEmpty else { throw Refusal(code: "bad_request", message: "Nothing to type.") }
         try write(text)
-        guard let field = try look().rows.last(where: { $0.focused && $0.edit }), !field.secret else { return [:] }
+        // it is typed: a look that fails now must not say otherwise
+        guard let field = (try? look())?.rows.last(where: { $0.focused && $0.edit }), !field.secret else { return [:] }
         return ["text": field.text]
     }
 

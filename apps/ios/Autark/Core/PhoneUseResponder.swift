@@ -17,10 +17,10 @@ import Foundation
 /// Who takes the steps of phone use that see and touch the screen (PhoneUseResponder.hand).
 public protocol HandWork: AnyObject {
     func takes(_ request: PhoneUseResponder.Request) -> Bool
-    /// Not waited for; `done` is called once, on any thread.
-    func work(_ request: PhoneUseResponder.Request, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void)
-    /// The run is over, or the person said Stop: nothing more is touched.
-    func rest()
+    /// Not waited for; `done` is called once, on any thread. `who`: the responder that asks, since one hand serves every company.
+    func work(_ request: PhoneUseResponder.Request, for who: ObjectIdentifier, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void)
+    /// The run of `who` is over, or the person said Stop: nothing more is touched for it.
+    func rest(_ who: ObjectIdentifier)
 }
 
 public final class PhoneUseResponder {
@@ -243,7 +243,7 @@ public final class PhoneUseResponder {
         after(PhoneUseResponder.handMs) { [weak self] in
             self?.worked(mine, .failure(UseState.Refusal(code: "unavailable", message: "This step took too long; whether it happened is not known. Look at the screen first.")))
         }
-        hand.work(request) { [weak self] result in self?.worked(mine, result) }
+        hand.work(request, for: ObjectIdentifier(self)) { [weak self] result in self?.worked(mine, result) }
     }
 
     private func worked(_ mine: Int, _ result: Result<JSONObject, UseState.Refusal>) {
@@ -376,7 +376,7 @@ public final class PhoneUseResponder {
 
     /// The run is over (done or Stop): state ended, no question, no buttons – the app closes the activity a few seconds later.
     private func end() {
-        hand?.rest()
+        hand?.rest(ObjectIdentifier(self))
         lock.lock()
         guard var next = shown, next.state != .ended else { lock.unlock(); return }
         next.state = .ended

@@ -140,7 +140,17 @@ public struct RunnerScreen: Equatable {
     /// A coordinate with at most one decimal (integral values stay whole numbers on the wire).
     public static func round1(_ value: Double) -> Double { (value * 10).rounded() / 10 }
 
-    /// Portrait points from the panel's native pixels and scale, turned to the device orientation.
+    /// How the app in front lies: its own frame says whether sideways (a tilted iPhone leaves many apps and the Home Screen upright), the
+    /// device only to which side.
+    public static func lies(wide: Bool, device: String) -> String {
+        guard wide else { return "portrait" }
+        return device == "landscape_right" ? device : "landscape_left"
+    }
+
+    /// UIInterfaceOrientation of `orientation`: the device's landscape left (3) is the interface's landscape right, which is 3 too.
+    public var interface: Int { ["portrait_upside_down": 2, "landscape_left": 3, "landscape_right": 4][orientation] ?? 1 }
+
+    /// Portrait points from the panel's native pixels and scale, turned to the orientation.
     public static func from(nativeWidth: Double, nativeHeight: Double, scale: Double, orientation: String) -> RunnerScreen {
         let s = scale > 0 ? scale : 1
         let short = min(nativeWidth, nativeHeight) / s

@@ -29,7 +29,7 @@ extension RunnerOps {
         }
         if pathReady {
             let why = ATKRunnerBridge.swipe(xs: points.map { NSNumber(value: $0.x) }, ys: points.map { NSNumber(value: $0.y) },
-                                            offsets: RunnerSwipe.offsets(points).map { NSNumber(value: $0) }, orientation: interfaceOrientation())
+                                            offsets: RunnerSwipe.offsets(points).map { NSNumber(value: $0) }, orientation: screen.interface)
             if why == nil { return .done(["mode": "path"]) }
             log("pointer path refused (\(why!)): straight line instead")
         }
