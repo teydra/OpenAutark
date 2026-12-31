@@ -1,10 +1,10 @@
 // The tasks that have not reached the PC are one list: this page's own, and the line left on the PC from before. Each says
 // whether it goes by itself or waits for a tap.
-// Owns: these assertions only. Never: the queue and the tap (line-own-entries.test.ts, line-handover.test.ts) or the rows' markup.
+// Owns: these assertions only. Never: the queue and the tap (line-sync.test.ts) or the rows' markup.
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PendingLine } from '../../../src/ui/tasks/line-delivery.ts';
+import type { PendingLine } from '../../../src/ui/tasks/unsent-line.ts';
 import { lineOf, waitingLines } from '../../../src/ui/tasks/page-state.ts';
 import { unsentTasks } from '../../../src/ui/tasks/unsent-tasks.ts';
 
