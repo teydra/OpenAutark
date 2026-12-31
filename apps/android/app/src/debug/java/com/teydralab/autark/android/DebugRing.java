@@ -28,7 +28,7 @@ public final class DebugRing extends BroadcastReceiver {
         Map<String, Object> data = Json.map("kind", "call", "title", orElse(intent.getStringExtra("title"), "Konrad · Autark"),
                 "body", orElse(intent.getStringExtra("why"), "Your build is green – a minute?"),
                 "conversationId", orElse(intent.getStringExtra("conv"), "ch_demo"), "call", call);
-        AppNotices.event(context, data);
+        AppNotices.event(context, null, data); // the company on screen
     }
 
     private static String orElse(String value, String fallback) { return value == null || value.isEmpty() ? fallback : value; }

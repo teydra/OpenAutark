@@ -79,7 +79,7 @@ public final class UpdateIdleTest {
         String screens = between(main, "private void screenMoved() {", "\n    }\n");
         check(screens.contains("ownPlace = setup ? null : placeNow();") && screens.indexOf("ownCompany = companies.currentId();") > 0 && screens.indexOf("ownCompany = companies.currentId();") < screens.indexOf("        companies.screen(sign);\n        if (pairing"), "an agent takes the app to its screen: the person's place is kept, with its company");
         check(screens.contains("pendingRoute = PhoneRoutes.restore(ownPlace, ownCompany, sign, companies.currentId());"), "back on their screen it opens only in that company");
-        String change = between(main, "private void switchTo(String id) {", "\n    }\n");
+        String change = between(main, "private void switchTo(String id, boolean anew) {", "\n    }\n");
         check(change.indexOf("pendingRoute = null;") > change.indexOf("if (!companies.setCurrent(id)) return;") && change.indexOf("pendingRoute = null;") < change.indexOf("open(companies.current());"), "another company never opens at a place of the one before");
         check(change.contains("if (link == null || !id.equals(link.company)) pendingRoute = null;") && change.indexOf("link.company") < change.indexOf("teardown();"), "the same company paired again keeps it (the link is still the one before)");
         String start = between(main, "private void start(Bundle state) {", "\n    }\n");

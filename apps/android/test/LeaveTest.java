@@ -123,7 +123,7 @@ public final class LeaveTest {
         check(between(conn, "@Override public void closed()", ";").contains("channelEnded("), "a closed channel only ends the channel");
         check(link.contains("connection.onLeft(heard -> events.left(app, company, heard));"), "the link names its own company");
         check(main.contains("@Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }"), "heard with a screen open and without one");
-        String heard = between(main, "private static void leftHeard(", "/** Main thread: a PC of the company on screen still carries");
+        String heard = between(main, "private static void leftHeard(", "/** Main thread: a PC of a linked company still carries");
         check(heard.indexOf("owed.begin(") > 0 && heard.indexOf("owed.begin(") < heard.lastIndexOf("heard.run();") && heard.lastIndexOf("heard.run();") < heard.indexOf("MAIN.postDelayed("), "the journal holds the deletion, then the PC hears it, then it runs");
         check(heard.contains("if (name == null || company.equals(forgetting)) { heard.run(); return; }") && heard.contains("if (forgetting != null || owed.blocks(company) || !owed.begin(company, gone, rows.deviceIdOf(company))) return;"), "gone already: the PC hears it too; what the journal cannot hold is not answered");
         check(heard.contains("CompanyLink.wishes(app).told(company);"), "a wish that runs meanwhile is over: a PC has the leave");
@@ -137,10 +137,10 @@ public final class LeaveTest {
         check(carried.indexOf("if (company == null) return;") > 0 && carried.indexOf("if (company == null) return;") < carried.indexOf("heard.run();") && carried.contains("if (!company.isEmpty()) { leftHeard(app, company, heard); return; }"), "not proven: nothing is said; here and proven: as any other leave");
         check(link.contains("connection.onOthers((left, heard) -> events.carried(app, left, heard));") && between(conn, "if (pinned(fp)) LeaveHeard.others(", ";").contains("others"), "only a pinned PC names other companies");
         String linked = between(link, "connection.onLinked(() -> {", "});"); // each link, whatever else it tells the PC
-        check(count(link, "connection.onLinked(") == 1 && count(linked, "events.linked();") == 1 && linked.indexOf("LeaveLook.look(app, events);") > linked.indexOf("events.linked();") && count(main, "LeaveLook.look(this, EVENTS)") == 1, "looked at when the app comes to the front and when a PC is reached again");
+        check(count(link, "connection.onLinked(") == 1 && count(linked, "events.linked(company);") == 1 && linked.indexOf("LeaveLook.look(app, events);") > linked.indexOf("events.linked(company);") && count(main, "LeaveLook.look(this, EVENTS)") == 1, "looked at when the app comes to the front and when a PC is reached again");
         check(look.contains("CompanyLink.sharing(paired) == null && !LeaveJob.telling(paired) && (shown == null || !LeaveWishes.oneKey(shown, paired))") && !look.contains("Notification") && !look.contains("Toast") && !look.contains(".seed"), "never beside another connection with its key; it shows nothing, and no key reaches a log");
         String kept = between(main, "private static boolean forgetKept(", "return ForgetTargets.dropNow(");
-        check(kept.contains("if (front) ShareIn.clear();") && kept.substring(kept.indexOf("if (front) {")).contains("CallNotice.clear(context);"), "captures, notices and a running call of the company on screen stay");
+        check(kept.contains("if (front) ShareIn.clear();") && kept.contains("CallNotice.clear(context, company);") && kept.contains("AppNotices.clear(context, company);"), "captures of the company on screen stay, and so do every other company's notices and ringing call");
 
         // "All my devices": a PC's yes first, on a thread of its own, bounded; anything but {ok:true} is no.
         String here = between(use, "public boolean leaveHere(", "static final String LEAVE_METHOD");

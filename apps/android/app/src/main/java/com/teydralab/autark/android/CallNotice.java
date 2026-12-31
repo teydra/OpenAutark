@@ -1,6 +1,7 @@
 // Native rings: one deadline across the in-app card, expanded call screen, Telecom and Android shade. The 'notify' event
 // brings a ring; after a reconnect calls.live does (the PC's active rings), for the ones the phone missed. owned() is what
-// the page must not show itself. Decline silences at once and closes only when the PC answered (IncomingCalls).
+// the page must not show itself. A ring keeps its company (30.12.2026: each one rings, whichever is open): its decline, its picture
+// and its end go over that company's link, and Accept opens that company. Decline silences at once and closes only when the PC answered (IncomingCalls).
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.phoneuse.UseLink;
@@ -25,9 +26,11 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public final class CallNotice extends BroadcastReceiver {
@@ -38,8 +41,8 @@ public final class CallNotice extends BroadcastReceiver {
     private static final String CHANNEL_FOREGROUND = "calls-in-app";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final IncomingCalls<Incoming> CALLS = new IncomingCalls<>();
-    /** Rings the PC sent to other devices, or that this phone's WebView is too old to take: nothing shows here, and the page shows nothing for them either. */
-    private static final Set<String> ELSEWHERE = new LinkedHashSet<>();
+    /** Rings the PC sent to other devices, or that this phone's WebView is too old to take: nothing shows here, and the page shows nothing for them either. Each with its company. */
+    private static final Map<String, String> ELSEWHERE = new LinkedHashMap<>();
     /** A decline the PC has not answered by then counts as lost (a half-dead link never says so itself). */
     private static final long DECLINE_WAIT_MS = 6_000;
 
@@ -48,12 +51,14 @@ public final class CallNotice extends BroadcastReceiver {
         CallRingPlan.Plan plan;
         final CallIdentity caller;
         final String why, acceptRoute;
+        /** The company that rings, and its name when there are others on this phone (else null). */
+        final String company, from;
         Bitmap avatar;
         boolean posted;
         Runnable timeout;
 
-        Incoming(CallRingPlan.Ring ring, CallRingPlan.Plan plan, CallIdentity caller, String why, String acceptRoute) {
-            this.ring = ring; this.plan = plan; this.caller = caller; this.why = why; this.acceptRoute = acceptRoute;
+        Incoming(CallRingPlan.Ring ring, CallRingPlan.Plan plan, CallIdentity caller, String why, String acceptRoute, String company, String from) {
+            this.ring = ring; this.plan = plan; this.caller = caller; this.why = why; this.acceptRoute = acceptRoute; this.company = company; this.from = from;
         }
 
         long left() { return CALLS.left(ring.callId, SystemClock.elapsedRealtime()); }
@@ -64,11 +69,11 @@ public final class CallNotice extends BroadcastReceiver {
     }
 
     /** The phone link delivers notices off the UI thread. Call state and Telecom live on the main thread. */
-    static void show(Context context, Map<String, Object> data) {
+    static void show(Context context, String company, Map<String, Object> data) {
         Context app = context.getApplicationContext();
-        UseLink link = UseLink.linked();
+        UseLink link = AppNotices.link(company);
         MAIN.post(() -> {
-            if (link == UseLink.linked()) receive(app, data, link);
+            if (link == AppNotices.link(company)) receive(app, data, link); // forgotten or paired again meanwhile: no ring of the old link
         });
     }
 
@@ -82,7 +87,8 @@ public final class CallNotice extends BroadcastReceiver {
         long left = CallRingPlan.left(ring, System.currentTimeMillis());
         if (left <= 0) { ELSEWHERE.remove(id); end(app, id); return; }
         if (!ring.forThisPhone || !WebViewScreen.takesCalls(app)) { // no usable WebView: no call can start here, so no Accept (3.1.59)
-            if (ELSEWHERE.add(id)) MAIN.postDelayed(() -> ELSEWHERE.remove(id), left);
+            if (!ELSEWHERE.containsKey(id)) MAIN.postDelayed(() -> ELSEWHERE.remove(id), left);
+            ELSEWHERE.put(id, link == null ? null : link.company());
             end(app, id);
             return;
         }
@@ -93,13 +99,14 @@ public final class CallNotice extends BroadcastReceiver {
         CallRingPlan.Plan plan = CallRingPlan.plan(ring, phone(app));
         String title = Json.str(data, "title"), why = Json.str(data, "body");
         CallIdentity caller = CallIdentity.of(raw, title == null || title.isEmpty() ? "Agent" : title);
-        Incoming in = new Incoming(ring, plan, caller, why == null ? "" : why, acceptRoute);
+        String company = link == null ? null : link.company();
+        Incoming in = new Incoming(ring, plan, caller, why == null ? "" : why, acceptRoute, company, CompanyLink.nameBeside(app, company));
         long now = SystemClock.elapsedRealtime();
         if (!CALLS.add(id, in, now, left)) return;
         in.timeout = () -> end(app, id);
         MAIN.postDelayed(in.timeout, left);
         MainActivity.incomingChanged();
-        caller.load(avatar -> MAIN.post(() -> {
+        caller.load(link, avatar -> MAIN.post(() -> {
             if (active(id) != in) return;
             in.avatar = avatar;
             MainActivity.incomingChanged();
@@ -112,17 +119,16 @@ public final class CallNotice extends BroadcastReceiver {
         post(app, in);
     }
 
-    /** The link stands again (UseLink's attach answer, any thread): what the PC rings now is the truth. A ring this phone
+    /** A company's link stands again (UseLink's attach answer, any thread): what its PC rings now is the truth for its rings. One this phone
      *  missed comes up with its own deadline, one that ended meanwhile goes, a lost decline is sent again. */
     public static void restore(Context context, UseLink link) {
         Context app = context.getApplicationContext();
         MAIN.post(() -> {
-            if (link != UseLink.linked()) return;
-            List<String> asked = new ArrayList<>(CALLS.ids());
-            asked.addAll(ELSEWHERE);
+            if (!link.running()) return;
+            List<String> asked = of(link.company());
             link.call("calls.live", Json.map(), new UseLink.Answer() {
                 @Override public void result(Object result) {
-                    MAIN.post(() -> { if (link == UseLink.linked()) restored(app, link, asked, CallRingPlan.live(result)); });
+                    MAIN.post(() -> { if (link.running()) restored(app, link, asked, CallRingPlan.live(result)); });
                 }
                 @Override public void error(String message) { Log.w(TAG, "calls.live: " + message); }
             });
@@ -136,10 +142,21 @@ public final class CallNotice extends BroadcastReceiver {
         for (String id : live.ringing) if (CALLS.declineOf(id) != IncomingCalls.Decline.NONE) decline(app, id);
     }
 
+    /** The rings of one company, those that show nothing here too. */
+    private static List<String> of(String company) {
+        List<String> ids = new ArrayList<>();
+        for (String id : CALLS.ids()) {
+            Incoming in = active(id);
+            if (in == null || Objects.equals(in.company, company)) ids.add(id);
+        }
+        for (Map.Entry<String, String> one : ELSEWHERE.entrySet()) if (Objects.equals(one.getValue(), company)) ids.add(one.getKey());
+        return ids;
+    }
+
     /** The rings that are the app's to show (or nobody's on this phone): the page shows no card and plays no tone for them. */
     static Set<String> owned() {
         Set<String> owned = new LinkedHashSet<>(CALLS.ids());
-        owned.addAll(ELSEWHERE);
+        owned.addAll(ELSEWHERE.keySet());
         if (CallSession.callId() != null) owned.add(CallSession.callId()); // accepted here: the page is taking it over
         return owned;
     }
@@ -232,14 +249,10 @@ public final class CallNotice extends BroadcastReceiver {
         }
     }
 
-    /** The Accept: the app opens on `route` (the call's chat answering this ring) and tells CallSession the ring was accepted. */
-    static Intent acceptIntent(Context app, String route, String callId) {
-        return OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route)
-                .putExtra(CallSession.EXTRA_ACCEPT, callId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
+    /** The Accept: the app opens the ring's company on the call's chat (answering this ring) and tells CallSession the ring was accepted. */
     static Intent acceptIntent(Context app, Incoming in) {
-        return acceptIntent(app, in.acceptRoute, in.ring.callId);
+        return OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, in.acceptRoute).putExtra(AppNotices.COMPANY, in.company)
+                .putExtra(CallSession.EXTRA_ACCEPT, in.ring.callId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** The Accept the way a tap does it, for Telecom's own answer (a headset button, a watch): the app opens on the call. */
@@ -261,6 +274,7 @@ public final class CallNotice extends BroadcastReceiver {
         builder.setContentTitle(label + " · " + in.caller.name).setContentText(detail).setSubText(label + " · " + voice)
                 .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(left)
                 .setContentIntent(open);
+        if (in.from != null) builder.setSubText(in.from + " · " + label + " · " + voice); // of several companies on this phone
         if (fullScreen) builder.setFullScreenIntent(open, true);
         if (in.avatar != null) builder.setLargeIcon(in.avatar);
         if (declining == IncomingCalls.Decline.SENDING) return builder.build(); // nothing to tap while the PC has not answered
@@ -299,20 +313,21 @@ public final class CallNotice extends BroadcastReceiver {
     /** A pending incoming ring must not be interrupted by a silent update (even with notifications blocked). */
     static boolean ringing(Context context) { return latest() != null; }
 
-    /** Only when switching or forgetting the paired company, not when bringing the app to the front. */
-    static void clear(Context context) {
-        ELSEWHERE.clear();
-        for (String id : CALLS.ids()) end(context, id);
-        CallRinger.stopAll();
+    /** Only when a company's link goes (forgotten, left, paired again); a switch and bringing the app to the front leave every ring. */
+    static void clear(Context context, String company) {
+        for (String id : of(company)) { ELSEWHERE.remove(id); end(context, id); }
+        if (CALLS.ids().isEmpty()) CallRinger.stopAll();
     }
 
     /** The person's no, from any surface: silent at once; the ring closes when the PC answered, and stays to tap again
      *  when the request got lost. */
     static void decline(Context context, String callId) {
         Context app = context.getApplicationContext();
+        Incoming ring = active(callId);
+        UseLink link = AppNotices.link(ring == null ? null : ring.company);
         CallRinger.stop(callId);
         CallConnectionService.declined(callId); // Telecom's side is done with the tap
-        CALLS.decline(callId, SystemClock.elapsedRealtime(), (id, answer) -> send(id, answer), new IncomingCalls.Surfaces() {
+        CALLS.decline(callId, SystemClock.elapsedRealtime(), (id, answer) -> send(link, id, answer), new IncomingCalls.Surfaces() {
             @Override public void changed(String id) {
                 Incoming in = active(id);
                 if (in != null && in.posted) notice(app, in);
@@ -323,8 +338,7 @@ public final class CallNotice extends BroadcastReceiver {
         });
     }
 
-    private static void send(String callId, IncomingCalls.Answer answer) {
-        UseLink link = UseLink.linked();
+    private static void send(UseLink link, String callId, IncomingCalls.Answer answer) {
         if (link == null) { answer.over(false); return; }
         Runnable late = () -> answer.over(false);
         MAIN.postDelayed(late, DECLINE_WAIT_MS);
@@ -356,8 +370,7 @@ public final class CallNotice extends BroadcastReceiver {
         MAIN.post(() -> {
             CALLS.declineEarly(callId);
             MAIN.postDelayed(() -> CALLS.forgetEarly(callId), CallRingPlan.RING_MAX_MS);
-            UseLink link = UseLink.linked();
-            if (link != null) restore(app, link); // the link is already up: ask the PC now
+            for (UseLink link : UseLink.all()) restore(app, link); // whose ring it was is not known any more: those already up are asked now
         });
     }
 }

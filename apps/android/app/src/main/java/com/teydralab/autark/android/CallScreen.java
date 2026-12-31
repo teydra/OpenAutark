@@ -88,6 +88,7 @@ public final class CallScreen extends Activity {
         line(root, CallCard.LABEL, 16, CallCard.ACCENT_TEXT, true);
         line(root, in.caller.name, 32, Color.WHITE, true);
         line(root, in.caller.role, 16, CallCard.MUTED, false);
+        line(root, in.from, 16, CallCard.MUTED, false);
         line(root, in.why, 18, Color.WHITE, false);
         line(root, CallVoiceNote.TEXT, 13, CallCard.MUTED, false);
         line(root, CallRingPlan.withLine(in.ring.with), 14, CallCard.MUTED, false);

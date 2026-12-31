@@ -41,6 +41,7 @@ final class CallCard {
         who.addView(line(activity, LABEL, 13, ACCENT_TEXT, true));
         who.addView(shortLine(activity, in.caller.name, 17, Color.WHITE, true));
         if (!in.caller.role.isEmpty()) who.addView(shortLine(activity, in.caller.role, 13, MUTED, false));
+        if (in.from != null) who.addView(shortLine(activity, in.from, 13, MUTED, false));
         Button expand = button(activity, "↗", PANEL, ACCENT_TEXT);
         expand.setMinWidth(dp(activity, 48));
         expand.setContentDescription("Open call screen");
