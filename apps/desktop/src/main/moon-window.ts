@@ -12,14 +12,19 @@ import type { FloatElectron } from './float-bar-window.ts';
 import { moonPage } from './moon-page.ts';
 import { moonTalk } from './moon-talk.ts';
 
+/** `small`: only the small local model heard it, and nobody chose it. */
+export interface MoonWords { words: string; small?: true }
+
 export interface MoonWindowDeps {
   rpc: FloatRpc;
   follow(take: (state: MoonwalkState) => void): () => void;
   /** `before`: what was said just before it. `live`: the sentence is still being spoken. */
-  hear(wav: string, take: { before: string; live: boolean }): Promise<string>;
+  hear(wav: string, take: { before: string; live: boolean }): Promise<MoonWords>;
   /** Its microphone opened or closed. */
   listening?(on: boolean): void;
   show(tab: string): void;
+  /** Where the person chooses what hears them. */
+  choose(): void;
   settings?(): MoonwalkSettings | undefined;
   log(line: string): void;
 }
@@ -92,11 +97,12 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
         if (!talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, words: action.words }).catch(() => {});
         const { over } = await deps.rpc.call('moonwalk.warm', { pc: true, words: action.words, ends: true });
         return Response.json({ over });
-      } else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
+      } else if (action.act === 'choose') deps.choose();
+      else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
       else if (action.act === 'hear' && typeof action.wav === 'string') {
         // They pause and may be done: the job's first look runs beside the reading of their words.
         if (action.live === true && !talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, look: true }).catch(() => {});
-        return Response.json({ words: await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }) });
+        return Response.json(await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }));
       } else if (action.act === 'line' && action.step) return Response.json(await deps.rpc.call('voice.line', action.step, 10_000));
       else throw Error('This job has changed.');
       return Response.json({});

@@ -31,6 +31,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #dot{width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:8px;flex:none;animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){#dot{animation:none}}
 #now .row{min-height:32px}
+#small{gap:8px;flex:none;padding:0 4px;color:var(--muted)}#small span{flex:1}
 #error{overflow:auto;max-height:42px;flex:none;padding:0 4px}
 form{flex:none;padding:5px;border:1px solid var(--line);border-radius:11px;align-items:end}
 form:focus-within{border-color:var(--accent)}
@@ -45,6 +46,7 @@ textarea::placeholder{color:var(--muted)}
 <div id="now" hidden><div class="order" id="order"></div>
 <div class="row"><span id="dot"></span><div id="msg" role="status"></div><button id="stop">Stop</button></div></div>
 <button id="show" style="align-self:start" hidden>Show tab</button>
+<div id="small" class="row" role="status" hidden><span>Only the small model on this PC hears you, so words may be wrong.</span><button id="choose">Choose another</button></div>
 <div id="error" role="alert" hidden></div>
 <form><textarea rows="1" id="field" placeholder="What should I do?" aria-label="Job for Moonwalk" maxlength="3200" autofocus></textarea>
 <button type="button" id="mic" aria-label="Speak" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -87,6 +89,8 @@ function size() {
 // Without answers nothing in the column stretches: what is left over below the lowest row is not needed.
 function spare() { return $('result').hidden ? bottom(form) : 0; }
 const bottom = el => el.getBoundingClientRect().bottom + 13 - document.body.offsetHeight;
+// Who hears: said only while it is nothing better than the small model.
+function small(on) { $('small').hidden = !on; }
 function row(cls, text) { const el = document.createElement('div'); el.className = cls; el.textContent = text; return el; }
 // What was said, and what is being done about it.
 function now() {
@@ -121,7 +125,7 @@ window.paint = state => {
 };
 const line = moonLine({
   ask: step => post({act:'line',step}),
-  heard: (piece, words) => ear.heard(piece, words),
+  heard: (piece, words) => { if (words) small(false); ear.heard(piece, words); },
   lost: () => ear.lost(),
 });
 setInterval(() => line.tick(),100);
@@ -131,7 +135,9 @@ const newEar = () => moonEar({
     const bytes = pcm16Wav([pcm16Bytes(samples)],16000);
     let bin = '';
     for (let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode(...bytes.subarray(i,i+8192));
-    return (await post({act:'hear',wav:btoa(bin),before,live})).words;
+    const heard = await post({act:'hear',wav:btoa(bin),before,live});
+    if (heard.words) small(!!heard.small);
+    return heard.words;
   },
   live(words) {
     wordAt = Date.now();
@@ -147,14 +153,25 @@ const newEar = () => moonEar({
   },
   unheard() { live = ''; now(); error("I couldn't hear that. Please say it again."); },
 });
-let ear = newEar();
+let ear = newEar(), hush;
+// The microphone is closed: silence at its own pace, so that the last words still on their way from the line come in and count.
+function quiet() {
+  const own = ear, from = Date.now();
+  let fed = from;
+  clearInterval(hush);
+  hush = setInterval(() => {
+    const now = Date.now();
+    if (wanted || ear !== own || now - from > 3200 || (now - from > 1000 && !ear.speaking())) return clearInterval(hush);
+    ear.sound(new Float32Array((now - fed) * 16)); fed = now;
+  },100);
+}
 // Opens or closes the microphone. Closed by its button: what was said last still counts.
 window.listen = async on => {
   if (on === wanted) return;
   wanted = on; wordAt = Date.now(); controls();
   post({act:'listen',on}).catch(() => {});
   line.want(on);
-  if (!on) { mic?.close(); mic = null; ear.sound(new Float32Array(16000)); return; }
+  if (!on) { mic?.close(); mic = null; quiet(); return; }
   error('');
   try {
     const opened = await openCapture({mediaDevices:navigator.mediaDevices,constraints:microphoneConstraints(),sampleRate:16000,
@@ -170,7 +187,7 @@ window.listen = async on => {
 // Stopped: what is half said counts no more either.
 window.halt = () => { window.listen(false); ear.close(); line.close(); ear = newEar(); live = sent = ''; now(); };
 setInterval(() => { if (wanted && !running() && !starting && !ear.speaking() && Date.now() - wordAt > QUIET_MS) window.listen(false); },5000);
-for (const act of ['show','close','fresh']) $(act).onclick = () => ask(act);
+for (const act of ['show','close','fresh','choose']) $(act).onclick = () => ask(act);
 $('stop').onclick = () => { window.halt(); ask('stop'); };
 $('mic').onclick = () => { window.listen(!wanted); field.focus(); };
 document.onkeydown = e => {
@@ -191,7 +208,7 @@ form.onsubmit = e => {
   ask('words',{text});
 };
 const sizes = new ResizeObserver(size);
-for (const el of [$('list'),$('now'),$('error'),$('show'),form]) sizes.observe(el);
+for (const el of [$('list'),$('now'),$('error'),$('small'),$('show'),form]) sizes.observe(el);
 controls(); field.focus();
 </script></body></html>`;
 }

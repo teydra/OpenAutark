@@ -95,7 +95,7 @@ test('a refused call falls to this PC\'s model: the log names the way, never the
 
 test('where this PC\'s model is the only way there is, the answer is not marked fallback: nobody could do better', async () => {
   const { transcriber, asked, log } = await rig({ bare: true });
-  assert.deepEqual(await transcriber.transcribe({ fileId: FILE_ID }), { text: 'small model words', by: 'local' });
+  assert.deepEqual(await transcriber.transcribe({ fileId: FILE_ID }), { text: 'small model words', by: 'local', small: true });
   assert.deepEqual(asked, ['local']);
   assert.equal(skipped(log).listener, 'no connected model hears audio', 'the log still names what was left out');
 });

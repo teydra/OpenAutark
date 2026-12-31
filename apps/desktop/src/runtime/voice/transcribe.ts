@@ -353,10 +353,11 @@ export class Transcriber implements VoiceApi, SpeechToText {
     if (won.by !== 'local') return by(won.by === 'login' ? 'listener' : won.by as HeardBy, heard); // a login hears like a listening model
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
     if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
-    if (!dictation || !heard.text || options.live) return by('local', heard);
+    const small = heard.text && order[0] !== 'local' ? { small: true as const } : {};
+    if (!dictation || !heard.text || options.live) return { ...by('local', heard), ...small };
     // `fallback`: nobody chose it and a better way was there but left out or
     // failed (the page says so) – on a PC where nothing else is connected, the note would only be noise
-    return { ...by('local', heard), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
+    return { ...by('local', heard), ...small, ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

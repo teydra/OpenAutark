@@ -15,7 +15,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  let press, serve, emit, shown, panel, words = '';
+  let press, serve, emit, shown, panel, words = '', small = false, chosen = 0;
   const heard = [], ears = [];
   const shots = process.env.MOON_PICTURES || process.env.SCREENSHOTS;
   const picture = async name => {
@@ -55,9 +55,9 @@ test('the shortcut listens at once, works while the person speaks, answers in th
     screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }), getCursorScreenPoint: nothing },
     globalShortcut: { register: (keys, fn) => { assert.equal(keys, MOON_KEYS); press = fn; return true; }, unregister: nothing },
   }, {
-    follow: fn => { emit = fn; return nothing; }, log: nothing, show: id => { shown = id; },
+    follow: fn => { emit = fn; return nothing; }, log: nothing, show: id => { shown = id; }, choose: () => { chosen++; },
     listening: on => ears.push(on),
-    async hear(wav, take) { assert.ok(Buffer.from(wav, 'base64').length > 1000); heard.push(take); return words; },
+    async hear(wav, take) { assert.ok(Buffer.from(wav, 'base64').length > 1000); heard.push(take); return small ? { words, small } : { words }; },
     rpc: { async call(method, args) {
       if (method === 'moonwalk.heard') { told.push(args); return; }
       calls.push([method, args]);
@@ -101,12 +101,17 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders', pc: true }]);
   assert.ok(heard.some(take => take.live) && moon.hearing(), 'heard in pieces, and it listens on while it works');
   await picture('running');
-  words = 'only from this month';
+  small = true;
+  words = 'Find my open orders only from this month'; // the sound before it is heard with it
   await speak(1000);
   await quiet();
   await until(() => calls.at(-1)[0] === 'moonwalk.say', 'said into the running job');
   assert.deepEqual(calls.at(-1), ['moonwalk.say', { id: job.id, text: 'only from this month' }]);
   assert.equal(heard.at(-1).before, 'Find my open orders');
+  await page.getByText('Only the small model on this PC hears you').waitFor();
+  await picture('small');
+  await page.getByRole('button', { name: 'Choose another' }).click();
+  await until(() => chosen === 1, 'the way to a better one');
   await until(() => told.length === 2, 'the job\'s log hears how the words came');
   assert.ok(told.every(one => one.id === job.id && one.firm >= 600 && one.ago >= one.firm) && !JSON.stringify(told).includes('order'), 'never the words');
   await page.getByText('Find my open orders only from this month').waitFor();
