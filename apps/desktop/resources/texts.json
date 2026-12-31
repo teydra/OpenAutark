@@ -1176,9 +1176,10 @@
    ]
   },
   "skills/tour/iphone-native.md": {
-   "v": 1,
-   "sha256": "4abbd7b8fae752383e093f0bbec989258eab8cf3a1951f31b37a1e44d5304891",
+   "v": 2,
+   "sha256": "c282cd513c9dedea715268c14fdf8241674fccafa607e1bb177ca662aaef9548",
    "uses": [
+    "phone.screenshot",
     "phone.ui_tree"
    ]
   },
