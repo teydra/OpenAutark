@@ -68,7 +68,7 @@ test('record: a recording the phone cannot replay (it answers conflict) stores n
 });
 
 // Re-review 06.12.2026, kept for the recording from the app's events (21.12.2026, task 2.1.74): it only works when
-// Android delivers every event at once. With the service's notificationTimeout (1000 ms in accessibility_service.xml) it
+// Android delivers every event at once. With the service's notificationTimeout (hand.xml of Autark Control) it
 // keeps only the newest click of a quick PIN and the newest change of a drawn pattern – the dots would be lost.
 test('record: while the phone watches the app\'s events, its notificationTimeout is 0 and restored afterwards', () => {
   const android = new URL('../../../../android/', import.meta.url);
@@ -77,7 +77,7 @@ test('record: while the phone watches the app\'s events, its notificationTimeout
   assert.ok(watch.length > 0, 'RecordWatch.events is found');
   assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(true,/, 'every click arrives on its own while counting');
   assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(false,/, 'the configured timeout comes back after');
-  const config = readFileSync(new URL('app/src/main/res/xml/accessibility_service.xml', android), 'utf8');
+  const config = readFileSync(new URL('hand/src/main/res/xml/hand.xml', android), 'utf8');
   assert.match(config, /android:notificationTimeout="\d+"/, 'the configured timeout this guards against');
 });
 

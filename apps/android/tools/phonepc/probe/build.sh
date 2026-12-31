@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The two small apps of screen.mjs from one source, the person's and the agent's, the shop of moon.mjs, and the reader of the screen, a
-# program of adb's shell.
-# Run: ANDROID_HOME=<sdk> bash build.sh <folder for person.apk, agent.apk, shop.apk and read.jar>
+# The two small apps of screen.mjs from one source, the person's and the agent's, a third of it whose field wants a keyboard
+# (control-holds.mjs), the shop of moon.mjs, and the reader of the screen, a program of adb's shell.
+# Run: ANDROID_HOME=<sdk> bash build.sh <folder for person.apk, agent.apk, stubborn.apk, shop.apk and read.jar>
 set -euo pipefail
 mkdir -p "$1"; to="$(cd "$1" && pwd)"; cd "$(dirname "$0")"
 tools="$(ls -d "$ANDROID_HOME"/build-tools/36* | tail -1)"; jar="$ANDROID_HOME/platforms/android-36/android.jar"
@@ -11,7 +11,7 @@ keytool -genkeypair -keystore "$work/key" -storepass:env PROBE_PASS -alias probe
 mkdir "$work/classes" "$work/read"
 javac -nowarn --release 11 -cp "$jar" -d "$work/classes" Main.java Shop.java
 "$tools/d8" --min-api 31 --lib "$jar" --output "$work" $(find "$work/classes" -name '*.class')
-for app in person agent shop; do
+for app in person agent stubborn shop; do
   screen=Main; [ "$app" != shop ] || screen=Shop
   mkdir "$work/$app"; sed -e "s/@APP@/$app/" -e "s/@SCREEN@/$screen/" AndroidManifest.xml >"$work/$app/AndroidManifest.xml"
   "$tools/aapt2" link -I "$jar" --manifest "$work/$app/AndroidManifest.xml" --rename-manifest-package "com.autark.probe.$app" -o "$work/$app.zip"

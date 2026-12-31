@@ -34,10 +34,10 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
             shot.locked = true;
             return shot;
         }
-        AccessibilityNodeInfo root = service.front();
+        UiNode root = service.front();
         if (root == null) return null;
-        AccessibilityWindowInfo mine = null;
-        for (AccessibilityWindowInfo window : service.getWindows()) if (window.getId() == root.getWindowId()) mine = window;
+        UiWindow mine = null;
+        for (UiWindow window : service.getWindows()) if (window.getId() == root.getWindowId()) mine = window;
         if (mine == null) return null; // it closed just now, or stands on another screen
         String pkg = UseService.str(root.getPackageName());
         MoonScreen.Shot shot = new MoonScreen.Shot(READINGS.incrementAndGet(), mine.getId(), pkg, UseService.str(mine.getTitle()), size[0], size[1]);
@@ -45,7 +45,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         Rect at = place(mine), own = new Rect();
         root.getBoundsInScreen(own); // since Android 13 the window of a dialog says where it takes a finger, and that is everywhere
         shot.front = mine.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && MoonScreen.dialog(own.left, own.right, size[0]);
-        for (AccessibilityWindowInfo window : service.getWindows()) {
+        for (UiWindow window : service.getWindows()) {
             if (window.getLayer() > mine.getLayer()) over(shot, window);
             else if (!shot.front && window.getLayer() < mine.getLayer() && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 Rect below = place(window);
@@ -55,7 +55,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         return shot;
     }
 
-    private void over(MoonScreen.Shot shot, AccessibilityWindowInfo window) {
+    private void over(MoonScreen.Shot shot, UiWindow window) {
         Rect at = place(window);
         if (at.isEmpty()) return;
         int[] bounds = { at.left, at.top, at.right, at.bottom };
@@ -64,7 +64,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
                 shot.over(bounds, MoonScreen.KEYBOARD);
                 return;
             case AccessibilityWindowInfo.TYPE_APPLICATION: {
-                AccessibilityNodeInfo root = window.getRoot();
+                UiNode root = window.getRoot();
                 String owner = owner(root);
                 if (root != null && service.typingWindow(root)) shot.over(bounds, "Autark's own window");
                 else if (owner.equals(shot.pkg)) shot.popup(bounds, name(window, owner), new UseService.Wrapped(root));
@@ -73,16 +73,16 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
             }
             case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: {
                 String owner = windowOwner(window);
-                if (!owner.isEmpty() && !owner.equals(service.getPackageName())) shot.over(bounds, name(window, owner));
+                if (!owner.isEmpty() && !Overlay.ours(service, window)) shot.over(bounds, name(window, owner));
                 return;
             }
             default:
-                shot.system(bounds, Build.VERSION.SDK_INT >= 33, UseService.str(window.getTitle()), () -> label(windowOwner(window)));
+                if (!Overlay.ours(service, window)) shot.system(bounds, Build.VERSION.SDK_INT >= 33, UseService.str(window.getTitle()), () -> label(windowOwner(window)));
         }
     }
 
     /** Where a window takes a finger. */
-    private static Rect place(AccessibilityWindowInfo window) {
+    private static Rect place(UiWindow window) {
         Rect at = new Rect();
         if (Build.VERSION.SDK_INT >= 33) {
             Region region = new Region();
@@ -92,14 +92,14 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         return at;
     }
 
-    private static String owner(AccessibilityNodeInfo root) { return root == null ? "" : UseService.str(root.getPackageName()); }
+    private static String owner(UiNode root) { return root == null ? "" : UseService.str(root.getPackageName()); }
 
     /** Only the package matters here; don't ask Android to prefetch the window's children. */
-    private static String windowOwner(AccessibilityWindowInfo window) {
-        return owner(Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot());
+    private static String windowOwner(UiWindow window) {
+        return owner(Build.VERSION.SDK_INT >= 33 ? window.root(0) : window.getRoot());
     }
 
-    private String name(AccessibilityWindowInfo window, String owner) {
+    private String name(UiWindow window, String owner) {
         String title = UseService.str(window.getTitle()).trim();
         return title.isEmpty() ? label(owner) : title;
     }
@@ -123,7 +123,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
     @Override public boolean guarded() { return service.authenticationPrompt(); }
 
     @Override public int window() {
-        AccessibilityNodeInfo root = service.front();
+        UiNode root = service.front();
         return root == null ? -1 : root.getWindowId();
     }
 
@@ -160,13 +160,13 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
     }
 
     @Override public boolean scroll(MoonScreen.Node list, boolean up) {
-        AccessibilityNodeInfo info = info(list);
+        UiNode info = info(list);
         int action = further(info, up);
         return action != 0 && info.performAction(action);
     }
 
     /** The action that moves a list up or down; 0: it stands at that end, or moves sideways. */
-    static int further(AccessibilityNodeInfo info, boolean up) {
+    static int further(UiNode info, boolean up) {
         if (!info.isScrollable()) return 0;
         int any = up ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, found = 0;
         for (AccessibilityAction action : info.getActionList()) {
@@ -179,7 +179,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
     }
 
     /** Old lists offer only "forward" and "backward", whichever way they move. */
-    private static boolean sideways(AccessibilityNodeInfo info) {
+    private static boolean sideways(UiNode info) {
         String kind = UseService.str(info.getClassName());
         AccessibilityNodeInfo.CollectionInfo rows = info.getCollectionInfo();
         return kind.contains("ViewPager") || kind.contains("HorizontalScrollView") || kind.contains("HorizontalGridView")
@@ -194,19 +194,19 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
     }
 
     @Override public boolean focus(MoonScreen.Node field) {
-        AccessibilityNodeInfo info = info(field);
+        UiNode info = info(field);
         return info.performAction(AccessibilityNodeInfo.ACTION_FOCUS) && info.refresh() && info.isFocused();
     }
 
     @Override public String held(MoonScreen.Node field, boolean clear) {
-        AccessibilityNodeInfo info = info(field);
+        UiNode info = info(field);
         if (clear) return service.existing(info).toString();
         return info.isShowingHintText() || TypedText.placeholder(info.getText(), info.getHintText()) ? "" : UseService.str(info.getText());
     }
 
     @Override public boolean write(MoonScreen.Node field, String text) { return UseService.setText(info(field), text); }
 
-    private static AccessibilityNodeInfo info(MoonScreen.Node node) { return ((UseService.Wrapped) node).info; }
+    private static UiNode info(MoonScreen.Node node) { return ((UseService.Wrapped) node).info; }
 
     @Override public long clock() { return SystemClock.elapsedRealtime() - began; }
     @Override public void sleep(long ms) { SystemClock.sleep(ms); }

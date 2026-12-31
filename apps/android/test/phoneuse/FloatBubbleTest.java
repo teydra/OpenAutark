@@ -1,0 +1,106 @@
+// Owns: host checks of the bubble that floats by permission, read from the sources: the one app asks to draw over other apps,
+// the bubble never opens an accessibility window or a picture there, its words go out all the same, and the question for the
+// permission waits for the person's tap. Never: a device test (whether it floats, only a phone shows).
+package com.teydralab.autark.android.phoneuse;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+public final class FloatBubbleTest {
+    private static final String APP = "app/src/main/java/com/teydralab/autark/android/";
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static String source(String path) throws java.io.IOException { return text(Paths.get(System.getProperty("autark.android"), path)); }
+
+    private static String text(Path file) throws java.io.IOException {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    /** From `head` to the next closing brace at a method's indentation. */
+    private static String method(String text, String head) {
+        int at = text.indexOf(head);
+        check(at >= 0, "method present: " + head);
+        int end = text.indexOf("\n    }\n", at);
+        return text.substring(at, end < 0 ? text.length() : end);
+    }
+
+    public static void main(String[] args) throws Exception {
+        permission();
+        windows();
+        withoutPicture();
+        question();
+        carrier();
+        System.out.println("FloatBubbleTest: " + assertions + " assertions passed");
+    }
+
+    /** One app for everyone: the permission stands in the main manifest, and no build takes it out or adds its own. */
+    private static void permission() throws Exception {
+        List<Path> manifests;
+        try (Stream<Path> files = Files.walk(Paths.get(System.getProperty("autark.android"), "app/src"))) {
+            manifests = files.filter(file -> file.endsWith("AndroidManifest.xml")).collect(Collectors.toList());
+        }
+        int asking = 0;
+        for (Path manifest : manifests) {
+            if (!text(manifest).contains("SYSTEM_ALERT_WINDOW")) continue;
+            asking++;
+            check(manifest.getParent().getFileName().toString().equals("main"), "no build of its own for the bubble: " + manifest);
+        }
+        check(asking == 1, "the app asks to draw over other apps");
+    }
+
+    /** Android refuses an accessibility window to an app without the service, and the app would crash on it. */
+    private static void windows() throws Exception {
+        check(source(APP + "phoneuse/Overlay.java").contains("free.type = LayoutParams.TYPE_APPLICATION_OVERLAY;"), "every window of the app is an app window; on the lock screen the add-on's frame holds it");
+        for (String file : new String[] { "TodoButton", "DropBin", "WakeGlow", "ShotFlash", "BubbleCamera" }) {
+            String window = source(APP + "phoneuse/" + file + ".java");
+            check(!window.contains("TYPE_ACCESSIBILITY_OVERLAY"), "no accessibility window in " + file);
+        }
+        check(source(APP + "phoneuse/UseService.java").contains("todo = new TodoButton(BubbleHost.of(this));"), "phone use carries its bubble itself");
+    }
+
+    private static void withoutPicture() throws Exception {
+        String host = source(APP + "phoneuse/BubbleHost.java");
+        check(host.contains("boolean takesPictures() { return whole != null && Build.VERSION.SDK_INT >= 30; }"), "pictures: phone use on Android 11 and newer");
+        check(method(host, "Bitmap capture(").contains("if (whole == null) throw ShotFail.of(ShotFail.Why.BLIND);"), "no picture is tried without phone use");
+        String send = method(source(APP + "phoneuse/TodoButton.java"), "private TodoPost.Shot requiredPicture(");
+        int words = send.indexOf("if (!service.takesPictures()) return null;");
+        check(words >= 0 && words < send.indexOf("throw new NoPicture(none);"), "where no picture is possible the words go out alone, not held back");
+    }
+
+    private static void question() throws Exception {
+        String bubble = source(APP + "phoneuse/FloatBubble.java");
+        String look = method(bubble, "public static void look(");
+        check(look.indexOf("if (!BubbleHost.floats(carrier)) return;") >= 0
+                && look.indexOf("BubbleHost.floats") < look.indexOf("Settings.canDrawOverlays") && look.indexOf("Settings.canDrawOverlays") < look.indexOf("new TodoButton("),
+                "no bubble without the person's yes");
+        check(!look.contains("ask(") && !source(APP + "MainActivity.java").contains("FloatBubble") && !source(APP + "KeepAlive.java").contains("FloatBubble.ask("),
+                "the question never comes by itself");
+        check(method(bubble, "private static void back(").contains("away == null ? null"), "the second hint only after the person went to the list");
+        String pull = source(APP + "phoneuse/BubblePull.java");
+        String enable = method(pull, "static void enable(");
+        check(enable.indexOf("FloatBubble.ask(activity)") >= 0 && enable.indexOf("FloatBubble.ask(activity)") < enable.indexOf("UseConsent.possible(activity)"),
+                "the bubble asks for its own permission, not for phone use");
+    }
+
+    /** The bubble goes with the service that carries it, and "Hey Autark" is offered only with the right to the microphone. */
+    private static void carrier() throws Exception {
+        String keep = source(APP + "KeepAlive.java");
+        check(method(keep, "public int onStartCommand(").contains("FloatBubble.look(this);") && method(keep, "public void onDestroy(").contains("FloatBubble.close();"),
+                "KeepAlive brings and takes the bubble");
+        check(source(APP + "phoneuse/Hotword.java").contains("return supported() && hasMicrophone(context);"), "\"Hey Autark\" wherever the microphone is allowed, with phone use or without");
+        String service = source(APP + "phoneuse/UseService.java");
+        for (String head : new String[] { "public static void callBack()", "public static void microphone()", "public static void voiceChanged()",
+                "public static void appFront(boolean front)", "public static void forgetDraft(Context context, String origin)" })
+            check(method(service, head).contains("TodoButton button = BubbleHost.todo();"), "the app reaches the floating bubble too: " + head);
+    }
+}

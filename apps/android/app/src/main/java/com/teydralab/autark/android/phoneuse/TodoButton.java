@@ -1,4 +1,4 @@
-// Owns: the person's small to-do button over every app (an accessibility overlay of UseService: no extra permission),
+// Owns: the person's small to-do button over every app (a window through Overlay: by the permission to show over apps, on the lock screen in the add-on's frame),
 // shown while this phone is paired (UseLink.linked()), also while the Autark app is closed. Three looks in one window:
 // the dot (40 dp, the Autark mark, see-through; a drag beyond the touch slop moves it, a tap opens the panel, a drop
 // with the finger at a side edge – or an accessibility long-click – turns it into the tab), the tab (a 24 × 56 dp touch area
@@ -98,7 +98,6 @@
 // shows in the AI's screenshot.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -144,9 +143,7 @@ import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -207,7 +204,7 @@ final class TodoButton {
     /** SharedPreferences "todo_button": the person hid the button (its settings or the app's icon; the app's pull brings it back). */
     static final String HIDDEN = "hidden"; // Hotword reads it, and its switch brings the bubble back
 
-    private final UseService service;
+    private final BubbleHost service;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences place;
@@ -415,19 +412,25 @@ final class TodoButton {
     /** Whether Autark's page records, and when another recording ended. */
     private final MicWatch micWatch = new MicWatch();
     private final AudioManager.AudioRecordingCallback recordings = new AudioManager.AudioRecordingCallback() {
-        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) {
-            Set<Integer> others = new HashSet<>();
-            wakeHushed = false;
-            for (AudioRecordingConfiguration one : all) {
-                if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
-                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && one.isClientSilenced()) wakeHushed = true;
-            }
-            boolean ended = micWatch.records(SystemClock.elapsedRealtime(), others);
-            if (ended) wakePace.free();
-            renderTake(); // a take another app silences shows grey
-            followWake();
-        }
+        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) { recorded(all); }
     };
+    /** Looks again: one of them turned out to be ours. */
+    void recordings() {
+        AudioManager audio = service.getSystemService(AudioManager.class);
+        if (audio != null) recorded(audio.getActiveRecordingConfigurations());
+    }
+    private void recorded(List<AudioRecordingConfiguration> all) {
+        Set<Integer> others = new HashSet<>();
+        wakeHushed = false;
+        for (AudioRecordingConfiguration one : all) {
+            if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && one.isClientSilenced()) wakeHushed = true;
+        }
+        boolean ended = micWatch.records(SystemClock.elapsedRealtime(), others);
+        if (ended) wakePace.free();
+        renderTake(); // a take another app silences shows grey
+        followWake();
+    }
     private boolean wakeHushed; // Android gives the app's own recording silence now
     private final Runnable wakeLate = this::stopWake;
     /** When followWake looks again; and the look that comes then. */
@@ -584,9 +587,9 @@ final class TodoButton {
         return thread;
     });
 
-    TodoButton(UseService service) {
+    TodoButton(BubbleHost service) {
         this.service = service;
-        this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
+        this.windows = new Overlay(service);
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
         this.flash = new ShotFlash(service, windows, main);
         this.bin = new DropBin(service, windows);
@@ -945,7 +948,7 @@ final class TodoButton {
         root.addView(dot, new FrameLayout.LayoutParams(dotPx, dotPx));
         root.addView(tab, new FrameLayout.LayoutParams(dp(TAB_W_DP), dp(TAB_H_DP)));
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
@@ -1044,8 +1047,8 @@ final class TodoButton {
                 : TodoPlace.clamp(resting()[0], w, screen[0]);
         int y = TodoPlace.clamp(resting()[1], h, screen[1]);
         android.graphics.Rect at = new android.graphics.Rect();
-        for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
-            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || window.getParent() == null) continue;
+        for (UiWindow window : service.getWindows()) {
+            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || !window.belongs()) continue;
             window.getBoundsInScreen(at);
             // a popup, not a second full page: that would keep the button away for good
             if (at.height() < screen[1] / 2 && at.intersects(x, y, x + w, y + h)) return true;
@@ -1427,7 +1430,7 @@ final class TodoButton {
 
     /** A web page reports a click on plain text too: what was clicked, or something around it, must be made for it. */
     private static boolean takesClicks(android.view.accessibility.AccessibilityEvent event) {
-        android.view.accessibility.AccessibilityNodeInfo node = event.getSource();
+        UiNode node = Hands.source(event);
         if (node == null) return true; // gone with the click, as a menu's row is
         for (int up = 0; node != null && up < 6; up++, node = node.getParent()) {
             if (node.isClickable() || node.isLongClickable() || node.isEditable() || node.isCheckable()) return true;
@@ -2387,7 +2390,7 @@ final class TodoButton {
     private int soonRound;
 
     private String frontPackage() {
-        android.view.accessibility.AccessibilityNodeInfo front = service.getRootInActiveWindow();
+        UiNode front = service.getRootInActiveWindow();
         return front == null || front.getPackageName() == null ? "" : front.getPackageName().toString();
     }
 
@@ -4253,7 +4256,7 @@ final class TodoButton {
         }
         // Android 8–10 (minSdk 26) cannot take a screenshot at all: the words go out without one and say so (deliver),
         // instead of a bubble that never sends there (Felix, S9 on Android 10, 27.11.2026).
-        if (Build.VERSION.SDK_INT < 30) return null;
+        if (!service.takesPictures()) return null;
         shotFailed(none);
         throw new NoPicture(none);
     }

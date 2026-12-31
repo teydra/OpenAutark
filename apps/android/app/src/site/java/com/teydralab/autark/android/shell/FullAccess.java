@@ -11,14 +11,12 @@ import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -26,6 +24,7 @@ import android.util.Base64;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.UpdatePhoneGate;
+import com.teydralab.autark.android.phoneuse.HandKit;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
@@ -59,7 +58,7 @@ public final class FullAccess {
 
     /** Android 12 is the first that lets an app pair with its adbd; debugging belongs to the phone's first user. */
     public static boolean available(Context context) {
-        return Build.VERSION.SDK_INT >= 31 && Process.myUid() < 100_000 && UseConsent.available(context);
+        return Build.VERSION.SDK_INT >= 31 && Process.myUid() < 100_000;
     }
 
     public static void open(Activity activity, String device) {
@@ -204,15 +203,7 @@ public final class FullAccess {
     }
 
     private static List<String> allowed(Context context) {
-        return phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();
-    }
-
-    /** Android's own setting: at a start of the app, and after an update, its service is not there yet although phone use is on. */
-    private static boolean phoneUse(Context context) {
-        String on = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        ComponentName service = new ComponentName(context, UseService.class);
-        if (on != null) for (String one : on.split(":")) if (service.equals(ComponentName.unflattenFromString(one))) return true;
-        return false;
+        return HandKit.handsOn(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();
     }
 
     /** Switched off by the person, or the company left the phone (any thread). With the last company the phone is as it was before. */

@@ -19,7 +19,7 @@ final class AgentsRule {
 
     private AgentsRule() {}
 
-    /** Anything at all. `built`: this app has the switch (the full version from the website); without it nothing changes. */
+    /** Anything at all. `built`: this app has the switch (the website's); without it nothing changes. */
     static boolean allowed(boolean built, Choice choice) { return !built || choice != Choice.OFF; }
 
     /** Its screen and apps. */
