@@ -10,6 +10,11 @@
 import XCTest
 
 final class CompanyIdJoinUITests: XCTestCase {
+    private struct Question: Decodable {
+        var ask: String
+        var words: [String]?  // each must stand in the answer
+    }
+
     private struct Setup: Decodable {
         var mode: String      // pc | live
         var id: String        // the Company ID, nine digits
@@ -17,6 +22,8 @@ final class CompanyIdJoinUITests: XCTestCase {
         var chat: String      // words of the chat row to open
         var join: String?     // live: "already" (nil too) or "plain", the Join button for someone who is a member already
         var until: String?    // live: "chat" ends with the chat open and writes nothing; "declined": the company must turn the join down and say why; nil: the answer
+        var questions: [Question]? // live: asked one after the other in place of the two numbers; an answer is new text that has come to rest
+        var shots: String?    // live: a folder for pictures of the screen, which the harness encrypts for the sender alone
         var link: String?     // the QR code's text: its picture lies in the photos, and the test chooses it there; nil: the digits are typed
         var relay: String?    // the runner's own meeting server; nil: the app's own
         var out: String?      // the PC's folder (typed-code)
@@ -110,6 +117,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         let chats = page.buttons.matching(NSPredicate(format: "label MATCHES %@", "([0-9]+[+]? ?)?Chats")).firstMatch
         let composer = page.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message ")).firstMatch
         guard step("joined, the company's page shows", wait(150) { terms.exists || chats.exists || composer.exists }) else { return }
+        say("joined at \(clock()) UTC")
         if terms.exists {
             say("terms question shown")
             terms.tap()
@@ -121,11 +129,20 @@ final class CompanyIdJoinUITests: XCTestCase {
             chats.tap()
             let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", setup.chat)).firstMatch
             guard step("chat visible in the list", wait(90) { row.exists && row.isHittable }) else { return }
+            shot("1-chats", setup)
             row.tap()
         }
         guard step("chat open", wait(40) { composer.exists && composer.isHittable }) else { return }
         if setup.until == "chat" { say("done live"); return }
         Thread.sleep(forTimeInterval: 3) // its earlier messages are drawn
+
+        if let questions = setup.questions, !questions.isEmpty {
+            for (index, question) in questions.enumerated() {
+                guard asks(question, index + 1, page: page, composer: composer, setup: setup) else { return }
+            }
+            say("done live")
+            return
+        }
 
         // 6. a question whose answer stands nowhere on the screen yet
         var a = 0, b = 0
@@ -198,6 +215,53 @@ final class CompanyIdJoinUITests: XCTestCase {
     }
 
     @MainActor private func say(_ line: String) { print("REVIEWER-E2E \(line)") }
+
+    /// Types a question, sends it and waits for its answer: text that was not there before, is not the question, and rests for ten seconds.
+    @MainActor private func asks(_ question: Question, _ nr: Int, page: XCUIElement, composer: XCUIElement, setup: Setup) -> Bool {
+        let before = Set(texts(page))
+        let limits = limitTexts(page)
+        composer.tap()
+        keyboardTip()
+        composer.typeText(question.ask)
+        guard step("question \(nr) typed", wait(15) { (composer.value as? String)?.contains(question.ask) == true }) else { return false }
+        let send = page.buttons["Send"]
+        guard step("send button", wait(10) { send.exists && send.isEnabled }) else { return false }
+        send.tap()
+        guard step("question \(nr) sent and visible", wait(40) {
+            (composer.value as? String)?.contains(question.ask) != true && self.texts(page).contains { $0.contains(question.ask) }
+        }) else { return false }
+        say("question \(nr) sent at \(clock()) UTC")
+        var answer = ""
+        var since = Date()
+        let whole = wait(240) {
+            let now = self.texts(page).filter { !before.contains($0) && !$0.contains(question.ask) }.joined(separator: " ")
+            if now != answer { answer = now; since = Date() }
+            let words = (question.words ?? []).allSatisfy { answer.localizedCaseInsensitiveContains($0) }
+            return answer.count >= 60 && words && Date().timeIntervalSince(since) > 10
+        }
+        shot("\(nr + 1)-answer", setup)
+        if limitTexts(page) > limits { say("the page names a usage limit") }
+        guard step("answer \(nr) visible", whole && !answer.contains("Echo:")) else { return false }
+        say("answer \(nr) at rest at \(clock()) UTC")
+        return true
+    }
+
+    @MainActor private func texts(_ page: XCUIElement) -> [String] {
+        page.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { !$0.isEmpty }
+    }
+
+    private func clock() -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "HH:mm:ss"
+        return format.string(from: Date())
+    }
+
+    @MainActor private func shot(_ name: String, _ setup: Setup) {
+        guard let folder = setup.shots else { return }
+        do { try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(name).png")) } catch { say("no picture written") }
+    }
 
     /// One fixed line for the step, and on failure what kind of screen stood there, by yes and no alone.
     @MainActor private func step(_ what: String, _ ok: Bool) -> Bool {

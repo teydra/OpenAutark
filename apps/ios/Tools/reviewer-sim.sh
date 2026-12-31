@@ -9,6 +9,8 @@ SETUP=/tmp/autark-reviewer.json
 LOG="${RUNNER_TEMP:-/tmp}/reviewer-test.log"
 umask 077
 QR="${RUNNER_TEMP:-/tmp}/reviewer-qr"
+SHOTS="${RUNNER_TEMP:-/tmp}/reviewer-shots" # pictures of the screen, taken only when the sender gave a key to encrypt them with
+mkdir -p "$SHOTS"
 trap 'rm -rf "$SETUP" "$QR"' EXIT
 node -e '
   const fs = require("node:fs"); const [mode, from, to, way] = process.argv.slice(1);
@@ -20,8 +22,11 @@ node -e '
     const pc = JSON.parse(fs.readFileSync(from + "/pc.json", "utf8"));
     const [address, key] = pc.link.split("#"); // the My ID link: the same company key with the Company ID behind it is what the company QR code holds
     write({ mode, id: pc.companyId, link: [address, key, pc.companyId].join("#"), name: "Mia Test", chat: "Reviewer chat", relay: pc.relay, out: from });
-  } else write({ ...JSON.parse(fs.readFileSync(from, "utf8")), mode: "live" });
-' "$MODE" "$FROM" "$SETUP" "${REVIEWER_WAY:-digits}" 2> /dev/null || { echo "AUTARK-E2E-STATUS no reviewer setup"; exit 1; }
+  } else {
+    const { back, ...rest } = JSON.parse(fs.readFileSync(from, "utf8"));
+    write({ ...rest, mode: "live", ...(back ? { shots: process.argv[5] } : {}) });
+  }
+' "$MODE" "$FROM" "$SETUP" "${REVIEWER_WAY:-digits}" "$SHOTS" 2> /dev/null || { echo "AUTARK-E2E-STATUS no reviewer setup"; exit 1; }
 
 xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
 # XCTest waits until the app rests; its loader moves for ever without this (see e2e-sim.sh)

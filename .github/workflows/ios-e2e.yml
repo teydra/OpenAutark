@@ -361,6 +361,21 @@ jobs:
           bash "$GITHUB_WORKSPACE/tests/apps/ios/Tools/reviewer-sim.sh" "$REVIEWER" "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$FROM" || STATUS=$?
           if [ "$REVIEWER" = pc ]; then grep -oE '"event":"(request|accepted|member-chat|member-asked|phone-listed|poll-error)"' "$RUNNER_TEMP/pc-out/pc.log" | sort | uniq -c || true; fi
           exit "$STATUS"
+      - name: Pictures of the screen, encrypted for the sender alone
+        id: shots
+        if: always() && inputs.reviewer == 'live'
+        run: |
+          if grep -q '"back"' "$RUNNER_TEMP/live.json" 2> /dev/null && ls "$RUNNER_TEMP"/reviewer-shots/*.png > /dev/null 2>&1; then
+            node tests/apps/ios/Tools/reviewer-id.mjs seal "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/reviewer-shots" "$RUNNER_TEMP/reviewer-shots.sealed"
+            echo "sealed=1" >> "$GITHUB_OUTPUT"
+          fi
+          rm -rf "$RUNNER_TEMP/reviewer-shots"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.shots.outputs.sealed == '1'
+        with:
+          name: reviewer-shots-sealed
+          path: ${{ runner.temp }}/reviewer-shots.sealed
+          retention-days: 1
       - name: Stop the PC, remove the ID
         if: always()
         run: |
