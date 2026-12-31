@@ -29,7 +29,6 @@ public final class PlayWayOutTest {
             }
         }
         Path app = src.resolve("main/java/com/teydralab/autark/android");
-        require(app, "NativePort.java", "if (HandFetch.BUILT && !HandKit.installed(activity)) status.put(\"fullVersion\", true);");
         require(app, "phoneuse/UseConsent.java", "public static boolean possible(Context context) { return HandFetch.BUILT || available(context); }");
         require(app, "phoneuse/UseDisclosure.java", "!HandFetch.BUILT && !HandKit.installed(this)");
         require(src.resolve("play/java/com/teydralab/autark/android"), "HandFetch.java", "BUILT = false");

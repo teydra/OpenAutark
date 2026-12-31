@@ -1317,7 +1317,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void offers() { offers.send(); }
 
-    @Override public void fullVersion() { PhoneUseCard.guide(this); }
 
     @Override public void offerAdd(String key, String join, boolean shifted) { if (join == null) offers.add(key); else offers.join(key, join, shifted); }
 

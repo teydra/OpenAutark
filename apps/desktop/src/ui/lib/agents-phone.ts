@@ -2,7 +2,7 @@
 // phone itself and all companies on it, its screen and apps with it, and everything beneath it – shared files, agents that run on it. The
 // app holds the choice and refuses by itself (apps/android AgentsHere); this page shows it and passes the person's taps on, and each
 // company's PC is told (RPC phoneUse.agents), so its Devices list says it too. page → app {t:'agentsHere'} (ask), {on}, {screen:true};
-// app → page {t:'agentsHere', on, asks, screen} (replayed), never from the Lite app: no message, no rows.
+// app → page {t:'agentsHere', on, asks, screen} (replayed), never from Google Play's app: no message, no rows.
 // Owns: the signal, reading the message, the words of both places. Never: decides whether an agent may (the phone does).
 
 import { signal } from '@preact/signals';

@@ -7,8 +7,7 @@
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget', 'leave' {id, all}
 // (Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page; 'status' says leave:true so the page offers it),
 // 'offers' and 'offerAdd' {key} (23.12.2026: the companies on the person's other devices; CompanyOffers answers 'offers' {list} and
-// 'offerAdded' {key, …}; 'status' says offers:true), 'fullVersion' (24.12.2026: the person's tap on "Get" beside "Autark Control" –
-// the guided screen, UseDisclosure; 'status' says fullVersion:true while the website's app is without that add-on, never in Google Play's),
+// 'offerAdded' {key, …}; 'status' says offers:true),
 // 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
@@ -109,7 +108,6 @@ import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.BubbleTasks;
 import com.teydralab.autark.android.phoneuse.DotCall;
-import com.teydralab.autark.android.phoneuse.HandKit;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
@@ -147,7 +145,6 @@ final class NativePort {
         /** The page wants the companies this phone can add. */
         void offers();
         /** The person wants Autark Control, the add-on for phone use (Settings › Devices). */
-        void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
         void offerAdd(String key, String join, boolean shifted);
         /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
@@ -551,7 +548,6 @@ final class NativePort {
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
             else if (!connected && connectionHint != null) status.put("connectionHint", connectionHint);
-            if (HandFetch.BUILT && !HandKit.installed(activity)) status.put("fullVersion", true);
             if (home != null && home.accepted() > 0) status.put("termsAccepted", home.accepted()); // before the first company: its PC need not ask again
         } catch (JSONException error) { return; }
         capability();
@@ -735,7 +731,6 @@ final class NativePort {
             case "forget": listener.forget(); break;
             case "leave": { String id = text(in, "id"); if (id != null) listener.leave(id, in.optBoolean("all", false)); break; }
             case "offers": listener.offers(); break;
-            case "fullVersion": listener.fullVersion(); break;
             case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key, text(in, "join"), Boolean.TRUE.equals(in.opt("shifted"))); break; }
             case "refused": listener.refused(); break;
             case "feedback.closed": listener.feedbackClosed(); break;

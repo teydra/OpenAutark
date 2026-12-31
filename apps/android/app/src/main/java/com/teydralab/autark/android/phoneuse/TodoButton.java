@@ -1,4 +1,4 @@
-// Owns: the person's small to-do button over every app (an accessibility overlay of UseService: no extra permission),
+// Owns: the person's small to-do button over every app (a window through Overlay: by the permission to show over apps, on the lock screen in the add-on's frame),
 // shown while this phone is paired (UseLink.linked()), also while the Autark app is closed. Three looks in one window:
 // the dot (40 dp, the Autark mark, see-through; a drag beyond the touch slop moves it, a tap opens the panel, a drop
 // with the finger at a side edge – or an accessibility long-click – turns it into the tab), the tab (a 24 × 56 dp touch area

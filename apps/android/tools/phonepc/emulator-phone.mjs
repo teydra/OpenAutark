@@ -25,7 +25,7 @@ const MAIN = 'Agents may work on this phone'; // the phone's own switch, and one
 export const TITLE = 'Use this phone as a PC';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
 export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
-const HAND = 'com.teydralab.autark.hand.phonepc'; // Autark Control, the add-on that holds Android's switch; its file lies beside the app's
+export const HAND = 'com.teydralab.autark.hand.phonepc'; // Autark Control, the add-on that holds Android's switch; its file lies beside the app's
 const SERVICE = `${HAND}/com.teydralab.autark.hand.Hand`;
 
 export class EmulatorPhone {

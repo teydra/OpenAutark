@@ -193,8 +193,8 @@ public final class UseLinkThreadTest {
         check(door.indexOf("helper = came;") > 0 && door.indexOf("helper = came;") < door.indexOf("FullAccess.returned(context);"));
         check(part(full, "static void returned(", "\n    }").contains("WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); }")); // the door's thread does not wait
         String allowed = part(full, "private static List<String> allowed(", "\n    }");
-        check(allowed.contains("phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
-        check(!allowed.contains("UseService.current()") && !part(full, "private static boolean phoneUse(", "\n    }").contains("current()"));
+        check(allowed.contains("HandKit.handsOn(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
+        check(!allowed.contains("UseService.current()"));
     }
 
     private static String part(String text, String from, String to) {

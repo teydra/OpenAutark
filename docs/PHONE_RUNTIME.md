@@ -73,8 +73,7 @@ shows on. With none of them it shows off and says that an agent has to ask here 
 makes the phone show its person the request "Let the AI use this phone" (`AgentsRule.asks`). "Don't ask" beside the switch, or tapping it
 off, is the firm no: from then on an agent's step shows nothing and is refused.
 
-Only the website's full version has this place. The website's Lite app keeps "Use this phone as a PC" under "This phone", as before;
-the Play version has none of these rows. What the switch cannot do: refuse a PC that holds the phone over a debugging cable. There the
+Only the website's app has this place; the Play version has none of these rows. What the switch cannot do: refuse a PC that holds the phone over a debugging cable. There the
 PC's phone tools refuse, once it has heard of the switch.
 
 **What the person sees.** "Use this phone as a PC" is off. Turning it on says how much the phone fetches and keeps
@@ -831,9 +830,10 @@ anywhere else in the Linux.
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
   end. At the end the meeting server goes: first it refuses every line, then it takes them and never answers. The app is ended and
-  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. With `--before` (an app without the switch),
-  `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows the update, an agent asking for a phone nobody
-  decided about and the "Don't ask" that ends it, the older PC, and that those versions have no such switch; the workflow runs it without these three;
+  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. The first time on is tapped from end to end
+  (`control-by-taps.mjs`): the app fetches and installs Autark Control, Android refuses its switch, App info unlocks it. With `--before` (an app without the switch),
+  `--runtime-before` (an older PC) and `--without` (Play) it also shows the update, an agent asking for a phone nobody
+  decided about and the "Don't ask" that ends it, the older PC, and that this version has no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the page's own process ended several
   times at one place (in front the app opens that place once more, then leaves it for the start page and never goes round in a

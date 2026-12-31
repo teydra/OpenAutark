@@ -6,14 +6,14 @@
 //   --apk <apk>              the app (build type phonepc)
 //   --before <apk>           the same app from before it had the switch: the updates start from it
 //   --runtime-before <folder> a runtime that does not know the switch: the older PC
-//   --without <apk,apk>      builds that have no such switch (Play, Lite): their page shows none of it; "Use this phone as a PC" alone
-//                            stays in the one that can do that (Lite)
+//   --without <apk,apk>      builds that have no such switch (Play): their page shows none of it
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or phone.
 // Run: node switch.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> [the others]
 
 import os from 'node:os';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
+import { controlByTaps } from './control-by-taps.mjs';
 import { EmulatorPhone, TITLE } from './emulator-phone.mjs';
 import { clip, standIn, useStandIn } from './stand-in.mjs';
 
@@ -148,7 +148,8 @@ async function main() {
       await phone.install(apk); await phone.openSettings(); await usable();
     } else {
       await phone.openSettings(); need(phone.withPage, 'the emulator’s WebView is too old for Autark’s page');
-      await stands(false, 'off', 'a new app', true); await phone.letAgents(true, true); await phone.screenUse(true); await usable();
+      await stands(false, 'off', 'a new app', true); await phone.letAgents(true, true); await phone.letAgents(false);
+      await controlByTaps(phone); await usable();
     }
     await stands(true, 'on', before ? 'updated, nothing tapped' : 'on');
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.switchPhones?.includes(row.id)), 'the PC to know that this phone has its own switch');

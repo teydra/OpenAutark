@@ -1,0 +1,89 @@
+// Owns: the whole way to phone control as a person walks it, by taps alone: the switch on the app's page, its notice, the one time Android is
+// allowed to install, Autark Control fetched by the app and installed, Android's switch refused, unlocked in App info and on, the microphone.
+// The app is built with this machine's address and the add-on's checksum in it (phone-pc.yml, "The APK"); the first file it gets is a wrong
+// one. Never: settings written by adb in the person's place – screenUse (emulator-phone.mjs) does that for the proofs of other things.
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { adb, APP, look, shell } from './emulator-page.mjs';
+import { FRONT, HAND } from './emulator-phone.mjs';
+import { sleep } from './stand-in.mjs';
+
+const PORT = 47931, NAME = 'Autark Control'; // the port stands in phone-pc.yml too
+
+export async function controlByTaps(phone) {
+  const { until, fact } = phone;
+  const file = readFileSync(path.join(path.dirname(phone.apk), 'hand.apk')), wrong = Buffer.from(file);
+  wrong[wrong.length >> 1] ^= 1;
+  let asked = 0;
+  const server = createServer((_, answer) => { const body = asked++ ? file : wrong; answer.writeHead(200, { 'content-length': body.length }).end(body); });
+  await new Promise((resolve, reject) => { server.once('error', reject).listen(PORT, '127.0.0.1', resolve); });
+
+  const seen = async () => phone.words(await phone.onScreen());
+  const says = (words, ms = 40_000) => until(seen, (all) => typeof all === 'string' && all.includes(words), `"${words}" on the screen`, ms, 1000);
+  const front = (part, ms = 40_000) => until(() => look(FRONT), (line) => typeof line === 'string' && line.includes(part), `${part} in front`, ms, 1000);
+  /** Back out of Android's settings; one Back too many would leave the app. */
+  const back = async () => {
+    for (let n = 0; n < 6 && !(await look(FRONT)).includes(`${APP}/`); n++) { await shell('input keyevent BACK'); await sleep(2000); }
+    await front(`${APP}/`, 5000);
+  };
+  /** Android's switch for the add-on, from the guide's button to the way back; whether it is on. */
+  const flip = async (button, name) => {
+    await phone.pressText(button);
+    await phone.pressText(NAME);
+    await sleep(2500);
+    await phone.picture(`control-${name}`);
+    const refused = /denied access|Restricted setting/i.test(await seen());
+    if (!refused) {
+      await phone.pressText(`Use ${NAME}`);
+      await phone.pressText('Allow');
+      await until(() => phone.serviceOn(), Boolean, 'Android’s switch to be on', 20_000, 1000);
+    }
+    await back();
+    return !refused;
+  };
+
+  try {
+    await adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
+    await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`); // as somebody has it who talks to the app; the guide then asks for the add-on too
+    await phone.letAgents(true);
+    await front('UseDisclosure');
+    await says('Agree and continue'); await phone.picture('control-notice');
+    await phone.pressText('Agree and continue');
+
+    await says(`Add ${NAME}`); await phone.picture('control-may-install');
+    await phone.pressText('Open the setting');
+    await phone.pressText('Allow from this source'); await sleep(2000); // Android may end the app here; it comes back to the same step
+    await back();
+
+    await says('The file is not the one this Autark knows.', 90_000); await phone.picture('control-wrong-file');
+    if ((await shell(`pm list packages ${HAND}`)).includes(HAND)) throw new Error('a file with another checksum was installed');
+    await phone.pressText('Try again');
+    await front('packageinstaller', 90_000); await sleep(1500); await phone.picture('control-install');
+    await phone.pressText('Install');
+
+    await says(`Switch on ${NAME}`, 90_000); await phone.picture('control-switch');
+    let on = await flip('Open the list', 'first-try');
+    const locked = !on;
+    if (locked) {
+      await says('Did Android refuse?'); await phone.picture('control-refused');
+      await phone.pressText('Open App info');
+      await phone.press(await until(async () => phone.middles(await phone.onScreen(), 'content-desc="More options"')[0], (at) => at?.x > 0, 'the three dots of App info', 40_000, 1000));
+      await phone.pressText('Allow restricted settings'); await sleep(2000);
+      await back();
+      await says('Turn it on now'); await phone.picture('control-unlocked');
+      on = await flip('Turn it on now', 'second-try');
+    }
+    if (!on) throw new Error('Android still refuses the switch after "Allow restricted settings"');
+
+    await says('Let it hear you'); await phone.picture('control-hear');
+    await phone.pressText('Continue');
+    await phone.pressText('While using the app');
+    await front('MainActivity');
+    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, and the app stands at its own page again`);
+    await phone.openSettings(); await phone.picture('control-done');
+  } finally {
+    server.close(); server.closeAllConnections();
+    await adb('reverse', '--remove', `tcp:${PORT}`).catch(() => undefined);
+  }
+}

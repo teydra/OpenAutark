@@ -66,7 +66,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
     'this pc', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'use this phone as a pc', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'agents may work on this phone', 'phone use', 'autark control', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'use this phone as a pc', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [

@@ -478,7 +478,7 @@ public final class TodoTest {
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(session, deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
-        String startup = service.substring(service.indexOf("private void startButton()"), service.indexOf("public boolean onUnbind("));
+        String startup = service.substring(service.indexOf("private void startButton()"), service.indexOf("void onGone()"));
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));

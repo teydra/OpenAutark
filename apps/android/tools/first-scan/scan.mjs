@@ -3,7 +3,7 @@
 // (runs 51656157232 and 51667452369, 24.12.2026).
 // Owns: finding the file in the release, driving the phone, the next new phone when one gives no clear result, a picture of every screen, the exit code.
 // Never: signs in to Google, holds a key, changes a release.
-// Run: node scan.mjs --file autark-android-lite.apk --out <folder> [--tag vX.Y.Z]   (no tag: the newest release that has the file)
+// Run: node scan.mjs --file autark-android.apk --out <folder> [--tag vX.Y.Z | autark-control-N]   (no tag: the newest release that has the file)
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -13,8 +13,8 @@ import { parseArgs } from 'node:util';
 import { answersIn, nextTap, outcome, readScreen, wantsCopy, words } from './next-tap.mjs';
 
 const { file, out, tag } = parseArgs({ options: { file: { type: 'string' }, out: { type: 'string' }, tag: { type: 'string', default: '' } } }).values;
-const APP = 'com.teydralab.autark.android', REPO = 'teydra/OpenAutark';
-if (tag && !/^v\d+\.\d+\.\d+(-beta\.\d+)?$/.test(tag)) throw new Error('Release tag must look like v0.4.0 or v0.4.0-beta.1');
+const APP = file === 'autark-control.apk' ? 'com.teydralab.autark.hand' : 'com.teydralab.autark.android', REPO = 'teydra/OpenAutark';
+if (tag && !/^(v\d+\.\d+\.\d+(-beta\.\d+)?|autark-control-\d+)$/.test(tag)) throw new Error('Release tag must look like v0.4.0, v0.4.0-beta.1 or autark-control-1');
 if (spawnSync('adb', ['version']).error) throw new Error('adb is not on the PATH. start-phone.sh puts it there for the job\'s later steps, not for its own.'); // else every try waits 9 minutes for nothing
 mkdirSync(out, { recursive: true });
 

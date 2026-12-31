@@ -411,7 +411,7 @@ public final class UseService extends Hands {
 
     /** While an input recording is open (and only then): what reads the apps' events about the person's touches (RecordWatch). */
     private volatile RecordWatch recordWatch;
-    /** While an input recording is open (and only then): ends it, keeping nothing, when phone use goes off (onUnbind). */
+    /** While an input recording is open (and only then): ends it, keeping nothing, when phone use goes off (onGone). */
     private volatile Runnable endRecording;
 
     @Override void onAccessibilityEvent(AccessibilityEvent event) {
@@ -439,7 +439,7 @@ public final class UseService extends Hands {
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
     }
 
-    /** The event types this service always hears (res/xml/accessibility_service.xml). */
+    /** The event types this service always hears (the add-on's res/xml/hand.xml). */
     private int plainEvents;
 
     /** What the app below does with a touch beside the bubble's open panel (BubbleAnswer): heard while the panel is open and only

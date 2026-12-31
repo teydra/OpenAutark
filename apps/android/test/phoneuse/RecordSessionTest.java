@@ -332,8 +332,8 @@ public final class RecordSessionTest {
         // Review 2 of PR 894, F6: the second lock check runs while the bar shows, so a refused take never shows Saved.
         check(body.indexOf("if (stillLocked != null) { overlay.say(false); throw") > 0 && body.indexOf("if (stillLocked != null) { overlay.say(false); throw") < body.indexOf("overlay.saved();")
                 && body.indexOf("overlay.saved();") < body.indexOf("} finally {"), "F6: Saved shows only after the phone was seen unlocked");
-        int unbind = service.indexOf("public boolean onUnbind(");
-        check(unbind > 0 && service.indexOf("if (recording != null) recording.run();", unbind) > unbind && service.indexOf("if (recording != null) recording.run();", unbind) < service.indexOf("return ", unbind)
+        int unbind = service.indexOf("void onGone()");
+        check(unbind > 0 && service.indexOf("if (recording != null) recording.run();", unbind) > unbind && service.indexOf("if (recording != null) recording.run();", unbind) < service.indexOf("notices = null;", unbind)
                 && body.contains("endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };")
                 && body.split("if \\(unbound\\.get\\(\\)\\) throw new UseError\\(\"cancelled\"", -1).length - 1 == 2, "M2: phone use going off ends an open recording, keeping nothing");
         check(watch.contains("if (at == null || sealed) return;"), "no event before Start or after the take was sealed");

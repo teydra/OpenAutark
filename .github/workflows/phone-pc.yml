@@ -176,14 +176,19 @@ jobs:
           bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
           cd apps/android
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          for wait in 30 90 0; do # again only when something could not be fetched: a fault in the code shows at once
-            sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc :hand:assemblePhonepc 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
-            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
-            echo "a download failed, once more in $wait s"; sleep "$wait"
-          done
-          apk="$(find app/build/outputs/apk -name '*.apk')"
-          out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$apk" "$out/phonepc.apk"
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          build() {
+            for wait in 30 90 0; do # again only when something could not be fetched: a fault in the code shows at once
+              sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' "$@" 2>&1 | tee "$RUNNER_TEMP/gradle.log" && return
+              [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
+              echo "a download failed, once more in $wait s"; sleep "$wait"
+            done
+          }
+          # Autark Control first: the app carries its size, its checksum and the address where control-by-taps.mjs hands it out
+          build :hand:assemblePhonepc
           cp "$(find hand/build/outputs/apk -name '*.apk')" "$out/hand.apk"
+          build :app:assembleSitePhonepc -PhandApk="$out/hand.apk" -PhandUrl=http://127.0.0.1:47931/hand.apk
+          cp "$(find app/build/outputs/apk -name '*.apk')" "$out/phonepc.apk"
           cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
           ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
           for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do unzip -l "$out/phonepc.apk" "assets/phonepc/licenses/$text.txt" >/dev/null || { echo "$text.txt is not in the APK"; exit 1; }; done
