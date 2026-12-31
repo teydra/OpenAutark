@@ -7,7 +7,7 @@
 # This workflow creates, changes, revokes and deletes NOTHING at Apple. It only reads the app record and the build numbers and
 # uploads one build. Signing is manual: the distribution identity goes into a temporary keychain, the three profiles are
 # installed under their UUIDs (apps/ios/Tools/testflight_signing.py), and both are removed again before the upload starts.
-# The App Store Connect key (role Developer) is used by the preflight and by altool, never by xcodebuild.
+# The App Store Connect key (role Developer) is used by the preflight, by altool and to read Apple's answer, never by xcodebuild.
 #
 # Cost: a Linux preflight (1x minutes) checks all nine inputs – including Apple's signature on each profile – and the app
 # record before the macOS job (10x minutes) starts. The macOS job repeats the offline check before it builds anything.
@@ -99,7 +99,8 @@ jobs:
     needs: preflight
     runs-on: macos-15
     environment: ios-release
-    timeout-minutes: 30
+    # Up to 45 of them wait for Apple's answer after the upload.
+    timeout-minutes: 80
     defaults:
       run:
         shell: bash
@@ -270,6 +271,26 @@ jobs:
             echo "https://appstoreconnect.apple.com/apps/$APP_ID/testflight/ios"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # An upload that succeeded says only that the file arrived: Apple checks the build afterwards and may refuse it.
+      - name: Wait until Apple has accepted the build (red with Apple's text if it refuses)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYDIR="$RUNNER_TEMP/asc-accepted"
+          trap 'rm -rf "$KEYDIR"' EXIT
+          mkdir -p "$KEYDIR"
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEYDIR/key.p8"
+          chmod 600 "$KEYDIR/key.p8"
+          unset ASC_KEY_P8_BASE64
+          "$RUNNER_TEMP/venv/bin/python" Tools/asc_accepted.py \
+            --key-file "$KEYDIR/key.p8" --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" \
+            --app-id "$APP_ID" --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER"
+          echo "Apple accepted Autark $MARKETING_VERSION ($BUILD_NUMBER)." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Delete whatever is left of keys, keychain and signed files
         if: always()
         working-directory: .
@@ -278,5 +299,5 @@ jobs:
           if [ -d "$RUNNER_TEMP/signing" ]; then
             python3 apps/ios/Tools/testflight_signing.py cleanup --state-dir "$RUNNER_TEMP/signing" || status=1
           fi
-          rm -rf "$RUNNER_TEMP/asc-upload" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/export" "$RUNNER_TEMP/Autark.xcarchive"
+          rm -rf "$RUNNER_TEMP/asc-upload" "$RUNNER_TEMP/asc-accepted" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/export" "$RUNNER_TEMP/Autark.xcarchive"
           exit $status
