@@ -5,7 +5,7 @@
 // While nobody has decided and nothing is set up it is off and an agent may ask for it on the phone; "Don’t ask" ends that.
 // Owns: the group's rows. Never: the switch's words (lib/agents-phone.ts), or a row where the app has no such switch (Google Play's).
 
-import { agentsHint, letAgentsUseScreen, letAgentsWork, usePhoneAgents } from '../lib/agents-phone.ts';
+import { AGENTS_HERE, agentsHint, letAgentsUseScreen, letAgentsWork, usePhoneAgents } from '../lib/agents-phone.ts';
 import { livesHere, usePhonePc } from '../lib/phone-pc.ts';
 import { Group, Row, Toggle, useInline } from './controls.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
@@ -33,10 +33,10 @@ export function PhoneAgentsGroup() {
     if (!send()) throw new Error('The app did not answer. Close Autark and open it again.');
   });
   return (
-    <Group title="Agents on this phone" id="settings-phone-agents">
+    <Group title={AGENTS_HERE} id="settings-phone-agents">
       <Row label={WORK} hint={agentsHint(state, livesHere(pc))} inline={work}>
         {state.asks && <button type="button" class="button ghost small" disabled={work.busy} onClick={() => tap(() => letAgentsWork(false))}>Don’t ask</button>}
-        {state.on && state.screen !== 'on' && <button type="button" class="button ghost small" disabled={work.busy} onClick={() => tap(letAgentsUseScreen)}>{state.screen === 'step' ? 'Open' : 'Allow'}</button>}
+        {state.on && state.screen !== 'on' && <button type="button" class="button ghost small" disabled={work.busy} onClick={() => tap(letAgentsUseScreen)}>{state.screen === 'step' ? 'Set up' : 'Allow'}</button>}
         <Toggle label={WORK} checked={state.on} disabled={work.busy} onChange={(on) => tap(() => letAgentsWork(on))} />
       </Row>
       {state.on && <>

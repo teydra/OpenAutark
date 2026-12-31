@@ -16,8 +16,10 @@
 
 import { openCapture, microphoneConstraints as constraints } from '../../shared/voice/capture.ts';
 import { PCM_TAP, PCM_TAP_MODULE } from './pcm-worklet.ts';
+import { sendNative } from '../pwa/native-port.ts';
 import { bridge } from './platform.ts';
 import { noteMicrophone } from './spoken-from.ts';
+import { iosStoreTextOnly } from './store-text-only.ts';
 
 export interface Microphone {
   readonly stream: MediaStream;
@@ -38,6 +40,8 @@ export interface MicrophoneOptions {
    *  as a call (VOICE_COMMUNICATION: the phone switches to call mode and dims other apps); dictation only needs the voice.
    *  'echo': without the echo cancellation only. */
   plain?: boolean | 'echo';
+  /** For a call: the iPhone Store build gives the page the microphone only when a call asks for it (PageBridge.swift). */
+  call?: boolean;
   /** The caller watches that blocks come (live-microphone.ts): do not wait for the audio graph to run. */
   watched?: boolean;
   /** The blocks do not hang on the loudspeaker (shared/voice/capture.ts): for a recording, which plays nothing. */
@@ -61,6 +65,9 @@ export function recordingPlain(nav: { userAgent: string; maxTouchPoints?: number
 
 /** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */
 export async function openMicrophone(onSamples?: SampleListener, options: MicrophoneOptions = {}): Promise<Microphone> {
+  // The iPhone Store build refuses every microphone that is not a call's, and WebKit then keeps that refusal for the page: a real call
+  // that follows would get none. So the page does not ask at all.
+  if (iosStoreTextOnly() && !options.call && !options.stream) throw new DOMException('The microphone is only for calls in this app.', 'NotAllowedError');
   const capture = await openCapture({
     ...(onSamples ? { onSamples } : {}),
     ...(options.sampleRate ? { sampleRate: options.sampleRate } : {}),
@@ -69,7 +76,10 @@ export async function openMicrophone(onSamples?: SampleListener, options: Microp
     ...(options.watched ? { watched: true } : {}),
     ...(options.sinkless ? { sinkless: true } : {}),
     mediaDevices: typeof navigator === 'undefined' ? undefined : navigator.mediaDevices,
-    arm: () => bridge?.armMedia(['audio']),
+    arm: () => {
+      if (options.call && iosStoreTextOnly()) sendNative({ t: 'call.mic' });
+      return bridge?.armMedia(['audio']);
+    },
     constraints: constraints(options.plain, options.constraints as Record<string, unknown> | undefined),
     worklet: { module: PCM_TAP_MODULE, name: PCM_TAP },
   });

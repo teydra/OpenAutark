@@ -9,7 +9,7 @@ import type { RealtimeDeps } from './realtime-call.ts';
 export const browserDeps: RealtimeDeps = {
   call: rpc.call,
   // Without a loudspeaker behind it: the graph's worklet restarts its output right after it opened, Android may refuse that, and the whole call was deaf (25.12.2026).
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sinkless: true, watched: true }),
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sinkless: true, watched: true, call: true }),
   newOutput: () => new AudioContext({ sampleRate: REALTIME_RATE }),
 };
 

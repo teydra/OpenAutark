@@ -46,7 +46,6 @@ import { StatusLine } from './StatusLine.tsx';
 import { watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
 import { PanelHost } from '../lib/panel.tsx';
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { requestWaits } from './my-id/state.ts';
 import { phoneView } from './views.ts';
 import { destinations, navBadge } from './Rail.tsx';
@@ -141,7 +140,7 @@ export function MobileShell() {
     <div class={`mobile-shell${deep ? ' pushed' : ''}${view.pushed ? ' own-header' : ''}`}>
       {!view.pushed && !terms && <TopRow key={view.key} view={view} />}
       <StatusLine />
-      {!iosStoreTextOnly() && <CallPillRow />} {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
+      <CallPillRow /> {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
       <main class="mobile-main" id="main" ref={main}>
         {terms ? <TermsCard /> : view.body}
       </main>

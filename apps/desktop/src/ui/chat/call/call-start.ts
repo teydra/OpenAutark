@@ -28,7 +28,7 @@ import { isMeeting } from '../../../shared/model/meeting.ts';
 import { CALL_LOST, VoiceTargetChanged } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
-import { recordingProblem } from '../../lib/dictation-notes.ts';
+import { microphoneProblem } from '../../lib/dictation-notes.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { localAuthor } from '../../lib/draft-author.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -81,9 +81,9 @@ function browserTalk(target: CallTarget): TalkDeps {
     realtimeOn: () => settings.peek()?.voice?.realtime === 'auto',
     voice: (id, callId, goesOn) => author === localAuthor() ? startVoice(id, callId, goesOn, chatRef, target.roomPublished) : Promise.resolve(false),
     microphone: async () => {
-      const problem = recordingProblem();
+      const problem = microphoneProblem();
       if (problem) throw new Error(problem);
-      return openMicrophone();
+      return openMicrophone(undefined, { call: true });
     },
     miss: (id, miss, callId) => reportMiss(id, miss, callId, call),
     error: toastError,
@@ -101,7 +101,6 @@ export function boundTalk(conversationId: string, chatRef: string): TalkDeps {
 
 /** Starts the chat's voice mode from the tap; `callId`: the call it takes (`there`: a ring, answered on the PC that rang). */
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = browserTalk(callTarget(conversationId)), there = false, taken?: string): Promise<void> {
-  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   clearCallEnded();
   const output = deps.prepare(); // inside the tap: mobile browsers keep a later output suspended
   await begun(conversationId, callId, deps, (still) => talk(conversationId, callId, deps, output, still, there && callId !== undefined, taken));
@@ -137,7 +136,7 @@ export function answerRing(conversationId: string, callId: string, deps?: TalkDe
 
 /**
  * 21.1.69: only the PC that rang holds the call live (its agent speaks there, its call.say reaches it), and the phone's page may
- * be on another PC of the person – or its link flaps just as the person accepts. With the Android app, which moves the page
+ * be on another PC of the person – or its link flaps just as the person accepts. With the phone app, which moves the page
  * (accepted-call.ts atRingingPc), the start that answers the ring – the real one (calls.start, calls.realtimeOpen), so the AI's
  * opening line stays with the voice that speaks it – asks the PC the page is on with `there`; a PC that did not ring refuses,
  * naming the one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and
@@ -145,7 +144,7 @@ export function answerRing(conversationId: string, callId: string, deps?: TalkDe
  * page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
  * own. `asked` counts over all starts of one answer: the voice conversation that takes over from a failed one gets no second
  * round, the person has waited already. Once it is not `still` wanted, nothing more is asked. Without the app – a browser, an
- * older app, the iPhone – nothing is asked `there`.
+ * older app – nothing is asked `there`.
  */
 async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, still: () => boolean, start: (there: boolean) => Promise<void>): Promise<void> {
   while (asked.times < RING_TRIES) {
@@ -176,8 +175,9 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     else if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, still.hungUp(), deps.chatRef); // the last ask may not have gone out, but one before it
   };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
+  // The iPhone Store build has none (voice.ts startVoice): there the ring stays with the person's other devices.
   const askRing = async () => {
-    if (!there || !callId) return;
+    if (!there || !callId || iosStoreTextOnly()) return;
     await ring(async (here) => { if (here) { await deps.call('calls.start', { conversationId, callId, there: true }); opened = callId; } });
   };
   // when the media leg cannot connect, the voice conversation takes the call it opened 
@@ -266,7 +266,6 @@ function goOn(conversationId: string, deps: TalkDeps, own: Still): true {
 
 /** Owner 19.11.2026 / 3.1.182: this device joins the running call, then talks in it – with the call's voice when it holds it now. */
 export async function joinCall(conversationId: string, callId: string, deps: TalkDeps = browserTalk(callTarget(conversationId))): Promise<void> {
-  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   clearCallEnded();
   const output = deps.prepare(); // inside the tap, before the runtime's answer
   await begun(conversationId, callId, deps, (still) => join(conversationId, callId, deps, output, still));

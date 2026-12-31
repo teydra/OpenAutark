@@ -1,8 +1,7 @@
 // Owns: the one Live Activity "<agent> is using this phone" on this iPhone (ActivityKit) – started at the first LiveState of a PC run,
 // updated with every change of the same run, ended a few seconds after `ended` (or replaced when another run begins) – and its push
 // tokens: the push-to-start token (iOS 17.2+) and each activity's token go to the PC as phone.liveToken through LiveTokens, but only
-// when this build has push (Info.plist AutarkPushEnabled; it needs the paid Apple account and the aps-environment entitlement, so it is
-// off and the activity is local only). Activities the PC starts by push (part D2) are adopted, so their buttons and tokens work too.
+// when this build has push (Info.plist AutarkPushEnabled; nothing sends these pushes yet, so it is off and the activity is local only). Activities the PC starts by push (part D2) are adopted, so their buttons and tokens work too.
 // An activity the PC started by push while the app was not running is found again by its run (`job`) – at launch, when a line or
 // question of that run arrives, and when the person's Pause / Stop went straight to the PC (mark): it is updated, never doubled.
 // Without push the PC cannot take an activity off the Lock Screen while iOS has Autark suspended. So while one says "working" and Autark is

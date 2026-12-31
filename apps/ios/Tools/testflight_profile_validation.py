@@ -115,8 +115,9 @@ def validate_profile(profile, team, bundle, cert_der, now=None):
     require(ent.get('com.apple.developer.team-identifier') == team, 'wrong entitlement team')
     require(GROUP in ent.get('com.apple.security.application-groups', []), 'missing app group')
     require(ent.get('get-task-allow') is False, 'debug entitlement enabled or missing')
-    # aps-environment is not required: the app claims none (project.yml, Konrad 05.12.2026). The App ID's profile may still allow
-    # it; a profile only bounds what the signature may claim, and verify-archive.sh proves the archive claims no push.
+    # The app claims push for a ring (project.yml), so its profile must allow it. The extensions claim none.
+    require(bundle != BUNDLES[0] or ent.get('aps-environment') == 'production',
+            'the app profile does not allow Push (production): generate it again after Push is set on the App ID (SIGNING.md)')
     name, uuid = profile.get('Name'), profile.get('UUID')
     require(isinstance(name, str) and NAME_RE.fullmatch(name) is not None,
             'profile name is missing or has characters other than letters, digits, space and ._()-')

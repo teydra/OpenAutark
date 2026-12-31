@@ -1,7 +1,8 @@
 // The iOS Store build does not offer Autark dictation or audio uploads. The native bridge refuses the
 // corresponding calls before they leave the phone; the bundled UI's capability flag only hides controls.
 // The one exception is native and never passes here: the action "Talk to Autark" records what the person says after they started
-// it and sends it from its own folder (VoiceInbox.swift, QuickSend.postSpoken); where iOS refuses the recording, Siri's text of it goes the same way. The page, a call and every other draft stay refused.
+// it and sends it from its own folder (VoiceInbox.swift, QuickSend.postSpoken); where iOS refuses the recording, Siri's text of it goes the same way. The page and every other draft stay refused.
+// A call is not a recording: its voice goes live to the person's computer and is kept nowhere here, so calls pass (31.12.2026).
 import Foundation
 
 public enum StoreVoicePolicy {
@@ -12,15 +13,8 @@ public enum StoreVoicePolicy {
 
     public static let unavailable = "Audio and dictation are unavailable in this iPhone build."
 
-    /// The page's calls that take or start voice: transcription, the call itself (start/join, its signalling and turns)
-    /// and the realtime voice session, which opens on its own (calls.realtimeOpen) and carries microphone audio out
-    /// (realtimeSend) and the model's audio in (realtimePull).
-    /// The same line as the bundled UI (CallHeader.tsx callable, voice.ts): cleanup stays possible – ending or declining
-    /// a call, interrupting or closing a realtime session.
-    static let voiceMethods: Set<String> = [
-        "voice.transcribe", "voice.retranscribe", "calls.start", "calls.signal", "calls.turn",
-        "calls.realtimeOpen", "calls.realtimeSend", "calls.realtimePull",
-    ]
+    /// The page's requests that turn a recording into text. The same line as the bundled UI (voice.ts, dictation-notes.ts).
+    static let voiceMethods: Set<String> = ["voice.transcribe", "voice.retranscribe"]
 
     /// Match App-generated audio and user-selected audio declared by MIME or extension.
     public static func isAudio(name: String, mime: String) -> Bool {
