@@ -54,6 +54,8 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   const HINT = 128 * MS, OPEN = 1000 * MS, LATE_MS = 2000;
   // On the line. SETTLE: so long without a new word, and the words stand. STALL: they spoke for so long and no word came. LATE: a word so long
   // after the last voice was never said. HUSH: so much silence ends a piece; BREAK is enough once the piece holds FULL.
+  // LAST_WORD: so long a silence after the voice before the line's words stand; the line's last word can arrive this late (Deepgram ~200 ms, OpenAI 400-500 ms).
+  const LAST_WORD = 750 * MS;
   const SETTLE = 250 * MS, STALL = 1500 * MS, LATE = 2000 * MS, HUSH = 8000 * MS, BREAK = 1500 * MS, FULL = 60_000 * MS;
   const NEAR = 8000 * MS, APART = 3000 * MS; // a reading holds up to NEAR of sound, the part itself included; after APART something new begins
   // Words that end like this go on after a breath.
@@ -200,7 +202,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
       else if (quiet >= STALL) finish(last + TAIL, last);
     } else if (text) {
       const pause = GOES_ON.test(text) ? OPEN : done?.text === text && fell >= spoke - HINT ? done.pause : PAUSE; // spoken on after the newest word: more is on its way
-      const still = clock - fell >= SETTLE;
+      const still = clock - fell >= SETTLE && quiet >= LAST_WORD;
       if (still && (quiet >= pause || (framed >= LONG && quiet >= TAIL))) tell(text, flow, said ? last + TAIL : Math.max(0, framed - LEAD));
       else if (framed >= 2 * LONG) { // not one pause: the newest word may be half of one
         const upto = flow.slice(0, Math.max(0, flow.trimEnd().lastIndexOf(' '))), words = rest(given, upto);

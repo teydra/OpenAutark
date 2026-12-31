@@ -216,13 +216,25 @@ function onLine() {
   return { own, ear, say: own.say, parts: own.parts };
 }
 
+test('a last word that comes 500 ms late stays in its order', async () => {
+  const { ear, parts, say } = onLine();
+  await say.words(4);
+  ear.heard(0, 'Delete the first two');
+  ear.over('Delete the first two', 200); // the line thinks the order is over
+  await say.quiet(500);
+  assert.deepEqual(parts, [], 'its last word is still on its way');
+  ear.heard(0, 'Delete the first two files');
+  await say.quiet(800);
+  assert.deepEqual(parts, ['Delete the first two files'], 'one order, whole');
+});
+
 test('a finished command ends after a short pause, unless they speak on or the words are others', async () => {
   const { ear, parts, say, own } = onLine();
   await say.words(2);
   ear.heard(0, 'Click save');
   ear.over('Click save', 200);
-  await say.quiet(320);
-  assert.deepEqual(parts, ['Click save'], 'at the word, not after the long pause');
+  await say.quiet(800);
+  assert.deepEqual(parts, ['Click save'], 'once the last word of the line can no longer be on its way');
 
   await say.words(2);
   ear.heard(0, 'Click save Open the calendar');
@@ -234,14 +246,14 @@ test('a finished command ends after a short pause, unless they speak on or the w
   ear.over('Open the calendar', 200);
   await say.quiet(200);
   assert.equal(parts.length, 1, 'an answer about other words is void');
-  await say.quiet(320);
+  await say.quiet(600);
   assert.deepEqual(parts.slice(1), ['Open the calendar tomorrow'], 'then the pause as before, and each word once');
 
   await say.words(2);
   ear.heard(0, 'Click save Open the calendar tomorrow Click save');
   await say.quiet(400);
   assert.equal(parts.length, 2, 'nothing said of them: the pause as before');
-  await say.quiet(320);
+  await say.quiet(400);
   assert.equal(parts[2], 'Click save');
   assert.equal(own.ends, 0);
 });
@@ -250,7 +262,7 @@ test('late, changed and half words of the line each count once', async () => {
   const { ear, parts, say } = onLine();
   await say.words(3);
   ear.heard(0, 'Open the cal');
-  await say.quiet(700);
+  await say.quiet(800);
   assert.deepEqual(parts, ['Open the cal']);
   ear.heard(0, 'Open the calendar.');
   await say.quiet(320);
@@ -258,7 +270,7 @@ test('late, changed and half words of the line each count once', async () => {
   await say.words(2);
   ear.heard(0, 'Opens the calendar and close');
   ear.heard(0, 'Opens the calendar, close it');
-  await say.quiet(700);
+  await say.quiet(800);
   assert.deepEqual(parts.slice(2), ['close it'], 'a line that changes its older words repeats nothing');
   await say.quiet(3000);
   ear.heard(0, 'Opens the calendar, close it Thank you.');
@@ -266,10 +278,10 @@ test('late, changed and half words of the line each count once', async () => {
   assert.equal(parts.length, 3, 'words out of a long silence were never said');
   await say.words(2);
   ear.heard(0, 'Opens the calendar, close it Thank you. 打开设置');
-  await say.quiet(700);
+  await say.quiet(800);
   await say.words(2);
   ear.heard(0, 'Opens the calendar, close it Thank you. 打开设置然后关闭');
-  await say.quiet(700);
+  await say.quiet(800);
   assert.deepEqual(parts.slice(3), ['打开设置', '然后关闭'], 'also where no space parts the words');
 });
 
@@ -287,7 +299,7 @@ test('a line that gives no words, or stops in the middle, is read instead, and a
   const { ear, parts, say, own } = onLine();
   await say.words(3);
   ear.heard(0, 'w1 w2 w3');
-  await say.quiet(700);
+  await say.quiet(800);
   await say.words(1);
   ear.heard(0, 'w1 w2 w3 w4');
   await say.words(5);
@@ -308,7 +320,7 @@ test('a line that is lost takes no word with it', async () => {
   assert.deepEqual(parts, ['w1 w2'], 'the sound is still there to be read');
   await say.words(2);
   ear.heard(1, 'w3');
-  await say.quiet(700);
+  await say.quiet(800);
   ear.heard(1, 'w3 w4');
   assert.ok(ear.speaking(), 'a late word is still on its way out');
   ear.lost();

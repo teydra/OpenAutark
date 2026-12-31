@@ -70,6 +70,8 @@ final class MoonEar {
     private static final int CUT_MS = 2000;
     /** On the line. So long without a new word, and the words stand. */
     private static final int SETTLE = SpokenAudio.samples(250);
+    /** On the line. So long a silence after the voice before its words stand: the line's last word can arrive this late (Deepgram ~200 ms, OpenAI 400-500 ms). */
+    private static final int LAST_WORD = SpokenAudio.samples(750);
     /** They spoke for so long and no word came; and a word so long after the last voice was never said. */
     private static final int STALL = SpokenAudio.samples(1500), LATE = SpokenAudio.samples(2000);
     /** So much silence ends a piece; BREAK is enough once the piece holds FULL. */
@@ -386,7 +388,7 @@ final class MoonEar {
             if (length >= 2 * LONG) finish(SpokenAudio.quietCut(sound, length, CUT_MS), PAST);
             else if (quiet >= STALL) finish(last + TAIL, last);
         } else if (!text.isEmpty()) {
-            boolean still = clock - fell >= SETTLE;
+            boolean still = clock - fell >= SETTLE && quiet >= LAST_WORD;
             if (still && (quiet >= pause() || (length >= LONG && quiet >= TAIL))) tell(text, flow, said ? last + TAIL : Math.max(0, length - LEAD));
             else if (length >= 2 * LONG) { // not one pause: the newest word may be half of one
                 String upto = flow.substring(0, Math.max(0, flow.replaceAll("\\s+$", "").lastIndexOf(' ')));

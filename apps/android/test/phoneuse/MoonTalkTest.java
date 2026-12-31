@@ -228,7 +228,7 @@ public final class MoonTalkTest {
         check(room.live.equals(Arrays.asList("Send", "Send it")) && room.parts.isEmpty(), "the words grow, and nothing counts yet: " + room.live);
         room.hush(5);
         check(room.parts.isEmpty(), "a breath is no end");
-        room.hush(1);
+        room.hush(3);
         check(room.parts("Send it"), "a pause is one: " + room.parts);
         check(room.firm >= 600, "the pause belongs to the wait: " + room.firm);
         room.hush(3).speak(10).ear.heard(0, "Send it to Anna,");
@@ -239,7 +239,7 @@ public final class MoonTalkTest {
         room.speak(10).hush(3).ear.heard(0, "Send it to Anna, tomorrow");
         room.hush(3);
         check(room.parts.size() == 2, "a word that comes late has to stand first");
-        room.hush(1);
+        room.hush(2);
         check(room.parts("Send it", "to Anna,", "tomorrow"), "then it counts: " + room.parts);
         check(room.ends == 0 && room.sent == room.told && room.read.isEmpty(), "one unbroken piece, each sample once: " + room.ends + " " + room.sent + " " + room.read);
         check(room.hows.equals(Arrays.asList("line line", "line line", "line line")), "the log says so: " + room.hows);
@@ -249,7 +249,7 @@ public final class MoonTalkTest {
         room.hush(20);
         check(room.sent == before, "and nobody listens to an empty room");
         room.speak(10).ear.heard(1, "Click save");
-        room.hush(6);
+        room.hush(8);
         check(until(() -> room.parts.size() == 4) && "Click save".equals(room.parts.get(3)), "the next one begins with the next voice: " + room.parts);
         room.ear.close();
         check(!room.up, "the line goes with the ear");
@@ -265,7 +265,7 @@ public final class MoonTalkTest {
         check(room.parts(sentence), "half a word waits: " + room.parts);
         room.ear.heard(0, sentence + " black");
         room.speak(10).ear.heard(0, sentence + " black one");
-        room.hush(7);
+        room.hush(8);
         check(room.parts(sentence, "black one"), "each word once: " + room.parts);
         check(room.ends == 0 && room.sent == room.told && room.read.isEmpty(), "each sample once: " + room.sent);
         room.ear.close();
@@ -304,8 +304,8 @@ public final class MoonTalkTest {
         room.ear.over("Click save", 200);
         room.hush(2);
         check(room.ear.speaking() && room.parts.isEmpty(), "its words have to stand first");
-        room.hush(1);
-        check(room.parts("Click save"), "at the word, not after the long pause: " + room.parts);
+        room.hush(6);
+        check(room.parts("Click save"), "once the last word of the line can no longer be on its way: " + room.parts);
 
         room.speak(7).ear.heard(0, "Click save Open the calendar");
         room.ear.over("Open the calendar", 200);
@@ -315,8 +315,22 @@ public final class MoonTalkTest {
         room.ear.over("Open the calendar", 200);
         room.hush(1);
         check(room.parts.size() == 1, "other words: what was said of the old ones is void");
-        room.hush(2);
+        room.hush(3);
         check(room.parts("Click save", "Open the calendar tomorrow"), "then the pause as before: " + room.parts);
+        room.ear.close();
+    }
+
+    /** A last word that comes 500 ms late stays in its order (Deepgram ~200 ms, OpenAI 400-500 ms; the PC's case in main/moon-talk.test.ts). */
+    private static void lateWord() throws Exception {
+        Room room = new Room(true);
+        room.speak(7).ear.heard(0, "Delete the first two");
+        room.ear.over("Delete the first two", 200);
+        room.hush(5);
+        Thread.sleep(200);
+        check(room.parts.isEmpty(), "its last word is still on its way: " + room.parts);
+        room.ear.heard(0, "Delete the first two files");
+        room.hush(3);
+        check(room.parts("Delete the first two files"), "one order, whole: " + room.parts);
         room.ear.close();
     }
 
@@ -401,6 +415,7 @@ public final class MoonTalkTest {
         lineCut();
         lineLost();
         over();
+        lateWord();
         ends();
         System.out.println("MoonTalkTest: " + checks + " checks passed");
     }
