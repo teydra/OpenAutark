@@ -113,10 +113,9 @@ export function goOnOrder(job: MoonwalkJob): string {
   return `${orderOf(job)}${GO_ON}`;
 }
 
-/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
-/** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
+/** `phone`: it works the apps of the phone this call comes from. `pc`: it works in the PC's programs. Without either the words of the job decide between those and a tab of its own (computer/moon-place.ts). */
 /** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
+export interface MoonwalkStart { job: string; phone?: true; pc?: true; earlier?: string[] }
 
 /**
  * How the person's words for the job `id` were heard, for its log: never the words. `way`: over the live line, in pieces sent one
@@ -138,7 +137,5 @@ declare module '../api/methods.ts' {
     'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** Told by the phone or window that heard them, after 'start' or 'say' took the words. */
     'moonwalk.heard': { params: MoonwalkHeard; result: void };
-    /** The person has read how their job ended. */
-    'moonwalk.clear': { params: void; result: MoonwalkState };
   }
 }

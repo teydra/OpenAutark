@@ -44,7 +44,7 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   const services = h.services as RuntimeServices;
   services.bus.on('moonwalk.state', (state) => { states.push(state); });
   const mock = provider((sent) => answered(options.says?.(sent) ?? ANSWER));
-  const start = (args: { job: string; url?: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
+  const start = (args: { job: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
     openTab: async (address) => { opened.push(address); if (options.opens) return options.opens(); return 'tab' in options ? options.tab : 'web-9'; },
     wait: async (ms) => { waits.push(ms); }, fetch: mock.fetch, pause: noPause,
   });
@@ -52,7 +52,7 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   return { t, services, start, end, spend, waits, opened, states, mock, live: moonLiveOf(services) };
 }
 
-test('it works in the tab the person looks at and the answer stays until they close it', async () => {
+test('it works in the tab it is given and the answer stays in the list', async () => {
   const r = await rig();
   const done = r.start({ job: ` ${job} `, tab: 'web-1' });
   const [running] = r.live.state().jobs;
@@ -60,7 +60,7 @@ test('it works in the tab the person looks at and the answer stays until they cl
   await done;
   assert.deepEqual(r.opened, []);
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-1' && c.agent.id === HUMAN_ID));
-  assert.ok(r.t.sideCalls.every((c) => c.moon!.call.op !== 'go'), 'the page they look at is not loaded again');
+  assert.ok(r.t.sideCalls.every((c) => c.moon!.call.op !== 'go'), 'the page that stands there is not loaded again');
   const end = r.end()!;
   assert.equal(end.kind, 'answer');
   assert.equal(end.text, 'Three orders. [masked]');
@@ -69,13 +69,10 @@ test('it works in the tab the person looks at and the answer stays until they cl
   assert.doesNotMatch(JSON.stringify([r.states, r.mock.sent.map((x) => x.body)]), /test-marker/);
   assert.ok(r.states.some((s) => s.jobs[0]?.step === 'choosing the next step'));
   assert.ok(r.spend.length > 0 && r.spend.every((x) => x.agentId === HUMAN_ID));
-  r.live.clear();
-  assert.deepEqual(r.live.state().jobs, []);
 });
 
-test('without a tab it opens its own: the address given, the site its words name, else the search page without the words', async () => {
+test('without a tab it opens its own: the site its words name, else the search page without the words', async () => {
   for (const [args, want] of [
-    [{ job, url: 'shop.test/orders' }, 'https://shop.test/orders'],
     [{ job: 'How many orders are open on shop.example?' }, 'https://shop.example/'],
     [{ job: 'Find a private thing' }, MOON_HOME],
     [{ job: 'Open gotcha.openautark.com/do/x' }, null],
@@ -88,13 +85,6 @@ test('without a tab it opens its own: the address given, the site its words name
     assert.equal(r.live.state().jobs[0]!.tab, 'web-9');
     assert.equal(r.end()!.kind, 'answer', args.job);
   }
-});
-
-test('an address for the tab they look at is opened there', async () => {
-  const r = await rig();
-  await r.start({ job, url, tab: 'web-1' });
-  assert.deepEqual(r.opened, []);
-  assert.deepEqual(r.t.sideCalls.map((c) => c.moon!.call).filter((c) => c.op === 'go'), [{ op: 'go', url, passed: true }]);
 });
 
 test('it waits for the hand that just pressed Start, but not for ever', async () => {
@@ -191,7 +181,7 @@ test('what is wrong before it runs is said at once and leaves nothing in the lis
   assert.deepEqual(none.live.state().jobs, []);
 
   const r = await rig();
-  for (const args of [{ job: ' ' }, { job: 'Use secret://sec_test' }, { job, url: 'file:///local' }]) assert.throws(() => r.start(args), { code: 'bad_request' });
+  for (const args of [{ job: ' ' }, { job: 'Use secret://sec_test' }]) assert.throws(() => r.start(args), { code: 'bad_request' });
   const first = r.start({ job, tab: 'web-1' });
   assert.throws(() => r.start({ job: 'Another', tab: 'web-2' }), { code: 'conflict' });
   await first;
