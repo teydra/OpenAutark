@@ -1,6 +1,6 @@
 // A key from the environment is pay-per-use in the media paths too (PR5): image and speech
 // generation on an 'env' account get a spend estimate for the permission/budget gate, and automatic
-// media routing ranks it behind free connections (skipped while routing.allowPaidFallback is off):
+// media routing ranks it behind free connections, whether routing.allowPaidFallback is on or off:
 // media/generate.ts (mediaTarget) and models/functions.ts (paid) decide 'paid' with
 // shared/model/charge.ts accountCharge.
 // Owns: these assertions only. Never: a real provider, key or network.
@@ -41,11 +41,11 @@ test('image and speech on an environment key are paid calls with a spend estimat
   assert.equal(estimateUsd(speech, { kind: 'speech', chars: 4000 }), 0.12);
 });
 
-test('automatic media routing puts a free connection before an environment key and skips the key without paid fallback', () => {
+test('automatic media routing puts a free connection before a connected environment key, which serves with paid use off too', () => {
   const accounts = [env, local];
   const models = [model(env, 'tts-1', 'tts'), model(local, 'kokoro', 'tts')];
   assert.equal(functionStatus(services(accounts, models, false), 'tts').choice?.accountId, 'acc_local');
   assert.equal(functionStatus(services(accounts, models, true), 'tts').choice?.accountId, 'acc_local', 'free first even with paid fallback allowed');
-  assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], false), 'tts').choice, undefined, 'the only connection costs money: it does not serve while paid use is off');
+  assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], false), 'tts').choice?.accountId, 'acc_env', 'a person connected it to be used: it serves with paid use off');
   assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], true), 'tts').choice?.accountId, 'acc_env', 'paid use on: it serves');
 });

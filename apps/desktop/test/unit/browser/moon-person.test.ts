@@ -201,7 +201,7 @@ test('without an account that can work now it says in their words what is missin
   assert.equal((await says([]))[0], connect);
   const [full, services] = await says([used('acc_late', 9), used('acc_soon', 2)]);
   assert.equal(full, `Your connected AI accounts are paused or at their limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
-  assert.equal((await says([account('acc_key', 'anthropic', { secretId: 'sec_acc_key' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
+  assert.equal((await says([plan('acc_api', 'claude', { plan: 'api' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
 });
 
 test('a tab closed before the first look, or a hand that stays, is told without the words meant for an agent', async () => {

@@ -292,6 +292,7 @@ export function startFloatBar(
     const moon = opened.moon = moonWindow(electron, {
       rpc: deps.rpc, follow: deps.followMoon, hear: (wav, take) => opened.bar.moonWords(wav, take), listening: () => opened.wake(),
       show(tab) { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonTab: tab } satisfies NavigateRequest); },
+      choose() { window.show(); renderer.sendWhenLoaded(IPC.navigate, { hear: 'choose' } satisfies NavigateRequest); },
       settings: () => deps.moonSettings?.(),
       log: deps.log,
     });

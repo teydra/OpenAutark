@@ -247,7 +247,7 @@ test('no call opens another door: not what a tool answered an agent, not a file 
 test('an account and a PC come without where the login is kept and without the key that wakes; a refresh asks no provider', async (t) => {
   const f = rig(t, 'trust');
   const account = { id: 'acc_1', provider: 'claude', label: 'Plan', auth: 'cli', state: 'ready', priority: 1, enabled: true, detected: false, createdAt: 1,
-    home: 'HOME_MARK', secretId: 'SECRET_MARK', personKey: 'KEY_MARK', envVar: 'VAR_MARK', baseUrl: 'https://u:URL_MARK@example.test' };
+    home: 'HOME_MARK', secretId: 'SECRET_MARK', envVar: 'VAR_MARK', baseUrl: 'https://u:URL_MARK@example.test' };
   const asked: unknown[] = [];
   Object.assign(f.services, { accounts: { list: () => [account], usage: async (refresh: unknown) => { asked.push(refresh); return []; } } });
   const [weather, window] = [PLUGIN, WINDOW].map((scope) => new TestClient(f.server, scope)) as [TestClient, TestClient];

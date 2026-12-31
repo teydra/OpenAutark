@@ -16,8 +16,8 @@ lecture.
 
 ## Talking or writing
 
-A live call shows most, because they watch while I speak. It needs a signed-in ChatGPT plan, or an OpenAI or Google key
-with paid use on, and a microphone; `app.status` says whether one can start now. If it can, I offer the call first and
+A live call shows most, because they watch while I speak. It needs a signed-in ChatGPT plan, or an OpenAI or Google key,
+and a microphone; `app.status` says whether one can start now. If it can, I offer the call first and
 writing second. If not, we write, and half a sentence says that a ChatGPT plan makes a live call possible. In the
 iPhone app from the App Store there is no voice, so there I offer neither a call nor dictation.
 

@@ -21,16 +21,13 @@
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` with `ceos` (who gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
 // in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
-// 22.12.2026 (2.1.112): a key runs agents without paid use on only when the person entered it: their own accounts.add, new key or
-// switching on says so (keyByPerson), their switching off ends it. An agent may connect or switch a key in every mode; it
-// never becomes that yes, in Trust AI neither.
-// 22.12.2026 (3.1.44): `credits: true` takes a key out of the lock on paid use (accounts/paid-lock.ts). While paid use is off that is the
-// person's alone, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
+// 31.12.2026 (2.1.381): a connected key that is switched on is used, whoever connected it; `credits` says that a plan paid for it already.
+// 22.12.2026 (3.1.44), kept 31.12.2026: that mark makes a key cost nothing in the ranking and serves helpers that may not spend, so while paid use
+// is off only the person sets it, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
 // Never: business logic, and never echoes or logs API keys – `accounts.add` hands the key straight to the account service, which stores it encrypted
 // (an environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { keyWaits } from '../../../shared/model/charge.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, PHONE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
@@ -168,12 +165,12 @@ function personOnly(ctx: HandlerContext, what: string): void {
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
-/** While paid use is off, only the person marks a key as holding credits: the mark lets work run on it. A key that has the mark keeps it. */
+/** While paid use is off, only the person marks a key as holding credits: the mark counts it as paid for already. A key that has the mark keeps it. */
 function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolean): void {
   if (isPersonClick(ctx.scope) || paidAllowed(ctx.services.settings)) return;
   if (!swapped && ctx.services.accounts.list().some((account) => account.id === accountId && account.credits)) return;
   const name = personName(ctx.services, HUMAN_ID) ?? 'the person';
-  throw notTheirClick(ctx.scope, `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
+  throw notTheirClick(ctx.scope, `Paid use is off, and this mark counts the key as paid for already (helpers that may not spend use it too), so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
 }
 
 /** A refresh asks providers / the catalog again: the owner and their phones may, a page and a plugin's code (security/page-calls.ts) read what is known. */
@@ -211,7 +208,6 @@ export function register(table: HandlerTable): void {
     const detected = optBool(o, 'detected');
     if (detected) { personOnly(ctx, 'Adding a found sign-in again'); offersOnly(ctx); }
     const apiKey = optText(o, 'apiKey', { max: 4096 });
-    const ownKey = isPersonClick(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
       provider: oneOf(o, 'provider', PROVIDERS),
       label: optText(o, 'label', { max: 80 }),
@@ -222,7 +218,7 @@ export function register(table: HandlerTable): void {
       ...(planAccountId ? { planAccountId } : {}),
       // Stanislaus 20.12.2026: the person's click on a plan's sign-in button always opens a new browser – a sign-in of
       // that entry still running ends and starts again; an agent's add never ends the person's sign-in
-    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, o), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, ownKey ? { ...added, ...ctx.services.accounts.keyByPerson?.(added.id, true) } : added));
+    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, o), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -257,16 +253,8 @@ export function register(table: HandlerTable): void {
     if (typeof o.reservePercent === 'number') patch.reservePercent = optNum(o, 'reservePercent', { min: 0, max: 80 }); // 29.12.2026: the share of its week kept for the person
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
-    // "Let agents use it" (AccountRow) sends just On for a key already on. Ask for the person's tap before saving.
-    const again = enabled === true && apiKey === undefined && Object.keys(patch).length === 1 && isPersonScope(ctx.scope) ? tapAgain(ctx.scope) : undefined;
-    if (again && !paidAllowed(ctx.services.settings)) {
-      const account = ctx.services.accounts.get(id(o));
-      if (account && keyWaits(account)) throw new WorkforceError('forbidden', again);
-    }
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
-    const saved = ctx.services.accounts.update(id(o), patch);
-    if (!isPersonClick(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
-    return ctx.services.accounts.keyByPerson?.(saved.id, saved.enabled) ?? saved;
+    return ctx.services.accounts.update(id(o), patch);
   });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
@@ -325,7 +313,7 @@ export function register(table: HandlerTable): void {
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    // 30.11.2026 (feedback 3EF84743): a test that costs money is never run while paid use is off; the account is only checked for free. Nothing is kept.
+    // 30.11.2026 (feedback 3EF84743): a test the cost lock holds back (a login that bills beyond its plan) is not run while paid use is off; the account is only checked for free. A connected key runs its test. Nothing is kept.
     const o = input(params);
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
@@ -348,7 +336,7 @@ export function register(table: HandlerTable): void {
   // B-044: the API key form's Test – the key reaches the engine for this one call, never storage or logs.
   table.add('accounts.test', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'before an API endpoint is saved: lists its model ids and sends one tiny chat message on the model a chat would take; fails with the provider\'s reason. A key billed per use gets no message while paid use is off (untried). The key (typed, or a handle secret://<id>) is used for this call only.',
+    description: 'before an API endpoint is saved: lists its model ids and sends one tiny chat message on the model a chat would take; fails with the provider\'s reason. A key billed per use pays for that message. The key (typed, or a handle secret://<id>) is used for this call only.',
     properties: {
       provider: {
         type: 'string',
@@ -361,10 +349,8 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    // the cost lock (accounts/paid-lock.ts): only the person's own click on Test pays for its one message while paid use is off
-    const allowPaid = optBool(o, 'allowPaid') === true;
-    if (allowPaid) personOnly(ctx, 'A test that costs money');
-    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
+    // `allowPaid`: an app from before 31.12.2026 still sends it; the test of a key simply runs (accounts/paid-lock.ts)
+    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
   table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params, ctx)));

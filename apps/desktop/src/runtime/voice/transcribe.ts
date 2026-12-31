@@ -34,8 +34,8 @@
 // learns why a dictation came from the small model (ui/lib/dictation.ts). The earlier extra text-model "correction" of a local
 // dictation (16.11.2026) is gone: a model that hears transcribes by itself, the local model only when the person chose it
 // (or as the last way), never both against each other.
-// 30.11.2026 (feedback 3EF84743): while paid use is off a speech-to-text model on an account billed per use serves no
-// take, chosen in Settings or not (accounts/paid-lock.ts), checked again right before each request.
+// 31.12.2026 (2.1.381): a connected API key serves takes without another yes; an account the lock on paid use holds back
+// (accounts/paid-lock.ts) serves none, chosen in Settings or not, checked again right before each request.
 // Owns: the chain and its order, the one job with its stored text and user-safe errors. Never: logs or returns the key or
 // the provider's raw error body, or sends audio anywhere but the one endpoint or listener, or the person's own other PC.
 
@@ -353,10 +353,11 @@ export class Transcriber implements VoiceApi, SpeechToText {
     if (won.by !== 'local') return by(won.by === 'login' ? 'listener' : won.by as HeardBy, heard); // a login hears like a listening model
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
     if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
-    if (!dictation || !heard.text || options.live) return by('local', heard);
+    const small = heard.text && order[0] !== 'local' ? { small: true as const } : {};
+    if (!dictation || !heard.text || options.live) return { ...by('local', heard), ...small };
     // `fallback`: nobody chose it and a better way was there but left out or
     // failed (the page says so) – on a PC where nothing else is connected, the note would only be noise
-    return { ...by('local', heard), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
+    return { ...by('local', heard), ...small, ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

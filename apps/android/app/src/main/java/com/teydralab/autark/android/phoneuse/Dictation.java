@@ -45,6 +45,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 final class Dictation {
     /** The take's end (main thread, once): its text ("" when nothing was heard yet) and a line for the person, or null. */
@@ -126,8 +127,8 @@ final class Dictation {
         this.link = link;
         this.done = done;
         this.full = full;
-        this.hearer = hearer(link, language, () -> smallModel = true);
-        HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
+        this.hearer = hearer(link, language, small -> { if (small) smallModel = true; }); // once a piece came from the small model, the take says so
+        HeldAudio.Hearer first = hearer(link, language, small -> { }); // the check's words never reach the person
         this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
@@ -316,18 +317,22 @@ final class Dictation {
     /**
      * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
      * voice.transcribe in the person's language, the words before it as context); Unheard when neither could hear it now.
+     * `small` learns with each hearing whether only the PC's small model listened (SpokenAudio.small).
      */
-    static HeldAudio.Hearer hearer(UseLink link, String language, Runnable smallModelOnly) {
+    static HeldAudio.Hearer hearer(UseLink link, String language, Consumer<Boolean> small) {
         AtomicInteger pieces = new AtomicInteger(); // the moon's ear reads several at once
         return (wav, before) -> {
             if (link == null) throw new HeldAudio.Unheard("no link");
-            try { return link.hearing().hear(wav, "audio/wav", language); }
-            catch (PlanHearing.Missed missed) { /* the PC hears it */ }
+            try {
+                String text = link.hearing().hear(wav, "audio/wav", language);
+                small.accept(false);
+                return text;
+            } catch (PlanHearing.Missed missed) { /* the PC hears it */ }
             try {
                 String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, pieces.incrementAndGet()), UPLOAD_MS));
                 if (fileId == null) throw new HeldAudio.Unheard("Autark did not take the recording");
                 Object answer = link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS);
-                if (SpokenAudio.smallModelOnly(answer)) smallModelOnly.run();
+                small.accept(SpokenAudio.small(answer));
                 return SpokenAudio.text(answer);
             } catch (UseLink.Refused refused) {
                 throw new HeldAudio.Unheard(refused.late ? "Autark did not answer in time" : "Autark did not hear it");

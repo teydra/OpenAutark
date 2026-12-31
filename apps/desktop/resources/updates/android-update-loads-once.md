@@ -1,1 +1,0 @@
-- **Android: an update is downloaded only once.** When it has downloaded by itself, the button now says "Install" and installs exactly that file at once. Before, the press downloaded the whole app a second time. Closing Autark in between does not lose the downloaded update either.

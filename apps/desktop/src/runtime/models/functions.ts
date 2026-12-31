@@ -5,9 +5,9 @@
 // the first available specialist" (shared/model/providers.ts functionCandidates) plus the account
 // pick: healthy accounts of that model, free/local ones before pay-per-use keys. Without a choice
 // specialists reachable on a free connection (local runtime, plan, keyless server) come before API keys.
-// 30.11.2026 (feedback 3EF84743): while routing.allowPaidFallback is off no paid account serves (accounts/paid-lock.ts) –
-// a Settings choice is no permission to pay either: it counts as unavailable (`settingLocked` says why), and a function
-// only paid use could serve is `locked`. 0.3.22: the
+// 31.12.2026 (2.1.381): a connected API key serves without another yes. What the lock on paid use still holds back
+// (accounts/paid-lock.ts: a command line signed in with an API key, a plan past its quota) counts as unavailable, chosen in
+// Settings or not (`settingLocked` says why), and a function only that could serve is `locked`. 0.3.22: the
 // automatic order passes over a connection whose settings.json entry names other uses for its models (servesAuto), and
 // media.speak reads its own use, Speech, which follows Text to speech while it is "auto".
 // A signed-in plan login that makes media itself (no catalog model, no key) is one more candidate of its function
@@ -91,9 +91,9 @@ export interface FunctionStatus {
   settingUnavailable: boolean;
   /** routing.<fn> === 'off'. */
   off: boolean;
-  /** 30.11.2026: the stored choice could run only on paid use, which is off (a free one may still serve as `choice`). */
+  /** The stored choice could run only on what the lock on paid use holds back (another may still serve as `choice`). */
   settingLocked?: true;
-  /** 30.11.2026: nothing serves because only paid use could, and it is off. */
+  /** Nothing serves because only what the lock on paid use holds back could. */
   locked?: true;
 }
 
@@ -110,7 +110,7 @@ function accountsFor(s: Services, model: ModelInfo): Account[] {
 
 type Reachable = { model: ModelInfo; source: 'settings' | 'auto'; accounts: Account[] };
 
-/** Automatic candidates under the money rule: free connections first, then API keys (allowed only while paid use is on). */
+/** Automatic candidates under the money rule: free connections first, then API keys. */
 function autoOrder(pool: Reachable[]): Reachable[] {
   // accountsFor lists free accounts first, so accounts[0] is paid only when the model has no free one. A key for hearing only
   // (Deepgram) was stored to be heard with, so it goes before both.

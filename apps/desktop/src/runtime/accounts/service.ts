@@ -23,7 +23,7 @@
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type PhoneCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
-import { keySwapped, keyYes, newKey } from './new-key.ts';
+import { keySwapped, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -287,7 +287,6 @@ export class AccountServiceImpl implements AccountServiceContract {
     return saved;
   }
   replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
-  keyByPerson(id: string, yes: boolean): Account { const account = this.require(id); const next = keyYes(account, yes); return next === account ? account : this.save(next); } // 2.1.112
 
   /**
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
@@ -362,7 +361,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
   test(input: EndpointTestInput, as?: string): Promise<EndpointTestResult> {
-    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo, settings: this.deps.settings, chatModel: this.deps.chatModel }, as);
+    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo, chatModel: this.deps.chatModel }, as);
   }
 
   candidates(engine: EngineId, model?: string): Account[] {

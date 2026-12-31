@@ -2,8 +2,7 @@
 // turn runs on the model a chat would take (accounts/test-turn.ts), through the engine its provider uses, with a throwaway
 // account. A listed model is no proof: a key can list and still refuse every message (10.12.2026). The key – typed, or the
 // value behind a handle `secret://<id>` – lives only in `keys` (AccountService.apiKey reads it) for this one call.
-// A turn that costs money runs while paid use is on, or for the person's own click on Test (`allowPaid`, kept nowhere);
-// else the answer says no message was sent (accounts/paid-lock.ts).
+// The key was given to be used, so its one message is always sent (accounts/paid-lock.ts).
 // Owns: the throwaway account and the user-safe answer. Never: stores the key or the account, logs either, or echoes
 // more of a provider's body than its error message (engines/http/common.ts postJson, redacted).
 
@@ -16,14 +15,13 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { engineFor } from './candidates.ts';
 import { handleId, handleValue, mustFit, type SecretPort } from './connect.ts';
 import { providerQuote } from './failure.ts';
-import { paidAllowed, paidCause, type PaidSettings } from './paid-lock.ts';
 import { testTurn, TRY_TIMEOUT_MS } from './test-turn.ts';
 import type { ChatModel } from '../routing/test-model.ts';
 
-export interface EndpointTestInput { provider: ProviderId; baseUrl?: string; apiKey?: string; allowPaid?: boolean }
+export interface EndpointTestInput { provider: ProviderId; baseUrl?: string; apiKey?: string }
 
-/** `answered`: the model that answered the test message; `untried`: none was sent, it costs money and paid use is off. */
-export interface EndpointTestResult { models: string[]; answered?: string; untried?: 'paid' }
+/** `answered`: the model that answered the test message; absent only when no model was listed. */
+export interface EndpointTestResult { models: string[]; answered?: string }
 
 export interface EndpointTestDeps {
   engine(id: EngineId): Engine;
@@ -34,7 +32,6 @@ export interface EndpointTestDeps {
   now(): number;
   /** Demo/test mode: the fake engine serves 'compatible' (as for accounts). */
   demo?: boolean;
-  settings?: PaidSettings;
   /** The model a chat would take on this account (routing/test-model.ts); none: the first one listed. */
   chatModel?(account: Account, listed: readonly EngineModel[]): Promise<ChatModel | undefined>;
   timeoutMs?: number;
@@ -70,7 +67,6 @@ export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestD
     });
     const models = listed.map((model) => model.model).slice(0, TEST_MODELS);
     if (!listed.length) return { models };
-    if (!input.allowPaid && !paidAllowed(deps.settings) && paidCause(account, deps.now()) !== undefined) return { models, untried: 'paid' };
     const target = await deps.chatModel?.(account, listed) ?? { model: listed[0].model, effort: listed[0].defaultEffort ?? listed[0].efforts[0] ?? 'low' };
     const timeoutMs = deps.timeoutMs ?? (local ? LOCAL_TIMEOUT_MS : TRY_TIMEOUT_MS);
     const signal = AbortSignal.timeout(timeoutMs);
