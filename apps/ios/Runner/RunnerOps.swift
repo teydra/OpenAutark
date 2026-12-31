@@ -313,7 +313,7 @@ final class RunnerOps {
     private func screenshot(format: String, quality: Double, maxEdge: Int?) -> RunnerAnswer {
         let shot = XCUIScreen.main.screenshot()
         let image = shot.image
-        let screen = screenNow()
+        let screen = screenNow(CGRect(origin: .zero, size: image.size)) // the picture itself says how it lies
         if format == "png" {
             let data = shot.pngRepresentation
             guard !data.isEmpty else { return .fail(.screenshotFailed, "iOS returned no screenshot.") }

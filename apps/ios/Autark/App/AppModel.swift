@@ -393,6 +393,7 @@ final class AppModel: ObservableObject {
         let gone = connection, use = useLink
         connection = nil
         useLink = nil
+        responder?.leave() // a step under way ends before its next touch
         responder = nil
         bridge.link = nil
         gone?.closeEntrance() // the port is free at once (the same company opened again)

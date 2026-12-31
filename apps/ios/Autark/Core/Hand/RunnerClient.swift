@@ -80,8 +80,8 @@ public final class RunnerClient {
     /// One command and its answer. `waitMs`: the runner's own limit for it; the line gets a little more.
     public func call(_ op: String, _ args: JSONObject = [:], waitMs: Int) throws -> (json: JSONObject, binary: Bytes) {
         lock.lock(); defer { lock.unlock() }
-        if stopped { throw Failure("ended", UseState.ended) }
-        try connectIfNeeded()
+        if !stopped { try connectIfNeeded() }
+        if stopped { throw Failure("ended", UseState.ended) } // also a Stop that came while it connected
         do {
             return try ask(op, args, waitMs: waitMs + 2000)
         } catch let failure as Failure {

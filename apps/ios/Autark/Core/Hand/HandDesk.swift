@@ -77,7 +77,7 @@ public final class HandDesk: HandWork {
         }
         steps.async { [weak self] in
             guard let self = self else { return }
-            do { done(.success(try setup ? self.setUp(request.args) : self.turn(mine) { try self.step(request) })) }
+            do { done(.success(try setup ? self.setUp(request.args) : self.turn(mine) { try self.step(request, mine) })) }
             catch { done(.failure(error as? UseState.Refusal ?? UseState.Refusal(code: "unavailable", message: "\(error)"))) }
         }
     }
@@ -131,11 +131,12 @@ public final class HandDesk: HandWork {
         return ["ready": args["start"] as? Bool == true && current != nil && start()]
     }
 
-    private func step(_ request: PhoneUseResponder.Request) throws -> JSONObject {
+    private func step(_ request: PhoneUseResponder.Request, _ mine: Step) throws -> JSONObject {
         guard let client = current else { throw UseState.Refusal(code: "unavailable", message: "The control part is not set up on this iPhone.") }
         let began = Clock.nowMs()
         do { _ = try client.hello() } catch let failure as RunnerClient.Failure {
-            guard failure.code == "gone", start() else {
+            guard failure.code == "gone", start({ !self.isOver(mine) }) else {
+                if isOver(mine) { throw UseState.Refusal(code: "ended", message: UseState.ended) }
                 say(false)
                 throw UseState.Refusal(code: "unavailable", message: "\(failure.message) Start it from the PC, or open Autark Control on the iPhone.")
             }
@@ -160,10 +161,13 @@ public final class HandDesk: HandWork {
         return up
     }
 
-    /// Opens the control part's app and waits until it answers.
-    private func start() -> Bool {
-        guard launch() else { return false }
+    private func isOver(_ step: Step) -> Bool { lock.lock(); defer { lock.unlock() }; return step.over }
+
+    /// Opens the control part's app and waits until it answers, as long as `wanted`.
+    private func start(_ wanted: () -> Bool = { true }) -> Bool {
+        guard wanted(), launch() else { return false }
         for _ in 0..<(HandDesk.startMs / 500) {
+            guard wanted() else { return false }
             pause(500)
             if probe() { return true }
         }

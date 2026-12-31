@@ -17,7 +17,8 @@ import Foundation
 /// Who takes the steps of phone use that see and touch the screen (PhoneUseResponder.hand).
 public protocol HandWork: AnyObject {
     func takes(_ request: PhoneUseResponder.Request) -> Bool
-    /// Not waited for; `done` is called once, on any thread. `who`: the responder that asks, since one hand serves every company.
+    /// Not waited for; `done` is called once, on another thread and never before this returns (the responder's lock is held here and in
+    /// rest). `who`: the responder that asks, since one hand serves every company.
     func work(_ request: PhoneUseResponder.Request, for who: ObjectIdentifier, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void)
     /// The run of `who` is over, or the person said Stop: nothing more is touched for it.
     func rest(_ who: ObjectIdentifier)
@@ -81,6 +82,8 @@ public final class PhoneUseResponder {
     private let after: (Int, @escaping () -> Void) -> Void
     private let rules = UseState()
     private let lock = NSLock()
+    /// Held while onShow runs (tell); taken before `lock`, never under it.
+    private let telling = NSRecursiveLock()
     private var queue = [Request]()
     private var question: (request: Request, labels: [String], serial: Int)?
     /// The `open` iOS has not answered yet.
@@ -89,6 +92,8 @@ public final class PhoneUseResponder {
     private var working: (request: Request, serial: Int)?
     private var serial = 0
     private var draining = false
+    /// The app let go of this company (leave).
+    private var left = false
     /// A tap that came before its question (job, label, when).
     private var early: (job: String, label: String, at: Int64)?
     private var shown: LiveState?
@@ -114,6 +119,7 @@ public final class PhoneUseResponder {
     /// A step for this phone (the device's call on this phone's link); its answer goes to onReply now or once its question is answered.
     public func handle(_ request: Request) {
         lock.lock()
+        if left { lock.unlock(); return }
         if question?.request.id == request.id || opening?.request.id == request.id || working?.request.id == request.id || running == request.id || queue.contains(where: { $0.id == request.id }) {
             lock.unlock() // the PC sent it again (this phone attached anew): it already waits here
             return
@@ -172,9 +178,10 @@ public final class PhoneUseResponder {
     /// The person's Stop: the PC's run ends for good; a waiting question and every queued step hear `ended`.
     @discardableResult
     public func stop(job: String?) -> Bool {
-        guard isLive(job), rules.end() else { return false }
-        control("stop")
         lock.lock()
+        // in one go with the hand's rest: a step is either handed over before it (and rests) or refused after it (work)
+        guard let live = shown, live.state != .ended, PhoneUseResponder.same(live.job, job), rules.end() else { lock.unlock(); return false }
+        _ = over()
         let open = question?.request ?? opening?.request ?? working?.request
         question = nil
         opening = nil
@@ -182,10 +189,22 @@ public final class PhoneUseResponder {
         let waiting = queue
         queue = []
         lock.unlock()
+        control("stop")
         if let open = open { reply(PhoneUseResponder.refusal(open.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         for request in waiting { reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
-        end()
+        tell()
         return true
+    }
+
+    /// The app lets go of this company (another one opens, or it is forgotten): nothing more is done for it, and nobody hears an answer.
+    public func leave() {
+        lock.lock(); defer { lock.unlock() }
+        left = true
+        hand?.rest(ObjectIdentifier(self))
+        queue = []
+        question = nil
+        opening = nil
+        working = nil
     }
 
     // MARK: steps
@@ -233,17 +252,20 @@ public final class PhoneUseResponder {
     /// A step of the hand: answered when it is done (or after handMs). Setting the hand up belongs to no job.
     private func work(_ request: Request, _ hand: HandWork) {
         let step = request.op != PhoneUseResponder.setupOp
-        if step, let refused = rules.step(request.job) { reply(PhoneUseResponder.refusal(request.id, refused)); return }
         lock.lock()
+        if left { lock.unlock(); return }
+        if step, let refused = rules.step(request.job) { lock.unlock(); reply(PhoneUseResponder.refusal(request.id, refused)); return }
         serial += 1
         let mine = serial
         working = (request, mine)
+        if step { put(request, line: nil, ask: false, labels: []) }
+        // still under the lock: a Stop from here on finds the step with the hand
+        hand.work(request, for: ObjectIdentifier(self)) { [weak self] result in self?.worked(mine, result) }
         lock.unlock()
-        if step { show(request, line: nil, ask: false, labels: []) }
+        if step { tell() }
         after(PhoneUseResponder.handMs) { [weak self] in
             self?.worked(mine, .failure(UseState.Refusal(code: "unavailable", message: "This step took too long; whether it happened is not known. Look at the screen first.")))
         }
-        hand.work(request, for: ObjectIdentifier(self)) { [weak self] result in self?.worked(mine, result) }
     }
 
     private func worked(_ mine: Int, _ result: Result<JSONObject, UseState.Refusal>) {
@@ -352,15 +374,25 @@ public final class PhoneUseResponder {
     /// The activity after a step of `request`: its job and agent, the new line (nil keeps the last one), asking or not.
     private func show(_ request: Request, line: String?, ask: Bool, labels: [String]) {
         lock.lock()
+        put(request, line: line, ask: ask, labels: labels)
+        lock.unlock()
+        tell()
+    }
+
+    /// The newest content goes out, one at a time: a step's "working" never overtakes the Stop that came after it.
+    private func tell() {
+        telling.lock(); defer { telling.unlock() }
+        if let latest = current { onShow(latest) }
+    }
+
+    /// Lock held.
+    private func put(_ request: Request, line: String?, ask: Bool, labels: [String]) {
         if let by = request.by, !by.isEmpty { who = by }
         let previous = shown
         let job = request.job ?? ""
         let keep = previous.flatMap { $0.job == job ? $0.line : nil } ?? ""
         let phase: LiveState.Phase = ask ? .asking : (rules.mode == .paused ? .paused : .working)
-        let next = LiveState(job: job, by: who, line: line ?? keep, ask: ask, buttons: labels, state: phase, at: now())
-        shown = next
-        lock.unlock()
-        onShow(next)
+        shown = LiveState(job: job, by: who, line: line ?? keep, ask: ask, buttons: labels, state: phase, at: now())
     }
 
     /// The same content with the mode the person's button set (paused / working).
@@ -371,21 +403,27 @@ public final class PhoneUseResponder {
         next.at = now()
         shown = next
         lock.unlock()
-        onShow(next)
+        tell()
     }
 
     /// The run is over (done or Stop): state ended, no question, no buttons – the app closes the activity a few seconds later.
     private func end() {
-        hand?.rest(ObjectIdentifier(self))
         lock.lock()
-        guard var next = shown, next.state != .ended else { lock.unlock(); return }
+        let changed = over()
+        lock.unlock()
+        if changed { tell() }
+    }
+
+    /// Lock held: a step of the next job can't slip in between and be ended with this one.
+    private func over() -> Bool {
+        hand?.rest(ObjectIdentifier(self))
+        guard var next = shown, next.state != .ended else { return false }
         next.state = .ended
         next.ask = false
         next.buttons = []
         next.at = now()
         shown = next
-        lock.unlock()
-        onShow(next)
+        return true
     }
 
     /// A reply to the PC, remembered by its request id for the PC's resend.

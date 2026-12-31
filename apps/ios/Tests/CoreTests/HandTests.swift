@@ -205,6 +205,80 @@ final class HandTests: XCTestCase {
         XCTAssertNoThrow(try tap(one)(), "a new step after Stop, once the person agreed again")
     }
 
+    /// A Stop that comes just as a step is handed over waits for that and then reaches it; the activity stays ended.
+    func testStopWhileAStepIsHandedOver() {
+        final class Hand: HandWork {
+            var during: () -> Void = {}
+            var order = [String]()
+            func takes(_ request: PhoneUseResponder.Request) -> Bool { true }
+            func work(_ request: PhoneUseResponder.Request, for who: ObjectIdentifier, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void) {
+                during()
+                order.append("work")
+            }
+            func rest(_ who: ObjectIdentifier) { order.append("rest") }
+        }
+        let hand = Hand(), responder = PhoneUseResponder(now: { 1 }, after: { _, _ in })
+        responder.hand = hand
+        var replies = [JSONObject](), shows = [LiveState.Phase]()
+        responder.onReply = { replies.append($0) }
+        responder.onShow = { shows.append($0.state) }
+        responder.handle(.init(id: "line", op: "tap", job: "run_0")) // an earlier job, so that the activity stands
+        XCTAssertTrue(responder.stop(job: "run_0"))
+        hand.order = []; replies = []
+
+        let stopped = expectation(description: "stop")
+        hand.during = {
+            Thread.detachNewThread { XCTAssertTrue(responder.stop(job: "run_1")); stopped.fulfill() }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        responder.handle(.init(id: "a", op: "tap", job: "run_1"))
+        wait(for: [stopped], timeout: 20)
+        XCTAssertEqual(hand.order, ["work", "rest"])
+        XCTAssertEqual(responder.current?.state, .ended)
+        XCTAssertEqual(shows.last, .ended)
+        XCTAssertEqual(replies.map { ($0["error"] as? JSONObject)?["code"] as? String }, ["ended"])
+    }
+
+    /// Another company opens: the step of the one before ends untouched, and what still comes over its old link is not done.
+    func testLeavingACompanyEndsItsStep() throws {
+        let phone = try FakePhone()
+        defer { phone.stop() }
+        let desk = HandDesk(kept: "\(phone.port):\(FakePhone.token)", keep: { _ in }, launch: { false })
+        let args = try Json.object(Json.write(["x": 990, "y": 240]))
+        let old = PhoneUseResponder(), new = PhoneUseResponder()
+        old.hand = desk; new.hand = desk
+        old.onReply = { XCTFail("nobody hears it any more: \($0)") }
+        phone.hold()
+        old.handle(.init(id: "a", op: "tap", args: args, job: "run_1"))
+        XCTAssertEqual(phone.arrived.wait(timeout: .now() + 20), .success)
+        old.leave()
+        phone.release()
+        old.handle(.init(id: "b", op: "tap", args: args, job: "run_1"))
+        let done = expectation(description: "the next company")
+        new.onReply = { XCTAssertNotNil($0["result"], "\($0)"); done.fulfill() }
+        new.handle(.init(id: "c", op: "tap", args: args, job: "run_2"))
+        wait(for: [done], timeout: 20)
+        XCTAssertEqual(phone.touched, 1)
+    }
+
+    /// Stop while the control part is being reached: it is not opened any more.
+    func testStopWhileReachingDoesNotStartTheControlPart() throws {
+        var found: LoopbackListener?
+        for port in 50_140..<50_180 where found == nil { found = try? LoopbackListener(port: port, fallback: false) }
+        let listener = try XCTUnwrap(found)
+        defer { listener.close() }
+        var launched = 0
+        let desk = HandDesk(kept: "\(listener.port):\(FakePhone.token)", keep: { _ in }, launch: { launched += 1; return true }, pause: { _ in })
+        let one = ObjectIdentifier(listener)
+        Thread.detachNewThread { if let line = listener.accept() { desk.rest(one); line.shutdown() } }
+        let done = expectation(description: "tap")
+        var out: Result<JSONObject, UseState.Refusal>?
+        desk.work(.init(id: "r", op: "tap", args: ["x": 990, "y": 240], job: "run_1"), for: one) { out = $0; done.fulfill() }
+        wait(for: [done], timeout: 20)
+        XCTAssertThrowsError(try XCTUnwrap(out).get()) { XCTAssertEqual(($0 as? UseState.Refusal)?.code, "ended") }
+        XCTAssertEqual(launched, 0)
+    }
+
     /// A web page as Safari gives it: the field has only its placeholder for a name, and texts and buttons claim the focus too.
     func testAWebFieldHasANameAndOnlyFieldsHaveTheFocus() {
         let screen = HandScreen(["width": 390.0, "height": 844.0, "scale": 3.0])

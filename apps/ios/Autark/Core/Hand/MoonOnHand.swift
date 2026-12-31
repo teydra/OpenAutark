@@ -244,7 +244,8 @@ final class MoonOnHand {
         // the cursor was not at the end, or iOS put in a word of its own: once more from an empty field
         for again in [true, false] {
             sleep(MoonOnHand.confirm)
-            guard let seen = try written(row) else { return no("changed") }
+            // it is typed: a look that fails now, or a page that went on by itself, must not say otherwise
+            guard let seen = try? written(row) else { return true }
             if MoonOnHand.reads(seen.row.text, want) { return true }
             guard again, clock() - began < MoonOnHand.late / 2 else { break }
             _ = try cursor(seen.at, seen.shot)
