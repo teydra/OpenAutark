@@ -5,7 +5,8 @@
 // node:vm over a small DOM stand-in); the RPC, the app's port and the clock's interval are stand-ins.
 // Owns: these assertions. Never: the menu around the tiles, a look or a layout (test/ui/profile-menu.test.mjs), or a real code.
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';

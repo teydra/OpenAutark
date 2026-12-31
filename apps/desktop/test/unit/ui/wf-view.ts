@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build } from '../../helpers/esbuild-gate.ts';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const STUBS: Record<string, string> = {

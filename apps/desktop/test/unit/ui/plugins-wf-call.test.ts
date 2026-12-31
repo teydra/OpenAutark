@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { valuesForPage } from '../../../src/shared/model/plugin-values.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { plain, view } from './wf-view.ts';
 
 test('wf.call hands over the name and the input, and gives back the value as it is', async () => {

@@ -6,7 +6,8 @@
 // what they only read from – store, files, rpc, the company list – is stubbed.
 // Owns: these assertions. Never: what a phone's card shows (profile-menu.test.ts), the runtime's profiles.save.
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';

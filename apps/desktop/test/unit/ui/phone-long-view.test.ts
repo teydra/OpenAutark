@@ -5,7 +5,8 @@
 // tab's surroundings and the connection are stood in.
 // Owns: these assertions. Never: which bytes come (phone-long-text.test.ts), or FileStage's files (phone-files-view.test.ts).
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';

@@ -4,7 +4,7 @@
 // Owns: these assertions. Never: talks to a runtime or a store.
 
 import assert from 'node:assert/strict';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { desk, device, having, ID, ordered, REPO, standing, store, there } from '../../helpers/plugin-devices.ts';
 import { page, plugin, settle, type Setup } from '../../helpers/plugins-page.ts';
 

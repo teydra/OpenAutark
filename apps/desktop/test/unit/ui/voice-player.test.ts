@@ -2,13 +2,12 @@
 // and the seek arithmetic run plain; the player runs as Preact virtual nodes over a hook-state array (no DOM), its <audio>
 // stood in. Owns: these assertions only. Never: decodes real audio or renders a DOM.
 
-import { test } from '../../helpers/esbuild-gate.ts';
-import { test as plain } from 'node:test';
+import { test, test as plain } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { transformSync } from '../../helpers/esbuild-gate.ts';
+import { transformSync } from '../../../scripts/esbuild-api.mjs';
 import { h, Fragment } from 'preact';
 import * as peaks from '../../../src/ui/chat/voice-peaks.ts';
 import { oggPages, opusHead } from '../../../src/ui/lib/ogg-opus.ts';
