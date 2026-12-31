@@ -2,6 +2,8 @@
 # release key from outside the repo (new-release-key.ps1 made it), checked with apksigner, copied to
 # app/build/outputs/apk/release/autark-android.apk with its record autark-android.json (version, SHA-256, signer), which
 # the release PC's publish scripts take; with -Lite also autark-android-lite.apk (no AccessibilityService) for the website.
+# A -Release build also builds and checks the control add-on (module hand), which is signed and published once, elsewhere
+# (.github/workflows/android-control.yml).
 # APKs are the site flavor (they download and install their own update: REQUEST_INSTALL_PACKAGES, UpdateReceiver); Play
 # bundles are the play flavor (neither – Play updates them). Every build first bundles the interface (owner 27.11.2026: apps/desktop's
 # `node scripts/build.mjs --only ui`, its app/ui copied to app/build/generated/ui/ui with its list ui.json from
@@ -108,7 +110,7 @@ try {
             $env:AUTARK_ANDROID_KEY_ALIAS = 'autark'
         }
         try {
-            $tasks = @(':app:assembleSiteRelease', ':app:lintSiteRelease')
+            $tasks = @(':app:assembleSiteRelease', ':app:lintSiteRelease', ':hand:assembleRelease', ':hand:lintRelease')
             if ($Bundle) { $tasks += ':app:bundlePlayRelease', ':app:bundlePlayPlayLite' }
             if ($Lite) { $tasks += ':app:assembleSitePlayLite', ':app:lintSitePlayLite' }
             $run = Invoke-Native $gradle (@('-p', $root) + $tasks + @('--no-daemon', '--max-workers=1', '--stacktrace'))
@@ -123,7 +125,8 @@ try {
         $suffix = if ($Unsigned) { '-unsigned' } else { '' }
         $built = Join-Path $root "app/build/outputs/apk/site/release/app-site-release$suffix.apk"
         $liteBuilt = Join-Path $root "app/build/outputs/apk/site/playLite/app-site-playLite$suffix.apk"
-        foreach ($apkFile in @($built) + $(if ($Lite) { @($liteBuilt) } else { @() })) {
+        $handBuilt = Join-Path $root "hand/build/outputs/apk/release/hand-release$suffix.apk"
+        foreach ($apkFile in @($built, $handBuilt) + $(if ($Lite) { @($liteBuilt) } else { @() })) {
             if (-not (Test-Path -LiteralPath $apkFile -PathType Leaf)) { throw "Missing $apkFile (a signed build that finds only an -unsigned one means the key was not passed in)." }
         }
         $aapt = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/aapt2.exe'
@@ -152,6 +155,11 @@ try {
                 if ($siteTree.output -match 'BIND_NOTIFICATION_LISTENER_SERVICE') { throw 'The lite APK still declares the call notification listener.' }
             } elseif (-not ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE')) { throw 'The full APK lacks phone use (AccessibilityService).' }
         }
+        $handTree = Invoke-Native $aapt @('dump', 'xmltree', '--file', 'AndroidManifest.xml', $handBuilt)
+        foreach ($service in 'BIND_ACCESSIBILITY_SERVICE', 'BIND_NOTIFICATION_LISTENER_SERVICE') {
+            if (-not ($handTree.output -match $service)) { throw "The control add-on lacks $service." }
+        }
+        if ($handTree.output -match 'android.permission.INTERNET|REQUEST_INSTALL_PACKAGES') { throw 'The control add-on must neither reach the internet nor install anything.' }
         if ($Unsigned) {
             $unsignedApks = [ordered]@{ 'autark-android-unsigned.apk' = $built }
             if ($Lite) { $unsignedApks['autark-android-lite-unsigned.apk'] = $liteBuilt }
