@@ -329,7 +329,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   assert.equal(await areaCell.getAttribute('aria-pressed'), 'true', 'the chat\'s cell shows its area open');
   await page.locator('.chat-title-button').click();
   await page.locator('.chat-panel').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.chat-column.area-beside .message-scroller').isVisible(), true, 'the messages beside it');
+  await page.locator('.chat-column.area-beside .message-scroller').waitFor(); // the messages beside it, once the column has its width back
   await shot('15b-chat-area-notes-light');
   await scheme('dark'); await shot('15c-chat-area-notes-dark'); await scheme('light');
 
