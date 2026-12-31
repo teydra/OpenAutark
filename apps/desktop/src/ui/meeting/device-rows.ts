@@ -4,7 +4,7 @@
 // Owns: that markup and where the list floats. Never: lists, opens or remembers a device (device-list.ts and the pages).
 
 import { h, type ComponentChild } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { DeviceSection } from '../chat/call/device-list.ts';
 import type { Look } from './stage.ts';
 
@@ -33,7 +33,8 @@ export function usePanel(enabled = true) {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<Record<string, string> | null>(null);
   const open = !!place && enabled;
-  useEffect(() => {
+  // Before the paint: with useEffect an Escape right after opening was lost, and the panel stayed over the page.
+  useLayoutEffect(() => {
     if (!open) return;
     const close = () => setPlace(null);
     const outside = (event: Event) => { if (!panel.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) close(); };
@@ -52,7 +53,7 @@ export function usePanel(enabled = true) {
       ? { left, bottom: `${innerHeight - at.top + 6}px`, maxHeight: `${at.top - 14}px` }
       : { left, top: `${at.bottom + 6}px`, maxHeight: `${innerHeight - at.bottom - 14}px` });
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) panel.current?.querySelector<HTMLElement>('button:enabled, summary')?.focus();
   }, [open]);
   function arrows(event: KeyboardEvent) {

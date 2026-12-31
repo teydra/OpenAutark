@@ -83,7 +83,7 @@ export class Glass {
   }
   /** Where the page lies on the screen: one finger in its middle, which the page tells and nothing else hears. */
   async measure() {
-    const { page } = this.phone, at = { x: this.size.width / 2, y: this.size.height / 2 };
+    const { page, until } = this.phone, at = { x: this.size.width / 2, y: this.size.height / 2 };
     await page.eval(`void (() => {
       window.felt = null;
       const hush = (event) => { event.preventDefault(); event.stopImmediatePropagation(); }, kinds = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'];
@@ -92,9 +92,10 @@ export class Glass {
       window.unhush = () => { for (const kind of kinds) removeEventListener(kind, hear, { capture: true }); };
     })()`);
     await this.touch(at);
-    await sleep(1400);
+    // Just after its start on a busy emulator the page can hear the finger only seconds later (31.12.2026).
+    await until(() => page.eval('Boolean(window.felt)'), (is) => is === true, 'the page to feel a finger on the glass', 15_000);
+    await sleep(1400); // the lift and the click are hushed too
     const felt = await page.eval('(() => { window.unhush(); return window.felt; })()');
-    if (!felt) throw new Error('the page felt no finger on the glass');
     this.origin = { x: at.x - felt.x * felt.scale, y: at.y - felt.y * felt.scale, scale: felt.scale };
   }
   /** A finger on what `selector` (and `name`) finds on the page, until the page says that very thing was clicked. */
