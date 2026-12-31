@@ -2,21 +2,32 @@
 // The broker's stdin is a lifetime pipe: the OS closes it if this runtime dies. The shell itself gets NUL.
 // On every system it also knows the shell tool's commands that run now (18.12.2026): the memory guard ends only a turn's own
 // command (agents/runaway.ts), and in a process list this runtime's other children look the same.
-// Owns: discovering the wrapper, negotiating its version, bounding pipe drain and that list. Never: touches the installed broker service.
+// The wrapper also holds back a command that would use up the PC's memory (31.12.2026; ShellJob.cs says how and why).
+// Owns: discovering the wrapper, negotiating its version, what a command leaves the others, bounding pipe drain and that list. Never: touches the installed broker service.
 import { spawnSync, type ChildProcess } from '../../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SPENT_BYTES } from '../agents/runaway.ts';
 
-const ROLE = 'shell-job-v1';
-const CAPABILITY = 'autark-shell-job-v1';
+const ROLE = 'shell-job-v2';
+const CAPABILITY = 'autark-shell-job-v2';
 const BROKER = path.join('resources', 'broker', 'AutarkDesktopBroker.exe');
 
 let packagedBroker: string | undefined;
 const supported = new Map<string, boolean>();
 
-export function shellJobArgs(file: string, args: string[]): string[] {
-  return [ROLE, file, ...args];
+/**
+ * A command with everything below it grows only while Windows has more commit left than `keep`, where the memory guard gives no
+ * grace either (agents/runaway.ts), and past half of the PC's RAM only while that much RAM is free too. `least` it may always hold: PowerShell with git, gh or a small script stays below it.
+ */
+const COMMAND_MEMORY = { least: SPENT_BYTES / 2, keep: SPENT_BYTES };
+
+/** So begins what the wrapper says on stderr when Windows refused a command memory (ShellJob.cs TellRefused). */
+export const MEMORY_REFUSED = '[Autark] Windows refused this command more memory';
+
+export function shellJobArgs(file: string, args: string[], memory = COMMAND_MEMORY): string[] {
+  return [ROLE, String(memory.least), String(memory.keep), file, ...args];
 }
 
 /** Packaged runtime modules are in app.asar/app. Windows source builds opt in for tests. */
