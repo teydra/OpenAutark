@@ -58,3 +58,11 @@ export interface DetectionReport {
   phone?: true;
   checkedAt: number;
 }
+
+/**
+ * Whether the scan found a plan's login in the program. Codex can also be signed in with an API key: that bills per use and is no
+ * ChatGPT plan, so it is never offered as one (feedback 30.12.2026: a second "ChatGPT" account nobody had made).
+ */
+export function planLogin(cli: Pick<DetectionReport['clis'][number], 'provider' | 'loggedIn' | 'method'>): boolean {
+  return cli.loggedIn === true && !(cli.provider === 'codex' && cli.method === 'api');
+}

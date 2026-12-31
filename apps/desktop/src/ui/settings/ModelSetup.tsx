@@ -12,6 +12,7 @@
 // gets its program from its row (`download`).
 // 28.12.2026: away from the PC's own window the heads name whose plans these are (plan-place.ts); a PC that is away shows its
 // last list with nothing to press, and a phone that also runs agents shows its own plan programs under "On this phone".
+// 30.12.2026: several tiles can be pressed one after the other; the plans connect in that order (onboarding/plan-queue.ts).
 // Owns: this layout, its PC scan (accounts.detect, again after a plan flow) and which form is open. Never: a flow's steps (plan-setup.ts).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -24,7 +25,7 @@ import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { PlanAgain, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
-import { planFlow, planTileBusy } from '../onboarding/plan-status.ts';
+import { planFlow, planTileBusy, planTileTurn } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { useMyId } from '../shell/my-id/state.ts';
@@ -63,7 +64,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; where: strin
   // use the private tile flow and let the person share the actual account on its row afterwards.
   const signIn = found.providerSignIn && (provider === 'claude' || provider === 'codex') ? () => props.add(provider) : undefined;
   if (found.providerSignIn && !signIn) return null;
-  const busy = pending || Boolean(signIn && planTileBusy(planFlow.value, provider));
+  const busy = pending || Boolean(signIn && (planTileBusy(planFlow.value, provider) || planTileTurn(planFlow.value, provider) === 'next'));
   const choice = canShare(provider);
   const text = foundText(found, props.cli, choice, props.where);
   const name = PROVIDER_NAMES[provider] ?? provider;
@@ -127,8 +128,9 @@ export function ModelSetup(props: { connections?: boolean }) {
   const [scanned, setScanned] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [pending, setPending] = useState<Tile | null>(null);
-  const [busy, run] = useBusy();
+  /** The other programs being added now: each on its own, side by side. */
+  const [pending, setPending] = useState<ReadonlySet<Tile>>(new Set());
+  const [, run] = useBusy();
   const place = usePlanPlace(report ? report.phone === true : undefined);
   const phone = usePhonePc();
   const missing = copilotMissing(place.where);
@@ -160,7 +162,7 @@ export function ModelSetup(props: { connections?: boolean }) {
    * On a phone a missing program is asked for with its size and fetched first (accounts.add never fetches one there).
    */
   const addCli = (provider: Cli['provider'], detected = false) => {
-    setPending(provider);
+    setPending((now) => new Set([...now, provider]));
     const { path, download } = cliOf(provider) ?? {};
     void run(async () => {
       if (download && !path && isPhoneCli(provider)) {
@@ -170,7 +172,7 @@ export function ModelSetup(props: { connections?: boolean }) {
       if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
       else pushToast({ title: `${PROVIDER_NAMES[provider] ?? provider}: ${stateLabel(added)}` });
       await scan(true);
-    }).finally(() => setPending(null));
+    }).finally(() => setPending((now) => new Set([...now].filter((one) => one !== provider))));
   };
   /** The one dispatcher behind the nine tiles. */
   const add = (tile: Tile) => {
@@ -203,7 +205,7 @@ export function ModelSetup(props: { connections?: boolean }) {
       {...(editor.plan ? { plan: editor.plan } : editor.again ? { again: editor.again } : editor.kind === 'local' && server ? { found: server } : {})} />
   );
   const tiles: Tile[] = [...programs, 'api', 'local'];
-  const status = flow.view?.text ?? note ?? '';
+  const status = flow.view?.text ?? note ?? (props.connections && !flow.running && !place.away ? 'You can pick more than one.' : '');
 
   const found = report?.found ?? [];
   const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} where={place.where} add={add} onChanged={() => void scan()} />;
@@ -224,7 +226,7 @@ export function ModelSetup(props: { connections?: boolean }) {
     const view = !place.away && !list.length && !offered && scanned && cli ? detectedView(cli) : undefined;
     const detected = view ? (
       <Row key={`detected ${provider}`} class="detected-row" label={view.name} hint={view.hint}>
-        <ActionButton label={view.action === 'add-again' ? 'Add again' : 'Check again'} busy={busy && pending === provider}
+        <ActionButton label={view.action === 'add-again' ? 'Add again' : 'Check again'} busy={pending.has(provider)}
           onClick={() => view.action === 'add-again' ? addCli(provider, true) : void scan(true)} />
       </Row>
     ) : null;
@@ -249,16 +251,17 @@ export function ModelSetup(props: { connections?: boolean }) {
         {tiles.map((tile) => {
           const isForm = tile === 'api' || tile === 'local';
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
-          const working = planTileBusy(flow, tile) || (busy && pending === tile);
+          const working = planTileBusy(flow, tile) || pending.has(tile);
+          const turn = planTileTurn(flow, tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
           const connected = !isForm && !place.away && planTileConnected(tile, all);
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
-              aria-describedby={tile === 'claude' && !props.connections ? 'claude-hooks-notice' : undefined} disabled={working || place.away} onClick={() => add(tile)}>
+              aria-describedby={tile === 'claude' && !props.connections ? 'claude-hooks-notice' : undefined} disabled={working || turn === 'next' || place.away} onClick={() => add(tile)}>
               {isForm ? <Icon name={tile === 'api' ? 'key' : 'plugs'} size={20} /> : <EngineIcon provider={tile} size={20} />}
               <span class="model-setup-tile-name">{name}</span>
               {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}
-              <span class="model-setup-tile-state">{working ? <Spinner inline size={12} label="Working" /> : connected ? 'Connected' : ''}</span>
+              <span class="model-setup-tile-state">{working ? <Spinner inline size={12} label="Working" /> : turn === 'next' ? 'Next' : turn === 'now' ? 'Start now' : connected ? 'Connected' : ''}</span>
             </button>
           );
         })}

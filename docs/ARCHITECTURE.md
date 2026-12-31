@@ -1686,6 +1686,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
+  Several can be picked: they connect one after another, and a sign-in that waits for its browser goes on beside the next (`plan-queue.ts`).
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
   while an agent turn is queued or running and 2 min after; with no turn every 15 min – a quiet Claude read is one probe
   process of ~120 MB (`auth status` once an hour), a Codex read starts no lasting server –; a starting turn and the window

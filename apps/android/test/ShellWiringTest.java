@@ -57,7 +57,7 @@ public final class ShellWiringTest {
         check(chrome.contains("params.isCaptureEnabled()") && chrome.contains("Manifest.permission.CAMERA }, CAMERA_REQUEST"), "capture asks for the camera first");
         check(chrome.contains("MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE") && chrome.contains("MediaStore.EXTRA_OUTPUT, out"), "photo or video into a CaptureFiles file");
         String capture = source("CaptureFiles.java");
-        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
+        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4|png)\")"), "only capture names, never a path");
         // 25.12.2026 (task 11.1.21): the page's browser never reads a picked file whose date moved after it got the address.
         String picked = source("PickedFiles.java");
         check(manifest.contains("android:name=\".PickedFiles\"") && !manifest.substring(manifest.indexOf("android:name=\".PickedFiles\""), manifest.indexOf("/>", manifest.indexOf("android:name=\".PickedFiles\""))).contains("exported=\"true\""), "the provider of the picked copies is private");
