@@ -39,7 +39,7 @@ const STUBS: Record<string, string> = {
   'message-keys.ts': 'export const keysIn = () => [], canSaveFrom = () => false, keysLine = () => "", maskedBody = (body) => body, saveAsSecret = async () => {};',
   'context-menu.tsx': 'export const useContextMenu = () => ({}), openContextMenu = () => {};',
   'task-cache.ts': `import { taskViews } from '../lib/task-map.ts'; export const useTask = (id) => taskViews.value.get(id);`,
-  'overview.ts': 'export const overviewOf = () => "";',
+  'overview.ts': 'export const overviewOf = () => "", waitText = (why) => why;',
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
 const nothing = (file: string) => {
