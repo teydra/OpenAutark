@@ -33,7 +33,7 @@ test('My ID is in the profile menu and the Company ID under Team; the older plac
   const { faq } = await import('../src/data/faq.mjs');
   const said = (words) => faq.find(({ q }) => q === words).a;
   const older = /before version 0\.3\.77[^)]*Settings › Devices/;
-  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID stands under your name/);
+  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID is the small QR code beside your name/);
   assert.match(said('Can I use it from my phone?'), older);
   assert.match(said('Can colleagues join my company?'), /Company ID on their own device\. You find it in Settings › Team under Add a person/);
   assert.match(said('Can colleagues join my company?'), older);

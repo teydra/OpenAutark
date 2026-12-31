@@ -133,7 +133,7 @@ export const installSteps = {
   iphone: () => `
     <ol>
       <li><strong>Install the app</strong> from the <a href="${stores.apple}" rel="noopener">App Store</a> on the iPhone and open it.</li>
-      <li><strong>Connect to your company.</strong> On a PC where you’re already signed in, open the <em>profile menu</em>: <em>My ID</em> stands under your name (before version 0.3.77: <em>Settings → Devices</em>). If you see <em>iPhone or older Autark app</em> in the My ID menu on the PC, choose it first and use the code shown there. On the iPhone, tap <em>Scan QR code</em> to scan that code in the app, or tap <em>Enter a code instead</em>, type its 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
+      <li><strong>Connect to your company.</strong> On a PC where you’re already signed in, open the <em>profile menu</em>: <em>My ID</em> is the small QR code beside your name (before version 0.3.77: <em>Settings → Devices</em>). If you see <em>iPhone or older Autark app</em> in the My ID menu on the PC, choose it first and use the code shown there. On the iPhone, tap <em>Scan QR code</em> to scan that code in the app, or tap <em>Enter a code instead</em>, type its 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
       <li><strong>Back on the PC,</strong> open <em>Settings → Devices</em>, type the full code shown on the iPhone and choose <em>Accept</em>. The connection is encrypted end to end. In the direct-only version the meeting server helps devices find each other but cannot carry their traffic.</li>
       <li><strong>Turn notifications on</strong> when iOS asks.</li>
     </ol>
