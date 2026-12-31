@@ -265,7 +265,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .secret-pick > input { flex: none; width: 16px; height: 16px; margin: 0; }
 .secret-selected { min-width: 13ch; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .secret-entry .masked { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-.secret-edit :is(.input, .set-select) + .field-label { display: block; margin-top: 14px; }
+.secret-edit :is(.input, .set-select, .secret-field-hint) + .field-label { display: block; margin-top: 14px; }
 .secret-edit .set-select { width: 100%; }
 .secret-purpose-field { width: 100%; height: calc(3 * 1.5em + 16px); line-height: 1.5; overflow-y: auto; resize: none; font: inherit; }
 .secret-edit .segmented + .field-label, .secret-edit .secret-field, .secret-edit .apps-mail-servers { margin-top: 14px; }

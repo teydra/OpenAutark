@@ -117,3 +117,16 @@ test('a listener that bills comes after what is free or in a plan', async () => 
   const { services } = await rig();
   assert.deepEqual(hearingWays(services), ['plan', 'service', 'login', 'listener', 'linked', 'local']);
 });
+
+test('a Deepgram key a person entered hears first, also with paid use off; one an agent connected waits', async () => {
+  const mine = await rig({ paid: false });
+  mine.h.accounts.upsert(account('dg', 'deepgram', { secretId: 'sec_dg', personKey: 'sec_dg' }), false);
+  await mine.h.catalog.refresh({ force: true });
+  assert.equal(functionStatus(mine.services, 'stt').choice?.provider, 'deepgram');
+  assert.equal(hearingWays(mine.services)[0], 'service');
+  assert.equal((await modelUses(mine.services)).find((use) => use.use === 'stt')?.modelId, 'deepgram:nova-3');
+  const theirs = await rig({ paid: false });
+  theirs.h.accounts.upsert(account('dg', 'deepgram', { secretId: 'sec_dg' }), false);
+  await theirs.h.catalog.refresh({ force: true });
+  assert.notEqual(hearingWays(theirs.services)[0], 'service');
+});

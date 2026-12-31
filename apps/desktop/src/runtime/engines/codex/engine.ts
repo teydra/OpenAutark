@@ -186,7 +186,7 @@ export class CodexEngine implements Engine {
   /** False before the turn started (no turn id yet: the dispatcher tries again); B-080: a refusal of Codex throws, so the caller logs why (it was silent). */
   steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return steerTurn(this.running.get(runId), text, taken); }
 
-  /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
+  /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it, a refusal throws). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }
 
   run(input: EngineTurnInput): Promise<EngineTurnResult> { return this.quiet.during(serverKey(input.account), (use) => this.turn(input, use)); }

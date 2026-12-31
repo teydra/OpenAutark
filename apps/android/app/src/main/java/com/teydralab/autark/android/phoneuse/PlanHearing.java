@@ -23,8 +23,9 @@
 // the company takes back (paired again: its old row goes first) gets a login at its next link (returned).
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
 // 3.1.71: line() opens the live line with the same login (MoonLine: words while they are spoken), at api.openai.com.
+// 18.1.15: with a Deepgram key on the PC that line runs there first, with a pass of a few minutes (FluxPass).
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
-// token anywhere but OpenAI's endpoints named here and in HearingModel and MoonLine; follows a redirect; refreshes a token itself.
+// token anywhere but OpenAI's endpoints named here and in HearingModel and MoonLine, or the live line's sound to the address of a FluxPass; follows a redirect; refreshes a token itself.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Crypto;
@@ -89,6 +90,8 @@ public final class PlanHearing {
         Map<String, Object> login(String language, boolean fresh) throws Missed, InterruptedException;
         String place();
         String id();
+        /** Its voice.liveLogin answer: {url, token, expiresAt} for a line at Deepgram. */
+        default Map<String, Object> live(String language) throws Missed, InterruptedException { throw new Missed("no live login"); }
     }
 
     /** One POST and its answer. */
@@ -171,11 +174,13 @@ public final class PlanHearing {
         return AccountFill.without(text(send(login, audio, "audio/wav", "dictation.wav", timeoutMs), login.token), login.names);
     }
 
-    /** The live line, dialled with the login this phone already has. Missed otherwise, and nothing else changes by it: whether the login
-     *  still counts is for the sentences to find out, which are read by hear() anyway. Not the main thread. */
-    WebSocketClient line(String language, WebSocketClient.Listener listener) throws Missed {
-        String place = pc.place();
-        Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
+    /** The live line: at Deepgram with a pass from the PC, else dialled with the login this phone already has. Missed otherwise, and nothing
+     *  else changes by it: whether the login still counts is for the sentences to find out, which are read by hear() anyway. Not the main thread. */
+    MoonLine.Open line(String language, WebSocketClient.Listener listener) throws Missed, InterruptedException {
+        String place = pc.place(), asked = SpeechLang.valid(language);
+        MoonLine.Open flux = place == null ? null : flux(place, asked, listener);
+        if (flux != null) return flux;
+        Login login = place == null ? null : held(place, asked, false, clock.getAsLong());
         if (login == null) throw new Missed("no login at hand");
         StringBuilder headers = new StringBuilder();
         for (Map.Entry<String, String> header : authorized(login).entrySet()) headers.append(header.getKey()).append(": ").append(header.getValue()).append("\r\n");
@@ -183,10 +188,23 @@ public final class PlanHearing {
         try {
             socket = WebSocketClient.connect(MoonLine.URL, listener, headers.toString());
             socket.sendText(MoonLine.hello(login.language));
-            return socket;
+            return new MoonLine.Open(socket, null);
         } catch (IOException failed) {
             if (socket != null) socket.close();
             throw new Missed("the live line was not reached");
+        }
+    }
+
+    /** The line at Deepgram; null: no pass, or it was not let in. */
+    private MoonLine.Open flux(String place, String asked, WebSocketClient.Listener listener) throws InterruptedException {
+        synchronized (PlanHearing.class) { if (left.contains(place)) return null; }
+        FluxPass pass = FluxPass.of(pc, place, asked, clock.getAsLong());
+        if (pass == null) return null;
+        Runnable lost = () -> FluxPass.rest(place, clock.getAsLong());
+        try { return new MoonLine.Open(WebSocketClient.connect(pass.url, listener, "Authorization: Bearer " + pass.token + "\r\n"), lost); }
+        catch (IOException | RuntimeException refused) {
+            lost.run();
+            return null;
         }
     }
 
@@ -330,6 +348,7 @@ public final class PlanHearing {
     /** Nothing of `place` is known here any more; true once its keep holds nothing either. Called with the lock. */
     private static boolean drop(String place, Keep keep) {
         logins.remove(place); resting.remove(place); renewed.remove(place); tried.remove(place); away.remove(place);
+        FluxPass.forget(place);
         drops.merge(place, 1, Integer::sum);
         try { return keep == null || keep.forget(place); } catch (RuntimeException stays) { return false; }
     }
@@ -492,22 +511,31 @@ public final class PlanHearing {
         return token == null || token.isEmpty() ? value : value.replace(token, "[redacted]");
     }
 
-    /** What the device key signs for voice.planLogin (runtime/rpc/handlers/voice-plan.ts planProofText). */
-    static String proofText(String deviceId, long at) { return "autark-plan-login\n" + deviceId + "\n" + at; }
+    /** What the device key signs for voice.planLogin and voice.liveLogin (runtime/rpc/handlers/voice-plan.ts planProofText). */
+    static String proofText(String login, String deviceId, long at) { return "autark-" + login + "-login\n" + deviceId + "\n" + at; }
 
     /** voice.planLogin's params: the language tag, fresh, and the device key's proof for `at`. */
     static Map<String, Object> loginParams(byte[] seed, String deviceId, long at, String language, boolean fresh) {
+        Map<String, Object> params = proven(seed, "plan", deviceId, at, language);
+        if (fresh) params.put("fresh", true);
+        return params;
+    }
+
+    /** voice.liveLogin's: a proof for the one login is none for the other. */
+    static Map<String, Object> liveParams(byte[] seed, String deviceId, long at, String language) { return proven(seed, "live", deviceId, at, language); }
+
+    private static Map<String, Object> proven(byte[] seed, String login, String deviceId, long at, String language) {
         Map<String, Object> params = new LinkedHashMap<>();
         if (language != null) params.put("language", language);
-        if (fresh) params.put("fresh", true);
         params.put("at", at);
-        params.put("proof", Crypto.b64url(Crypto.sign(seed, Crypto.utf8(proofText(deviceId, at)))));
+        params.put("proof", Crypto.b64url(Crypto.sign(seed, Crypto.utf8(proofText(login, deviceId, at)))));
         return params;
     }
 
     /** Tests: forget every login and rest. */
     static void forgetAll() {
         synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); tried.clear(); away.clear(); left.clear(); drops.clear(); ended.clear(); }
+        FluxPass.forget(null);
     }
 
     private static boolean same(String a, String b) { return a == null ? b == null : a.equals(b); }

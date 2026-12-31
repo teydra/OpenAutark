@@ -224,6 +224,13 @@ export class DispatcherImpl implements Dispatcher {
     return true;
   }
 
+  /** 1.1.110: agents.split_tell waits for the engine's own yes – eight parts were called switched, and Codex had refused all eight. */
+  async switchPart(agentId: string, runId: string, target: { modelId: string; effort?: Effort }): Promise<boolean> {
+    const lane = this.runs.byRunId(runId);
+    if (!lane?.split || lane.agentId !== agentId || lane.controller.signal.aborted) return false;
+    return setModelInTurn(this.deps.services(), lane, target);
+  }
+
   /**
    * Umzug 21.11.2026 (agents/move.ts): the agent now runs on another PC – its work here stops at once like the person's Stop
    * (review M5: the call in flight is cut through its signal), its wakes back in the queue with a continue-wake carrying
