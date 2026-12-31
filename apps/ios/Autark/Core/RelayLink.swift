@@ -297,17 +297,19 @@ public final class RelayLink: WebSocketListener {
         let sealed = Crypto.b64url(try Crypto.seal(key: toOwner, counter: 0, plain: Crypto.utf8(Json.write(body))))
         // A network can lose one try and let the next through: each one is a new socket with a new address outside.
         // Nothing was sent before a channel is open, so the message still goes out once. A refusal is never repeated.
-        var made: LinkPipe?
-        for within in cancelling || pairing?.noPath == true ? [Self.dialS] : Self.dialsS {
+        var made: LinkPipe?, lost = 0
+        let tries = cancelling || pairing?.noPath == true ? [Self.dialS] : pairing?.slowPath == true ? Self.slowS : Self.dialsS
+        for within in tries {
             try renewGrant(pc, pairing, cancelling)
             if !cancelling, pairing?.cancelled == true { throw AutarkError("Cancelled.") }
-            do { made = try introduce(pc.fingerprint, pairing: true, within: within); break } catch is NoDirectPath { if !cancelling { pairing?.lostTry() } }
+            do { made = try introduce(pc.fingerprint, pairing: true, within: within); break } catch is NoDirectPath { lost += 1; if !cancelling { pairing?.lostTry() } }
         }
         guard let pipe = made else {
             if !cancelling { pairing?.noPath = true } // the next device of the company gets one try, not five
             throw Self.noPath
         }
         pairing?.noPath = false
+        if lost == Self.dialsS.count - 1 { pairing?.slowPath = true } // only the long try got in: the next steps start with it
         let id = ObjectIdentifier(pipe)
         defer { lock.guarded { exchanges[id] = nil }; pipe.close() }
         guard lock.guarded({ () -> Bool in
@@ -330,6 +332,8 @@ public final class RelayLink: WebSocketListener {
     /// Seconds a channel gets to open. A good one took about one; the last try waits for a slow network. The PC lets a key fail six times in ten minutes.
     private static let dialS: TimeInterval = 10
     private static let dialsS: [TimeInterval] = [3, 3, 3, 3, dialS]
+    /// After a step that lost its four short tries: no more than the two the PC still allows this key.
+    private static let slowS: [TimeInterval] = [dialS, dialS]
 
     /// A find grants just one introduction on this socket. Re-check the signed
     /// entry, company and exact target before each further one (including cancel).
@@ -346,7 +350,7 @@ public final class RelayLink: WebSocketListener {
         guard again?.publicKey == pc.publicKey, again?.box == pc.box else { throw Self.unreachable }
     }
 
-    private static let noPath = AutarkError("This network lets no direct connection through. Connect this iPhone to the same Wi-Fi as the other device and join again.")
+    private static let noPath = AutarkError("Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
     private static let unreachable = AutarkError("No direct connection. Try the same Wi-Fi or update Autark on both devices.")
 
     private final class PairReply: PipeListener {

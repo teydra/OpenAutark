@@ -527,7 +527,7 @@ final class PairCompanyTests: XCTestCase {
         relay.addPc(mine)
         relay.lostDials.value = 99
         _ = PairRun.start(code: SameNumber.digits, company: first.pub, name: "x", connector: relay, status: { _ in }, done: { _, why in reason.complete(why ?? "") })
-        XCTAssertEqual(try reason.get(timeout: 15), "This network lets no direct connection through. Connect this iPhone to the same Wi-Fi as the other device and join again.")
+        XCTAssertEqual(try reason.get(timeout: 15), "Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
         XCTAssertNil(mine.remote.phoneDeviceIdSeen.value, "the other device heard nothing")
         XCTAssertEqual(relay.dials.value.count, 5)
     }

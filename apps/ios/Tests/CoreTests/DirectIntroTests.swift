@@ -84,7 +84,7 @@ final class DirectIntroTests: XCTestCase {
         let (server, link, found, heard) = try lossy(99)
         defer { link.close() }
         XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000)) {
-            XCTAssertEqual(($0 as? AutarkError)?.message, "This network lets no direct connection through. Connect this iPhone to the same Wi-Fi as the other device and join again.")
+            XCTAssertEqual(($0 as? AutarkError)?.message, "Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
         }
         XCTAssertEqual(server.dials.value.count, 5)
         XCTAssertEqual(heard.value, 0)
@@ -111,6 +111,19 @@ final class DirectIntroTests: XCTestCase {
         _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)
         XCTAssertEqual(server.dials.value, [10, 3, 3])
         XCTAssertEqual(heard.value, 2)
+    }
+
+    /// A slow network needs the long try. The PC lets a key fail six times, so a later step must not lose four short ones again.
+    func testAfterOnlyTheLongTryGotInTheNextStepsStartWithIt() throws {
+        let (server, link, found, heard) = try lossy(4)
+        defer { link.close() }
+        let pairing = Pairing()
+        for _ in 1...3 { _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing) }
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10, 10, 10])
+        XCTAssertEqual(heard.value, 3)
+        server.lostDials.value = 99
+        XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing))
+        XCTAssertEqual(server.dials.value.count, 9, "two more lost ones are all the PC allows")
     }
 
     func testARefusalAndATakenBackRequestAreNotRepeated() throws {

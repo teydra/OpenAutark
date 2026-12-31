@@ -87,6 +87,8 @@ public final class Pairing {
     var lostTry: () -> Void = {}
     /// One device got all its tries and none opened a channel. Touched on the pairing's thread only.
     var noPath = false
+    /// A step got in only on its long try. Touched on the pairing's thread only.
+    var slowPath = false
 
     // Discovery counts by source, not by socket. Share this window across candidates,
     // reconnects and name corrections. Never hold the pairing lock during sleep or I/O.
