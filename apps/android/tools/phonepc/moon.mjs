@@ -94,7 +94,7 @@ const JOBS = {
     plays: [(screen) => `p ${screen.thing('Password')} @probe-shop.password`, () => 'x "The shop wants a login."'], says: /STOPPED[\s\S]*wants a login/, pressed: [], refused: true },
   login: { app: SHOP, login: 'probe-shop', job: 'Tell me how many orders are open in Probe shop.',
     plays: [() => '= "3 orders are open." "3 orders are open."'], says: /ANSWER[\s\S]*3 orders are open/, pressed: ['sign in right'] },
-  ahead: { app: process.env.PROOF_CHROME || 'Chrome', web: true, login: 'none', job: 'Open my bank and tell me how many orders are open there.',
+  ahead: { app: process.env.PROOF_CHROME_NAME || 'Chrome', web: true, login: 'none', job: 'Open my bank and tell me how many orders are open there.',
     plays: [toTheBank, untilTheBank], most: 8, says: /ANSWER[\s\S]*3 orders are open/ },
   dark: { app: SETTINGS, job: 'Turn on Dark theme.', plays: [darkTheme], most: 10, says: /ANSWER[\s\S]*Dark theme is on/ },
 };
@@ -348,7 +348,7 @@ async function main() {
     fact(`Chrome here: ${(await look(`dumpsys package ${process.env.PROOF_CHROME || 'com.android.chrome'} | grep -m1 versionName`)).trim()}`);
     const began = Date.now(), notes = path.join(out, 'moon', 'axproof.txt');
     const found = (text) => text.match(/ FOUND on /g)?.length ?? 0;
-    let rounds = 0, missed = 0, seen = 0;
+    let rounds = 0, missed = 0, seen = 0, stop = '';
     while (rounds < many && Date.now() - began < 38 * 60_000) {
       const nth = ++rounds, name = `ahead-${nth}`;
       sites.bankAt = undefined; sites.got.length = 0;
@@ -362,6 +362,7 @@ async function main() {
         const text = await look('logcat -d -v time -s AXPROOF');
         writeFileSync(notes, text); // all of it so far
         const more = found(text) - seen; seen = found(text);
+        if (nth === 1 && !asked.length) { stop = said || ended; break; }
         if (more > 0 || ended !== 'right') {
           missed += 1;
           await phone.picture(`moon-${name}`).catch(() => undefined);
@@ -374,6 +375,7 @@ async function main() {
         log(`round ${nth}: ${ended}; button missing for longer: ${more}`);
       } catch (error) { log(`round ${nth} itself went wrong: ${clip(error.message, 300)}`); }
     }
+    need(!stop, `no job got going: ${clip(stop, 200)}`);
     fact(`"ahead" ${rounds} times: ${missed} with a fault, ${seen} readings where a piece of the form stayed away`);
     return;
   }

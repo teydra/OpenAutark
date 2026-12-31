@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -c159x64, chrome: AndroidDesktop_x64/1739839/chrome-android-desktop.zip }, { api: 36, proof: moon, more: --ahead 60, kind: -c159arm, chrome: Android_Arm64/1739815/chrome-android.zip }]
+        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -c159x64, chrome: AndroidDesktop_x64/1739839/chrome-android-desktop.zip }, { api: 36, proof: moon, more: --ahead 60, kind: -c159x64b, chrome: AndroidDesktop_x64/1739839/chrome-android-desktop.zip }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -249,7 +249,7 @@ jobs:
           unzip -q -j c.zip '*/apks/ChromePublic.apk' && rm c.zip
           adb install -r -g ChromePublic.apk
           adb shell dumpsys package org.chromium.chrome | grep -m1 versionName
-          echo "PROOF_CHROME=org.chromium.chrome" >>"$GITHUB_ENV"
+          echo "PROOF_CHROME=org.chromium.chrome" >>"$GITHUB_ENV"; echo "PROOF_CHROME_NAME=Chromium" >>"$GITHUB_ENV"
       - name: Agent turns inside the app
         if: matrix.proof == 'turns'
         run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"
