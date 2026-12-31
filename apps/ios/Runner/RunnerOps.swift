@@ -3,7 +3,7 @@
 // signal (an XCUIDevice getter, used only when found by name). Lock: RunnerLock decides from the public notify state, that getter
 // and a code entry in SpringBoard's tree; while locked every input but home and volume answers `locked`. XCTest's
 // findings and Objective-C exceptions during an operation become its error code; error messages are fixed English text, never what
-// the screen shows. Nothing is stored: no picture, tree or text outlives its answer.
+// the screen shows. Nothing is stored: no picture, tree or text outlives its answer. The inputs are in RunnerInput.swift.
 import UIKit
 import XCTest
 
@@ -14,9 +14,9 @@ final class RunnerOps {
     let diag: Bool
     private let springboard = XCUIApplication(bundleIdentifier: RunnerTree.springboard)
     private var apps = [String: XCUIApplication]()
-    private var front = RunnerFront()
-    private var caps = Set<String>()
-    private var pathReady = false
+    var front = RunnerFront()
+    var caps = Set<String>()
+    var pathReady = false
     private var lastOrientation = "portrait"
     /// The XCUIDevice getter for "screen locked" when this XCTest runtime has one (found by name and signature at setup).
     private var lockGetter: String?
@@ -27,9 +27,9 @@ final class RunnerOps {
 
     init(diag: Bool) { self.diag = diag }
 
-    private func log(_ line: String) { print("AUTARK-RUNNER \(line)") }
+    func log(_ line: String) { print("AUTARK-RUNNER \(line)") }
 
-    private func app(_ id: String) -> XCUIApplication {
+    func app(_ id: String) -> XCUIApplication {
         if id == Self.springboardId { return springboard }
         if let known = apps[id] { return known }
         let made = XCUIApplication(bundleIdentifier: id)
@@ -125,7 +125,7 @@ final class RunnerOps {
     }
 
     /// UIInterfaceOrientation for the event record (the device's landscape left is the interface's landscape right).
-    private func interfaceOrientation() -> Int {
+    func interfaceOrientation() -> Int {
         switch orientationName() {
         case "portrait_upside_down": return 2
         case "landscape_left": return 4
@@ -167,7 +167,7 @@ final class RunnerOps {
 
     // MARK: front app
 
-    private func frontApp() -> String? {
+    func frontApp() -> String? {
         if let cards = RunnerApps.cards(springboard), let id = front.shown(cards) { return id }
         let started = Date()
         let budget: TimeInterval = front.last == nil ? 8 : 3
@@ -177,7 +177,7 @@ final class RunnerOps {
 
     /// An app that came to the front without XCTest (a link, a tapped icon) has to be made known to it before its tree and its
     /// keyboard answer. `activate` on the app that already fills the screen changes nothing one sees.
-    private func reach(_ id: String) {
+    func reach(_ id: String) {
         let target = app(id)
         if id == Self.springboardId || target.state == .runningForeground || target.wait(for: .runningForeground, timeout: 1) { return }
         guard RunnerApps.cards(springboard)?.contains(id) == true else { return }
@@ -187,7 +187,7 @@ final class RunnerOps {
     }
 
     /// Waits until the screen shows what was just asked for, so the next look does not meet the animation (where iOS names cards).
-    private func settle(_ done: ([String]) -> Bool) {
+    func settle(_ done: ([String]) -> Bool) {
         guard front.cardsNamed else { return }
         for _ in 0..<8 {
             if let cards = RunnerApps.cards(springboard), done(cards) { return }
@@ -196,7 +196,7 @@ final class RunnerOps {
     }
 
     /// The element whose coordinates the input is anchored to: the app seen last if it is still in front, else SpringBoard.
-    private func anchor() -> XCUIApplication {
+    func anchor() -> XCUIApplication {
         if let last = front.last, last != Self.springboardId {
             let candidate = app(last)
             if candidate.state == .runningForeground { return candidate }
@@ -301,7 +301,7 @@ final class RunnerOps {
         }
     }
 
-    private static func frontJSON(_ bundle: String?) -> Any { bundle.map { ["bundle": $0] as JSONObject } ?? NSNull() }
+    static func frontJSON(_ bundle: String?) -> Any { bundle.map { ["bundle": $0] as JSONObject } ?? NSNull() }
 
     // MARK: state, screenshot, tree
 
@@ -381,153 +381,5 @@ final class RunnerOps {
         let screen = screenNow()
         let result = RunnerTree.flatten(roots: roots, screen: screen, maxNodes: maxNodes, maxDepth: maxDepth, all: all)
         return .done(RunnerTree.answer(front: frontId, screen: screen, result: result))
-    }
-
-    // MARK: input
-
-    private func coordinate(_ base: XCUIApplication, _ x: Double, _ y: Double) -> XCUICoordinate {
-        base.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
-    }
-
-    private func tap(x: Double, y: Double, count: Int, holdMs: Int) -> RunnerAnswer {
-        let screen = screenNow()
-        guard screen.contains(x: x, y: y) else { return .fail(.outOfBounds, "The point is outside the screen.", detail: ["screen": screen.bounds]) }
-        let point = coordinate(anchor(), x, y)
-        if holdMs > 0 {
-            point.press(forDuration: Double(holdMs) / 1000)
-        } else if count == 2 {
-            point.doubleTap()
-        } else {
-            point.tap()
-        }
-        return .done()
-    }
-
-    private func swipe(_ points: [RunnerPoint]) -> RunnerAnswer {
-        let screen = screenNow()
-        if RunnerSwipe.outside(points, screen: screen) != nil {
-            return .fail(.outOfBounds, "A point of the swipe is outside the screen.", detail: ["screen": screen.bounds])
-        }
-        if pathReady {
-            let why = ATKRunnerBridge.swipe(xs: points.map { NSNumber(value: $0.x) }, ys: points.map { NSNumber(value: $0.y) },
-                                            offsets: RunnerSwipe.offsets(points).map { NSNumber(value: $0) }, orientation: interfaceOrientation())
-            if why == nil { return .done(["mode": "path"]) }
-            log("pointer path refused (\(why!)): straight line instead")
-        }
-        let line = RunnerSwipe.line(points)
-        let base = anchor()
-        let start = coordinate(base, line.fromX, line.fromY)
-        if line.velocity == 0 {
-            start.press(forDuration: Double(line.pressMs) / 1000)
-        } else {
-            start.press(forDuration: max(0.05, Double(line.pressMs) / 1000), thenDragTo: coordinate(base, line.toX, line.toY),
-                        withVelocity: XCUIGestureVelocity(rawValue: CGFloat(line.velocity)), thenHoldForDuration: Double(line.holdMs) / 1000)
-        }
-        return .done(["mode": "line"])
-    }
-
-    private func typeText(_ text: String) -> RunnerAnswer {
-        if let id = frontApp() { reach(id) }
-        anchor().typeText(text)
-        return .done(["typed": text.unicodeScalars.count])
-    }
-
-    private func button(_ name: String) -> RunnerAnswer {
-        let device = XCUIDevice.shared
-        switch name {
-        case "home":
-            device.press(.home)
-            settle { $0.isEmpty }
-            front.didPressHome()
-            return .done()
-        case "action":
-            guard caps.contains("button.action") else { return .fail(.unsupported, "This device has no action button.") }
-            device.press(.action)
-            return .done()
-        case "volume_up", "volume_down":
-            #if targetEnvironment(simulator)
-            return .fail(.unsupported, "The Simulator has no volume buttons.")
-            #else
-            guard caps.contains("button.volume") else { return .fail(.unsupported, "This device has no volume buttons.") }
-            device.press(name == "volume_up" ? .volumeUp : .volumeDown)
-            return .done()
-            #endif
-        case "camera":
-            #if targetEnvironment(simulator)
-            return .fail(.unsupported, "The Simulator has no camera button.")
-            #else
-            guard caps.contains("button.camera") else { return .fail(.unsupported, "This device has no camera button.") }
-            if #available(iOS 18.0, *) { device.press(.camera) }
-            return .done()
-            #endif
-        default:
-            return .fail(.badRequest, "Unknown button.")
-        }
-    }
-
-    private func open(url: String) -> RunnerAnswer {
-        guard let link = URL(string: url) else { return .fail(.badRequest, "The link is not valid.") }
-        XCUIDevice.shared.system.open(link)
-        _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 1.5))
-        front.didOpenLink() // XCUIApplication.state does not tell which app took it (CI run 44951831619); its card does
-        return .done(["front": Self.frontJSON(frontApp())])
-    }
-
-    private func open(bundle: String) -> RunnerAnswer {
-        let there = RunnerApps.installed(bundle)
-        if diag { log("app there: \(there.map { String($0) } ?? "iOS does not tell")") }
-        if there == false { return .fail(.appNotFound, "No app with this bundle id is installed.") }
-        let target = app(bundle)
-        target.activate()
-        if !target.wait(for: .runningForeground, timeout: 10) {
-            let state = target.state
-            if state == .unknown || state == .notRunning { return .fail(.appNotFound, "No app with this bundle id is installed.") }
-            return .fail(.openFailed, "iOS did not bring the app to the front.")
-        }
-        settle { $0 == [bundle] }
-        front.didOpen(bundle)
-        return .done(["front": ["bundle": bundle] as JSONObject])
-    }
-}
-
-/// XCUIElementSnapshot → RunnerElement (the pure data form of AutarkCore's RunnerTree).
-@MainActor
-enum RunnerSnapshot {
-    static func element(_ s: XCUIElementSnapshot, depth: Int, maxDepth: Int, budget: inout Int) -> RunnerElement {
-        let raw = Int(s.elementType.rawValue)
-        let type = RunnerTree.typeName(raw: raw)
-        let secure = type == "SecureTextField"
-        var e = RunnerElement(type: type, label: s.label, value: secure ? Self.dots(s) : RunnerTree.valueText(s.value), identifier: s.identifier, title: s.title,
-                              placeholder: s.placeholderValue ?? "", frame: rect(s.frame), enabled: s.isEnabled, selected: s.isSelected, focused: focused(s))
-        let children = s.children
-        if children.isEmpty || budget <= 0 { return e }
-        if depth >= maxDepth {
-            e.children = [RunnerElement(type: "Other")] // marks "there is more" for the depth limit
-            return e
-        }
-        for child in children {
-            guard budget > 0 else { break }
-            budget -= 1
-            e.children.append(element(child, depth: depth + 1, maxDepth: maxDepth, budget: &budget))
-        }
-        return e
-    }
-
-    static func rect(_ frame: CGRect) -> RunnerRect? {
-        guard !frame.isNull, !frame.isInfinite else { return nil }
-        let r = RunnerRect(x: Double(frame.origin.x), y: Double(frame.origin.y), width: Double(frame.size.width), height: Double(frame.size.height))
-        return r.isUsable ? r : nil
-    }
-
-    /// The keyboard's focus, or `hasFocus`, where the snapshot object answers it (read at run time, so no SDK difference breaks the build).
-    static func focused(_ s: XCUIElementSnapshot) -> Bool {
-        guard let object = s as AnyObject as? NSObject else { return false }
-        return ["hasKeyboardFocus", "hasFocus"].contains { object.responds(to: NSSelectorFromString($0)) && (object.value(forKey: $0) as? Bool) == true }
-    }
-
-    /// Whether a secret field holds something, never what: one dot for any content (RunnerTree sends only `filled`).
-    static func dots(_ s: XCUIElementSnapshot) -> String {
-        let value = RunnerTree.valueText(s.value)
-        return value.isEmpty || value == s.placeholderValue ? "" : "\u{2022}"
     }
 }
