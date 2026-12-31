@@ -51,22 +51,27 @@ async function placesOfLetters({ phone, fact, count }) {
 async function notThePersonsField({ phone, fact }) {
   const start = (display) => shell(`am start -W --display ${display} -f 0x18000000 -n ${FIELD}/com.autark.probe.Main`); // a new task each
   const displays = async () => [...(await shell('dumpsys display')).matchAll(/mDisplayId=(\d+)/g)].map((match) => Number(match[1]));
-  const said = async () => (await look(`logcat -d -s PROBE:I | grep '${TAG} display=' | grep ' text='`)).split('\n').filter(Boolean).map((line) => line.replace(/^.*? display=/, ''));
+  const told = async () => (await look(`logcat -d -s PROBE:I | grep '${TAG} display='`)).split('\n').filter(Boolean).map((line) => line.replace(/^.*? display=/, ''));
+  const said = async () => (await told()).filter((line) => line.includes(' text='));
+  const last = async (display, what) => (await told()).findLast((line) => line.startsWith(`${display} ${what}`))?.slice(`${display} ${what}`.length);
   const type = (text) => phone.tell('keyboard', { app: FIELD, text });
-  const focus = async (display) => { // its field is the first thing below the title: Tab goes there without knowing where it stands
-    await shell(`input -d ${display} tap 200 60`); await sleep(500);
-    await shell(`input -d ${display} keyevent KEYCODE_TAB`); await sleep(1500);
+  const focus = async (display) => { // on the field itself: a tap on the status bar does not bring the keyboard to that screen
+    const at = await phone.until(() => last(display, 'field at='), Boolean, `the field's place on screen ${display}`, 10_000);
+    await shell(`input -d ${display} tap ${at.replace(',', ' ')}`);
+    await phone.until(async () => `${await last(display, 'focus=')} ${await last(display, 'field focused=')}`, (has) => has === 'true true', `the field on screen ${display} to have the keyboard`, 10_000);
+    await sleep(1500); // Android connects its keyboard after that
   };
+  const where = async () => `${(await said()).join('; ') || 'no field changed'} | ${(await told()).slice(-14).join('; ')} | ${(await look("dumpsys window displays | grep -E 'mTopFocusedDisplayId|mCurrentFocus='").catch(() => '')).replace(/\s+/g, ' ')}`;
   await shell(`am force-stop ${FIELD}; logcat -c; settings put global overlay_display_devices 720x1280/160`);
   try {
     const other = await phone.until(async () => (await displays()).find((id) => id > 0), Boolean, 'the second screen', 20_000);
     await start(0); await start(other);
     await focus(other);
     const refused = await type('for the agent');
-    if (refused !== 'refused' || (await said()).length) throw new Error(`the keyboard was on screen ${other} and words for screen 0 were ${refused}: ${(await said()).join('; ') || 'no field changed'}`);
+    if (refused !== 'refused' || (await said()).length) throw new Error(`the keyboard was on screen ${other} and words for screen 0 were ${refused}: ${await where()}`);
     await focus(0);
     const written = await type('for the agent'), lines = await said();
-    if (written !== 'written' || lines.join() !== '0 text=for the agent') throw new Error(`with the keyboard on screen 0 the words were ${written}: ${lines.join('; ') || 'no field changed'}`);
+    if (written !== 'written' || lines.join() !== '0 text=for the agent') throw new Error(`with the keyboard on screen 0 the words were ${written}: ${await where()}`);
     fact(`the same app on two screens, both fields empty: words for one were refused while the other (screen ${other}) had the keyboard, and went in once it was back`);
   } finally { await shell(`settings delete global overlay_display_devices; am force-stop ${FIELD}`); }
 }

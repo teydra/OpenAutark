@@ -43,6 +43,12 @@ public final class Main extends Activity {
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable text) { log("text=" + text); }
         });
+        field.setOnFocusChangeListener((view, has) -> log("field focused=" + has));
+        field.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> view.post(() -> {
+            int[] at = new int[2];
+            view.getLocationOnScreen(at);
+            log("field at=" + (at[0] + view.getWidth() / 2) + "," + (at[1] + view.getHeight() / 2));
+        }));
         Button button = new Button(this);
         button.setAllCaps(false); // a theme's capitals would stand in what an agent reads
         button.setText("Count 0");
