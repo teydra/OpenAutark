@@ -8,6 +8,8 @@
 - A change that gives people something new to use also brings its entry in `apps/desktop/resources/skills/tour`
   (what it does and how the AI shows it). One that takes something away removes it there.
 - A change people notice brings its update note as a file of its own, `apps/desktop/resources/updates/<branch>.md`:
-  one or more `- ` lines, no heading. The release joins them into `updates.md`; written there directly, two open
+  one or more `- ` lines, no heading. The personal manager acts on it: what changed and, for what an older version may
+  have left on a PC, how it shows, how to check and how to fix it. Such a leftover needs a note even if nobody sees the
+  change. The release joins them into `updates.md`; written there directly, two open
   pull requests clash.
 - Simple beats clever: fewer lines, one place per job, one source of truth per fact.

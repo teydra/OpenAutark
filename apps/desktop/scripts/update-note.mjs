@@ -8,6 +8,7 @@
 //   node scripts/update-note.mjs --join    puts the waiting notes into "## <package.json version>" and removes their files
 //   node scripts/update-note.mjs --check   exit 0 when updates.md has that section and no note waits, 1 when not
 
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,9 +29,10 @@ export function waitingNotes(folder = NOTES) {
   try { return readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.md')).sort().map((name) => join(folder, name)); } catch { return []; }
 }
 
-/** updates.md with these notes at the end of the version's section; a new section comes first in the file. */
+/** updates.md with these notes at the end of the version's section; a new section comes first in the file. A note's own
+ *  "## " goes one level down: the reader would take the version's section to end there. */
 export function joinNotes(text, version, notes) {
-  const added = notes.map((note) => note.replace(/\r\n?/g, '\n').trim()).filter(Boolean)
+  const added = notes.map((note) => note.replace(/\r\n?/g, '\n').replace(/^## /gm, '### ').trim()).filter(Boolean)
     .map((note) => (note.startsWith('- ') ? note : `- ${note}`)).join('\n');
   if (!added) return text;
   const lines = text.replace(/\r\n?/g, '\n').trimEnd().split('\n');
@@ -46,6 +48,10 @@ export function joinNotes(text, version, notes) {
 const version = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 
 if (process.argv.includes('--join')) {
+  if (execFileSync('git', ['tag', '-l', `v${version()}`], { cwd: ROOT, encoding: 'utf8' }).trim()) {
+    console.error(`update-note: ${version()} is released already, nobody would read notes added to it now. Set the next version in package.json first.`);
+    process.exit(1);
+  }
   const files = waitingNotes();
   writeFileSync(FILE, joinNotes(readFileSync(FILE, 'utf8'), version(), files.map((file) => readFileSync(file, 'utf8'))));
   for (const file of files) rmSync(file);

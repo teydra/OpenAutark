@@ -30,4 +30,7 @@ test('waiting notes join the section of the version that ships; every other sect
   assert.equal(joinNotes(text, '0.3.17', notes), text.replace('- Old.', `- Old.\n${added}`), 'the last section too');
   assert.equal(joinNotes(text, '0.3.19', []), text, 'nothing waits: nothing changes');
   assert.deepEqual(parseUpdates(joinNotes(text, '0.3.19', notes))[0], { version: '0.3.19', text: `## 0.3.19\n\n${added}` });
+  const headed = joinNotes(text, '0.3.19', ['- Two.\n\n## 0.3.18\n\nHow to check.', '- Three.']);
+  assert.deepEqual(sectionVersions(headed), ['0.3.19', '0.3.18', '0.3.17'], 'a heading inside a note is no section');
+  assert.match(parseUpdates(headed)[0].text, /How to check\.\n- Three\./, 'and cuts nothing off');
 });
