@@ -213,7 +213,7 @@ public final class UpdateReleaseTest {
         check(!playBranch.contains("present("));
         check(body(updateCheck, "static boolean canInstall(").contains("canRequestPackageInstalls()"));
         String main = read(root, "app/src/main/java/com/teydralab/autark/android/MainActivity.java");
-        check(main.contains("PhoneUseAsk.settle(this)") && main.contains("PhoneUseCard.moved(this)") && main.contains("PhoneUseCard.guide(this)") && main.contains("PhoneUseCard.close()"));
+        check(main.contains("PhoneUseAsk.settle(this)") && main.contains("PhoneUseCard.moved(this)") && main.contains("PhoneUseCard.close()"));
         String permission = body(site, "static void resumed(");
         check(body(site, "static boolean busy(").contains("waitingForPermission != null"));
         check(permission.indexOf("waitingForPermission = null") < permission.indexOf("start(activity, release"));

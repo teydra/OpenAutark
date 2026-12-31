@@ -548,7 +548,7 @@ public final class TodoTest {
                 && service.contains("root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))")
                 && tree.contains("if (state.presenting(step)) target.looked(step, pkg, field);")
                 && tree.contains("if (!asSeen) return describeTree(root);") && tree.contains("app == null ? null : new Wrapped(app)"));
-        check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
+        check(service.contains("UiNode root = front();") && service.contains("UiNode front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
         check(button.contains("\"Send task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (tooSoon()) return; if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); })")
