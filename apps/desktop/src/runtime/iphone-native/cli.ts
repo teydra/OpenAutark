@@ -66,7 +66,9 @@ const HAND: Record<string, string> = {
   screen_unlocked: 'Unlock the iPhone and keep it unlocked. Then try again.',
   touch_input: 'The iPhone did not react to the test touch. Open Settings → Developer on it, turn on Enable UI Automation and try again.',
 };
+const NOT_IN_TIME = 'The iPhone was not ready in time. Keep it unlocked and connected, and try again: what was downloaded stays.';
 export function handStep(answer: Answer): string | undefined {
+  if (answer.outcome === 'unknown') throw new WorkforceError('unavailable', NOT_IN_TIME); // a check that ran out of time, not a step on the phone
   if (!Array.isArray(answer.checks)) { finished(answer); throw new WorkforceError('unavailable', 'The iPhone check gave no result. Reconnect the cable and try again.'); }
   const failed = answer.checks.map(object).find((c) => c.required === true && c.status !== 'ok' && c.status !== 'info');
   if (!failed) return answer.checks.length ? undefined : UNREACHED;
@@ -113,9 +115,9 @@ export class IphoneCli implements NativeCommands {
     try { await this.call(udid, ['screenshot', '-o', file], { signal }); return await readFile(file); }
     finally { await rm(folder, { recursive: true, force: true }); }
   }
-  // iph gives up by itself after 220 s; the image it already downloaded stays, so a second try is shorter.
+  // iph gives up by itself after 120 s; the image it already downloaded stays, so a second try is shorter.
   async doctor(udid: string, signal?: AbortSignal) {
-    return handStep(await this.of(udid, ['doctor'], { signal, ms: 240_000, late: 'The iPhone was not ready after 4 minutes. Keep it unlocked and connected, and try again: what was downloaded stays.' }));
+    return handStep(await this.of(udid, ['doctor'], { signal, ms: 240_000, late: NOT_IN_TIME }));
   }
   async wifi(udid: string, signal?: AbortSignal) {
     const answer = await this.of(udid, ['doctor', '--fix-wifi', '--no-touch-test'], { signal, ms: 240_000 });

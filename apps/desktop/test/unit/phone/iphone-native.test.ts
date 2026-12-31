@@ -10,6 +10,8 @@ import { candidates, finished, handStep, IphoneCli, LOCKED, type Answer, type Na
 import { reading, typingSteps } from '../../../src/runtime/iphone-native/backend.ts';
 import { NativeHelper } from '../../../src/runtime/iphone-native/install.ts';
 import { IphoneNativeService } from '../../../src/runtime/iphone-native/service.ts';
+import { withNativeIphone } from '../../../src/runtime/iphone-native/wire.ts';
+import { secondScreens } from '../../../src/runtime/phone/second-screen.ts';
 
 const A = '00008140-000A11112222001C'; const B = '00008140-000B33334444001C';
 const screen = { ok: true, outcome: 'done', screen: { width: 402, height: 874 }, apps: [{ pid: 7, name: 'Mail', bundle_id: 'com.apple.mobilemail' }],
@@ -46,6 +48,7 @@ test('the setup check names the first needed hand step, and only a needed one', 
   assert.match(handStep({ ok: false, checks: [check('pairing', 'ok'), check('developer_mode', 'fail'), check('touch_input', 'skipped')] }) ?? '', /Developer Mode/);
   assert.match(handStep({ ok: false, checks: [{ ...check('new_check', 'fail'), user_action: 'Run `iph something`.' }] }) ?? '', /not ready yet/);
   assert.ok(handStep({ ok: true, checks: [] }));
+  assert.throws(() => handStep({ ok: false, outcome: 'unknown', error: { code: 'timeout' } }), /not ready in time/);
 });
 
 test('only iPhones are offered, and one that does not trust the PC has no version', () => {
@@ -97,6 +100,22 @@ test('a device row reaches exactly the iPhone chosen for it, and only while it i
     (devices[0] as { commOnly?: boolean }).commOnly = false;
     assert.equal((await service.setup('9', 'remove')).step, 'connect');
     assert.deepEqual(calls.at(-1), [A, 'stop']); assert.equal(removed(), 1);
+  } finally { end(); }
+});
+
+test('an agent opens an app on the iPhone while its Autark app is not in front', async () => {
+  const { service, calls, end } = setUp((args) => (args[0] === 'launch' ? { ok: true, bundle_id: 'com.apple.mobilemail', verified: true } : screen));
+  const asked: unknown[] = [];
+  const base = { available: async () => true, devices: async () => [], open: async () => { throw new Error('went to Android'); },
+    adbLink: async (serial?: string, open?: boolean) => { if (serial === '9') throw new Error('Phone 9 is not connected through the Autark app right now'); asked.push([serial, open]); return { adb: 'R5CT' }; } };
+  try {
+    await turnOn(service);
+    const phones = withNativeIphone(base as never, service) as unknown as Required<typeof base>;
+    const screens = secondScreens({ phones, trust: () => true, now: () => 0, jar: '', log: {}, adb: {}, bus: { on: () => () => undefined } } as never);
+    await screens.phone.open('9', { app: 'Mail' }, { screen: 'ag:c1', job: 'run_1', by: 'Clara' });
+    assert.deepEqual(calls.at(-1), [A, 'launch', 'Mail']);
+    assert.deepEqual(await phones.adbLink('R5CT', true), { adb: 'R5CT' }); assert.deepEqual(asked, [['R5CT', true]]);
+    screens.stop();
   } finally { end(); }
 });
 
