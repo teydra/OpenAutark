@@ -7,7 +7,9 @@ import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import { isMeeting } from '../../../shared/model/meeting.ts';
 import type { HeaderCell } from '../../lib/header.tsx';
 import { cellClass } from '../../lib/header-model.ts';
+import { microphoneProblem } from '../../lib/dictation-notes.ts';
 import { callRequest, navigate } from '../../lib/router.ts';
+import { can } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
@@ -33,9 +35,9 @@ export { talking };
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
 
-/** This chat may talk on this connection (no system chats; never in the iPhone Store build, which has no voice). */
+/** This chat may talk on this connection (no system chats). The iPhone Store build calls with a live voice only, so it needs no transcription. */
 export function callable(chat: ConversationSummary): boolean {
-  return !iosStoreTextOnly() && !chat.settings.system && conversationAvailable();
+  return !chat.settings.system && (iosStoreTextOnly() ? can('calls.start') && !microphoneProblem() : conversationAvailable());
 }
 
 // A join is not an answer: only a ring has to be held quiet while the microphone opens.

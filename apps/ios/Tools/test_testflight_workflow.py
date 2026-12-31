@@ -207,13 +207,17 @@ class Rules(unittest.TestCase):
     def test_the_old_signing_code_is_gone(self):
         self.assertEqual(sorted(p.name for p in TOOLS.glob("*asc_signing*")), [])
 
-    def test_no_target_claims_push(self):
-        # Konrad 05.12.2026: push is off, so no target claims aps-environment; verify-archive.sh checks the signed archive too.
+    def test_push_is_claimed_for_a_ring_and_nothing_else(self):
+        # The app alone claims push, for Apple's call screen (App/RingPhone.swift); verify-archive.sh checks the signed archive too.
         spec = yaml.safe_load((TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
         for name, target in spec["targets"].items():
             with self.subTest(target=name):
-                self.assertNotIn("aps-environment", (target.get("entitlements") or {}).get("properties", {}))
-        self.assertNotIn("AUTARK_APS_ENVIRONMENT", (TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
+                claimed = (target.get("entitlements") or {}).get("properties", {}).get("aps-environment")
+                self.assertEqual(claimed, "$(AUTARK_APS_ENVIRONMENT)" if name == "Autark" else None)
+                modes = (target.get("info") or {}).get("properties", {}).get("UIBackgroundModes")
+                self.assertEqual(modes, ["voip"] if name == "Autark" else None)
+        self.assertEqual({name: config["AUTARK_APS_ENVIRONMENT"] for name, config in spec["settings"]["configs"].items()},
+                         {"Release": "production", "Debug": "development"})
         info = spec["targets"]["Autark"]["info"]["properties"]
         self.assertIs(info["AutarkPushEnabled"], False)
 

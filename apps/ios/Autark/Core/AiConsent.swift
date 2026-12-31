@@ -10,8 +10,8 @@ public final class AiConsent {
 
     /// The stored answer carries the version of the text it was given to: a text that says something new asks again.
     static let key = "ai.consent"
-    /// "2": the text names the voice recordings of "Talk to Autark".
-    static let version = "2"
+    /// "2": the text names the voice recordings of "Talk to Autark". "3": and the live voice of a call.
+    static let version = "3"
 
     public static let refused = "Agree to AI data use first, in Settings › Devices on this phone"
 
@@ -26,7 +26,7 @@ public final class AiConsent {
         // reading
         "accounts.list", "agents.activity", "agents.context", "agents.follow", "agents.get", "agents.instructions", "agents.list", "agents.log",
         "agents.runs", "agents.voices", "apps.list", "blocks.appHtml", "blocks.file", "blocks.sandboxDoc", "blocks.sandboxUrl",
-        "blocks.state", "browser.list", "calendar.list", "calendar.sources", "calls.recent", "calls.state", "chats.get", "chats.list",
+        "blocks.state", "browser.list", "calendar.list", "calendar.sources", "calls.live", "calls.recent", "calls.state", "chats.get", "chats.list",
         "chats.members", "chats.search", "chats.thread", "chats.threadNews", "companies.list", "computer.activity", "files.get",
         "files.listPath", "files.piece", "files.piecePath", "files.read", "files.readPath", "github.status", "knowledge.list", "media.list", "media.thumb",
         "media.uses", "messages.list", "models.list", "models.runnable", "models.uses", "modes.list", "notes.get", "notes.meta",
@@ -34,6 +34,8 @@ public final class AiConsent {
         "security.topics", "settings.get", "settings.securityLog", "skills.list", "spaces.list", "splits.get", "splits.list",
         "system.info", "tabs.get", "tabs.position", "tabs.positions", "tasks.get", "tasks.list", "theme.get", "todos.list", "ui.state",
         "usage.list", "work.state",
+        // where Apple reaches this phone for a ring
+        "phone.ringToken",
         // marks, stopping, hanging up, removing
         "chats.archive", "chats.delete", "chats.markRead", "chats.unarchive", "ui.opened", "tabs.set",
         "calls.clear", "calls.decline", "calls.end", "computer.stop", "messages.delete", "messages.stop", "runs.cancel", "splits.stop", "work.stop",
@@ -44,7 +46,7 @@ public final class AiConsent {
     /// Sends the person taps: refused, they bring the question back. Saves in the background (a draft) are refused in silence.
     static let asks: Set<String> = [
         "messages.send", "messages.edit", "messages.retry", "tasks.addLine", "tasks.create", "tasks.update", "chats.create",
-        "files.upload", "files.uploadChunk", "blocks.answer", "voice.transcribe", "calls.start",
+        "files.upload", "files.uploadChunk", "blocks.answer", "voice.transcribe", "calls.start", "calls.realtimeOpen",
     ]
 
     private let store: StringStore

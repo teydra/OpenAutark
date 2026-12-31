@@ -7,7 +7,6 @@
 // to move an entry (arrange.ts) or the rail's markup.
 
 import { computed } from '@preact/signals';
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { can } from '../lib/session.ts';
 import { preferences, updatePreferences } from '../lib/store.ts';
@@ -17,7 +16,7 @@ import { DEFAULT_NAV_ORDER, dropNav, isDefaultNav, navToSave, orderNav } from '.
 import type { RailKey } from './nav-order.ts';
 
 /** The rail's (and the phone tabs') destinations in the person's order. */
-export const navOrder = computed<RailKey[]>(() => orderNav(DEFAULT_NAV_ORDER, preferences.value.navOrder).filter((key) => key !== 'calls' || !iosStoreTextOnly())); // the iPhone Store build has no calls
+export const navOrder = computed<RailKey[]>(() => orderNav(DEFAULT_NAV_ORDER, preferences.value.navOrder));
 
 /** This session may arrange the rail (the order lives in settings). */
 function canArrange(): boolean {

@@ -70,12 +70,14 @@ struct ConsentScreen: View {
 
     /// The action "Talk to Autark" (TalkIntent) in plain words: Apple wants every kind of data named that reaches an AI.
     static let voice = "When you say “Hey Autark”, this iPhone records what you say next until you stop talking. If iOS does not allow the recording, Siri asks for your request and Autark gets the text. The recording or the text goes to your computer and can go to your AI providers."
+    /// A call with an agent, begun here or taken on Apple's call screen (RingPhone).
+    static let call = "In a call with an agent, also one you take from the iPhone’s call screen, your voice goes live to your computer and to the AI provider of the voice."
 #if APP_STORE
-    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. " + voice + " Your name and earlier messages of a chat can go along."
-    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone, and “Hey Autark” records nothing."
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. " + voice + " " + call + " Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone, “Hey Autark” records nothing, and calls with agents are off."
 #else
-    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos, files and voice recordings you add to them. " + voice + " Your name and earlier messages of a chat can go along."
-    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos, files and recordings stay on this iPhone, and “Hey Autark” records nothing."
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos, files and voice recordings you add to them. " + voice + " " + call + " Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos, files and recordings stay on this iPhone, “Hey Autark” records nothing, and calls with agents are off."
 #endif
     static let goes = "End-to-end encrypted to the computers that run your Autark. From there, your agents send what they need to the AI providers connected in your Autark, for example Anthropic, OpenAI, Google or xAI. Those providers’ own terms apply."
     static let change = "You can change this any time in Settings › Devices. Data already sent cannot be called back."

@@ -3,6 +3,7 @@
 // A discovered device is not trusted: pairing and authentication belong on the direct link.
 import { description } from './intro.ts';
 import { appOf, createCounts, useOf, type Counts } from './counts.ts';
+import { isRingEnv, isRingToken, type RingOutcome, type Rings } from './apns.ts';
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -29,6 +30,8 @@ export interface RelayOptions {
   ipHeader?: string;
   /** Where person and new company numbers are kept (number-store.ts numbersFromEnv); absent: this server gives out none. */
   numbers?: NumberStore;
+  /** Rings locked iPhones through Apple (apns.ts ringsFromEnv); absent: this server says 'off'. Closed with the server. */
+  rings?: Rings;
   /** Where uses are counted (counts.ts), when another server counts into the same; absent: its own, into `numbers` if it can. */
   counts?: Counts;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
@@ -42,7 +45,7 @@ export interface RelayOptions {
 export interface Relay {
   /** The port it listens on (0 when mounted). */
   port: number;
-  stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean };
+  stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean; ringsOn?: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` and `page` as seen there. */
@@ -116,6 +119,10 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const pairsOut = new KeyedBuckets(limits.pairsPerMinute, now);
   const pairsIn = new KeyedBuckets(limits.pairsInPerMinute, now);
   const sent = new Recent(60_000, now);
+  const rings = options.rings;
+  const ringsOut = new KeyedBuckets(limits.ringsPerMinute, now);
+  const rung = new Recent(60_000, now); // under a keyed hash of the token, for a minute
+  const ringsGone = new Recent(60_000, now);
   const secret = randomBytes(32); // per process: tags cannot be linked across restarts
   const tagOf = (source: string) => createHmac('sha256', secret).update(source).digest('hex').slice(0, 16);
   /** Bucket keys of one connection: its device key and its client source. */
@@ -461,6 +468,23 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     send(conn, { t: 'number', ref, yes: value.yes });
   }
 
+  /** One ring for a locked iPhone. The token is used for this push and kept nowhere. */
+  async function ring(conn: Conn, frame: Frame): Promise<void> {
+    if (!isRef(frame.ref)) return fail(conn, 'bad_request');
+    const ref = frame.ref;
+    const answer = (outcome: RingOutcome | 'off') => send(conn, outcome === 'ok' ? { t: 'ring', ref, ok: true } : { t: 'ring', ref, ok: false, code: outcome });
+    if (!rings) return answer('off');
+    const { token, env } = frame;
+    if (!isRingToken(token) || !isRingEnv(env)) return fail(conn, 'bad_request', ref);
+    const tag = tagOf(token);
+    const keys = keysOf(conn);
+    if (rung.wait(tag, limits.ringsPerTokenPerMinute) || keys.some((key) => ringsGone.wait(key, limits.ringsGonePerMinute)) || !ringsOut.takeAll(keys)) return answer('busy');
+    rung.add(tag);
+    const outcome = await rings.send(token, env);
+    if (outcome === 'gone') for (const key of keys) ringsGone.add(key);
+    answer(outcome);
+  }
+
   function control(conn: Conn, data: Buffer): void {
     if (!conns.has(conn)) return; // replaced or gone: what still comes until its socket is closed counts no more
     conn.alive = true;
@@ -504,6 +528,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       case 'find': return find(conn, frame);
       case 'company': return void companyNumber(conn, frame);
       case 'take': case 'have': return void number(conn, frame, frame.t);
+      case 'ring': return void ring(conn, frame);
       default: return fail(conn, 'bad_request');
     }
   }
@@ -568,7 +593,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   }
   wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
     const conn = connect(ws, clientIp(request), newChallenge(), request.headers.origin !== undefined);
-    if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
+    if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}), ...(rings ? { rings: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
   const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer, page = false) => {
     const conn = connect(ws, ip, challenge, page);
@@ -580,6 +605,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const keepalive = setInterval(() => {
     numbers?.sweep();
     sent.sweep();
+    rung.sweep();
+    ringsGone.sweep();
     for (const conn of conns) {
       if (!conn.alive) { conn.ws.terminate(); drop(conn); continue; }
       conn.alive = false;
@@ -590,7 +617,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   keepalive.unref?.();
 
   function stats() {
-    return { connections: conns.size, devices: byFp.size, introductions: pairs.size, directOnly: true, numbersOn: Boolean(numbers) };
+    return { connections: conns.size, devices: byFp.size, introductions: pairs.size, directOnly: true, numbersOn: Boolean(numbers), ...(rings ? { ringsOn: true } : {}) };
   }
 
   const shut = () => new Promise<void>((done) => {
@@ -603,6 +630,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   });
   const close = async () => {
     await shut();
+    rings?.close();
     if (!options.counts) await counts.close();
   };
   if (!server) return { port: 0, stats, handleUpgrade, adopt, close };

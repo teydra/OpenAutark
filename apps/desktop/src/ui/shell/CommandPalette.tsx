@@ -101,7 +101,7 @@ function buildEntries(): Entry[] {
 
 /** Calls rebuilt (DESIGN 07.12.2026 §2.2): "Call everyone" starts a whole-system call, "Call <name>" a call with that agent. */
 function callEntries(): Entry[] {
-  if (iosStoreTextOnly() || !can('calls.start')) return [];
+  if (!can('calls.start')) return [];
   const call = (scope: CallScope) => () => {
     void startScoped({ conversationId: '', scope })
       .then((home) => { if (home) navigate({ view: 'chat', id: home }); })

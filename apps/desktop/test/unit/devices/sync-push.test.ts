@@ -2,7 +2,8 @@
 // D3: the phone belongs to the company, not to one PC), on the rig's devices: the subscriptions a PC holds (its owner's
 // browser, a phone with a live token – by its number in the numbers list) and the key they were made under reach my other
 // PC, which can then push to them under that key; a phone whose token goes stops being one of them there too; a member's
-// device gets neither; the private key is never stored or sent in the clear outside the encrypted channel.
+// device gets neither; the private key is never stored or sent in the clear outside the encrypted channel. An iPhone's
+// ring token (pwa/ring-tokens.ts) travels the same way.
 
 import { test } from 'node:test';
 import { createECDH } from 'node:crypto';
@@ -10,6 +11,7 @@ import assert from 'node:assert/strict';
 import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { heldKeys, heldSubs, ownerHeld, pushTo } from '../../../src/runtime/pwa/held.ts';
+import { ringTokenOf, setRingToken } from '../../../src/runtime/pwa/ring-tokens.ts';
 import { fakeHost } from './fakes.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -31,6 +33,20 @@ function withKeychain(net: Net, id: string): Pc {
 
 const subscribe = (pc: Pc, n: number, device: string | null) => pc.h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, ?, ?, ?, 1)',
   [`ps_${n}`, device, `https://fcm.googleapis.com/fcm/send/${n}`, JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys })]);
+
+test('an iPhone\'s ring token reaches my other PC, not a member\'s device, and leaves with it', async () => {
+  const net = new Net();
+  const [a, b, e] = ['dev_a', 'dev_b', 'dev_e'].map((id) => makePc(net, id));
+  link(a, b);
+  link(a, e, LENA);
+  const entry = { token: 'ab'.repeat(32), env: 'production' as const };
+  setRingToken(a.h.services as never, PHONE.key, entry);
+  await settled();
+  assert.deepEqual([ringTokenOf(b.h, PHONE.key), ringTokenOf(e.h, PHONE.key)], [entry, undefined]);
+  setRingToken(a.h.services as never, PHONE.key, undefined);
+  await settled();
+  assert.equal(ringTokenOf(b.h, PHONE.key), undefined);
+});
 
 test('a PC\'s push subscriptions and their key reach my other PC, which pushes to them under that key; a phone whose token goes leaves there too', async () => {
   const net = new Net();

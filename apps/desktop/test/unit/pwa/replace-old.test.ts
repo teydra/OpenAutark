@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SettingsService } from '../../../src/runtime/contracts.ts';
 import { PushService } from '../../../src/runtime/pwa/push.ts';
+import { ringKeys, setRingToken } from '../../../src/runtime/pwa/ring-tokens.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { oldTwins, PHONE_IN_USE_MS } from '../../../src/shared/model/device-stale.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -30,7 +31,7 @@ function setup() {
   });
   const repo = new DevicesRepo(db);
   const ended = (id: string) => Boolean(repo.get(id)?.revokedAt);
-  return { pwa, clock, repo, ended };
+  return { pwa, clock, repo, ended, services: { db, clock, bus } };
 }
 
 const key = (byte: number) => Buffer.alloc(32, byte).toString('base64url');
@@ -66,6 +67,16 @@ test('without the tick nothing ends, and a row in use or of another person stays
   assert.deepEqual(pwa.twinsOf('nobody'), []);
 });
 
+test('a phone that is taken out leaves no ring token behind; one paired again under a new id keeps its own', () => {
+  const { pwa, services } = setup();
+  const first = pwa.pairPhone({ id: 'dev_iphone000001', name: 'iPhone', publicKey: key(1) });
+  setRingToken(services, key(1), { token: 'ab'.repeat(32), env: 'production' });
+  const again = pwa.pairPhone({ id: 'dev_iphone000002', name: 'iPhone', publicKey: key(1) });
+  assert.notEqual(again.deviceId, first.deviceId);
+  assert.deepEqual(ringKeys(services), [key(1)], 'the same phone, still here');
+  void pwa.revoke(again.deviceId);
+  assert.deepEqual(ringKeys(services), []);
+});
 test('oldTwins: the same name and person, offline, never a PC or this installation', () => {
   const now = Date.UTC(2026, 11, 2, 9, 0, 0);
   const row = (over: Partial<Device>): Device => ({
