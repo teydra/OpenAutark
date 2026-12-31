@@ -6,6 +6,8 @@
 // other page that matches. CEO 17.12.2026: the company's logo and name on top
 // (CompanyHead.tsx), then the pages under their headings – this user, this company, devices, the device in front of you
 // (sections.ts settingsGroups); a heading without matching pages is left out –, and last, without a heading, About.
+// 31.12.2026: under "This phone" stands "Agents on this phone" too, in an app with that switch: it opens the devices page, whose
+// first rows it is (someone looked for phone use there and found no entry).
 // No page names a PC (order 14.12.2026); the pages themselves do.
 // Under it, in the Android app once the person knows the volume keys, "Send feedback" – the megaphone's place then (feedback/shortcut.ts).
 // Owns: the page list and the search text. Never: renders page content or header markup.
@@ -14,6 +16,7 @@ import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
 import { feedbackInSettings } from '../feedback/shortcut.ts';
+import { AGENTS_HERE, usePhoneAgents } from '../lib/agents-phone.ts';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { isMobile } from '../lib/platform.ts';
@@ -21,7 +24,7 @@ import { closeSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { nextSearchHit, pageHits } from './search-marks.ts';
 import { CompanyHead } from './CompanyHead.tsx';
-import { resolveVisibleSection, searchSections, settingsGroups, visibleSections, type SectionInfo } from './sections.ts';
+import { asksForAgentsHere, resolveVisibleSection, searchSections, settingsGroups, visibleSections, type SectionInfo } from './sections.ts';
 import { settingsWords, wantSettingsWords } from './settings-words.ts';
 
 /** Shared with Settings.tsx so the content can highlight matching rows. */
@@ -77,10 +80,12 @@ export function SettingsNav({ home = false }: { home?: boolean }) {
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));
   const matches = visibleSections(can).filter((section) => found.has(section.id) || (section.id === current && pageHits.value > 0));
   const feedback = feedbackInSettings() && canSendFeedback() && 'send feedback'.includes(settingsSearch.value.trim().toLowerCase());
+  const agentsHere = usePhoneAgents() !== null && !home && asksForAgentsHere(settingsSearch.value);
+  const open = (section: SectionInfo['id']) => navigate({ view: 'settings', section }, { replace: !isMobile.value && route.value.view === 'settings' });
   const item = (section: SectionInfo) => (
     <li key={section.id} class={section.scope ? undefined : 'settings-nav-last'}>
       <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
-        onClick={() => navigate({ view: 'settings', section: section.id }, { replace: !isMobile.value && route.value.view === 'settings' })}>
+        onClick={() => open(section.id)}>
         <Icon name={section.icon} size={18} />
         <span>{section.listed ?? section.title}</span>
       </button>
@@ -92,9 +97,18 @@ export function SettingsNav({ home = false }: { home?: boolean }) {
       <ul class="settings-nav-list">
         {settingsGroups().map((scope) => {
           const pages = matches.filter((section) => section.scope === scope.id);
-          return pages.length > 0 && [
+          const here = agentsHere && scope.id === 'device';
+          return (pages.length > 0 || here) && [
             <li key={scope.id} class="settings-nav-group">{scope.title}</li>,
             ...pages.map(item),
+            here && (
+              <li key="agents-here">
+                <button type="button" class="settings-nav-item" onClick={() => open('devices')}>
+                  <Icon name="device-mobile" size={18} />
+                  <span>{AGENTS_HERE}</span>
+                </button>
+              </li>
+            ),
           ];
         })}
         {matches.filter((section) => !section.scope).map(item)}
@@ -106,7 +120,7 @@ export function SettingsNav({ home = false }: { home?: boolean }) {
             </button>
           </li>
         )}
-        {!matches.length && !feedback && <li class="settings-nav-empty">No matching settings</li>}
+        {!matches.length && !feedback && !agentsHere && <li class="settings-nav-empty">No matching settings</li>}
       </ul>
     </nav>
   );
