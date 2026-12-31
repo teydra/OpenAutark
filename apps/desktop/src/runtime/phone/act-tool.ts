@@ -25,7 +25,7 @@ const NAME = 'phone.act';
 /** The version a linked PC needs for what its phone.* tools of before cannot say. */
 const SINCE = '0.3.70';
 /** …and for draw. */
-const DRAW_SINCE = '0.3.78-beta.1';
+const DRAW_SINCE = '0.3.78-beta.2';
 
 const ACTIONS = ['tap', 'swipe', 'draw', 'type', 'press'] as const;
 type Action = typeof ACTIONS[number];

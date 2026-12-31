@@ -3,7 +3,7 @@ description: "I open this before I operate the person's Android phone through th
 ---
 
 <!--
-minApp: 0.3.78-beta.1
+minApp: 0.3.78-beta.2
 -->
 
 # Phone use (Android): I operate the person's phone

@@ -1,9 +1,9 @@
 // B-083 (Ultra as one being) – agents.split_tell and agents.split_results {lastSteps} over the real split service (the split
-// test world) with a dispatcher that records tell / continueNow:
+// test world) with a dispatcher that records tell / switchPart:
 // - a part → its origin: folded into the origin's running turn on the group's thread, else a 'child' wake there with the
 //   note (notes not yet read survive gathering the results);
 // - the origin → a working part: into its lane's turn; → a part not started yet: read with its input at its start;
-//   model / effort: the part's row from now on and a switch inside its running turn (continueNow with its run), the part
+//   model / effort: the part's row from now on and a switch inside its running turn (switchPart with its run, called switched only when it took – 1.1.110), the part
 //   is told; stop ends a part (to "all" without a group: every group of this thread); 'all' from a part: its other parts only; refusals in one line each;
 // - review 08.11.: a note the origin's turn never took wakes it (onLost); a chat-free group's note reaches only its own
 //   thread; effort alone switches a working part on the model its turn runs on now (its activity row), a model word,
@@ -28,14 +28,14 @@ const AVA = agent('ag_ava', 'Ava');
 function rig(w: World) {
   const told: Array<{ runId: string; text: string }> = [];
   const switched: Array<{ runId: string; target?: { modelId: string; effort?: string } }> = [];
-  const state = { activity: [] as AgentActivity[], result: 'all' as 'all' | 'refused' | 'held', lost: [] as Array<() => void> };
+  const state = { activity: [] as AgentActivity[], result: 'all' as 'all' | 'refused' | 'held', takes: true, lost: [] as Array<() => void> };
   Object.assign(w.lanes, {
     tell: async (_agentId: string, runId: string, text: string, onLost?: () => void) => {
       told.push({ runId, text });
       if (state.result === 'refused' && onLost) state.lost.push(onLost);
       return state.result;
     },
-    continueNow: (_agentId: string, runId: string, _note: string, target?: { modelId: string; effort?: string }) => { switched.push({ runId, target }); return true; },
+    switchPart: async (_agentId: string, runId: string, target: { modelId: string; effort?: string }) => { switched.push({ runId, target }); return state.takes; },
     activity: () => state.activity,
   });
   const ctx = (split?: SplitTurn): ToolContext => ({
@@ -166,11 +166,24 @@ test('review 08.11.: effort alone switches a working part on the model its turn 
   assert.deepEqual(r.switched, [{ runId: r.laneOf(a), target: { modelId: 'claude:claude-opus-5-5', effort: 'high' } }]);
   assert.equal(r.told.at(-1)?.text, 'My origin set me to high.');
 
-  assert.deepEqual((await r.tell({ to: 2, effort: 'high' })).data?.told, [{ idx: 2, changed: 'from its next start (its running turn stays on what it runs)', note: 'it reads it at its next step' }], 'still routing: no model to switch on');
+  assert.deepEqual((await r.tell({ to: 2, effort: 'high' })).data?.told, [{ idx: 2, changed: 'from its next start (its running turn stays on what it runs to its end)', note: 'it reads it at its next step' }], 'still routing: no model to switch on');
   assert.equal(r.told.at(-1)?.text, 'My origin set me to high from my next start.');
   assert.deepEqual((await r.tell({ to: 1, model: 'nothing-of-the-kind' })).data?.told[0].changed, undefined, 'an unknown name changes nothing');
-  assert.deepEqual((await r.tell({ to: 1, temperature: 0.3 })).data?.told[0].changed, 'from its next start (its running turn stays on what it runs)');
+  assert.deepEqual((await r.tell({ to: 1, temperature: 0.3 })).data?.told[0].changed, 'from its next start (its running turn stays on claude:claude-opus-5-5 · medium to its end)');
   assert.equal(r.switched.length, 1, 'no other switch');
+});
+
+test('1.1.110: a switch the engine refuses is not called switched – the answer and the part hear what holds', async () => {
+  const w = world();
+  const groupId = splitAndEnd(w, [part('A'), part('B')]);
+  const r = rig(w);
+  r.state.takes = false;
+  r.state.activity = w.lanes.started.map((id) => ({ agentId: 'ag_ava', runId: r.laneOf(id), note: '', startedAt: 0, model: 'claude:claude-opus-5-5', effort: 'high' as const }));
+  const out = await r.tell({ to: 'all', model: 'GPT-6.1 Sol' });
+  assert.deepEqual(out.data?.told, [1, 2].map((idx) => ({ idx, changed: 'from its next start (its running turn stays on claude:claude-opus-5-5 · high to its end)', note: 'it reads it at its next step' })));
+  assert.equal(r.switched.length, 2, 'each engine was asked');
+  assert.deepEqual(r.told.map((item) => item.text), Array(2).fill('My origin set me to codex:gpt-6.1-sol from my next start.'));
+  assert.equal(w.splits.list({ groupId })[0].splits[0].model, 'codex:gpt-6.1-sol', 'kept for its next start');
 });
 
 test('a part tells "all": its other parts only; itself it cannot address', async () => {

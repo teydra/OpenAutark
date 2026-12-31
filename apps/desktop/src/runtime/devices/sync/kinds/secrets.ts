@@ -59,7 +59,8 @@ export function secretKind(s: RuntimeServices): Kind {
       throw sealedHere ? new Unreadable('secret not readable on this PC') : new Error(`secret not read (${code(error)})`);
     }
   };
-  const common = (unit: SecretUnit) => ({ label: unit.label, description: unit.description, tags: unit.tags, ...(unit.source ? { source: unit.source } : {}), ...(unit.route ? { route: unit.route } : {}) });
+  const common = (unit: SecretUnit) => ({ label: unit.label, description: unit.description, tags: unit.tags, source: unit.source ?? '', // none there: taken off here too
+    ...(unit.route ? { route: unit.route } : {}) });
 
   /** The first sync and both devices hold this id with other values: this device's own stays under a new id – one it cannot read now too, as it is stored. */
   const keepOwn = async (id: string, incoming: SecretUnit): Promise<boolean> => {

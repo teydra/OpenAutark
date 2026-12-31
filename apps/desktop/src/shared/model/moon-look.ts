@@ -55,6 +55,9 @@ export interface Refusal { gone?: boolean; changed?: boolean; many?: string[]; w
 /** Words of a page or of a model, in marks they cannot end themselves: nothing in them reads as a sentence of the program. */
 export const quote = (words = ''): string => `"${words.replace(/["“”„‟＂]/g, '\'').replace(/\s+/g, ' ').trim()}"`;
 
+/** A phone or a PC compared the screen right before a press, and it was no longer the one decided on: the press did not go out. */
+export const CHANGED = 'the screen changed: look again before continuing';
+
 export function whyNot(p: Refusal, n: number, name: string): string | null {
   const thing = `${n} ${quote(name)}`;
   if (p.gone) return `${n} is not on the page any more`;

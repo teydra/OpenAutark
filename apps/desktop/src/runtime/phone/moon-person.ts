@@ -14,6 +14,7 @@ import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
+import { silence } from '../moonwalk/still-speaking.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
@@ -107,7 +108,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const worked = await workPhoneMoon(services, {
     job: withInstructions(job, services.settings.get().moonwalk), phone: hands, serial: id, app, without: async () => { await aside(await look()); }, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-    onAsk: live.ask, listen: live.listen, parts: true, apps: () => appsOn(services, id),
+    onAsk: live.ask, listen: live.listen, parts: true, silence: () => silence(services, id), apps: () => appsOn(services, id),
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }

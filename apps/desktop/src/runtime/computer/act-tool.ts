@@ -30,7 +30,7 @@ const NAME = 'computer.act';
 /** The version a linked PC needs for what its computer.* tools of before cannot say. */
 const SINCE = '0.3.70';
 /** …and for draw. */
-const DRAW_SINCE = '0.3.78-beta.1';
+const DRAW_SINCE = '0.3.78-beta.2';
 
 /** The clicks as computer.click takes them. */
 const CLICKS = {

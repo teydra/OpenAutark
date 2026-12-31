@@ -289,7 +289,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     wire: (args) => ({
       name: args.steps ? 'browser.batch' : 'browser.act', args: { ...args },
       ...(args.steps && actsOf(args).some((step) => step.waitFor) ? { since: '0.3.70' } : {}),
-      ...(actsOf(args).some((step) => step.action === 'draw') ? { since: '0.3.78-beta.1' } : {}),
+      ...(actsOf(args).some((step) => step.action === 'draw') ? { since: '0.3.78-beta.2' } : {}),
     }),
     run(args, ctx) {
       const { tab, where, full, motion } = args;

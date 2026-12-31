@@ -8,7 +8,7 @@ import { fit } from '../../shared/model/moon-draw.ts';
 import { colours } from './fuller.ts';
 import { freeArea, places, unit } from './moon-places.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
-import { MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
+import { CHANGED, MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
@@ -61,7 +61,6 @@ export interface MoonPhoneSide {
   picture?(): Promise<MoonPicture>;
 }
 
-const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
 const SECRET = 'a secret field: only a saved login goes in there, with p. Without one stop with x and say so';
 /** In a field of one line a break is Enter, and nobody weighed that. */
@@ -420,7 +419,8 @@ export class MoonPhone {
       case 'agent': return 'another agent has the mouse and the keyboard: look again, or stop with x';
       case 'forbidden': return NOT_HERE;
       case 'locked': return this.locked;
-      default: return CHANGED;
+      case 'changed': return CHANGED;
+      default: return 'the step was refused without a reason known here: look where it stands now'; // never CHANGED: a sign-in repeats after that one
     }
   }
 }

@@ -1,6 +1,7 @@
 // Moonwalk's ear on the PC: hears the person while they speak. The live line gives the words one by one as they fall; what counts in the
 // end is the whole sentence read at once, because heard in one go it is understood best. Each stands in for the other: without the line
 // the sentence so far is read once a second, and without an answer to the whole sentence the line's words count. The phone does the same (MoonEar.java).
+// A pause ends a part; a short one is enough where the line's words are a finished command (runtime moonwalk/cut.ts says so).
 // Owns: where a part begins and ends. Never: the microphone (moon-page.ts), the connection (runtime voice/live-hearing.ts), what the words mean (moon-talk.ts).
 
 /** The live line as the ear sees it; its words come back through MoonEar.heard. */
@@ -34,6 +35,8 @@ export interface MoonEar {
   sound(samples: Float32Array): void;
   /** The line's words for its nth piece (from 0 since it was opened): all of them so far. */
   heard(piece: number, words: string): void;
+  /** The words `live` told are a finished command once they fall silent for so many ms. Void as soon as they speak on. */
+  over(words: string, ms: number): void;
   /** The line is gone; the next one counts from 0. */
   lost(): void;
   /** Someone speaks, or a part of theirs is still being read. */
@@ -60,6 +63,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   type Part = { take: number; to: number; sound: Float32Array; piece: number; up: boolean; words: string; spoken: number }; // piece, words: on the line; -1 without it. up: the line was there, also for a part cut in the middle
   let seen: { take: number; to: number; words: string } | undefined; // the last reading of a sentence so far
   const parts: Part[] = [], reads: Array<{ take: number; to: number; done: Promise<string | undefined> }> = [];
+  let shown = '', done: { flow: string; pause: number } | undefined; // done: after this pause the line's words are a finished command
   let piece = 0, open = false, sent = 0, flow = '', clock = 0, fell = 0, mute = 0; // flow: the line's words now; fell: when the last one came
 
   const level = (from: number): number => {
@@ -97,6 +101,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     if (open) { piece++; deps.line!.end(); }
     open = false;
     flow = '';
+    done = undefined;
     drop(end);
     sent = 0;
   };
@@ -109,7 +114,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   /** What is said and not finished yet: a part still being read stays in sight while the next one begins. */
   const show = (now: string): void => {
     const all = [...parts.map((part) => part.words.trim()), now.trim()].filter(Boolean).join(' ');
-    if (all) deps.live(all);
+    if (all) deps.live(shown = all);
   };
   const readTo = (at: number, to: number): string | undefined => seen?.take === at && seen.to >= to + HINT / 2 ? seen.words : undefined;
   /** The quietest moment of the last two seconds: there a long sentence is cut. */
@@ -122,11 +127,16 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     }
     return best;
   };
+  /** The pause that ends this part. A word still on its way counts: they spoke after the line's newest one. */
+  const pause = (last: number): number => {
+    if (GOES_ON.test(readTo(take, last) ?? flow)) return OPEN;
+    return open && done?.flow === flow && clock - fell <= framed - last + HINT ? done.pause : PAUSE;
+  };
   const look = (): void => {
     const last = marks.at(-1) ?? 0;
     if (!marks.length || (marks.length < WORD && framed - last >= PAUSE)) {
       if (framed > LEAD) drop(framed - LEAD); // nothing said: only the breath before the next word stays
-    } else if (framed - last >= (GOES_ON.test(readTo(take, last) ?? flow) ? OPEN : PAUSE) || (framed >= LONG && framed - last >= TAIL)) finish(last + TAIL, last);
+    } else if (framed - last >= pause(last) || (framed >= LONG && framed - last >= TAIL)) finish(last + TAIL, last);
     else if (framed >= (open ? 2 * LONG : LONG)) finish(quietest(), Infinity); // what was read so far goes past the cut
   };
   /** The sentence so far is worth reading again: a second went by, or a pause begins that may be its end. */
@@ -204,6 +214,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
       if (told) told.words = words; else { flow = words; fell = clock; }
       show(flow);
     },
+    over(words, ms) { if (!closed && open && flow && words === shown) done = { flow, pause: Math.max(TAIL, Math.min(PAUSE, ms * MS)) }; },
     lost() {
       for (const part of parts) { part.piece = -1; part.up = false; }
       piece = sent = 0;

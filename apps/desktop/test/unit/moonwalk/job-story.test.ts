@@ -191,7 +191,7 @@ const PAGE_SAYS = readFileSync(path.join(import.meta.dirname, '../../../src/shar
 
 test('whatever a phone, a PC or a page can refuse has its own code', () => {
   const hands = readFileSync(path.join(import.meta.dirname, '../../../src/runtime/phone/moon-run.ts'), 'utf8');
-  const own = new Map([...hands.matchAll(/^const ([A-Z_]+) = '((?:\\'|[^'])+)';/gm)].map(([, name, text]) => [name!, text!]));
+  const own = new Map([...`${hands}\n${PAGE_SAYS}`.matchAll(/^(?:export )?const ([A-Z_]+) = '((?:\\'|[^'])+)';/gm)].map(([, name, text]) => [name!, text!]));
   const said = [hands, /function whyNot[\s\S]*?\n}/.exec(PAGE_SAYS)![0]].flatMap((source) => [...source.matchAll(/return (?:'((?:\\'|[^'])* (?:\\'|[^'])*)'|`([^`]* [^`]*)`)/g)]
     .map(([, plain, filled]) => (plain ?? filled!).replaceAll('\\\'', '\'').replace(/\$\{(\w+)[^}]*\}/g, (_, name: string) => own.get(name) ?? '7')));
   for (const name of ['CHANGED', 'NO_MORE', 'NOT_HERE']) said.push(own.get(name)!.replaceAll('\\\'', '\''));

@@ -81,6 +81,22 @@ test('an engine that refuses the switch later: the part is told it stays on its 
   } finally { closeAppNotes(runId); }
 });
 
+test("1.1.110: switchPart answers with the engine's own word and tells the part nothing itself", async () => {
+  for (const answer of [true, false]) {
+    const { h, call, runId, asked } = await lane(answer);
+    openAppNotes(runId);
+    try {
+      assert.equal(await h.dispatcher.switchPart('ag_tom', runId, { modelId: 'claude:claude-sonnet-5', effort: 'high' }), answer);
+      assert.deepEqual(asked, [{ runId, model: 'claude-sonnet-5', effort: 'high' }]);
+      assert.equal(await h.dispatcher.switchPart('ag_tom', runId, { modelId: 'codex:gpt-6.1-sol' }), false, 'another engine');
+      assert.equal(await h.dispatcher.switchPart('ag_ann', runId, { modelId: 'claude:claude-sonnet-5' }), false, "another agent's run");
+      assert.equal(asked.length, 1);
+      assert.deepEqual(takeAppNotes(runId), [], 'the caller tells the part');
+      assert.equal(call.request.signal.aborted, false, 'never cut');
+    } finally { closeAppNotes(runId); }
+  }
+});
+
 test('tell: a note into a lane\'s running turn at its next step, journaled; held without such a turn', async () => {
   const { h, call, runId, steered } = await lane();
   assert.equal(await h.dispatcher.tell('ag_tom', runId, 'My origin tells me: check v2 too.'), 'all');

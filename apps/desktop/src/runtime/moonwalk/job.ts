@@ -10,8 +10,7 @@
 // result: open calls are cancelled.
 
 import { isFinal } from './ahead.ts';
-import { isTrouble, nameOf } from './job-page.ts';
-import type { Read } from './job-page.ts';
+import { isTrouble, nameOf, type Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
 import { errorCode } from './job-story.ts';
 import type { MoonResult } from './job-result.ts';
@@ -192,6 +191,7 @@ class Walk extends JobDraw {
       this.failed.push(off);
       return;
     }
+    if (await this.spokeOn(c)) return; // the worker reads that first
     this.went.add(line.trim());
     if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);

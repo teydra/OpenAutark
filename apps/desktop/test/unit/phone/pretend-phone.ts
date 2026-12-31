@@ -35,6 +35,8 @@ export class PretendPhone {
   onAct: (act: string, node: MoonNode | undefined, step: MoonPhoneStep) => void = () => {};
   /** Something happens on the phone between the reading and the step. */
   before: (() => void) | null = null;
+  /** With these words the phone refuses its next steps, one after the other. */
+  readonly refuse: string[] = [];
   late = false;
   /** What a login put into the password field. */
   filled = '';
@@ -60,7 +62,8 @@ export class PretendPhone {
     if (act === 'open') return { done: true, changed: true, screen: this.read() };
     this.before?.();
     this.before = null;
-    const why = this.whyNot(step, old);
+    const word = this.refuse.shift();
+    const why = word ? { why: word } : this.whyNot(step, old);
     if (why) return { done: false, ...why, screen: this.read() };
     const node = step.row === undefined ? undefined : this.now.nodes[step.row];
     this.did.push([act, node && (node.text ?? node.desc ?? node.hint ?? node.cls), step.up && 'up'].filter(Boolean).join(' ') + (act === 'text' ? `=${step.mode} ${step.text ?? ''}` : ''));

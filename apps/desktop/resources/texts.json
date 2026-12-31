@@ -647,9 +647,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 20,
-   "sha256": "5914b0855b6fcfcea43932b1fd53ec7d0134242323040894ec09282a335236e4",
-   "minApp": "0.3.78-beta.1",
+   "v": 21,
+   "sha256": "e4a2a4964a7fba774f0e010e47e5b91ace478d597f7e70694f63a61e4b046c7a",
+   "minApp": "0.3.78-beta.2",
    "uses": [
     "browser.act",
     "computer.act",
@@ -1138,9 +1138,9 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 11,
-   "sha256": "49ec51f04698086614a992a62139e83dfae89bac7d749d6118dad8ca82785ec5",
-   "minApp": "0.3.77-beta.6",
+   "v": 12,
+   "sha256": "c8e5fe296959bd2c6a04e04bd506c9d08c336bc9ba59a5596d5912d62d03af67",
+   "minApp": "0.3.78-beta.2",
    "uses": [
     "agents.update",
     "agents.voices",
@@ -1176,9 +1176,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 19,
-   "sha256": "0574a5dc0b1f705f5ee8e115784ae1bd24b82f64fce1405ababd2347d4b4236d",
-   "minApp": "0.3.78-beta.1",
+   "v": 20,
+   "sha256": "a90359f00c2062ee764d20464c9811f19b448974eafc5811968736a69030a15d",
+   "minApp": "0.3.78-beta.2",
    "uses": [
     "call.invite",
     "call.leave",
@@ -1224,9 +1224,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 18,
-   "sha256": "45e7a9491c4e7098466634f909a1c11573eb84c07b0f9fb1b81a13d13c678c62",
-   "minApp": "0.3.77-beta.8",
+   "v": 19,
+   "sha256": "ec7abf5640c76e8bf2e432069641bb3399147df93ff55ff66d3ce1093a60a3d2",
+   "minApp": "0.3.78-beta.2",
    "uses": [
     "devices.list",
     "devices.remove",

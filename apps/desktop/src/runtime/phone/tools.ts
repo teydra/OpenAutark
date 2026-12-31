@@ -147,7 +147,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     inputSchema: { type: 'object', properties: { bubble: BUBBLE, full: { type: 'boolean', description: 'true: also pictures and areas without words, every line with its size and rough colour.' } }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
-    wire: (call) => ({ name: 'phone.ui_tree', args: { ...call }, ...(call.full ? { since: '0.3.78-beta.1' } : {}) }),
+    wire: (call) => ({ name: 'phone.ui_tree', args: { ...call }, ...(call.full ? { since: '0.3.78-beta.2' } : {}) }),
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
