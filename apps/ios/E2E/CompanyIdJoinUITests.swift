@@ -200,8 +200,18 @@ final class CompanyIdJoinUITests: XCTestCase {
         let pictures = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'"))
         var tried = Set<Int>()
         for round in 0..<8 {
-            gallery.tap()
-            guard wait(40, { pictures.count > 0 }) else { say("the photo picker shows no picture"); return false }
+            // iOS brings this picker, and on a freshly erased Simulator it can stay away or empty. Then once more, as a person would, and each
+            // time it is said, with what the app shows: a line of its own would be the app's fault, not the picker's.
+            var open = false
+            for go in 1...3 where !open {
+                if go == 1 || gallery.isHittable { gallery.tap() }
+                open = wait(40) { pictures.count > 0 }
+                if open { break }
+                say("no picture in the photo picker, time \(go), picker open: \(!gallery.isHittable), the app says something: \(shows("message"))")
+                let cancel = app.buttons["Cancel"].firstMatch
+                if !gallery.isHittable, cancel.exists { cancel.tap(); _ = wait(10) { gallery.isHittable } }
+            }
+            guard open else { say("the photo picker shows no picture"); return false }
             Thread.sleep(forTimeInterval: 2) // the grid settles
             let all = pictures.allElementsBoundByIndex
             // the Simulator's own pictures carry dates up to 2018
