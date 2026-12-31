@@ -1187,8 +1187,8 @@
    ]
   },
   "skills/tour/pc.md": {
-   "v": 8,
-   "sha256": "f1d7d0b40ab7143a1f4f0cf3c09754a0867b06d85a88a903688918bd6cde1cd5",
+   "v": 9,
+   "sha256": "3ea295b4d780f6001bca748b390d9e0bd8c4ad7f0eaef9227e85584338daedad",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "browser.act",

@@ -170,15 +170,8 @@ export class MoonLive {
   /** How words for the job `id` were heard. A job that is gone needs it no more. */
   heard({ id, ...how }: MoonwalkHeard): void { this.entries.get(id)?.story.heard(how); }
 
-  /** The person has read how their job ended. */
-  clear(): void {
-    if (this.dropEnded()) this.emitNow();
-  }
-
-  private dropEnded(): boolean {
-    const ended = [...this.entries].filter(([, { job }]) => job.end);
-    for (const [id] of ended) this.entries.delete(id);
-    return ended.length > 0;
+  private dropEnded(): void {
+    for (const [id, { job }] of [...this.entries]) if (job.end) this.entries.delete(id);
   }
 
   /** At most one event in MOON_STEP_EVERY_MS: now, or once at the end of it with the latest step. */

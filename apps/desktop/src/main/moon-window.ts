@@ -21,8 +21,6 @@ export interface MoonWindowDeps {
   listening?(on: boolean): void;
   show(tab: string): void;
   settings?(): MoonwalkSettings | undefined;
-  /** Opens Settings › Moonwalk in the app. */
-  setup?(): void;
   log(line: string): void;
 }
 
@@ -84,7 +82,6 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       const job = talk.view().job;
       if (action.act === 'close') win?.destroy();
       else if (action.act === 'size' && typeof action.height === 'number') resize(action.height);
-      else if (action.act === 'setup') deps.setup?.();
       else if (action.act === 'fresh') talk.fresh();
       else if (action.act === 'stop') talk.stop();
       else if (action.act === 'listen') heard(action.on === true && !!win);

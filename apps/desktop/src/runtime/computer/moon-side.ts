@@ -31,8 +31,6 @@ export interface PcSideDeps {
   motion?: MotionStyle;
   /** The person gave this job, so a window it was told to close may be one they opened. */
   asked?: boolean;
-  /** 'mine': the person wants to see their own pointer go to each press. Else an element is pressed by itself where Windows can. */
-  pointer?: 'own' | 'mine';
   /** Hears where the next step lands, in physical pixels, just before it does (moon-work.ts draws a mark there). */
   mark?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** The window in front as it was read while the person still spoke (moon-early.ts), for the first look of a job. */
@@ -323,7 +321,7 @@ export class MoonPcSide implements MoonPhoneSide {
   }
 
   private async press(row: PcRow, at: { x: number; y: number }, menu: boolean): Promise<void> {
-    const quiet = this.deps.pointer === 'mine' && row.node.rid && row.node.rect ? undefined : quietPress(row.node);
+    const quiet = quietPress(row.node); // an element is pressed by itself where Windows can, so the person's pointer stays free
     if (quiet) {
       try {
         const after = await this.element(row, quiet);

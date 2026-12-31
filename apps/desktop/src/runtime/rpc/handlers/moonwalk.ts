@@ -46,22 +46,19 @@ export function register(table: HandlerTable): void {
 
   table.add('moonwalk.start', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Starts the person\'s own Moonwalk job on this PC. Its words decide between a tab of the side panel and the PC\'s programs; `pc` true or false decides it. `tab` = the tab they look at; without it a browser job opens one. `phone`: it works the apps of the phone this call comes from instead. `earlier`, with `phone`: what the person ordered before in the bubble\'s open session, [] for its first job; the bubble shows the answer, so no notice comes.',
-    properties: { job: { type: 'string', minLength: 1, maxLength: 4000 }, url: { type: ['string', 'null'], maxLength: 4000 }, tab: { type: ['string', 'null'], maxLength: 128 }, phone: { type: ['boolean', 'null'] }, pc: { type: ['boolean', 'null'] }, earlier: { type: ['array', 'null'], maxItems: 3, items: { type: 'string', maxLength: 4000 } } },
+    description: 'Starts the person\'s own Moonwalk job on this PC. Its words decide between a new tab of the side panel and the PC\'s programs; with `pc` it is the programs. `phone`: it works the apps of the phone this call comes from instead. `earlier`, with `phone`: what the person ordered before in the bubble\'s open session, [] for its first job; the bubble shows the answer, so no notice comes.',
+    properties: { job: { type: 'string', minLength: 1, maxLength: 4000 }, phone: { type: ['boolean', 'null'] }, pc: { type: ['boolean', 'null'] }, earlier: { type: ['array', 'null'], maxItems: 3, items: { type: 'string', maxLength: 4000 } } },
     required: ['job'], additionalProperties: false,
   } }, async (params, ctx) => {
     personsTabs(ctx);
     const o = input(params);
-    onlyKeys(o, ['job', 'url', 'tab', 'phone', 'pc', 'earlier']);
+    onlyKeys(o, ['job', 'phone', 'pc', 'earlier']);
     const job = text(o, 'job', { max: 4000, multiline: true });
-    const url = optText(o, 'url', { max: 4000 });
-    const tab = optId(o, 'tab');
     const pc = optBool(o, 'pc');
     const earlier = optStrings(o, 'earlier', { maxItems: 3, max: 4000 });
     if (earlier && !optBool(o, 'phone')) throw new WorkforceError('bad_request', '`earlier` belongs to a session in a phone\'s bubble: name `phone` too.');
-    if (pc && (url || tab || optBool(o, 'phone'))) throw new WorkforceError('bad_request', '`pc` works the PC\'s programs, `url` and `tab` a browser tab, `phone` a phone: name only one.');
+    if (pc && optBool(o, 'phone')) throw new WorkforceError('bad_request', '`pc` works the PC\'s programs, `phone` a phone: name only one.');
     if (optBool(o, 'phone')) {
-      if (url || tab) throw new WorkforceError('bad_request', '`phone` works the phone\'s apps, `url` and `tab` a browser tab: name only one.');
       const phone = callersPhone(ctx);
       wordsTaken(ctx.services, phone.id);
       void startPhoneMoon(ctx.services, job, phone, {}, earlier && { earlier });
@@ -69,14 +66,14 @@ export function register(table: HandlerTable): void {
     }
     if (pc) wordsTaken(ctx.services, PC_PLACE);
     const openTab = (address: string): Promise<string | undefined> => openInPane(ctx.services, address);
-    const place = await placeNow(ctx.services, { job, url, tab, pc });
+    const place = pc ? 'pc' : await placeNow(ctx.services, { job });
     if (place === 'pc') void startPcMoon(ctx.services, job);
     else if (!place && maybePart(job)) {
       void startInParts(ctx.services, job, {
         pc: (whole, begun) => startPcMoon(ctx.services, whole, { begun }),
         tab: (whole, begun) => startPersonMoon(ctx.services, { job: whole }, { openTab, begun }),
       });
-    } else void startPersonMoon(ctx.services, { job, ...(url ? { url } : {}), ...(tab ? { tab } : {}) }, { openTab });
+    } else void startPersonMoon(ctx.services, { job }, { openTab });
     return moonLiveOf(ctx.services).state();
   });
 
@@ -168,14 +165,5 @@ export function register(table: HandlerTable): void {
     const marks = moonMarksOf(ctx.services);
     marks.clear(id ? { id } : {});
     return marks.state();
-  });
-
-  table.add('moonwalk.clear', { agent: 'person', secure: true, params: {
-    ...NONE, description: 'The person has read how their job ended; it leaves the list.',
-  } }, (_params, ctx) => {
-    personsTabs(ctx);
-    const live = moonLiveOf(ctx.services);
-    live.clear();
-    return live.state();
   });
 }

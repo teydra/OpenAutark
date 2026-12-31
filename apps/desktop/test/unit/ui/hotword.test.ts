@@ -66,8 +66,8 @@ test('the end word people are told on the phone is the one the PC hears', () => 
   assert.equal(word.toLowerCase(), END_WORD);
 });
 
-test('Hey Autark finds Moonwalk and the PC switch, not General on a phone where the bubble has the switches', () => {
+test('Hey Autark is found on a phone: General leads to the bubble\'s switches, and the PC has its own', () => {
   const hits = (place: 'away' | 'pc') => searchSections('Hey Autark', pagesAt(place)).map(page => page.id).sort();
-  assert.deepEqual(hits('away'), ['moonwalk', 'pc']);
-  assert.deepEqual(hits('pc'), ['general', 'moonwalk']);
+  assert.deepEqual(hits('away'), ['general', 'pc']);
+  assert.deepEqual(hits('pc'), ['general']);
 });
