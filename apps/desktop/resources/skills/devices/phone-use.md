@@ -19,7 +19,7 @@ minApp: 0.3.78-beta.2
   the id as `shortcut` goes there. A shortcut that would call somebody is not in the list. `acts` means that opening it already
   does something, e.g. starts a recording. What no page and no tap gives me (where the phone is, a sensor, sorting photos) my own
   code in the app may: knowledge.open devices/phone-script.
-- Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
+- Full access is a switch in the settings of the Autark app on the phone (Settings, Meetings); the person sets it up once. With it I also
   install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
   so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.

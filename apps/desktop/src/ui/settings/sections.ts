@@ -75,6 +75,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   ] },
   { id: 'meetings', icon: 'video-camera', requires: ['settings.update'], keywords: [
     'meetings', 'meeting', 'teams', 'zoom', 'google meet', 'webex', 'address', 'meeting id', 'meeting link', 'guest', 'guest link', 'invite', 'without app',
+    'calls from your phone', 'whatsapp', 'full access', 'second screen', 'notification access',
   ] },
   // This company
   { id: 'team', icon: 'users-three', requires: [], keywords: ['team', 'people', 'agents', ...ADD_PERSON_WORDS] },

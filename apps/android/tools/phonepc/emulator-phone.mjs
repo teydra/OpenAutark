@@ -63,11 +63,11 @@ export class EmulatorPhone {
   }
   /** The app opened at that place of its page. */
   openAt(route, more = {}) { return this.open({ route, ...more }); }
-  async openSettings(shows = MAIN) {
+  async openSettings(shows = MAIN, page = 'devices') {
     await this.open();
     if (!this.withPage) return;
     await this.until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'Autark’s page to show something', 90_000);
-    await this.page.go('#/settings/devices');
+    await this.page.go(`#/settings/${page}`);
     await this.until(() => this.page.text(), (text) => text?.includes?.(shows), `the row "${shows}"`, 60_000);
   }
   async picture(name) {
