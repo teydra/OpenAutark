@@ -142,6 +142,7 @@ public final class UseLinkThreadTest {
         check(link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(side.owner, job)", finish));
         check(link.substring(admit, link.indexOf("private void handle(", admit))
                 .contains("if (!side.order.take(ticket)) throw new UseService.UseError(\"cancelled\", FINISHED);\n"
+                        + "                if (!OneScreen.HERE.begins(this, ticket.job, now())) throw new UseService.UseError(\"conflict\", OneScreen.TAKEN);\n                mine = true;\n" // 30.12.2026: every company is linked, the one screen takes one company's agents at a time
                         + "                if (!moon.begins(side.here, ticket.job, now())) throw new UseService.UseError(\"conflict\", MoonWay.TAKEN);\n                step = service.beginStep(side.owner,"));
         // 28.12.2026: the runtime inside this phone is a side of its own, told apart by the channel a call came on – never by what the call says.
         check(link.substring(received, finish).contains("Side side = peer != null && peer == link.herePeer() ? here : pc;"));

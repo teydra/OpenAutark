@@ -257,10 +257,12 @@ public final class PhoneConnection {
     private volatile Runnable served;
     private volatile Runnable unlisted;
     private final Unlisted unlistedAsks = new Unlisted();
-    /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
-     *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
+    /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So of several connections with
+     *  one key the others use the first one's link (lender, lent), and that one pins the others' PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
     private volatile List<Pc> guests = Collections.emptyList();
+    /** Those that use this one's link: what it hears of it, they hear too, instead of at their own next round (up to minutes behind the screen). */
+    private final java.util.Set<PhoneConnection> borrowers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile boolean lent;
     /** P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one). */
     private final java.util.Set<String> unwilling = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -419,13 +421,27 @@ public final class PhoneConnection {
     public void onUnlisted(Runnable listener) { unlisted = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
-    void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
+    public void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
 
     /** This connection only brings a leave or looks for one (LeaveTeller): no page rides it, so no port is asked for. Before start(). */
     void errand() { errand = true; }
 
-    /** PCs of other companies that a connection borrowing this link may reach (before start()); this one never dials them. */
-    public void guests(List<Pc> pcs) { guests = pcs; }
+    /** PCs of other companies that a connection borrowing this link may reach; this one never dials them. One more of them while
+     *  this link stands registers it again, since the server only lets the named ones through. */
+    public void guests(List<Pc> pcs) {
+        RelayLink outdated = null;
+        synchronized (lock) {
+            java.util.Set<String> before = keysOf(guests), now = keysOf(pcs);
+            if (before.equals(now)) return;
+            guests = pcs;
+            if (!lent && !before.containsAll(now)) outdated = link;
+        }
+        if (outdated != null) outdated.close();
+        nudge();
+    }
+
+    private static java.util.Set<String> keysOf(List<Pc> pcs) { return pcs.stream().map(pc -> pc.publicKey).collect(java.util.stream.Collectors.toSet()); }
+
     List<Pc> guests() { return guests; }
     /** The company's chat lines go over the public relays while no link stands; before start(). */
     public void texts(PageTexts box) {
@@ -974,7 +990,7 @@ public final class PhoneConnection {
     private void ensureLink() throws IOException {
         while (!stopped) {
             PhoneConnection other = lender.get();
-            if (other != null) { borrow(other.link); return; }
+            if (other != null) { other.borrowers.add(this); borrow(other.link); return; }
             RelayLink old = link;
             if (serves(old) || register(old, paired)) return;
         }
@@ -984,13 +1000,14 @@ public final class PhoneConnection {
     /** False: the list changed during registration, or the previous link recovered only briefly. Try again with the current list. */
     private boolean register(RelayLink old, Paired with) throws IOException {
         Map<String, byte[]> pins = new LinkedHashMap<>();
-        for (Pc pc : guests) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
+        List<Pc> beside = guests;
+        for (Pc pc : beside) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
         for (Pc pc : with.pcs) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
         unwilling.clear();
         long[] upAt = { 0 };
         RelayLink next = new RelayLink(seed, pins, with.company, new RelayLink.Events() { // P5: with its certificate, protocol 2 where the server offers it
             // a PC came online: a failed one is tried now, not after its backoff – a flapping one keeps its pause (PcLinks.cameOnline)
-            @Override public void presence(boolean online) { if (online) links.cameOnline(); nudge(); }
+            @Override public void presence(boolean online) { if (online) links.cameOnline(); nudge(); tell(online); }
             @Override public void down(String reason) {
                 long at = upAt[0];
                 status.log("meeting-server link ended " + (at > 0 ? (System.currentTimeMillis() - at) + " ms after it registered" : "before it registered") + ": " + Ended.kind(reason));
@@ -1004,13 +1021,20 @@ public final class PhoneConnection {
         upAt[0] = System.currentTimeMillis();
         boolean borrowed = lent, current;
         synchronized (lock) {
-            current = registersAs(with, paired);
+            current = registersAs(with, paired) && beside == guests;
             if (current) { link = next; lent = false; }
         }
         if (!current) { next.close(); return false; }
         if (old != null && !borrowed) old.kill(); // 25.12.2026: late until now; the server let go of it when the new one registered, and a dead one never hears that
         knownPcs.linked();
+        tell(true);
         return true;
+    }
+
+    /** The borrowers look at this link now; `online`: a PC that failed for them is tried again too. */
+    private void tell(boolean online) {
+        borrowers.removeIf(one -> one.stopped);
+        for (PhoneConnection one : borrowers) { if (online) one.links.cameOnline(); one.nudge(); }
     }
 
     /**

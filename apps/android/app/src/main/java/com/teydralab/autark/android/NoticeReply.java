@@ -1,5 +1,5 @@
 // Owns: the Reply field on a chat's notification (AppNotices, Android's direct reply): the typed text goes to that chat over
-// the phone's link (NoticeLine) – the same line as one typed in the app – and the notification goes once the PC took it.
+// its own company's link, whichever company is open (NoticeLine) – the same line as one typed in the app – and the notification goes once the PC took it.
 // No link, or the PC refused: the notification stays and says so with the typed words; if gone or replaced,
 // a separate notice keeps those words with no Reply action. Never: sends an empty line, or to a chat other than its own.
 package com.teydralab.autark.android;
@@ -36,7 +36,7 @@ public final class NoticeReply extends BroadcastReceiver {
         Bundle typed = RemoteInput.getResultsFromIntent(intent);
         CharSequence text = typed == null ? null : typed.getCharSequence(TEXT);
         String conversationId = intent.getStringExtra(CHAT), tag = intent.getStringExtra(TAG);
-        UseLink link = UseLink.linked();
+        UseLink link = AppNotices.link(NoticeTag.company(tag));
         if (conversationId == null || text == null || text.toString().trim().isEmpty()) return;
         Context app = context.getApplicationContext();
         String instance = intent.getStringExtra(INSTANCE);

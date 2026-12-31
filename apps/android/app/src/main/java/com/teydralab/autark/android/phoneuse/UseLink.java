@@ -18,7 +18,9 @@
 // It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
 // chats.get, phoneUse.line) – call() sends one request and hands its result or error {message, code} to the caller's
 // Answer; a link that ends fails every call still waiting on it; request() is the same, waited for on the caller's thread.
-// The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
+// Every paired company has its link, whichever is on screen (running()); linked() is the one of the company on screen (show(),
+// CompanyLink), which the bubble, the drafts and "Hey Autark" follow. One screen: agents of two companies take turns (OneScreen).
+// The to-do button shows while there is a linked() one; an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // `task.draft` (the PC's old shared line changed) goes nowhere: the bubble's draft is its own (DraftHandover).
@@ -80,6 +82,8 @@ public final class UseLink {
     /** What a call hears when this phone has no link to a device right now, or the link ended before the answer. */
     static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
+    /** Every company's link, whichever is on screen. */
+    private static final java.util.Set<UseLink> RUNNING = new java.util.concurrent.CopyOnWriteArraySet<>();
     private static volatile Runnable linkChanged;
     private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> moonEar;
@@ -103,6 +107,7 @@ public final class UseLink {
     /** My listener for the service turning on or off (one object, so stop() drops exactly mine). */
     private final Runnable onService = this::changed;
     private volatile boolean stopped;
+    private volatile String company;
     private volatile Events events;
     /** One runtime that works this phone's screen: the PC the page is on, or the one inside this phone. */
     private static final class Side {
@@ -129,14 +134,30 @@ public final class UseLink {
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
     public String deviceId() { return deviceId; }
 
-    /** The running link of the paired company, or null (not paired, or between two companies). */
+    /** The company's id in this phone's own list: its notices and calls carry it. */
+    public UseLink of(String company) { this.company = company; return this; }
+    public String company() { return company; }
+
+    /** Until stop(); reachable() says whether a device answers. */
+    public boolean running() { return !stopped; }
+
+    /** The running links of all companies. */
+    public static java.util.List<UseLink> all() { return new java.util.ArrayList<>(RUNNING); }
+
+    /** The running link of `company`, on screen or not, or null. */
+    public static UseLink find(String company) {
+        for (UseLink one : RUNNING) if (company != null && company.equals(one.company)) return one;
+        return null;
+    }
+
+    /** The link of the company on screen, or null (not paired, or between two companies). */
     public static UseLink linked() { return linked; }
 
     /** ✕ already blocks every touch here. Cancel the person's model call too, even if it is still thinking. */
     static void stopMoon(UseState.Run shown) {
-        UseLink link = linked();
+        UseLink link = runs(shown);
         String prefix = MoonWay.JOB;
-        if (link == null || shown == null || shown.job == null || !shown.job.startsWith(prefix)) return;
+        if (link == null || shown.job == null || !shown.job.startsWith(prefix)) return;
         String id = shown.job.substring(prefix.length());
         if (id.isEmpty()) return;
         Answer nobody = new Answer() {
@@ -147,11 +168,17 @@ public final class UseLink {
         else if (shown.link == link.pc.owner) link.steps.post(() -> link.call("moonwalk.stop", Json.map("id", id), nobody));
     }
 
+    /** The link whose agent does `shown`: the company on screen may be another one. */
+    private static UseLink runs(UseState.Run shown) {
+        if (shown != null) for (UseLink one : RUNNING) if (shown.link == one.pc.owner || shown.link == one.here.owner) return one;
+        return null;
+    }
+
     /** The person's words for the run `shown`, when the runtime inside this phone runs it: they go straight there (the outbox knows
      *  only the PC). False: it is not one of its runs. */
     static boolean lineHere(UseState.Run shown, String words, Runnable taken, Runnable lost) {
-        UseLink link = linked();
-        if (link == null || shown == null || shown.link != link.here.owner) return false;
+        UseLink link = runs(shown);
+        if (link == null || shown.link != link.here.owner) return false;
         Map<String, Object> line = Json.map("job", shown.job, "id", java.util.UUID.randomUUID().toString(), "text", words);
         if (!link.steps.post(() -> link.hereCall("phoneUse.line", line, new Answer() {
             @Override public void result(Object result) { taken.run(); }
@@ -195,21 +222,35 @@ public final class UseLink {
         AgentsHere.link(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
-        link.onLinked(UseLink::tellReach); // told apart from what the link does then: "Hey Autark" hears it whatever that comes to
+        link.onLinked(this::reach); // told apart from what the link does then: "Hey Autark" hears it whatever that comes to
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
         link.onUnlinked(this::unlinked);
-        link.onUnlinked(UseLink::tellReach);
+        link.onUnlinked(this::reach);
         link.onHereLive(this::hereLive);
         link.onHere(() -> steps.post(this::attachHere));
         steps.post(this::attachHere);
         if (link.linked()) steps.post(this::attach);
-        synchronized (UseLink.class) { linked = this; }
+        RUNNING.add(this);
+    }
+
+    private void reach() { if (linked == this) tellReach(); }
+
+    /** The company on screen is `next`'s now (null: none); the others keep running. Any thread. */
+    public static void show(UseLink next) {
+        synchronized (UseLink.class) {
+            if (linked == next) return;
+            linked = next;
+        }
         tellLinked();
+        tellReach();
+        if (next != null && next.reachable()) CallWatch.linked(next); // a call that waited while no company was on screen
     }
 
     /** Any thread (a company switch stops the old link on a thread of its own, CompanyLink.stop). */
     public void stop() {
         synchronized (lock) { stopped = true; pc.order.clear(); here.order.clear(); }
+        RUNNING.remove(this);
+        OneScreen.HERE.gone(this);
         UseService.dropChange(onService);
         AgentsHere.unlink(onService);
         steps.stop();
@@ -496,7 +537,7 @@ public final class UseLink {
                     if (!list.isEmpty()) pcs.changed(list);
                 }
                 tellAgents();
-                tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
+                if (linked == UseLink.this) tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
                 CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
                 CallWatch.linked(UseLink.this); // and what other apps' calls did meanwhile
                 readyWithoutPc();
@@ -534,7 +575,7 @@ public final class UseLink {
     /** A live frame of the device: a notice becomes the app's own, the old shared line's change is nobody's here; every
      *  other one goes to the bubble's call, if it listens. */
     private void live(String event, Map<String, Object> data) {
-        if ("notify".equals(event)) { AppNotices.event(context, data); return; }
+        if ("notify".equals(event)) { AppNotices.event(context, company, data); return; }
         if ("task.draft".equals(event)) return;
         if ("moonwalk.state".equals(event)) moonState(link.pageIsHere(), data);
         Events ear = events;
@@ -575,10 +616,11 @@ public final class UseLink {
         if ("alive".equals(op)) { // the run still works (2.1.98): a phone it opened stays open for it, never behind its own steps
             UseService service = UseService.current();
             moon.alive(side.here, job, now());
-            reply.result(Json.map("relock", service != null && service.alive(job)));
+            OneScreen.HERE.alive(this, job, now());
+            reply.result(Json.map("relock", service != null && OneScreen.HERE.holds(this) && service.alive(job)));
             return;
         }
-        if ("call".equals(op)) { CallWatch.request(context, request, reply); return; } // the person's own tap in Meetings, no agent's step
+        if ("call".equals(op)) { CallWatch.request(context, this, request, reply); return; } // the person's own tap in Meetings, no agent's step
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }
@@ -609,7 +651,8 @@ public final class UseLink {
             moon.over(side.here, job);
             UseService service = UseService.current();
             if (!stopped && service != null && UseConsent.agreed(context)) service.finished(side.owner, job);
-            if (really && service != null) service.over(job);
+            if (really && service != null && OneScreen.HERE.holds(this)) service.over(job);
+            if (really) OneScreen.HERE.over(this, job);
         }
         AgentCode.finished(deviceId, job);
         reply.result(Json.map());
@@ -619,6 +662,7 @@ public final class UseLink {
     private Object runStep(Side side, UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
+        boolean mine = false;
         try {
             UseService.Step step;
             synchronized (lock) {
@@ -626,11 +670,16 @@ public final class UseLink {
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!AgentsHere.screen(context)) throw new UseService.UseError("off", AgentsHere.refusal(context));
                 if (!side.order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
+                if (!OneScreen.HERE.begins(this, ticket.job, now())) throw new UseService.UseError("conflict", OneScreen.TAKEN);
+                mine = true;
                 if (!moon.begins(side.here, ticket.job, now())) throw new UseService.UseError("conflict", MoonWay.TAKEN);
                 step = service.beginStep(side.owner, op, params, ticket.job, by);
             }
             return step.run();
-        } finally { UpdatePhoneGate.endStep(); }
+        } finally {
+            if (mine) OneScreen.HERE.ends(this, ticket.job, now());
+            UpdatePhoneGate.endStep();
+        }
     }
 
     private void handle(Side side, Map<String, Object> request, String op, StepOrder.Ticket ticket, PageLink.Reply reply) {

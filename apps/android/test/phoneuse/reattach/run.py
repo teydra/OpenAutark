@@ -78,9 +78,9 @@ stubs = {
         public static void tell() {}
         public static void allowMoon(Object context) { throw new AssertionError("no moon was tapped"); }
     """,
-    package + ".AppNotices": "public static void event(Object context, Object data) {}",
+    package + ".AppNotices": "public static void event(Object context, String company, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
-    package + ".CallWatch": "public static void linked(Object link) {} public static void request(Object context, Object request, Object reply) {}",
+    package + ".CallWatch": "public static void linked(Object link) {} public static void request(Object context, Object link, Object request, Object reply) {}",
     package + ".HandFetch": "public static final boolean BUILT = true; public static void start(Object screen) { throw new AssertionError(\"the add-on is there\"); }",
     package + ".phoneuse.HandKit": "static boolean installed(Object context) { return true; }",
     package + ".phoneuse.UseGuide": "enum Step { GET, DONE }",
@@ -183,7 +183,7 @@ with TemporaryDirectory() as out:
     sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
-                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
+                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder", "OneScreen"))
     for name, body in stubs.items():
         qualified, _, base = name.partition(" extends ")
         namespace, _, cls = qualified.rpartition(".")
