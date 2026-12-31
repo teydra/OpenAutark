@@ -71,7 +71,10 @@ app.whenReady().then(async () => {
   const behind = await state();
   fs.writeFileSync(order, 'behind');
   while (fs.readFileSync(order, 'utf8') !== 'done') await wait(100);
-  main.show(); // the person comes to it: tray, taskbar, a second start
+  // The person comes to it from the other window. Started under the always-on-top cover, the app is still Windows' active window; raised
+  // like that, a page that Windows counted as covered is not told that it is seen (once in 38 runs, 31.12.2026).
+  window.blur();
+  main.show(); // tray, taskbar, a second start
   await wait(2000);
   const front = await state();
   fs.writeFileSync(process.env.RESULT, JSON.stringify({ url: APP_URL, early, savedEarly, behind, front, saved }));
@@ -111,6 +114,7 @@ for (const kind of ['shown', 'background']) test(`a window that starts maximized
   const { url, early, savedEarly, behind, front, saved } = JSON.parse(readFileSync(at('result.json'), 'utf8'));
   t.diagnostic(JSON.stringify({ early, savedEarly, behind, front, saved }));
   assert.equal(front.url, url);
+  assert.ok(behind.painted, 'it has painted while the other window covered it');
   assert.equal(front.page, 'visible', 'the page knows that it is seen');
   assert.ok(front.painted, 'it has painted');
   assert.ok(front.frames > 5, `it paints on (${front.frames} frames in a second)`);
