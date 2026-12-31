@@ -28,7 +28,7 @@ final class FieldKeys {
 
     /** Puts `text` behind what `field` holds; false: a keyboard would not write there. */
     static boolean write(UiNode field, String text) {
-        if (editor(field) == null) return false;
+        if (Build.VERSION.SDK_INT < 33 || editor(field) == null) return false;
         SurroundingText there = around(FAR);
         if (there != null && there.getOffset() >= 0 && there.getText().length() < FAR) {
             int end = there.getOffset() + there.getText().length();

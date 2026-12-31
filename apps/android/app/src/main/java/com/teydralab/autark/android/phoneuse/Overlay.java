@@ -165,7 +165,7 @@ final class Overlay implements WindowManager {
             }
             Overlay.unframe(frame);
             frame = 0;
-            if (host != null) host.release();
+            if (Build.VERSION.SDK_INT >= 30 && host != null) host.release();
             host = null;
             stage.removeAllViews();
             stage = null;

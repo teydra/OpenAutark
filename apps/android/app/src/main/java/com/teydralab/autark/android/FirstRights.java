@@ -20,6 +20,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 import com.teydralab.autark.android.phoneuse.FloatBubble;
 
 public final class FirstRights extends Activity {
@@ -53,6 +54,7 @@ public final class FirstRights extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> go(step + 1));
         step = state == null ? NOTICES : state.getInt(STEP);
         sent = state != null && state.getBoolean(SENT);
         go(step);
@@ -75,7 +77,7 @@ public final class FirstRights extends Activity {
         if (results.length > 0 && code == step) go(step + 1); // none: Android broke its question off, the screen stays
     }
 
-    @SuppressWarnings("deprecation") // the newer way needs Android 13
+    @SuppressWarnings("deprecation") // Android 8 to 12; from 13 on the callback in onCreate
     @Override public void onBackPressed() { go(step + 1); }
 
     private void go(int from) {
