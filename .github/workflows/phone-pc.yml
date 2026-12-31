@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ api: 36, proof: moon, more: --ahead 60, kind: -a }, { api: 36, proof: moon, more: --ahead 60, kind: -b }, { api: "36.1", proof: moon, more: --ahead 60, kind: -c }, { api: "37.0", proof: moon, more: --ahead 60, kind: -d }]
+        include: [{ api: "36.1", proof: moon, more: --ahead 30, kind: -buttons, bar: threebutton }, { api: "37.0", proof: moon, more: --ahead 30, kind: -buttons, bar: threebutton }, { api: "36.1", proof: moon, more: --ahead 30, kind: -nodma, emu: -feature -GLDMA }, { api: "37.0", proof: moon, more: --ahead 30, kind: -nodma, emu: -feature -GLDMA }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -225,9 +225,22 @@ jobs:
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
           # my-id: the picture its console hangs on this wall stands straight before the lens, half a metre wide
           [ "${{ matrix.proof }}" != my-id ] || printf 'poster wall\nsize 0.5 0.5\nposition 0 0 -0.8\nrotation 0 0 0\ndefault poster.png\n' >"$ANDROID_HOME/emulator/resources/Toren1BD.posters"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle ${{ matrix.proof == 'my-id' && '-camera-back virtualscene' || '' }} >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle ${{ matrix.emu }} ${{ matrix.proof == 'my-id' && '-camera-back virtualscene' || '' }} >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb="$ANDROID_HOME/platform-tools/adb"
+          # Android 36.1 and 37.0: surfaceflinger aborts ("!rcEnc->featureInfo()->hasReadColorBufferDma") when the gesture bar samples the screen
+          if [ -n "${{ matrix.bar }}" ]; then
+            for i in $(seq 60); do "$adb" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.${{ matrix.bar }} && break; sleep 2; done
+          fi
+          same=0; last=''
+          for i in $(seq 120); do # the phone counts as up when its graphics service has been the same one for 40 s
+            now="$("$adb" shell pidof surfaceflinger 2>/dev/null | tr -d '\r')"
+            if [ -n "$now" ] && [ "$now" = "$last" ] && "$adb" shell cmd uimode night >/dev/null 2>&1; then same=$((same + 1)); else same=0; echo "surfaceflinger ${last:-none} -> ${now:-none} at $SECONDS s"; fi
+            last="$now"; [ "$same" -lt 20 ] || break; sleep 2
+          done
+          echo "stable looks: $same"; "$adb" shell settings get secure navigation_mode; "$adb" shell dumpsys package com.android.chrome | grep -m1 versionName || true
+          [ "$same" -ge 20 ]
       - name: Agent turns inside the app
         if: matrix.proof == 'turns'
         run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"
