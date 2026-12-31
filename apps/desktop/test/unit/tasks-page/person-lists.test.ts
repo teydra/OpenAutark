@@ -1,5 +1,5 @@
-// What a person has under Tasks (src/shared/model/person-lists.ts): only their own to-dos and the work of others that waits for
-// their answer – "To do", "Later", "Done today". The agents' tasks, parts and quests never list.
+// What a person has under Tasks (src/shared/model/person-lists.ts): only their own to-dos – "To do", "Later", "Done today" – and,
+// as a list of its own, the work of others that waits for their answer. The agents' tasks, parts and quests never list.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,8 @@ test('only the person\'s own to-dos, and others\' work that waits for them', () 
     task('tomorrow', { at: DAY_END + 9 * 3_600_000 }),
     task('at nine', { at: NOW + 1000 }),
   ], [], NOW, DAY_START, DAY_END);
-  assert.deepEqual(titles(lists.todo), ['the agent waits for me', 'asked of me', 'at nine', 'own']);
+  assert.deepEqual(titles(lists.todo), ['asked of me', 'at nine', 'own']);
+  assert.deepEqual(titles(lists.waiting), ['the agent waits for me'], 'never among the person\'s own');
   assert.deepEqual(titles(lists.later), ['tomorrow']);
 });
 
@@ -46,13 +47,15 @@ test('a colleague\'s list holds their to-dos and what waits for them, never this
     task('waits for Meral', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: meral, since: NOW, why: 'the logo' } }),
     task('waits for me', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'the logo' } }),
   ], [], NOW, DAY_START, DAY_END, meral);
-  assert.deepEqual(titles(lists.todo), ['waits for Meral', 'asked of Meral', 'Meral\'s own']);
+  assert.deepEqual(titles(lists.todo), ['asked of Meral', 'Meral\'s own']);
+  assert.deepEqual(titles(lists.waiting), ['waits for Meral']);
 });
 
 test('work a to-do of the person already asks about is that to-do, not a second row', () => {
   const work = task('send the offer', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'a yes' } });
   const ask = task('may I send it?', { createdBy: 'system', ledger: { askedFor: work.id } });
-  assert.deepEqual(titles(myLists([work, ask], [], NOW, DAY_START, DAY_END).todo), ['may I send it?']);
+  const lists = myLists([work, ask], [], NOW, DAY_START, DAY_END);
+  assert.deepEqual([titles(lists.todo), titles(lists.waiting)], [['may I send it?'], []]);
 });
 
 test('done today: what the person finished since the day began, newest first', () => {
