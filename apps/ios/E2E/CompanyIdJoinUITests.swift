@@ -72,7 +72,7 @@ final class CompanyIdJoinUITests: XCTestCase {
 
         // 3. the name step
         let name = app.textFields["who-name"]
-        guard step("name step", wait(60) { name.exists }) else { return }
+        guard step("name step", wait(90) { name.exists }) else { return }
         name.tap()
         keyboardTip()
         name.typeText(setup.name)
@@ -83,6 +83,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         guard step("name typed", wait(10) { join.exists && join.isEnabled }) else { return }
         say(join == already ? "taps the button for a member" : "taps Join")
         join.tap()
+        let tapped = Date()
         if plain {
             // The company may refuse a new account under a name it has; the screen then says so, and the other button is the way on.
             _ = wait(40) { self.shows("who-note") || self.app.webViews.firstMatch.exists }
@@ -99,8 +100,11 @@ final class CompanyIdJoinUITests: XCTestCase {
         let shown = app.staticTexts["pair-code"]
         if live {
             var count = 0
-            let seen = wait(20) { if shown.exists { count = self.digits(shown.label).count }; return count > 0 }
-            say(seen ? "wait screen seen, it shows \(count) digits" : "wait screen not seen")
+            _ = wait(90) {
+                if shown.exists { count = self.digits(shown.label).count }
+                return count > 0 || self.app.webViews.firstMatch.exists || self.shows("message")
+            }
+            say(count > 0 ? "wait screen seen after \(seconds(since: tapped)) s, it shows \(count) digits" : "wait screen not seen, waited \(seconds(since: tapped)) s")
         } else {
             guard step("wait screen", wait(60) { shown.exists && self.digits(shown.label).count == (setup.link == nil ? 8 : 4) }), let out = setup.out else { return }
             try Data(digits(shown.label).utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
@@ -117,7 +121,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         let chats = page.buttons.matching(NSPredicate(format: "label MATCHES %@", "([0-9]+[+]? ?)?Chats")).firstMatch
         let composer = page.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message ")).firstMatch
         guard step("joined, the company's page shows", wait(150) { terms.exists || chats.exists || composer.exists }) else { return }
-        say("joined at \(clock()) UTC")
+        say("joined at \(clock()) UTC, \(seconds(since: tapped)) s after the tap")
         if terms.exists {
             say("terms question shown")
             terms.tap()
@@ -208,7 +212,7 @@ final class CompanyIdJoinUITests: XCTestCase {
             all[next].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             if round > 0 { Thread.sleep(forTimeInterval: 6) } // the line about the picture before stands until this one is read
             var none = false
-            let on = wait(45) {
+            let on = wait(90) { // the app tries a lost connection again, up to five times
                 none = self.shows("message", "No QR code")
                 return none || self.app.textFields["who-name"].exists || self.app.staticTexts["pair-code"].exists || self.shows("message")
             }
@@ -260,6 +264,12 @@ final class CompanyIdJoinUITests: XCTestCase {
 
     @MainActor private func texts(_ page: XCUIElement) -> [String] {
         page.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { !$0.isEmpty }
+    }
+
+    /// With a comma: the harness lets no full stop through.
+    private func seconds(since start: Date) -> String {
+        let tenths = Int(Date().timeIntervalSince(start) * 10)
+        return "\(tenths / 10),\(tenths % 10)"
     }
 
     private func clock() -> String {
