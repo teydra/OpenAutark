@@ -231,6 +231,6 @@ export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: Tool
   }
   ctx.status('entering a stored input on the phone');
   const outcome = await replayInput(ctx, `secret://${info.id}`, target, args.box).finally(() => over?.close());
-  const said = opened ? `${outcome.text} ${COVERED}` : outcome.text;
+  const said = opened && outcome.ok ? `${outcome.text} ${COVERED}` : outcome.text; // open and covered are two things: only a phone that stayed open is told as open
   return outcome.ok ? text(said) : failure(said);
 }

@@ -10,13 +10,16 @@ import type { Device } from '../../shared/model/devices.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
+/** The group of these rows, and its entry in the Settings list under "This phone". */
+export const AGENTS_HERE = 'Agents on this phone';
+
 const SCREENS = ['on', 'off', 'step'] as const;
 
 export interface PhoneAgentsState {
   on: boolean;
   /** Off because nobody decided yet: an agent that wants the phone shows its person a request there. */
   asks: boolean;
-  /** Its screen and apps: 'step' when only Android's own Accessibility switch for Autark is missing, 'off' when they did not agree to that, or said no to it here before 30.12.2026. */
+  /** Its screen and apps: 'step' when only Autark Control is missing, the add-on or Android's own Accessibility switch for it, 'off' when they did not agree to that, or said no to it here before 30.12.2026. */
   screen: typeof SCREENS[number];
 }
 
@@ -49,7 +52,7 @@ export function agentsHint(state: PhoneAgentsState, own = false): string {
   if (state.asks) return 'Off. An agent that wants to use this phone has to ask you here first.';
   if (!state.on && own) return 'Off. No agent can see or tap anything on this phone. This company lives here, so its agents still work inside Autark.';
   if (!state.on) return 'Off. No agent can see, tap or run anything on this phone, whatever your PC says.';
-  if (state.screen === 'step') return 'On, one step is left before agents can see the screen, tap and type.';
+  if (state.screen === 'step') return 'On, one step is left before agents can see the screen, tap and type: set up Autark Control, a small add-on.';
   if (state.screen === 'off') return 'On, but not for its screen and apps: agents cannot see it, tap or type.';
   return 'On, in all your companies on this phone. Agents can see the screen, tap and type. A bubble shows it, and its ✕ ends it.';
 }

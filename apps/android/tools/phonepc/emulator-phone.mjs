@@ -32,6 +32,7 @@ export class EmulatorPhone {
   constructor({ apk, out, log, fact, until, relayPort }) {
     Object.assign(this, { apk, out, log, fact, until, relayPort });
     this.dir = '/root/autark-proof'; this.machine = 'tail -n 2 /etc/os-release'; this.pictures = 0; this.told = 0;
+    this.ends = []; // when the app was ended without a word to it: from, to (cutOff in stand-in.mjs)
     this.cable = new Cable(relayPort);
   }
 
@@ -202,7 +203,7 @@ export class EmulatorPhone {
     if (!old.length) throw new Error('no runtime runs that could end with the app');
     this.page?.close(); this.page = undefined;
     const began = Date.now(), since = () => Math.round((Date.now() - began) / 1000);
-    await shell(`kill -9 $(pidof ${APP})`);
+    await shell(`kill -9 $(pidof ${APP})`); this.ends.push({ from: began, to: Date.now() });
     await this.until(async () => (await this.linux()).filter((pid) => old.includes(pid)).length, (left) => left === 0, 'the old runtime to end with the app', 60_000);
     const gone = since();
     await this.backAlone(drawn, 120_000);
@@ -238,7 +239,8 @@ export class EmulatorPhone {
   /** The phone off and on again. Nobody opens anything; when it returns, Android has told the app of the start. */
   async restart() {
     this.page?.close(); this.page = undefined;
-    await adb('reboot'); await sleep(8000);
+    const from = Date.now();
+    await adb('reboot'); await sleep(8000); this.ends.push({ from, to: Date.now() });
     await run(['wait-for-device', 'shell', 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'], 420_000);
     await this.asRoot();
     await this.until(() => look(`dumpsys activity broadcasts history | grep -c 'act=android.intent.action.BOOT_COMPLETED'; pidof ${APP}`), (text) => /^[1-9]\d*\n\d/.test(text), 'Android to tell the app that the phone started', 180_000, 2000);

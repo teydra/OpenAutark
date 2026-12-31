@@ -12,7 +12,9 @@
 //   hears it then (22.12.2026: one took 1.8 GB in 3 s, and with 26 MB left Autark's runtime died before any warning);
 // - the measurement is up to half a minute old and may come from another company, so it only raises the question: what ends
 //   is read from a fresh list of this runtime's own processes, and nothing when that list no longer shows the command.
-// No job limit and no pause: a limit fails the program at once, without that warning; a paused one gives no memory back.
+// No pause: a paused program gives no memory back. On Windows a job limit stands behind all this for the shell tool's commands
+// (system/shell-job.ts, 31.12.2026: one test took 13 GB between two measurements). It bites where no
+// warning helps any more: below SPENT_BYTES, or past half of the PC's RAM once none is free. A fixed size would fail honest builds.
 // Owns: that decision and its words. Never: ends an engine, a turn, an App or a browser (pc-usage.ts leaves browsers out).
 
 import type { ShellOwner } from '../system/shell-job.ts';
