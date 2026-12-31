@@ -8,9 +8,9 @@
 // the prompt never shows a comment, and the next write of the text drops the comment block (withoutOldStandard) – there
 // is no separate migration. A text that holds nothing but that comment is no text: nothing writes it, so a file holding
 // only a comment can never become the newer one for the file sync and replace the real text on a linked PC.
-// With the Beta switch on (agents/chat-tool.ts) the text in force says chat.send where it said <chat> block, an own copy
-// included: the shipped line prompts/chat-tool.md takes that line's place, so the six areas stay without any placeholder.
-// Owns: the name of the old whole text, the kind and mode values an own copy of it renders with, the "# How I work" in force, its Beta line, dropping the old comment.
+// How a line reaches someone is the app's rule, not a matter of style: the text in force, an own copy included, always carries
+// the line that is true now (withDelivery) – work-talking.md's <chat> block, or chat-tool.md's chat.send with the Beta switch on.
+// Owns: the name of the old whole text, the kind and mode values an own copy of it renders with, the "# How I work" in force, its delivery line, dropping the old comment.
 // Never: reads or writes SYSTEM.md, wakes an agent or compares texts.
 
 import type { AgentKind } from '../../shared/model/agent-kind.ts';
@@ -35,26 +35,48 @@ export const LEADING = 'work-leading' as const;
 /** The Beta switch's line for chat.send (agents/chat-tool.ts, CEO 20.12.2026). */
 export const CHAT_TOOL_LINE = 'chat-tool' as const;
 
-/** The line of "# How I work" that sends by <chat> block – work-talking.md's, or its copy in an own text. */
-const BLOCK_LINE = /^A line reaches someone only as a `<chat[^\n]*$/m;
+/** The area whose line says how a line reaches someone without Beta: by <chat> block. */
+const TALKING = 'work-talking' as const;
+/** The line of "# How I work" that says how a line reaches someone, in every wording Autark shipped (some as a bullet). */
+const DELIVERY = /^(?:- )?(?:A line reaches someone only (?:as a `<chat|through chat\.send)|A line reaches a chat as `<chat|(?:One mind across all my chats\. )?A line to someone exists only as a `<chat>`|I address a chat with a `<chat>` block)/;
+/** The bullet that stood beside it for a while: an answer someone waits for goes out as a block. */
+const ANSWER_BY_BLOCK = /^- When whoever wrote to me (?:would )?probably wants? an answer, I send it [^\n]*`<chat>` block/;
+/** What the long wordings also held, about files and the pane: it stays, as a bullet of its own. */
+const SHOWN_IN_PANE = /\bWhat [^.\n]{1,80} should see I open\b.*$/;
+
+/** Whether a delivery line is true today: chat.send on Beta, else the block; the text around either is never posted. */
+const delivers = (line: string, chatTool: boolean): boolean => (chatTool ? line.includes('chat.send') && !line.includes('<chat') : line.includes('<chat') && !/closing words/i.test(line));
 
 /**
- * On Beta, a "# How I work" – Autark's, a company's copy from before or an agent's own – with its <chat> block line replaced
- * by the shipped chat-tool.md, so that no text in force still sends by block; unchanged without such a line or that text.
+ * "# How I work" – Autark's, a company's copy from before or an agent's own – with the delivery line that is true now
+ * (1.9.11: old copies still promised that closing words answer the person, so answers stayed in the run log). A true line
+ * stays as its owner wrote it, an outdated one gives its place to the shipped one, a text without any gets it at its end.
+ * Everything else stays; without the shipped line the whole text does.
  */
-export function withChatTool(prompts: Partial<Pick<PromptTemplates, 'standardText'>>, how: string): string {
-  const line = BLOCK_LINE.test(how) ? prompts.standardText?.(CHAT_TOOL_LINE).trim() ?? '' : '';
-  return line ? how.replace(BLOCK_LINE, () => line) : how;
+export function withDelivery(prompts: Partial<Pick<PromptTemplates, 'standardText'>>, how: string, chatTool: boolean): string {
+  const shipped = (prompts.standardText?.(chatTool ? CHAT_TOOL_LINE : TALKING) ?? '').split('\n').find((line) => DELIVERY.test(line) && delivers(line, chatTool))?.trim();
+  if (!how.trim() || !shipped) return how;
+  const lines = how.split('\n');
+  const isTrue = lines.some((line) => DELIVERY.test(line) && delivers(line, chatTool));
+  let placed = isTrue;
+  const kept = lines.flatMap((line) => {
+    if (ANSWER_BY_BLOCK.test(line)) return chatTool || !isTrue ? [] : [line];
+    if (!DELIVERY.test(line) || delivers(line, chatTool)) return [line];
+    const pane = SHOWN_IN_PANE.exec(line)?.[0];
+    const own = placed ? [] : [`${line.startsWith('- ') ? '- ' : ''}${shipped}`];
+    placed = true;
+    return pane ? [...own, `- ${pane}`] : own;
+  });
+  return placed ? kept.join('\n') : `${kept.join('\n').trimEnd()}\n\n${shipped}`;
 }
 
 /**
  * The "# How I work" in force for `kind` and `mode`, an own copy rendered with `values` ('' when none is installed). One who
- * leads gets the shipped "## Leading" after the shipped areas; a company's own copy from before stands as it is. On Beta
- * (`chatTool`) its block line says chat.send (withChatTool).
+ * leads gets the shipped "## Leading" after the shipped areas; a company's own copy from before stands without it. Its delivery
+ * line is the one true now, chat.send on Beta (`chatTool`; withDelivery).
  */
 export function standardHow(prompts: Pick<PromptTemplates, 'renderText'> & Partial<Pick<PromptTemplates, 'resolve' | 'standardText'>>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust', chatTool = false): string {
-  const rendered = ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how;
-  const how = chatTool ? withChatTool(prompts, rendered) : rendered;
+  const how = withDelivery(prompts, ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how, chatTool);
   if (!how || kind !== 'manager' || !prompts.resolve || !prompts.standardText || prompts.resolve(STANDARD).level !== 'standard') return how;
   const leading = prompts.standardText(LEADING).trim();
   return leading ? `${how}\n\n${leading}` : how;
