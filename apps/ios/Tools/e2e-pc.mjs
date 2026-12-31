@@ -3,7 +3,7 @@
 // Nothing under apps/desktop is changed: the harness only imports its test helper and talks to the runtime over its RPC (the person token printed by runtime-cli).
 //
 // usage: node e2e-pc.mjs <checkout-root> <out-dir>
-//   <checkout-root> holds apps/desktop (built: `node scripts/build.mjs --only cli,ui`, npm ci) and services/remote-relay (npm ci).
+//   <checkout-root> holds apps/desktop (built: `node scripts/build.mjs --only cli,ui`, npm ci) and services/remote-relay.
 //   <out-dir>/pc.json   is written once the PC is ready: {relay, rtc, code, link, companyId, chatId, chatTitle, runtimePort, home} – rtc: the port of the Linux test phone's data channels, code: the person's My ID, link: what its QR code holds
 //   <out-dir>/pc.log    gets one JSON line per event (request accepted, phone listed, new chat messages, …)
 //   <out-dir>/typed-code the test writes the digits the phone shows into it: the harness types them on the PC, as the person would, and removes the file
@@ -13,7 +13,6 @@
 // (phone-home.mjs), and everything here goes over that app's own link. There also:
 //   <out-dir>/restart   when it appears, that runtime ends (home-away) and starts again with the same key 10 s later (home-back)
 // The PC accepts every pairing request whose code was typed (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,23 +39,15 @@ const say = (event, data = {}) => {
 const desktop = path.join(root, 'apps', 'desktop');
 const { startRuntime } = await import(pathToFileURL(path.join(desktop, 'test', 'e2e', 'lib', 'runtime-client.mjs')).href);
 
-// ---- the meeting server (real)
-const relayDir = path.join(root, 'services', 'remote-relay');
-const relayChild = spawn(process.execPath, [path.join(relayDir, 'src', 'main.ts')], { cwd: relayDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1' } });
-let relayOut = '';
-const relayPort = await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error(`the meeting server did not start\n${relayOut}`)), 30_000);
-  relayChild.stdout.on('data', (chunk) => { relayOut += chunk; const line = relayOut.split('\n').find((entry) => entry.includes('meeting server listening')); if (line) { clearTimeout(timer); resolve(JSON.parse(line).port); } });
-  relayChild.stderr.on('data', (chunk) => { relayOut += chunk; });
-  relayChild.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the meeting server exited (${code})\n${relayOut}`)); });
-});
+// ---- the meeting server (real), with its number store in memory: a company made today is found only once the server reserved its Company ID
+const { meetingServer } = await import(pathToFileURL(path.join(desktop, 'test', 'unit', 'person', 'meeting-server.ts')).href);
+const relay = await meetingServer({ after() {} }); // closed below
 // The registration's steps at the meeting server, as pc.relay.log (Konrad 03.12.2026, run 47128866125: the phone's registration timed
 // out and the server says nothing about registrations). Nothing in services/remote-relay changes: PC and phone reach it through this
 // pass-through on the same runner, which writes per connection (numbered in the order they came; the PC is first) only when it opened,
 // the type of its frames until 'ready', an error frame's code and how it closed – never a key, code, address or frame content.
-const { WebSocket, WebSocketServer } = createRequire(path.join(relayDir, 'package.json'))('ws');
+const { WebSocket, WebSocketServer } = createRequire(path.join(desktop, 'package.json'))('ws');
 const relayLog = path.join(out, 'pc.relay.log');
-const realRelay = `ws://127.0.0.1:${relayPort}`;
 const steps = new Set(['challenge', 'hello', 'ready', 'error']);
 let connections = 0;
 const passThrough = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -77,7 +68,7 @@ passThrough.on('connection', (client, request) => {
   };
   note('open');
   // The server's ping goes on to the phone/PC and only its own pong comes back: answered here, a phone that went silent would look alive for ever.
-  const server = new WebSocket(realRelay + (request.url ?? '/'), { autoPong: false });
+  const server = new WebSocket(relay.url + (request.url ?? '/'), { autoPong: false });
   server.on('ping', (data) => { if (client.readyState === WebSocket.OPEN) client.ping(data); });
   client.on('pong', (data) => { if (server.readyState === WebSocket.OPEN) server.pong(data); });
   const queue = [];
@@ -140,7 +131,7 @@ const atMeetingServer = () => until(async () => (await owner.call('remote.relay'
 await atMeetingServer();
 // identity-sync P5: the phone joins with the person's My ID (Enter a code); the Company ID would make a new person's device
 const code = await until(async () => (await owner.call('remote.state')).self.myId, "the person's My ID");
-const companyId = (await owner.call('remote.state')).self.companyId;
+const companyId = await until(async () => (await owner.call('remote.state')).self.companyId, 'the Company ID'); // from the server's yes on: nobody finds the company before
 const { url: link } = (await owner.call('remote.qr')).myId; // with the company's key: the phone shows the 4 digits at once, as after a scan
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
@@ -169,7 +160,7 @@ const finish = async (why) => {
   } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
   try { await runtime.stop(); } catch { /* gone */ }
   try { passThrough.close(); for (const socket of passThrough.clients) socket.terminate(); } catch { /* gone */ }
-  relayChild.kill('SIGTERM');
+  await relay.close();
   setTimeout(() => process.exit(0), 1500).unref();
 };
 process.on('SIGTERM', () => void finish('SIGTERM'));
@@ -214,8 +205,7 @@ while (!stopping) {
     serverOff = true;
     const closed = new Promise((resolve) => passThrough.close(resolve));
     for (const socket of passThrough.clients) socket.terminate();
-    relayChild.kill('SIGTERM');
-    await closed; // the only meeting address given to the test devices no longer accepts or carries traffic
+    await Promise.all([closed, relay.close()]); // the only meeting address given to the test devices no longer accepts or carries traffic
     say('server-off');
   }
   try {

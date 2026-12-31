@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs and builds the parts of apps/desktop and services/remote-relay the Simulator run needs, starts the PC (e2e-pc.mjs) in the
+# Installs and builds the parts of apps/desktop the Simulator run needs, starts the PC (e2e-pc.mjs) in the
 # background and waits until it wrote <out-dir>/pc.json. usage: pc-up.sh <checkout-root> <out-dir>
 set -euo pipefail
 ROOT=$(cd "$1" && pwd)
@@ -8,8 +8,6 @@ OUT=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
 stamp() { echo "[$(date +%H:%M:%S)] $*"; }
 stamp "node $(node --version)"
-stamp "meeting server: npm ci"
-( cd "$ROOT/services/remote-relay" && npm ci --no-audit --no-fund --loglevel=error )
 stamp "desktop: npm ci (no install scripts: no Electron binary is needed)"
 ( cd "$ROOT/apps/desktop" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error )
 stamp "desktop: build the headless runtime and the phone UI"
