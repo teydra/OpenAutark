@@ -158,6 +158,24 @@ test('two open pages: the one looked at shows what the other wrote; what both wr
   assert.equal(here.kept()?.text, 'Call Ada');
 });
 
+test('two open pages show the line, one deletes it: it is back nowhere, whatever the other does then', async (t) => {
+  door(t);
+  for (const other of ['is looked at', 'is typed in', 'only closes'] as const) {
+    const here = await side({ open: false });
+    const there = await side({ kv: here.kv, open: false });
+    await here.type('Buy milk');
+    await there.sync.seen(); await wait();
+    assert.equal(there.text(), 'Buy milk');
+    await here.type('');
+    if (other !== 'only closes') { await there.sync.seen(); await wait(); assert.equal(there.text(), '', other); }
+    if (other === 'is typed in') await there.type('Call Ada');
+    await there.sync.settle(); there.crash();
+    await here.sync.seen(); await here.sync.settle(); here.crash();
+    const next = await side({ kv: here.kv, open: false });
+    assert.deepEqual([next.text(), next.rows(), next.queued()], [other === 'is typed in' ? 'Call Ada' : '', [], []], other);
+    next.crash();
+  }
+});
 test('two open pages, one queue: each task arrives once', async (t) => {
   const pcDoor = door(t);
   const here = await side({ open: false });

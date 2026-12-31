@@ -1,6 +1,8 @@
 // The Tasks field's unsent line and the tasks given but not yet on the PC. What stands in the field is kept on this device at
 // every change; a Give becomes an entry of the shared outbox (lib/outbox.ts) first and goes out from there, again and again
 // under one id, so the PC adds it once. Until 31.12.2026 this took nine files and shared the line with the PC.
+// Deleted words stay deleted, in every open page and after a restart (the owner, 28.12.2026: "even if I delete it, it is in there
+// again"): storage says what the line is, and a page looked at again takes it from there (seen).
 // Owns: the line's storage, the queue and the active session's LineSync. Never: markup, or how an entry looks (unsent-line.ts).
 
 import { batch, effect } from '@preact/signals';
