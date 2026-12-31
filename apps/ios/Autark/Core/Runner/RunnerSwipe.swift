@@ -61,7 +61,7 @@ public enum RunnerSwipe {
     /// the side, like the PC's glide) with minimum-jerk timing, the last exactly at `to` and `durationMs`; t rises strictly, at most
     /// `maxPoints` points (2…32), coordinates with one decimal.
     public static func glide(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Int, maxPoints: Int = 24) -> [RunnerPoint] {
-        let count = min(RunnerWire.swipePointsMax, max(2, maxPoints))
+        let count = min(32, max(2, maxPoints))
         let total = max(count - 1, min(10_000, durationMs))
         let dx = toX - fromX, dy = toY - fromY
         let nx = -dy, ny = dx // perpendicular, its length is the distance

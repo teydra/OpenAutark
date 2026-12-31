@@ -12,7 +12,7 @@ public enum RunnerWire {
     public static let answerJsonMax = 4_194_304
     public static let answerBinMax = 25_165_824
     public static let textMax = 400
-    public static let swipePointsMax = 32
+    public static let swipePointsMax = 200
     public static let treeNodesMax = 3000
     public static let appsMax = 800
     public static let bundleMax = 155
@@ -81,9 +81,10 @@ public enum RunnerWire {
         return UInt16(value)
     }
 
-    /// Seconds without an authenticated connection before the runner ends itself: 30–3600, default 300.
+    /// Seconds without an authenticated connection before the runner ends itself: 30–3600, default 300; 0: it stays until it is stopped.
     public static func idleSeconds(_ text: String?) -> Int {
         guard let text = text, let value = Int(text) else { return 300 }
+        if value == 0 { return 0 }
         return min(3600, max(30, value))
     }
 

@@ -175,8 +175,8 @@ final class RunnerRequestTests: XCTestCase {
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 5.0], ["x": 2.0, "y": 2.0, "t": 9.0]]]), .badRequest, "first t not 0")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 0.0]]]), .badRequest, "t not rising")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 10_001.0]]]), .badRequest, "too long")
-        let many: [Any] = (0..<33).map { ["x": 1.0, "y": 1.0, "t": Double($0)] }
-        XCTAssertEqual(failure(["op": "swipe", "points": many]), .badRequest, "33 points")
+        let many: [Any] = (0...RunnerWire.swipePointsMax).map { ["x": 1.0, "y": 1.0, "t": Double($0)] }
+        XCTAssertEqual(failure(["op": "swipe", "points": many]), .badRequest, "one point too many")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 9.0]]]), .badRequest, "point without y")
     }
 

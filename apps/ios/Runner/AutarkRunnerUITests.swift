@@ -20,19 +20,31 @@ final class AutarkRunnerUITests: XCTestCase {
     @MainActor
     func testServe() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let token = RunnerWire.token(env["AUTARK_RUNNER_TOKEN"]) else {
-            XCTFail("AUTARK_RUNNER_TOKEN is missing or not 64 hex characters: the runner does not serve without it.")
+        // Started by the PC: its token and port, kept in this app's own container. Started on the iPhone (the icon, the Autark app's
+        // link): the kept ones, and it stays until it is stopped.
+        let kept = UserDefaults.standard
+        let byHand = env["AUTARK_RUNNER_TOKEN"] == nil
+        let secret = byHand ? kept.string(forKey: "token") : env["AUTARK_RUNNER_TOKEN"]
+        let door = byHand ? kept.string(forKey: "port") : env["AUTARK_RUNNER_PORT"]
+        guard let token = RunnerWire.token(secret) else {
+            XCTFail("AUTARK_RUNNER_TOKEN is missing or not 64 hex characters, and none is kept: the runner does not serve without it.")
             return
         }
-        guard let port = RunnerWire.port(env["AUTARK_RUNNER_PORT"]) else {
+        guard let port = RunnerWire.port(door) else {
             XCTFail("AUTARK_RUNNER_PORT is missing or not 49152-65535: the runner does not pick a port of its own.")
             return
+        }
+        if !byHand {
+            kept.set(secret, forKey: "token")
+            kept.set(door, forKey: "port")
         }
         let diag = env["AUTARK_RUNNER_DIAG"] == "1"
         let ops = RunnerOps(diag: diag)
         let shared = ops.setup()
-        let server = RunnerServer(token: token, port: port, idleSeconds: RunnerWire.idleSeconds(env["AUTARK_RUNNER_IDLE_S"]), ops: ops, shared: shared, diag: diag)
+        let server = RunnerServer(token: token, port: port, idleSeconds: byHand ? 0 : RunnerWire.idleSeconds(env["AUTARK_RUNNER_IDLE_S"]), ops: ops, shared: shared, diag: diag)
         server.start()
+        // The person or the Autark app put this one in front only to start it: back to Autark.
+        if byHand { XCUIApplication(bundleIdentifier: "com.teydralab.autark").activate() }
         // XCUIAutomation runs on the main thread: the server hands every operation here, this loop keeps the main queue turning.
         while !server.finished {
             _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))

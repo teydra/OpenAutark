@@ -1,0 +1,169 @@
+// The app's side of the control part, over a real loopback line to the runner's own protocol code (RunnerSession) with a made-up page
+// behind it: setting it up, the screen in pixels, and the touches of `moon` that must happen – and the ones that must not.
+import XCTest
+@testable import AutarkCore
+
+/// A page with a button, a field and a password field; it counts every touch.
+private final class FakePhone {
+    static let token = String(repeating: "ab", count: 32)
+    let port: Int
+    private let listener: LoopbackListener
+    private let lock = NSLock()
+    private var text = "", secretText = "", focus = "", added = 0, moved = false, taps = 0
+
+    init() throws {
+        var found: LoopbackListener?
+        for port in 50_100..<50_140 where found == nil { found = try? LoopbackListener(port: port, fallback: false) }
+        listener = try XCTUnwrap(found)
+        port = listener.port
+        Thread.detachNewThread { [self] in while let line = listener.accept() { Thread.detachNewThread { self.serve(line) } } }
+    }
+
+    var touched: Int { lock.lock(); defer { lock.unlock() }; return taps }
+    var secret: String { lock.lock(); defer { lock.unlock() }; return secretText }
+    /// Another page comes up under the same finger.
+    func move() { lock.lock(); moved = true; lock.unlock() }
+
+    private func serve(_ line: TcpConnection) {
+        let session = RunnerSession(token: RunnerWire.token(FakePhone.token)!, caps: ["tree"], now: Clock.nowMs(), welcome: { ["runner": "test"] }, uptimeMs: { 1 })
+        while let bytes = line.read(max: 65_536, timeoutSeconds: 20) {
+            var actions = session.receive(bytes, now: Clock.nowMs())
+            while !actions.isEmpty {
+                switch actions.removeFirst() {
+                case .send(let out): _ = line.write(out)
+                case .close: line.shutdown(); return
+                case .perform(let id, let op): actions += session.complete(id: id, answer: .done(answer(op)))
+                default: break
+                }
+            }
+        }
+    }
+
+    private var screen: JSONObject { ["width": 390.0, "height": 844.0, "scale": 3.0, "orientation": "portrait"] }
+
+    private func answer(_ op: RunnerOp) -> JSONObject {
+        lock.lock(); defer { lock.unlock() }
+        switch op {
+        case .state: return ["front": ["bundle": "com.example.list"] as JSONObject, "screen": screen, "locked": false, "keyboard": !focus.isEmpty, "alert": false]
+        case .tree:
+            func node(_ i: Int, _ p: Int, _ type: String, _ frame: [Double], _ more: JSONObject = [:]) -> JSONObject {
+                more.merging(["i": i, "p": p, "d": p < 0 ? 0 : 1, "type": type, "frame": frame]) { $1 }
+            }
+            let words = moved ? "Delete everything" : "Add"
+            var nodes = [
+                node(0, -1, "Application", [0, 0, 390, 844], ["label": "List", "app": "com.example.list"]),
+                node(1, 0, "Button", [300, 60, 60, 40], ["label": words]),
+                node(2, 0, "TextField", [20, 200, 350, 40], ["id": "title", "placeholder": "Title", "value": text.isEmpty ? "Title" : text, "focused": focus == "title"]),
+                node(3, 0, "SecureTextField", [20, 300, 350, 40], ["id": "word", "secure": true, "filled": !secretText.isEmpty, "focused": focus == "word"]),
+            ]
+            for i in 0..<added { nodes.append(node(nodes.count, 0, "StaticText", [20, 400 + Double(i) * 30, 200, 20], ["label": "Line \(i)"])) }
+            return ["front": ["bundle": "com.example.list"] as JSONObject, "screen": screen, "count": nodes.count, "truncated": false, "nodes": nodes]
+        case .tap(let x, let y, _, _):
+            taps += 1
+            if x >= 300 && x < 360 && y >= 60 && y < 100 { added += 1 }
+            focus = y >= 200 && y < 240 ? "title" : (y >= 300 && y < 340 ? "word" : focus)
+            return [:]
+        case .text(let typed):
+            for c in typed {
+                if c == "\u{8}" { if focus == "word" { secretText = String(secretText.dropLast()) } else { text = String(text.dropLast()) } }
+                else if focus == "word" { secretText.append(c) } else { text.append(c) }
+            }
+            return ["typed": typed.count]
+        default: return [:]
+        }
+    }
+
+    func stop() { listener.close() }
+}
+
+final class HandTests: XCTestCase {
+    private func ask(_ desk: HandDesk, _ op: String, _ args: JSONObject = [:]) throws -> JSONObject {
+        // through JSON, as it comes from the PC
+        let read = try Json.object(Json.write(args))
+        let request = PhoneUseResponder.Request(id: "r", op: op, args: read, job: "run_1", by: "Juri")
+        XCTAssertTrue(desk.takes(request), op)
+        let done = expectation(description: op)
+        var out: Result<JSONObject, UseState.Refusal>?
+        desk.work(request) { out = $0; done.fulfill() }
+        wait(for: [done], timeout: 20)
+        return try XCTUnwrap(out).get()
+    }
+
+    private func shot(_ answer: JSONObject) throws -> (id: Int, nodes: [JSONObject]) {
+        let screen = try XCTUnwrap(answer["screen"] as? JSONObject)
+        return (try XCTUnwrap(screen["id"] as? Int), try XCTUnwrap(screen["nodes"] as? [JSONObject]))
+    }
+
+    func testMoonTouchesOnlyWhatItSaw() throws {
+        let phone = try FakePhone()
+        defer { phone.stop() }
+        var kept: String?
+        let desk = HandDesk(kept: nil, keep: { kept = $0 }, launch: { false })
+        XCTAssertFalse(desk.takes(.init(id: "a", op: "tap")), "without a control part every step goes the way it went before")
+        XCTAssertEqual(try ask(desk, "runner", ["port": phone.port, "token": FakePhone.token])["ready"] as? Bool, true)
+        XCTAssertEqual(kept, "\(phone.port):\(FakePhone.token)")
+        XCTAssertTrue(desk.ready)
+
+        var seen = try shot(try ask(desk, "moon"))
+        let button = try XCTUnwrap(seen.nodes.firstIndex { $0["text"] as? String == "Add" })
+        XCTAssertEqual(seen.nodes[button]["bounds"] as? [Int], [900, 180, 1080, 300], "pixels, not points")
+        let tap = try ask(desk, "moon", ["act": "tap", "seen": seen.id, "row": button, "x": 990, "y": 240])
+        XCTAssertEqual(tap["done"] as? Bool, true)
+        XCTAssertEqual(tap["changed"] as? Bool, true)
+
+        seen = try shot(tap)
+        let field = try XCTUnwrap(seen.nodes.firstIndex { $0["edit"] as? Bool == true })
+        XCTAssertNil(seen.nodes[field]["text"], "a hint is never its text")
+        var wrote = try ask(desk, "moon", ["act": "text", "seen": seen.id, "row": field, "mode": "set", "text": "Tea and milk"])
+        XCTAssertEqual(wrote["done"] as? Bool, true, "\(wrote["why"] ?? "")")
+        seen = try shot(wrote)
+        wrote = try ask(desk, "moon", ["act": "text", "seen": seen.id, "row": field, "mode": "change", "old": "Tea", "text": "Coffee"])
+        XCTAssertEqual(try shot(wrote).nodes[field]["text"] as? String, "Coffee and milk")
+
+        seen = try shot(wrote)
+        let word = try XCTUnwrap(seen.nodes.firstIndex { $0["password"] as? Bool == true })
+        let plain = try ask(desk, "moon", ["act": "text", "seen": seen.id, "row": word, "mode": "set", "text": "hush"])
+        XCTAssertEqual(plain["why"] as? String, "text", "only a saved login goes into a password field")
+        seen = try shot(plain)
+        let login = try ask(desk, "moon", ["act": "text", "seen": seen.id, "row": word, "mode": "set", "text": "hush", "secret": true])
+        XCTAssertEqual(login["done"] as? Bool, true)
+        XCTAssertEqual(phone.secret, "hush")
+        XCTAssertFalse(Json.write(login).contains("hush"))
+
+        // the page changes between the look and the touch: nothing is touched
+        seen = try shot(login)
+        let before = phone.touched
+        phone.move()
+        let late = try ask(desk, "moon", ["act": "tap", "seen": seen.id, "row": button, "x": 990, "y": 240])
+        XCTAssertEqual(late["done"] as? Bool, false)
+        XCTAssertEqual(late["why"] as? String, "changed")
+        XCTAssertEqual(phone.touched, before)
+    }
+
+    func testAStrangerOnThePortIsNotAskedAnything() throws {
+        let phone = try FakePhone()
+        defer { phone.stop() }
+        let desk = HandDesk(kept: "\(phone.port):" + String(repeating: "cd", count: 32), keep: { _ in }, launch: { false })
+        XCTAssertThrowsError(try ask(desk, "tap", ["x": 990, "y": 240])) { XCTAssertEqual(($0 as? UseState.Refusal)?.code, "unavailable") }
+        XCTAssertEqual(phone.touched, 0)
+        XCTAssertFalse(desk.ready)
+    }
+
+    /// iOS lets nothing under a dialog be touched, and the keyboard's own keys are no things of the page.
+    func testDialogAndKeyboard() {
+        func row(_ type: String, _ depth: Int, _ parent: Int, _ text: String, _ bounds: [Int]) -> HandRow {
+            var row = HandRow()
+            row.type = type; row.depth = depth; row.parent = parent; row.text = text; row.bounds = bounds; row.clickable = type == "Button" || type == "Key"
+            return row
+        }
+        let screen = HandScreen(["width": 100.0, "height": 200.0, "scale": 1.0])
+        let page = [row("Application", 0, -1, "App", [0, 0, 100, 200]), row("Button", 1, 0, "Pay", [0, 0, 50, 20]), row("Keyboard", 1, 0, "", [0, 150, 100, 190]), row("Key", 2, 2, "a", [0, 150, 10, 160])]
+        let typed = MoonShot(id: 1, screen: screen, app: "x", rows: page)
+        XCTAssertEqual(typed.rows.map(\.type), ["Application", "Button"])
+        XCTAssertEqual(typed.cover(5, 195)?.name, "keyboard")
+        let asked = MoonShot(id: 2, screen: screen, app: "x", rows: page + [row("Alert", 0, -1, "Sure?", [10, 60, 90, 120]), row("Button", 1, 4, "OK", [10, 100, 90, 120])])
+        XCTAssertEqual(asked.rows.map(\.text), ["Sure?", "OK"])
+        XCTAssertEqual(asked.rows[1].parent, 0)
+        XCTAssertFalse(typed.page(asked))
+    }
+}

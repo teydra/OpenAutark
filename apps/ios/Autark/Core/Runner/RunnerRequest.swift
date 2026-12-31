@@ -276,7 +276,7 @@ public enum RunnerRequest: Equatable {
 
     private static func swipe(_ json: JSONObject) -> Result<RunnerRequest, RunnerFailure> {
         guard let list = json["points"] as? [Any], list.count >= 2, list.count <= RunnerWire.swipePointsMax else {
-            return .failure(.init(.badRequest, "swipe needs 2 to 32 points."))
+            return .failure(.init(.badRequest, "swipe needs 2 to \(RunnerWire.swipePointsMax) points."))
         }
         var points = [RunnerPoint]()
         for item in list {

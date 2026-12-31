@@ -406,6 +406,7 @@ final class AppModel: ObservableObject {
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
         answering.onShow = { state in onMain { LiveController.shared.show(state) } }
         QuickOpener.wire(answering)
+        HandCenter.shared.wire(answering, use)
         use.onRequest = { [weak answering] request in answering?.handle(request) }
         // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
         use.onPcs = { [weak self, weak link] pcs in

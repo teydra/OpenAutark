@@ -468,7 +468,7 @@ enum RunnerSnapshot {
         let raw = Int(s.elementType.rawValue)
         let type = RunnerTree.typeName(raw: raw)
         let secure = type == "SecureTextField"
-        var e = RunnerElement(type: type, label: s.label, value: secure ? "" : RunnerTree.valueText(s.value), identifier: s.identifier, title: s.title,
+        var e = RunnerElement(type: type, label: s.label, value: secure ? Self.dots(s) : RunnerTree.valueText(s.value), identifier: s.identifier, title: s.title,
                               placeholder: s.placeholderValue ?? "", frame: rect(s.frame), enabled: s.isEnabled, selected: s.isSelected, focused: focused(s))
         let children = s.children
         if children.isEmpty || budget <= 0 { return e }
@@ -490,9 +490,15 @@ enum RunnerSnapshot {
         return r.isUsable ? r : nil
     }
 
-    /// `hasFocus` where the snapshot object answers it (read at run time, so no SDK difference breaks the build).
+    /// The keyboard's focus, or `hasFocus`, where the snapshot object answers it (read at run time, so no SDK difference breaks the build).
     static func focused(_ s: XCUIElementSnapshot) -> Bool {
-        guard let object = s as AnyObject as? NSObject, object.responds(to: NSSelectorFromString("hasFocus")) else { return false }
-        return (object.value(forKey: "hasFocus") as? Bool) ?? false
+        guard let object = s as AnyObject as? NSObject else { return false }
+        return ["hasKeyboardFocus", "hasFocus"].contains { object.responds(to: NSSelectorFromString($0)) && (object.value(forKey: $0) as? Bool) == true }
+    }
+
+    /// Whether a secret field holds something, never what: one dot for any content (RunnerTree sends only `filled`).
+    static func dots(_ s: XCUIElementSnapshot) -> String {
+        let value = RunnerTree.valueText(s.value)
+        return value.isEmpty || value == s.placeholderValue ? "" : "\u{2022}"
     }
 }

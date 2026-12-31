@@ -10,4 +10,6 @@ APP="$1"
 NAME="${2:-Autark Control}"
 test -f "$APP/Info.plist" || { echo "no Info.plist in $APP" >&2; exit 1; }
 plutil -replace CFBundleDisplayName -string "$NAME" "$APP/Info.plist"
+# The Autark app starts it with this address (autark-control://start), so the person need not look for the icon.
+plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"com.teydralab.autark.runner","CFBundleURLSchemes":["autark-control"]}]' "$APP/Info.plist"
 plutil -extract CFBundleDisplayName raw "$APP/Info.plist"

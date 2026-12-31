@@ -222,5 +222,5 @@ public final class RunnerHub {
     }
 
     /// True when the runner has had no authenticated connection for the idle time: it ends itself.
-    public func idleEnd(now: Int64) -> Bool { authed == nil && now - idleSince >= idleMs }
+    public func idleEnd(now: Int64) -> Bool { idleMs > 0 && authed == nil && now - idleSince >= idleMs }
 }

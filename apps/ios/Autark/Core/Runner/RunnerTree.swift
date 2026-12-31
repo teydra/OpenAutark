@@ -124,6 +124,7 @@ public enum RunnerTree {
         let secure = e.type == "SecureTextField"
         if secure {
             n["secure"] = true // never a value, not even dots
+            if !e.value.isEmpty && e.value != e.placeholder { n["filled"] = true }
         } else if !e.value.isEmpty {
             n["value"] = cut(e.value, textMax)
         }
