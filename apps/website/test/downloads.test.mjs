@@ -11,8 +11,9 @@ import { BASE } from '../src/layout.mjs';
 import { fileRoutes, githubFile, redirectsFile, headersFile, releaseTag, SUMS_PATH, sumsText } from '../src/file-links.mjs';
 import { checkLive, checkReleases } from '../scripts/check_downloads.mjs';
 import sums from '../src/data/release-sums.json' with { type: 'json' };
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
+const root = fileURLToPath(new URL('..', import.meta.url));
 const files = Object.entries(map).filter(([id]) => id !== 'checksums');
 
 test('every download id leads to its reviewed file in its own GitHub release, never to "latest"', () => {

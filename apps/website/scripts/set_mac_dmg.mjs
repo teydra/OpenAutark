@@ -9,9 +9,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const arg = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
-const root = resolve(arg('root') || new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
+const root = resolve(arg('root') || fileURLToPath(new URL('..', import.meta.url)));
 const expect = (arg('expect-sha256') || '').toLowerCase();
 const dmgPath = arg('dmg'), version = arg('version'), date = arg('date'), out = arg('out');
 if (!dmgPath || !/^\d+\.\d+\.\d+$/.test(version || '') || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('need --dmg, --version x.y.z and --date YYYY-MM-DD');

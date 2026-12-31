@@ -8,8 +8,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileRoutes } from '../src/file-links.mjs';
 import liveMap from '../worker/release-map.mjs';
+import { fileURLToPath } from 'node:url';
 
-const site = new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
+const site = fileURLToPath(new URL('..', import.meta.url));
 const copy = () => {
   const dir = mkdtempSync(join(tmpdir(), 'macdmg-'));
   cpSync(site, join(dir, 'site'), { recursive: true, filter: (s) => !/node_modules|[\\/]dist/.test(s) });
