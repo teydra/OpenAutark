@@ -93,7 +93,7 @@ public final class SharedFiles {
         AgentsHere.tell();
         return saved;
     }
-    static String activity(Context app, String device) { return prefs(app).getString("log:" + device, "No file requests yet."); }
+    static String activity(Context app, String device) { return prefs(app).getString("log:" + device, ""); }
     private static synchronized void audit(Context app, String device, String action, String path, String by, String outcome) {
         String line = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date()) + " · "
             + clean(by, 60) + " · " + clean(action, 16) + " " + clean(path, 130) + " · " + outcome;

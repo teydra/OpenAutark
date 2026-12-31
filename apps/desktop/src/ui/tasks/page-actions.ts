@@ -9,7 +9,7 @@ import type { AddLineResult } from '../../shared/model/task-center.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { DayView } from '../lib/day-store.ts';
-import { linesOf, type PhraseChoice } from '../../shared/model/task-line.ts';
+import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { pickedScope } from '../lib/local-file-store.ts';
@@ -37,26 +37,8 @@ export async function act(call: () => Promise<TaskView>, failed: string): Promis
 export const refusedForGood = (error: unknown): boolean =>
   error instanceof UploadRefused || (error instanceof RpcError && ['bad_request', 'forbidden', 'not_found'].includes(error.code));
 
-/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: not known.
- *  A lost answer says nothing about the PC: `wait` may take the line under the same id, then it answers 'waits'. */
-export async function sendLine(
-  text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks, wait?: (id: string) => Promise<boolean>, id = newId('up'),
-): Promise<AddLineResult | 'waits' | undefined> {
-  return attempt<AddLineResult | 'waits'>(async () => {
-    try { return await postLine(id, text, choice, files, marks); }
-    catch (error) {
-      if (error instanceof RpcError && error.code === 'unavailable' && await wait?.(id)) return 'waits';
-      if (refusedForGood(error)) {
-        toastError(error, 'Could not add it');
-        const rows = linesOf(text);
-        return { tasks: [], failed: rows.length > 1 ? rows.map(({ line }) => line) : [text], keepFiles: true };
-      }
-      throw error;
-    }
-  }, 'Could not add it');
-}
-
-/** A retry uses the very same id (also after a restart). The outbox needs the error, not a toast. */
+/** The raw text goes to the one task door: the tasks that stand, the lines that did not, and whether the files reached none (`keepFiles`).
+ *  A retry uses the very same id (also after a restart). The outbox needs the error, not a toast. */
 export async function postLine(clientId: string, text: string, choice: PhraseChoice, files: readonly Attachment[], marks?: TextMarks): Promise<AddLineResult> {
   if (files.some((file) => isLocalFile(file.fileId))) throw new Error('The task still has files on this device.');
   const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};

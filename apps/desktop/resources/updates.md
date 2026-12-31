@@ -2,14 +2,20 @@
 
 One section per version, newest first. Each says what changed and, for what an older version may have left behind on a
 PC, how it shows, how I check for it and how I fix it. With every new version the personal manager reads the sections
-since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
-here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
-one after it names what came since its last beta, for who skips the betas reads their sections too.
+since the version its PC ran before, looks through its company and puts right what it finds. A new note is a file of its
+own in `updates/`; the release joins them into its section here (`node scripts/update-note.mjs --join`). A beta version
+(X.Y.Z-beta.N) has its own section; the official one after it names what came since its last beta, for who skips the
+betas reads their sections too.
 
 ## 0.3.78-beta.3
 
 - Moonwalk reads the window or page again after an answer in which it only waited or asked for a picture. Before, after a wait of a fixed length it kept the old text: it could wait on although a slow program had finished, and it refused its own right answer with "No page I saw shows this". Checked by automatic tests. Nothing to repair.
 - Android: the phone is now online for every company on it at the same time, not only for the one that is open, so messages, calls, shared folders and agents reach it from all of them; a notice says which company it is from, and a tap opens that company. This needs the new Android app and is checked by automatic tests only.
+- Tasks page: a task you give there always leaves the field at once, also without a connection. Until it has reached the PC it stands above the list as one plain row, “not sent yet”, and goes by itself. Words a PC refused come back into the field when it is free, else they wait as a row; a tap puts them into the field. Text still unsent from an older version is kept: it goes by itself or waits as such a row. Inside, the field now uses the same store for unsent things as the chat instead of one of its own. How I check: no row says “not sent yet” while the PC is connected. Nothing to repair.
+- Android: “Full access” now has one place in the phone's settings, Settings › Meetings › “Full access on this phone”; its second row under Settings › Devices is gone. It stands there whenever “Agents may work on this phone” is on, also for someone who only wants a second screen or agents that install apps. What was switched on stays on. Nothing to repair.
+- Android: the page Settings › Devices › “Shared files” is easier to read. Its two switches are now called “Agents may copy files” (before: “Shared files”) and “Synced folders”, each with what it allows right below it and, where Android has not allowed it yet, the button for that. What was switched on or off stays as it was. Nothing to repair.
+- Settings are in a new order: This user, This company, Devices. Under Devices stands the list of all devices first, then the one in front of you (This PC, or This phone and Your PC). What follows you to every device has its own page now, Preferences: theme, Enter key, sound, ringtone, what notifies you and quiet hours. Until now these stood in General, below the text sizes; a row in General leads there, and the search finds them. No value changed, nothing to repair.
+- Finished Codex sessions now leave the disk about an hour after their last use, also in a login that has no turns any more or that a plan moved away from. Before, each one needed a running Codex and several seconds, so on a busy PC gigabytes stayed behind.
 
 ## 0.3.78-beta.2
 

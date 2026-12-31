@@ -20,6 +20,7 @@ private-values.tsv
 __pycache__/
 node_modules/
 apps/desktop/app/
+docs/MAP.md
 apps/desktop/dist/
 apps/desktop/dist-*/
 apps/desktop/test-results/

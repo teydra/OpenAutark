@@ -3573,8 +3573,8 @@ area). On the phone, files open with the system app.
 * **Settings pages** (`ui/settings/Settings.tsx` with `SettingsNav.tsx`, `sections.ts`; `#/settings/<page>`), each a view
   on a file the AI edits through a skill, with a cell that opens that file in the file tab. `settings.json` lies on the PC, so a phone or browser lists a PC's values
   under "Your PC" (pages **PC settings** and **Security**) and only what it keeps itself under "This phone" / "This browser";
-  in the PC's own window they are "This device" (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
-  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **General**, **Models**
+  in the PC's own window they are "This PC"; before them stand "This user", "This company" and "Devices" (the list of all) (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
+  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **Preferences** (what follows the person), **General** (what one screen keeps), **Models**
   (`ModelSetup.tsx`, shared with the first run: plans found on this PC, connected accounts and one connection form;
   `ModelUses.tsx`: one row per use with a provider select and a separate model cell, "Other…" takes a free name, and
   only "Model choice" below them; both write the `providers` and `routing` sections of `settings.json`,
@@ -3881,8 +3881,9 @@ named in `ui/styles/index.css`.
   how I fix), and `runtime/system/update-note.ts` – at the first start of a newer version (kv `system/version`, read
   before `recordStart` stores the new one; semver order, a `-local.N` build before its release), the personal manager
   (`managerAgent`) gets one wake on its home PC with a lead in its own voice and every section since; fresh installs and
-  folders before their first run get none. The release kit's step `update-note` (`scripts/update-note.mjs --check`)
-  refuses a release without its section.
+  folders before their first run get none. Until a release each note is a file of its own in
+  `resources/updates/`; `scripts/update-note.mjs --join` puts them into the section, and the release kit's step
+  `update-note` (`--check`) refuses a release without its section or with a note still waiting.
 * **Contracts**: service shapes in `runtime/contracts.ts` and `runtime/contracts/*` (later additions by module
   augmentation). The RPC contract: core methods in `shared/api/methods.ts`, every other area in its own
   `shared/api/methods-<area>.ts` (augmenting `Methods`); events in `shared/api/events.ts`. A new method goes into its

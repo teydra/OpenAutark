@@ -37,8 +37,9 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   in a tab with a plain editor), Screen, an agent's own browser and the pages anyone added. Each chat has its own area
   above its messages, shared by everyone in that chat – that chat's work goes there (the chat header's Chat tabs cell
   opens it); the pane at the window's right holds the global tabs, the person's own across chats.
-- **Settings**, pages with a left nav and search: General, Models (providers, which model each use takes, voice),
-  Calendar, Secrets, Apps, Skills & memory, Devices, About (data folder, settings.json, version, backup). Each page's
+- **Settings**, pages with a left nav and search, in three groups. This user: Preferences (theme, sound, what notifies),
+  Calendar, Meetings. This company: Team, Models (providers, which model each use takes, voice), Skills & memory, Secrets,
+  Apps, Plugins. Devices: all devices, General, Security. Last About (data folder, settings.json, version, backup). Each page's
   header opens the file behind it.
 
 ## The app is a few files – I change them myself

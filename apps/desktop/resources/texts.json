@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 22,
-   "sha256": "b79099602a7cabd9f327156e6272c6dc3fa76d9e3aea9f231ad84bebd815c790",
+   "v": 23,
+   "sha256": "475414edcfd4963c18f412f8a39bcd1e704f773ddb41c89bb44350600df71ee4",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "agents.archive",
@@ -410,8 +410,8 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 7,
-   "sha256": "fc4f3ccf74c2cf413974b6e0d61372f2a184f84e047773f829b56358820d4055",
+   "v": 8,
+   "sha256": "2b281ec49352d6c115f4b5900ff567545f0df529646970b7c05c2c0d92e8c168",
    "minApp": "0.3.76-beta.9",
    "uses": [
     "app.status",
@@ -498,8 +498,8 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 10,
-   "sha256": "6b7e2f0d563a9924ea4e59d63a8dad601f152aca78402301167e9cd97be43270",
+   "v": 11,
+   "sha256": "e66e712ed901c69359de6a322d3db825cc39ee258c598a04a01ef9ac36004426",
    "minApp": "0.3.77",
    "uses": [
     "browser.open",
@@ -545,8 +545,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 7,
-   "sha256": "2479152771caac22cf1440fb9c3c9fbe07378ae1cc891290d264b8083d1dc336",
+   "v": 8,
+   "sha256": "f52d8761896899fa7ef9ecabbd569e693f695287b4a32a266e2ccab727e7b590",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -647,8 +647,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 21,
-   "sha256": "e4a2a4964a7fba774f0e010e47e5b91ace478d597f7e70694f63a61e4b046c7a",
+   "v": 22,
+   "sha256": "01c606bfb202b80b802fb68aa13121aa599522a6ba0e9e2ffbbe5bd88f9495e3",
    "minApp": "0.3.78-beta.2",
    "uses": [
     "browser.act",
@@ -682,8 +682,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 6,
-   "sha256": "ad1b7ba87becc16fe230d1bc0a9c05931aba9ef9f469d9a60e3bc281d135b870",
+   "v": 7,
+   "sha256": "672f41cbfb987a0885d97f66c49299a9bf16b78f576a886fca4e622af3995ccd",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",

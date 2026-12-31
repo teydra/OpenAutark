@@ -75,6 +75,14 @@ async function untilTheBank(screen) {
   await sleep(2500);
   return screen.thing('Wait');
 }
+/**
+ * What the bank's form lacked when it came. Chrome 133, which the emulator brings, hands over one piece without its content in 15 to 20 % of
+ * all loads; a second reader beside the app lacks it too, and Chrome 159 did it in none of 94. Such a load says nothing about Autark.
+ */
+function lacking(asked) {
+  const form = asked.map((each) => each.shown ?? '').find((shown) => /Probe bank/.test(shown) && /\d Wait\]/.test(shown));
+  return form ? Object.entries({ 'user name': /User name/, password: /Password/, button: /\d Sign in\]/ }).filter(([, piece]) => !piece.test(form)).map(([name]) => name) : [];
+}
 
 /**
  * `pressed`: exactly what the shop may have written down. `says`: what the agent has to read. The last play goes on for what comes after it.
@@ -348,24 +356,36 @@ async function main() {
   }, true);
 
   for (const [name, job] of Object.entries(JOBS)) {
-    await step(`Moonwalk: ${name}`, async () => {
+    const once = async (tag) => {
       const wrote = await fresh(job.app, job.login, job.web);
       playing = { job, asked: [], sent: [] };
       const { asked, sent } = playing;
       let said = '';
-      try { said = (await turn(`moon-${name}`))[0] ?? ''; } finally {
+      try { said = (await turn(tag))[0] ?? ''; } finally {
         playing = undefined;
-        await phone.picture(`moon-${name}`).catch(() => undefined);
-        writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `---- ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
+        await phone.picture(tag).catch(() => undefined);
+        writeFileSync(path.join(out, 'moon', `${tag.slice(5)}.txt`), [...asked.map((each) => `---- ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
+      }
+      const gone = job.web ? lacking(asked) : [];
+      if (gone.length && !job.says.test(said)) {
+        need(!sites.got.length, `on a form without its ${gone.join(' and ')} the two sites got "${sites.got.join(', ')}"`);
+        return gone;
       }
       const steps = asked.slice(1).map((each, index) => each.at - asked[index].gone); // from an answer to the next screen in the worker's hands
       fact(`Moonwalk, ${name}: ${await right(name, wrote, asked)}; the agent reads: ${clip(said.replace(/\s+/g, ' '), 600)}`);
       if (job.login) fact(`Moonwalk, ${name}: ${await secret(sent, said, job.web ? BANK : LOGIN)}`);
-      const [called, back] = calls[`moon-${name}`]; // the same clock as for the tools of before: the app's start is in it
+      const [called, back] = calls[tag]; // the same clock as for the tools of before: the app's start is in it
       fact(`Moonwalk, ${name}: ${back - called} ms from the agent's call to its answer, the app's start in it`);
       fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${asked.length} screens read, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
       need(job.says.test(said), `the agent should have read ${job.says}`);
       need(!job.refused || asked.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
+      return undefined;
+    };
+    await step(`Moonwalk: ${name}`, async () => {
+      for (let load = 1, gone; (gone = await once(load > 1 ? `moon-${name}-${load}` : `moon-${name}`)); load += 1) {
+        fact(`Moonwalk, ${name}: load ${load} of the page came from Chrome without its ${gone.join(' and ')}`);
+        need(load < 4, 'four loads in a row came without a piece of the form: that is more than the old Chrome does');
+      }
     });
   }
 
