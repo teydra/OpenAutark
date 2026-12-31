@@ -1,7 +1,7 @@
 // Owns: one page per platform at /download/<id>/ (Windows, macOS, Linux, Android, iPhone): a big button,
 // the facts of the file, the install steps and the way back to the other platforms.
 // Never: install wording (data/install.mjs) or file names and versions (config.mjs, release facts).
-import { site, release, platforms, stores, maker } from './config.mjs';
+import { site, release, platforms, stores, maker, iphoneStoreNote } from './config.mjs';
 import { page, pageHero, esc, platformRows, countNotice } from './layout.mjs';
 import { icon } from './icons.mjs';
 import { installSteps } from './data/install.mjs';
@@ -58,7 +58,7 @@ const facts = {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
     lead: `Your company in your pocket, free in the App Store. Use notifications and the microphone over an end-to-end encrypted connection. Agents and data stay on your own computers.`,
-    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`],
+    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`, ...(iphoneStoreNote ? [`<strong>${iphoneStoreNote}</strong>`] : [])],
     update: 'Updates come through the App Store.',
     note: `The app is new: tell us what breaks on your iPhone.`,
   },

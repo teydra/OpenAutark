@@ -1,7 +1,7 @@
 // Owns: the download overview at /download/ (PC first, then phone) and, through `subpages`, the
 // per-platform pages at /download/<id>/ (src/platform.mjs).
 // Never: install wording (data/install.mjs) or file names (config.mjs).
-import { site, release, downloads, platforms, maker, stores } from '../config.mjs';
+import { site, release, downloads, platforms, maker, stores, iphoneStoreNote } from '../config.mjs';
 import { page, pageHero, esc, downloadButton, platformRows, countNotice, releaseLineOr } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { platformPages } from '../platform.mjs';
@@ -20,7 +20,7 @@ export default function downloadPage(rel) {
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: stores.play ? `Get it from Google Play or this website. Connect to your computer with your My ID. The app from this website also works without a computer.` : `Each step is shown. Run your company on the phone itself, or connect it to your computer.`,
-    iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it to your company using the code for <em>iPhone or older Autark app</em> in the PC’s My ID menu.`,
+    iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it to your company using the code for <em>iPhone or older Autark app</em> in the PC’s My ID menu.${iphoneStoreNote && ` ${iphoneStoreNote}`}`,
   };
 
   return page({

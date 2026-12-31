@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID } = await import('../src/config.mjs');
+const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID, iphoneStoreNote } = await import('../src/config.mjs');
 const { SUMS_PATH } = await import('../src/file-links.mjs');
 const { BASE } = await import('../src/layout.mjs');
 const { platformPages } = await import('../src/platform.mjs');
@@ -309,6 +309,12 @@ test('download page and FAQ: the iPhone app comes from the App Store, no web app
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
   assert.ok(phone.includes('App Store') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
+});
+
+test('while the App Store app is behind, the iPhone page and the download page each say so once', () => {
+  if (!iphoneStoreNote) return;
+  const iphone = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
+  for (const html of [iphone, download(rel)]) assert.equal(html.split(iphoneStoreNote).length, 2);
 });
 
 test('no built page or text sends anyone to TestFlight; the changelog keeps its history', () => {
