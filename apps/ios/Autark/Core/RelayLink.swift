@@ -325,7 +325,7 @@ public final class RelayLink: WebSocketListener {
 
     /// Seconds a channel gets to open. A good one took about one; the last try waits for a slow network. The PC lets a key fail six times in ten minutes.
     private static let dialS: TimeInterval = 10
-    private static let dialsS: [TimeInterval] = [4, 4, 4, 4, dialS]
+    private static let dialsS: [TimeInterval] = [dialS]
 
     /// A find grants just one introduction on this socket. Re-check the signed
     /// entry, company and exact target before each further one (including cancel).
