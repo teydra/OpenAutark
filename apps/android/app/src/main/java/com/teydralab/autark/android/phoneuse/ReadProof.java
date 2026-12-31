@@ -11,7 +11,6 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 final class ReadProof {
@@ -105,6 +104,27 @@ final class ReadProof {
                     did.append(' ').append(hole.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, args));
                 }
                 break;
+            case "jump": // Chrome looks for the next control in its own tree, not in the elements it stored for readers, and names it by moving the reader's focus
+                for (AccessibilityNodeInfo hole : holes) {
+                    Bundle kind = new Bundle();
+                    kind.putString(AccessibilityNodeInfo.ACTION_ARGUMENT_HTML_ELEMENT_STRING, "CONTROL");
+                    did.append(' ').append(hole.performAction(AccessibilityNodeInfo.ACTION_NEXT_HTML_ELEMENT, kind));
+                    SystemClock.sleep(400);
+                    AccessibilityNodeInfo found = service.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
+                    if (found == null) { did.append(" no focus"); continue; }
+                    Rect in = new Rect(), at = new Rect();
+                    hole.getBoundsInScreen(in);
+                    found.getBoundsInScreen(at);
+                    AccessibilityNodeInfo parent = found.getParent();
+                    did.append(" found ").append(ScreenTree.shortClass(found.getClassName())).append(" key=").append(found.hashCode()).append(" password=").append(found.isPassword())
+                        .append(" text=").append(found.isPassword() ? "-" : clip(String.valueOf(found.getText()))).append(" clickable=").append(found.isClickable())
+                        .append(" at=").append(at.toShortString()).append(" insideHole=").append(in.contains(at));
+                    for (int up = 0; parent != null && up < 3; up++, parent = parent.getParent())
+                        did.append(" parent").append(up).append('=').append(parent.hashCode()).append(parent.equals(hole) ? "=hole" : "").append(" children=").append(parent.getChildCount());
+                    did.append(" hole refreshed ").append(hole.refresh()).append(" children=").append(hole.getChildCount());
+                    did.append(" focus away ").append(found.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS));
+                }
+                break;
             case "readerFocus":
                 for (AccessibilityNodeInfo hole : holes) {
                     did.append(' ').append(hole.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS));
@@ -181,9 +201,7 @@ final class ReadProof {
             for (String line : first.lines) say("as read | " + line);
 
             // One nudge at a time in a random order, until the missing piece is there again; every try stands in the log.
-            List<String> order = new ArrayList<>(List.of("textData", "readerFocus", "showOnScreen", "scroll"));
-            Collections.shuffle(order);
-            order.add("keyboard"); // a person would see it
+            List<String> order = new ArrayList<>(List.of("jump"));
             say("order " + order);
             for (String nudge : order) {
                 Seen now2 = see(service.front());
