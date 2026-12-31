@@ -1,1 +1,0 @@
-- Finished Codex sessions now leave the disk about an hour after their last use, also in a login that has no turns any more or that a plan moved away from. Before, each one needed a running Codex and several seconds, so on a busy PC gigabytes stayed behind.
