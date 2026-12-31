@@ -98,8 +98,12 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
     }
   };
 
-  const processorTap = (context: AudioContextLike, deliver: (samples: Float32Array) => void): Tap => {
-    const processor = context.createScriptProcessor(BLOCK, 1, 1);
+  /** The ScriptProcessorNode tap at about `frames` per block: its size must be a power of two (256…16384); never under 1024,
+   *  so a busy page thread still keeps up. 31.12.2026: it always made 4096 – 256 ms at 16 kHz, which cost Moonwalk's ear
+   *  half its wait for a late last word. Without blockMs it stays 4096. */
+  const processorTap = (context: AudioContextLike, frames: number, deliver: (samples: Float32Array) => void): Tap => {
+    const size = Math.min(16384, Math.max(1024, 2 ** Math.round(Math.log2(frames))));
+    const processor = context.createScriptProcessor(size, 1, 1);
     processor.onaudioprocess = (event) => deliver(event.inputBuffer.getChannelData(0));
     return { node: processor, stop: () => { processor.onaudioprocess = null; } };
   };
@@ -118,7 +122,7 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
       const deliver = (samples: Float32Array) => {
         try { listener(samples, rate); } catch (error) { log?.error('[workforce] audio block failed', error); }
       };
-      const tap = await workletTap(running, frames, deliver) ?? processorTap(running, deliver);
+      const tap = await workletTap(running, frames, deliver) ?? processorTap(running, frames, deliver);
       return { context: running, tap, dispose: () => { tap.stop(); void running.close().catch(() => undefined); } };
     } catch (error) {
       void running.close().catch(() => undefined);

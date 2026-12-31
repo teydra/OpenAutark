@@ -175,6 +175,7 @@ window.listen = async on => {
   error('');
   try {
     const opened = await openCapture({mediaDevices:navigator.mediaDevices,constraints:microphoneConstraints(),sampleRate:16000,
+      blockMs:64,
       onSamples(samples, rate) { if (wanted) ear.sound(rate === 16000 ? new Float32Array(samples) : resample(new Float32Array(samples),rate,16000)); }});
     if (!wanted || mic) opened.close(); else mic = opened;
   } catch {
