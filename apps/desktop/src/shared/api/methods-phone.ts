@@ -6,7 +6,7 @@
 // link: runtime/devices/phones). The app reads
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
 // line or question (op 'say', feedback 16.11.2026 F16). On the PC the request, its answer (phoneUse.reply) and
-// phoneUse.attached are bus events only (phone/app-driver.ts). phone.forget
+// phoneUse.attached are bus events only (phone/app-driver.ts). An iPhone says its push token with phone.ringToken. phone.forget
 // removes the phone's own row when the person taps Forget there; phone.pass gives it two logins at a company PC that passes on.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
 // Owns: these shapes and the pair link's prefix. Never: behaviour.
@@ -180,6 +180,8 @@ declare module '../api/methods.ts' {
      * company. `gone` (23.12.2026): its signed goodbye (shared/company/proofs.ts Gone); an older PC refuses the field, and the phone asks without it.
      */
     'phone.forget': { params: { gone?: object } | void; result: { ok: true } };
+    /** An iPhone says its push token from Apple, so that a call rings on it while it is locked; null: it takes no rings any more. */
+    'phone.ringToken': { params: { token: string | null; env?: 'sandbox' | 'production' }; result: { ok: true } };
     /**
      * 21.12.2026: the paired phone itself: its person leaves this company on every device of theirs
      * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
@@ -200,5 +202,7 @@ declare module '../api/events.ts' {
     'phoneUse.reply': PhoneUseReply & { deviceId: string };
     /** Bus only: a phone's use socket came (on) or went (off). */
     'phoneUse.attached': PhoneUseAttach & { deviceId: string; on: boolean };
+    /** Bus only: an iPhone's push token came, changed or went (runtime/pwa/ring-tokens.ts). */
+    'phone.ringToken': { key: string };
   }
 }

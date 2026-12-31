@@ -67,10 +67,13 @@ function conversation(): PageConversation {
 }
 
 /** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
+ *  Store build: this voice sends recordings, which stay off there, so a call needs a live voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
  *  `goesOn`: the chat's call goes on in it after its live voice ended. */
 export async function startVoice(conversationId: string, callId?: string, goesOn = false, chatRef?: string, roomPublished?: string): Promise<boolean> {
-  if (iosStoreTextOnly()) return false;
+  if (iosStoreTextOnly()) {
+    toastError(new Error('In this app a call needs a live voice. You choose one in Settings › Models › Calling.'), 'No live voice for this call');
+    return false;
+  }
   const target = chatTarget(conversationId), author = localAuthor();
   if (!target || (chatRef !== undefined && target.chatRef !== chatRef)) return false;
   primeSpeech();

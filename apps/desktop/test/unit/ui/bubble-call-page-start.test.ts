@@ -51,6 +51,7 @@ const STUBS: Record<string, string> = {
   'calls/in-call-model.ts': nothing('pillLine'),
   'calls/calls-list-model.ts': 'export const joinsDirectly = (chat) => chat.settings.room === true;',
   'calls/CallSheet.tsx': nothing('CallSheet'),
+  'lib/dictation-notes.ts': 'export const microphoneProblem = () => undefined;',
 };
 
 const bundle = await build({

@@ -21,7 +21,7 @@ final class AiConsentTests: XCTestCase {
     }
 
     func testAnAnswerToAnotherTextOrABrokenOneCountsAsNone() {
-        for kept in ["0:agreed", "1:agreed", "agreed", "2:", "2:yes", ""] {
+        for kept in ["1:agreed", "2:agreed", "agreed", "3:", "3:yes", ""] {
             let store = MemoryStore()
             store.put("ai.consent", kept)
             XCTAssertNil(AiConsent(store: store).answer, kept)
@@ -32,7 +32,7 @@ final class AiConsentTests: XCTestCase {
         let consent = AiConsent(store: MemoryStore())
         for answer in [nil, AiConsent.Answer.declined] {
             if let answer { consent.set(answer) }
-            for method in ["chats.list", "messages.list", "events.subscribe", "phoneUse.attach", "phone.forget", "devices.list", "files.piece", "files.piecePath", "messages.stop", "calls.end"] {
+            for method in ["chats.list", "messages.list", "events.subscribe", "phoneUse.attach", "phone.forget", "devices.list", "files.piece", "files.piecePath", "messages.stop", "calls.end", "calls.live", "calls.decline", "phone.ringToken"] {
                 XCTAssertTrue(consent.allows(method), method)
             }
             for method in ["messages.send", "messages.edit", "messages.retry", "tasks.addLine", "tasks.create", "files.upload", "files.uploadChunk",
