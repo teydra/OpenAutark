@@ -75,9 +75,14 @@ test('a chat after a 120-line call still reaches its older lines', { timeout: 12
   const list = page.locator('.message-scroller');
   const older = list.locator('article.message', { hasText: 'older note before the call' });
   await older.waitFor({ timeout: 20_000 });
-  await list.evaluate((el) => { el.scrollTop = 0; });
-  const [box, line] = [await list.boundingBox(), await older.boundingBox()];
-  assert.ok(line.y >= box.y - 1 && line.y + line.height <= box.y + box.height + 1, 'the older line is in view at the top');
+  // An older page that arrives keeps the place the person looks at (MessageList.tsx), so they scroll on until the top is reached.
+  let inView = false;
+  for (const end = Date.now() + 10_000; !inView && Date.now() < end; await page.waitForTimeout(inView ? 0 : 200)) {
+    await list.evaluate((el) => { el.scrollTop = 0; });
+    const [box, line] = [await list.boundingBox(), await older.boundingBox()];
+    inView = !!box && !!line && line.y >= box.y - 1 && line.y + line.height <= box.y + box.height + 1;
+  }
+  assert.ok(inView, 'the older line is in view at the top');
   assert.equal(await list.locator('.call-transcript').count(), 1, 'the call is one item');
   assert.equal(await list.getByText('call line 1', { exact: true }).count(), 0, "the call's lines are no rows of the chat");
   if (process.env.SCREENSHOTS) {
