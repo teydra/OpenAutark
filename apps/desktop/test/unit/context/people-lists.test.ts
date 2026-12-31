@@ -30,9 +30,9 @@ test('each to-do of the person with who it comes from and its time; later ones a
   h.tasks.update(offer.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'the price' } }, 'ag_felix');
   assert.equal(peopleListsSection(h.s, 'ag_ida', 'UTC'), [HEAD,
     'the person, to do:',
-    `- ${offer.id} · Send the offer · waits for their answer: Felix`,
     `- ${call.id} · Call the printer · from Felix · Sat 17 Oct 11:00`,
     `- ${logo.id} · Which logo? · from me`,
+    `- ${offer.id} · Send the offer · waits for their answer: Felix`,
     'the person, later:',
     `- ${flour.id} · Buy flour · their own · Sun 18 Oct 11:00`,
   ].join('\n'));
@@ -58,7 +58,7 @@ test('several people: the lists of those the agent works with; for anyone else t
   const waits = s.tasks.create({ title: 'Print the menu', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: meral });
   s.tasks.update(waits.id, { status: 'waiting', waitingOn: { on: 'who', who: meral, why: 'the prices' } }, 'ag_research');
   assert.equal(peopleListsSection(s, 'ag_research', 'UTC').replace(/^.*, to do:$/m, 'owner, to do:'), [HEAD, 'owner, to do:', `- ${own.id} · Sign the lease · from Manager`,
-    'Meral, to do:', `- ${waits.id} · Print the menu · waits for their answer: me`, `- ${hers.id} · Check the menu · from me`, 'Nobody else I work with has any; tasks.list {who} shows the list of anyone else.'].join('\n'));
+    'Meral, to do:', `- ${hers.id} · Check the menu · from me`, `- ${waits.id} · Print the menu · waits for their answer: me`, 'Nobody else I work with has any; tasks.list {who} shows the list of anyone else.'].join('\n'));
   const chat = s.chats.create({ agentIds: ['ag_research'], people: [ben], createdBy: ben });
   s.chats.send({ clientId: 'c-ben', conversationId: chat.id, body: 'How far is the menu?', authorId: ben, authorKind: 'human' });
   assert.match(peopleListsSection(s, 'ag_research', 'UTC'), /Order the chairs/, 'whoever wrote to it lately is near');

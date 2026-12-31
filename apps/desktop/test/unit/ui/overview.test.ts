@@ -3,7 +3,7 @@
 // Owns: these assertions only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overviewOf } from '../../../src/ui/tasks/overview.ts';
+import { overviewOf, waitText } from '../../../src/ui/tasks/overview.ts';
 
 const of = (notes: string, title = 'Which logo goes on the new website?') => overviewOf({ title, notes });
 
@@ -15,6 +15,14 @@ test('the first paragraph is the overview; what follows the blank line stands on
 
 test('older notes: a heading, a greeting or the title once more is no overview – the first real paragraph is', () => {
   assert.equal(of('## Logo\n\nHi Stanislaus,\n\nWhich logo goes on the new website?\n\nThe sign maker prints on Friday.'), 'The sign maker prints on Friday.');
+});
+
+test('an agent\'s wait stands without the reader\'s own name before it; any other word before a colon stays', () => {
+  assert.equal(waitText('Anna: try one call on your phone', 'Anna Berg'), 'Try one call on your phone');
+  assert.equal(waitText('Anna Berg: **which** price?', 'Anna Berg'), 'Which price?');
+  assert.equal(waitText('the price: 20 or 30?', 'Anna Berg'), 'The price: 20 or 30?');
+  assert.equal(waitText('Stuck after 3 reminders', 'Anna Berg'), 'Stuck after 3 reminders');
+  assert.equal(waitText('', 'Anna Berg'), '');
 });
 
 test('a long first paragraph ends at a sentence, else at a word; nothing said gives nothing', () => {

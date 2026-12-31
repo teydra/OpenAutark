@@ -3,7 +3,8 @@
 // the file pick and the microphone are stood in. How a line is kept and sent: line-sync.test.ts.
 
 import './line-rig.ts'; // first: a page that has storage
-import { test, transformSync } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { transformSync } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

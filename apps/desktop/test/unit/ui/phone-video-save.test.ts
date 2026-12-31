@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build, esbuildBlocked } from '../../helpers/esbuild-gate.ts';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import { playerGuard } from '../../../src/ui/lib/media-stream.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
@@ -106,7 +106,7 @@ async function tappedButton(android: boolean, name = 'clip.mp4') {
   return { text: () => root.textContent, answer, say, open, sent, toasted };
 }
 
-test('after a save the Android button says "Saved to Downloads" – only once the app said it wrote the file', { skip: esbuildBlocked }, async () => {
+test('after a save the Android button says "Saved to Downloads" – only once the app said it wrote the file', async () => {
   const button = await tappedButton(true);
   await button.answer('another.mp4');
   assert.equal(button.text(), 'Save to phone', 'another file\'s answer is not ours');
@@ -114,7 +114,7 @@ test('after a save the Android button says "Saved to Downloads" – only once th
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('a name that only ends like ours is another file; the number an old Android puts in front is still ours', { skip: esbuildBlocked }, async () => {
+test('a name that only ends like ours is another file; the number an old Android puts in front is still ours', async () => {
   const button = await tappedButton(true, 'other.mp4');
   await button.answer('another.mp4');
   assert.equal(button.text(), 'Save to phone');
@@ -122,7 +122,7 @@ test('a name that only ends like ours is another file; the number an old Android
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('on iPhone the person picked the place in the share sheet: the button says "Saved", not "Saved to Downloads"', { skip: esbuildBlocked }, async () => {
+test('on iPhone the person picked the place in the share sheet: the button says "Saved", not "Saved to Downloads"', async () => {
   const button = await tappedButton(false);
   await button.answer('clip.mp4');
   assert.equal(button.text(), 'Saved');
@@ -130,7 +130,7 @@ test('on iPhone the person picked the place in the share sheet: the button says 
 
 const FILE = 'a'.repeat(64);
 
-test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', { skip: esbuildBlocked }, async () => {
+test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', async () => {
   const button = await tappedButton(true);
   assert.equal(button.sent.find((msg) => msg.t === 'download')!.file, FILE, 'the download names the stored file');
   await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
@@ -142,19 +142,19 @@ test('an app that names the saved file back can open it: "Open" stands beside th
   assert.equal(button.text(), 'Saved to DownloadsOpen');
 });
 
-test('an older app names no file: saved as before, no "Open"', { skip: esbuildBlocked }, async () => {
+test('an older app names no file: saved as before, no "Open"', async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'clip.mp4' });
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('another file saved offers no "Open" here', { skip: esbuildBlocked }, async () => {
+test('another file saved offers no "Open" here', async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'other.mp4', file: 'b'.repeat(64) });
   assert.doesNotMatch(button.text(), /Open/);
 });
 
-test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', { skip: esbuildBlocked }, async () => {
+test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
   await button.open();

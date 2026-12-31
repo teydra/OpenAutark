@@ -22,6 +22,14 @@ function short(words: string): string {
   return sentence >= MAX / 3 ? cut.slice(0, sentence + 1) : `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[,;:–-]$/, '')}…`;
 }
 
+/** What an agent waits for, as its row says it to the person: the line without their own name before the colon. */
+export function waitText(why: string, person: string): string {
+  const words = plainPreview(why, Infinity);
+  const [head, name] = [/^([^:–]{1,60}?)\s*[:–]\s*(?=\S)/.exec(words), person.trim().toLowerCase()];
+  const said = head && [name, name.split(/\s+/)[0]].includes(head[1]!.trim().toLowerCase()) ? words.slice(head[0].length) : words;
+  return short(said.charAt(0).toUpperCase() + said.slice(1));
+}
+
 export function overviewOf(task: Pick<Task, 'title' | 'notes' | 'widget'>): string {
   for (const paragraph of askContext(task).split(/\r?\n[ \t]*\r?\n/)) {
     const words = plainPreview(paragraph, Infinity);

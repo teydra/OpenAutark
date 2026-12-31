@@ -66,10 +66,10 @@ export function peopleListsSection(s: PeopleListsDeps, agentId: string, zone: st
     const other = who === HUMAN_ID ? undefined : who;
     const waiting = s.tasks.list({ status: ['waiting'], includeSteps: true, limit: READ_MAX, ...(other ? { readableByPerson: other } : {}) });
     const open = new Map([...s.tasks.todos(READ_MAX, other), ...waiting].map((task) => [task.id, task as Task]));
-    const { todo, later } = myLists(open.values(), [], now, 0, dayEnd, who);
+    const { todo, waiting: held, later } = myLists(open.values(), [], now, 0, dayEnd, who);
     const list = (title: string, tasks: Task[]) => (tasks.length ? [`${names.nameOf(who)}, ${title}:`, ...tasks.slice(0, LINES_MAX).map((task) => line(task, who)),
       ...(tasks.length > LINES_MAX ? [`(+${tasks.length - LINES_MAX} more – tasks.list {who: "${other ?? 'person'}"})`] : [])] : []);
-    const lines = [...list('to do', todo), ...list('later', later)];
+    const lines = [...list('to do', [...todo, ...held]), ...list('later', later)];
     return lines.length ? [lines] : [];
   });
   const rest = shown.length > PEOPLE_MAX ? `(+${shown.length - PEOPLE_MAX} more people with tasks – tasks.list {who})`

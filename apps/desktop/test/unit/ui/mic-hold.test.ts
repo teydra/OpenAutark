@@ -3,13 +3,12 @@
 // MicCell runs as a Preact virtual node (no DOM): its voice signals, IconButton and the window's pointer listeners stood in.
 // Owns: these assertions only. Never: renders a real DOM.
 
-import { test } from '../../helpers/esbuild-gate.ts';
-import { test as sourceTest } from 'node:test';
+import { test, test as sourceTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { transformSync } from '../../helpers/esbuild-gate.ts';
+import { transformSync } from '../../../scripts/esbuild-api.mjs';
 import { h, Fragment } from 'preact';
 
 const src = resolve(import.meta.dirname, '../../../src');

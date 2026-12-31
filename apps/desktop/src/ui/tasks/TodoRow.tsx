@@ -17,7 +17,7 @@ import { agentName } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { openAskedIn, openTask } from './jump.ts';
-import { overviewOf } from './overview.ts';
+import { overviewOf, waitText } from './overview.ts';
 import { tick } from './page-actions.ts';
 import { checkAnswer } from './todo-actions.ts';
 import { doneText, whenOf } from './when-text.ts';
@@ -29,7 +29,7 @@ export function TodoRow(props: { task: Task; now: number; open?: boolean }) {
   const theirs = !isMine(task); // an agent's work that waits for the person's answer
   const ask = !theirs && isAskTask(task);
   const title = ask && task.title.endsWith('…') ? fullQuestion(task) : task.title; // a chat question's title may be its cut form
-  const overview = finished || theirs ? '' : overviewOf(task);
+  const overview = finished ? '' : theirs ? waitText(task.waitingOn?.why ?? '', agentName(HUMAN_ID)) : overviewOf(task);
   const asker = theirs ? task.assigneeId : task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
   const when = finished || theirs ? undefined : whenOf(task, now, zone);
   const open = () => openTask(task.id);
@@ -43,7 +43,7 @@ export function TodoRow(props: { task: Task; now: number; open?: boolean }) {
         </span>
         {overview && <span class="todo-overview">{overview}</span>}
         <span class="todo-meta">
-          {asker && <span>{theirs ? `${agentName(asker)} waits for you: ${task.waitingOn?.why ?? ''}` : `from ${agentName(asker)}`}</span>}
+          {asker && <span>{theirs ? `${agentName(asker)} waits for you` : `from ${agentName(asker)}`}</span>}
           {when && <span class={when.late ? 'late' : ''}>{when.text}</span>}
           {task.private && <span class="todo-only" title="You do this one; the AI keeps it in view"><Icon name="user" size={12} />Only me</span>}
           {finished && task.completedAt && <span>{doneText(task.completedAt, now, zone)}</span>}
