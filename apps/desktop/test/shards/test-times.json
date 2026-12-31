@@ -64,7 +64,6 @@
    "test/unit/company/gone.test.ts": 14,
    "test/unit/company/removed-everywhere.test.ts": 14,
    "test/unit/phone/adb-server.test.ts": 14,
-   "test/unit/tasks-page/line-own-entries.test.ts": 14,
    "test/unit/accounts/two-companies.test.ts": 13,
    "test/unit/person/join-agent.test.ts": 13,
    "test/unit/http/portmap.test.ts": 13,

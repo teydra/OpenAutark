@@ -1,5 +1,5 @@
 // The ring tone as this page sounds it: the shared samples (shared/model/ringtone.ts) looped on the audio timeline, no JS
-// interval. A ring plays the person's tone until its end; Settings › General plays a tone once when it is chosen. At most
+// interval. A ring plays the person's tone until its end; Settings › Preferences plays a tone once when it is chosen. At most
 // one sounds at a time, and a ring always goes first: choosing a tone meanwhile changes the ring itself.
 // Owns: the one tone sounding on this page. Never: decides when a call rings or with which tone (call-notices.ts).
 

@@ -3,9 +3,10 @@
 // phone a page's top row holds the same search) and the pages this connection may use (sections.ts). The search matches page
 // titles, every row keyword and (F20) what a page holds (settings-words.ts, loaded once the search holds text); the open page
 // stays listed while it holds hits (search-marks.ts pageHits). Enter goes to the open page's next hit, else opens the first
-// other page that matches. No page names a PC (order 14.12.2026). CEO 17.12.2026: the company's logo and name on top
-// (CompanyHead.tsx), then the pages under their headings – this device, this user, this company, on a phone or in a browser also
-// your PC (sections.ts settingsGroups); a heading without matching pages is left out –, and last, without a heading, About.
+// other page that matches. CEO 17.12.2026: the company's logo and name on top
+// (CompanyHead.tsx), then the pages under their headings – this user, this company, devices, the device in front of you
+// (sections.ts settingsGroups); a heading without matching pages is left out –, and last, without a heading, About.
+// No page names a PC (order 14.12.2026); the pages themselves do.
 // Under it, in the Android app once the person knows the volume keys, "Send feedback" – the megaphone's place then (feedback/shortcut.ts).
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
@@ -81,7 +82,7 @@ export function SettingsNav({ home = false }: { home?: boolean }) {
       <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
         onClick={() => navigate({ view: 'settings', section: section.id }, { replace: !isMobile.value && route.value.view === 'settings' })}>
         <Icon name={section.icon} size={18} />
-        <span>{section.title}</span>
+        <span>{section.listed ?? section.title}</span>
       </button>
     </li>
   );

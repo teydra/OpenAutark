@@ -179,7 +179,7 @@ If a step goes differently, that step and the log line `second screen` with its 
 
 Full access through the app:
 
-6. In the Autark app: Settings › Devices › Full access, Turn on, finger (without a usable one: screen lock, then hold the button
+6. In the Autark app: Settings › Meetings › Full access on this phone, Turn on, finger (without a usable one: screen lock, then hold the button
    or a volume key for three seconds), "Open Wireless debugging". There: switch it on, allow
    the Wi-Fi with "Always", tap "Pair device with pairing code" and wait. *Right:* Autark comes to the front by itself and says
    "It is on", and Wireless debugging is off again. (Do the switches react, or did Auto Blocker grey them out?)

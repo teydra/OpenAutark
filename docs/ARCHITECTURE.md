@@ -3573,8 +3573,8 @@ area). On the phone, files open with the system app.
 * **Settings pages** (`ui/settings/Settings.tsx` with `SettingsNav.tsx`, `sections.ts`; `#/settings/<page>`), each a view
   on a file the AI edits through a skill, with a cell that opens that file in the file tab. `settings.json` lies on the PC, so a phone or browser lists a PC's values
   under "Your PC" (pages **PC settings** and **Security**) and only what it keeps itself under "This phone" / "This browser";
-  in the PC's own window they are "This device" (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
-  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **General**, **Models**
+  in the PC's own window they are "This PC"; before them stand "This user", "This company" and "Devices" (the list of all) (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
+  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **Preferences** (what follows the person), **General** (what one screen keeps), **Models**
   (`ModelSetup.tsx`, shared with the first run: plans found on this PC, connected accounts and one connection form;
   `ModelUses.tsx`: one row per use with a provider select and a separate model cell, "Other…" takes a free name, and
   only "Model choice" below them; both write the `providers` and `routing` sections of `settings.json`,

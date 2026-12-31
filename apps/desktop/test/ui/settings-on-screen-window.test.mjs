@@ -97,7 +97,7 @@ test('settings on a phone: purchases and the limit per task, quiet hours, how lo
     await page.waitForTimeout(500);
     assert.equal((await stored()).ai?.taskSpendUsd, width === 360 ? 5 : 10);
 
-    await open('general', 'Quiet hours');
+    await open('preferences', 'Quiet hours');
     const quiet = view.getByRole('switch', { name: 'Quiet hours', exact: true });
     await shoot('quiet-off', quiet);
     await quiet.click();
@@ -156,7 +156,7 @@ test('settings on a phone: purchases and the limit per task, quiet hours, how lo
     }
   };
   await onDesktop('money', 'models', 'Spent by agents', () => row('Spent by agents').click());
-  await onDesktop('quiet', 'general', 'Quiet hours');
+  await onDesktop('quiet', 'preferences', 'Quiet hours');
   assert.match(await row('From – to').innerText(), /no quiet time/);
   await onDesktop('history-asks', 'about', 'Agents\' steps', async () => {
     await desktop.getByRole('combobox', { name: 'Keep agents\' steps', exact: true }).click();

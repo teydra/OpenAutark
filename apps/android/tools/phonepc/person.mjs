@@ -153,18 +153,18 @@ export class Person {
     }
     await this.proves(true);
   }
-  /** Settings › Devices › Full access › Manage, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
+  /** Settings › Meetings › Full access on this phone › Open, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
   async givesFullAccess() {
     const { phone } = this, began = Date.now();
-    await phone.openSettings('Full access');
-    // "Shared files" has a button of the same name: the one meant is marked by the words of its row
+    await phone.openSettings('Full access on this phone', 'meetings');
+    // other rows have an "Open" too: the one meant is marked by the words of its row
     await until(() => phone.page.eval(`(() => {
       const row = (el) => el.parentElement?.parentElement?.innerText ?? '';
-      const el = [...document.querySelectorAll('button')].find((one) => one.textContent.includes('Manage') && row(one).includes('Full access') && !row(one).includes('Shared files'));
+      const el = [...document.querySelectorAll('button')].find((one) => one.textContent.trim() === 'Open' && row(one).includes('Full access on this phone') && !row(one).includes('Notification access'));
       el?.setAttribute('data-proof', 'full-access');
       return Boolean(el);
-    })()`), (there) => there === true, 'Manage beside "Full access"', 20_000);
-    await phone.touch(() => phone.page.spot('[data-proof="full-access"]'), 'Manage beside "Full access"');
+    })()`), (there) => there === true, 'Open beside "Full access on this phone"', 20_000);
+    await phone.touch(() => phone.page.spot('[data-proof="full-access"]'), 'Open beside "Full access on this phone"');
     await this.comes(SETUP, 15_000);
     await this.turnsOn();
     await this.sees(/^Turn off$/, 15_000);
