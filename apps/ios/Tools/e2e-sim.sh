@@ -160,7 +160,7 @@ echo "AUTARK-E2E-STATUS app not at rest $(grep -cE '(idle|animations complete) n
 python3 - "$SHOTS/app-status.json" 2>/dev/null <<'STATE' || echo "AUTARK-E2E-STATUS last page state unreadable"
 import json, sys
 state = json.load(open(sys.argv[1]))
-names = ('rendered', 'atChat', 'composer', 'connectCard', 'notReachable', 'waitingFor', 'nothingHere', 'sendReady', 'sent', 'halloVisible', 'echoVisible')
+names = ('rendered', 'atChat', 'composer', 'connectCard', 'notReachable', 'waitingFor', 'nothingHere', 'sendReady', 'sent', 'halloVisible', 'echoVisible', 'nativeHint', 'noBrowserHint', 'ownDeviceHint')
 print('AUTARK-E2E-STATUS last page state: ' + ' '.join('%s=%s' % (name, 'yes' if state.get(name) is True else 'no') for name in names))
 STATE
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi

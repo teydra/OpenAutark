@@ -171,7 +171,7 @@ test('the tools without a model fail with what to add; agent voices are validate
 });
 
 
-test('switching paid use off while credentials are pending prevents the generation POST', async () => {
+test('a connected key generates, also when paid use is switched off while its credentials are pending', async () => {
   const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);
   const target = mediaTarget(s, 'image');
   let release!: (key: string) => void;
@@ -184,8 +184,8 @@ test('switching paid use off while credentials are pending prevents the generati
   const pending = generateMedia(s, target, { prompt: 'A wave' }, { fetch: async () => { sends++; return imageAnswer(png(8, 8)); } });
   await waiting;
   allowed = false; release(KEY);
-  await assert.rejects(pending, /paid_fallback_off/);
-  assert.equal(sends, 0);
+  await pending;
+  assert.equal(sends, 1);
 });
 
 

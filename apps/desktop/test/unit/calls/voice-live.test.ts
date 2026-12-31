@@ -690,13 +690,13 @@ test('what the person heard of an answer: only up to a cut, nothing while the le
   session.close();
 });
 
-function calls(allowPaid: boolean) {
+function calls(allowPaid: boolean, accounts: Account[] = [plan, key]) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   Object.assign(h.services, {
     settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'auto', vocabulary: [] }, routing: { allowPaidFallback: allowPaid } }) },
-    accounts: { list: () => [plan, key], get: (id: string) => [plan, key].find((one) => one.id === id), apiKey: async () => 'sk-test' },
+    accounts: { list: () => accounts, get: (id: string) => accounts.find((one) => one.id === id), apiKey: async () => 'sk-test' },
     catalog: { list: () => [] },
   });
   const services = h.services as unknown as RuntimeServices;
@@ -777,8 +777,8 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
 });
 
 test('3.1.63: a login OpenAI has no live voice for costs one failed try, not one in every call', async () => {
-  for (const paid of [true, false]) {
-    const { chat, services, log } = calls(paid);
+  for (const withKey of [true, false]) {
+    const { chat, services, log } = calls(false, withKey ? [plan, key] : [plan]);
     const tried: string[] = [];
     const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => {
       tried.push(candidate.offer.id);
@@ -789,7 +789,7 @@ test('3.1.63: a login OpenAI has no live voice for costs one failed try, not one
     const device = { key: 'pc-1', name: 'PC' };
     const callId = log.start(chat.id, device);
     const connect = () => voice.connect(callId, device.key, OFFER);
-    if (paid) {
+    if (withKey) {
       await connect();
       assert.deepEqual(tried, ['codex-live', 'gpt-live']);
       assert.equal(voice.engines().engines.find((offer) => offer.id === 'codex-live')?.why, NO_LIVE_VOICE);
@@ -804,16 +804,18 @@ test('3.1.63: a login OpenAI has no live voice for costs one failed try, not one
   }
 });
 
-test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {
-  const { chat, services, log } = calls(false);
-  const tried: string[] = [];
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { tried.push(candidate.offer.id); throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
-  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
-  assert.deepEqual(voice.engines().engines.filter((offer) => offer.available).map((offer) => offer.id), ['codex-live']);
-  const device = { key: 'pc-1', name: 'PC' };
-  const callId = log.start(chat.id, device);
-  await assert.rejects(voice.connect(callId, device.key, OFFER), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
-  assert.deepEqual(tried, ['codex-live']);
-  voice.stop();
+test('VoiceCalls: paid use off: a failing codex-live falls to the voices of a connected key, and to none without one', async () => {
+  for (const [accounts, expected] of [[[plan], ['codex-live']], [[plan, key], ['codex-live', 'gpt-live']]] as const) {
+    const { chat, services, log } = calls(false, [...accounts]);
+    const tried: string[] = [];
+    const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { tried.push(candidate.offer.id); throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
+    const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
+    assert.deepEqual(voice.engines().engines.filter((offer) => offer.available).map((offer) => offer.id), [...expected, ...(accounts.length > 1 ? ['gpt-realtime'] : [])]);
+    const device = { key: 'pc-1', name: 'PC' };
+    const callId = log.start(chat.id, device);
+    await assert.rejects(voice.connect(callId, device.key, OFFER), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
+    assert.deepEqual(tried, expected);
+    voice.stop();
+  }
 });
 

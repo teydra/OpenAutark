@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { testEndpoint } from '../../../src/runtime/accounts/endpoint-test.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import type { Account, ProviderId } from '../../../src/shared/model/providers.ts';
+import type { Engine } from '../../../src/runtime/engines/types.ts';
 
 const KEY = 'made-up-key-0123456789';
 const REJECTED = 'The provider did not accept this API key. Add a working key in Settings › Models.';
@@ -32,7 +33,9 @@ async function check(provider: ProviderId, answer: (path: string) => Answer, bas
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     },
   });
-  const tried = await testEndpoint({ provider, baseUrl, apiKey: KEY }, { engine: () => engine, keys, secrets: { read: async () => KEY }, now: () => 1 })
+  // the listing alone is what is tested here: the message after it always answers
+  const listing = { listModels: (account: Account) => engine.listModels(account), run: async () => ({ stop: 'done', text: 'OK' }) } as unknown as Engine;
+  const tried = await testEndpoint({ provider, baseUrl, apiKey: KEY }, { engine: () => listing, keys, secrets: { read: async () => KEY }, now: () => 1 })
     .then((found) => found.models.join(), (error: Error) => error.message);
   const paths = asked.splice(0);
   const row = await engine.checkAccount({ id: 'acc_1', provider, baseUrl, label: 'x', auth: 'api_key', state: 'unknown', priority: 0, enabled: true, detected: false, createdAt: 1 });

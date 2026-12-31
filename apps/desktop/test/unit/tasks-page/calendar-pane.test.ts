@@ -27,7 +27,7 @@ const stubs: Record<string, string> = {
 const bundle = await build({
   stdin: { resolveDir: ui, contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
     export { TasksPage } from './tasks/TasksPage.tsx'; export { calendarMode, calendarDate, waitingLines } from './tasks/page-state.ts';
-    export { session } from './lib/session.ts'; export { calendarSourceList } from './tasks/calendar-sources.ts';
+    export { session } from './lib/session.ts'; export { people } from './lib/people.ts'; export { calendarSourceList } from './tasks/calendar-sources.ts';
     export { dayRange, calendarWindow, setDaySession, setDayZone } from './lib/day-store.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact',
   plugins: [{ name: 'fixture', setup(esbuild) {
@@ -45,6 +45,9 @@ const row = { id: 'dot', kind: 'event', ownerId: 'human', sourceId: 'local', cre
 const list = (events: object[]) => ({ tz: 'UTC', events, tasks: [] });
 const grants = { kind: 'device', allowedMethods: ['calendar.list', 'calendar.add', 'calendar.move'] };
 
+/** Another person in the company: only then are its calendar and the person's own two. */
+const colleague = { id: 'per_1', name: 'Kim', status: 'active', joinedAt: 1 };
+
 function fixture(desktop = false, waiting: string | null = null) {
   const document = { ...tinyDocument, createElementNS: (_: string, name: string) =>
     Object.assign(new Node(name), { style: {}, value: '', onclick: null, oninput: null, onsubmit: null }) };
@@ -55,6 +58,7 @@ function fixture(desktop = false, waiting: string | null = null) {
     crypto: { getRandomValues: (bytes: Uint8Array) => bytes.fill(1) } });
   const { h, render, act, TasksPage, session, calendarDate, calendarMode, calendarWindow, dayRange, setDaySession, setDayZone } = page;
   session.value = grants;
+  page.people.value = [colleague];
   calendarDate.value = date;
   calendarMode.value = 'day';
   const windowOf = (events: object[]) => ({ ...dayRange(date, 'UTC'), list: list(events) });
@@ -170,6 +174,19 @@ test('loss before the next render, chip changes and a new shared session retire 
   act(() => { page.session.value = { ...grants, allowedMethods: [] }; });
   assert.equal(title(), undefined);
   assert.equal(entry(), undefined);
+});
+
+test('alone in the company there is one calendar: no chips, and its entries are the person’s own', () => {
+  const { page, mount, show, act } = fixture();
+  const { root, entry, click } = mount();
+  const chips = () => root.all('button').filter((b) => b.attributes.class?.startsWith('cal-chip')).map((b) => b.textContent);
+  const heading = () => root.all('h3').map((h) => h.textContent).find((text) => text.endsWith('calendar'));
+  const seen = () => [chips(), entry()?.attributes.class, heading()];
+  show([{ ...row, ownerId: 'company' }]);
+  click();
+  assert.deepEqual(seen(), [['Mine', 'Company'], 'cal-entry event company', 'Company calendar']);
+  act(() => { page.people.value = []; });
+  assert.deepEqual(seen(), [[], 'cal-entry event', 'My calendar']);
 });
 
 test('read-only details follow a revision but never transfer to a different source, owner or replacement', () => {

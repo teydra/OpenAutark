@@ -188,11 +188,6 @@ export class PwaService {
     });
     // after the new row is stored: the key is in use by it, so nobody hears that this key left (devices/removals.ts)
     if (earlier && earlier.kind === 'phone' && earlier.id !== id) void this.revoke(earlier.id);
-    if (person) { // as people/service.ts admit: the person is in now
-      const people = new PeopleRepo(this.deps.db);
-      people.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
-      people.audit(person.id, now, HUMAN_ID, 'joined', { deviceId: id, device: name });
-    }
     this.deps.bus.emit('device.upserted', publicDevice(record));
     void this.emit();
     return { deviceId: id, ...(person ? { person: person.name } : {}), old };

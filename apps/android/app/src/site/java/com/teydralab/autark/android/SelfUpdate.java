@@ -177,7 +177,7 @@ final class SelfUpdate {
     private static void stage(Staged update) {
         staged = update;
         memory(update.context).edit().putInt("heldId", update.id).putString("heldSha", UpdateRelease.sha256(update.release)).apply();
-        step(name(update.release) + " is loaded – it installs when you leave Autark", 100, "Install", () -> install(update));
+        step(name(update.release) + " is downloaded – it installs when you leave Autark", 100, "Install", () -> install(update));
         probe(update);
     }
 
@@ -231,7 +231,7 @@ final class SelfUpdate {
     private static void install(Staged update) {
         if (staged != update) return;
         if (UpdatePhoneGate.beginInstall()) handOver(update);
-        else step(name(update.release) + " is loaded – the AI is using this phone right now", 100, "Install", () -> install(update));
+        else step(name(update.release) + " is downloaded – the AI is using this phone. Tap Install when it is done", 100, "Install", () -> install(update));
     }
 
     /** The loaded session goes to Android as it is. The caller holds the phone-use lease. */

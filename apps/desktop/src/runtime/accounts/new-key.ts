@@ -1,16 +1,13 @@
 // 24.4.82: a new key for a key connection (typed, or a handle secret://<id>). The account keeps its id, so its place
 // stays – priority, agents' pinned models, switches – and it is checked at once. A credit-only approval was for the old key.
-// 22.12.2026 (2.1.112): and the person's yes to a key (Account.personKey) – agents work on a key without paid use on only when a
-// person entered it here themselves. Whoever swaps the key ends it: the yes names the key it was given for.
-// 22.12.2026 (3.1.44): both approvals also end when the account's catalog entry gets another value (secrets.save, a sync from
-// the person's other PC, an entry deleted and made again): the id is the same, the key is not. A person who writes the value here keeps
-// their yes to the key (rpc/handlers/security.ts keepYes); the credits mark is about one organisation at the provider and always starts anew.
-// 22.12.2026 (3.1.42): and between two PCs that were apart the approvals go by the key they were given for, not by the newer row (keyWord).
-// Owns: swapping the key, the yes to it, whose of two rows is right about them, whether a running turn takes the new one. Never: reads the old key, touches a plan or a key variable, or decides who is a person
-// (rpc/handlers/providers.ts).
+// 22.12.2026 (3.1.44): the credits mark also ends when the account's catalog entry gets another value (secrets.save, a sync from
+// the person's other PC, an entry deleted and made again): the id is the same, the key is not, and the mark is about one organisation at the provider.
+// 22.12.2026 (3.1.42): and between two PCs that were apart the mark goes by the key it was given for, not by the newer row (keyWord).
+// 31.12.2026 (2.1.381): a connected key needs no second yes any more; keyWord still carries person_key for linked PCs on an older version.
+// Owns: swapping the key, whose of two rows is right about its mark, whether a running turn takes the new one. Never: reads the old key, touches a plan or a key variable.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { enteredKey, keyOf } from '../../shared/model/charge.ts';
+import { keyOf } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { keyMismatch } from '../../shared/model/providers-connect.ts';
 import type { Row } from '../db/database.ts';
@@ -28,22 +25,16 @@ interface KeyDesk {
 /** What a new key starts without: the credits mark, and what repo.ts reads from it. */
 export const UNMARKED = { credits: undefined, prepaidOnly: undefined } as const;
 
-/** The account with the person's yes to the key it runs on now, or without one; the same object when nothing changes. */
-export function keyYes(account: Account, yes: boolean): Account {
-  const personKey = yes ? keyOf(account) : undefined;
-  return personKey === account.personKey ? account : { ...account, personKey };
-}
-
 /**
  * 25.12.2026 (6.1.45): whether a turn that began on `began` may take the key its connection holds `now`, renewed while it ran: only at
  * the same address – a changed entry can name another server (provider-file.ts), whose key must never reach the one the turn talks to –
  * only from the same catalog entry or variable – a key put in its place (newKey) may be another organisation's, which cannot read what the
- * turn carries from the first one (OpenAI's encrypted reasoning) – and only with the approval the turn began with (the person's yes, the
- * prepaid mark). Else the turn stays on the key it has.
+ * turn carries from the first one (OpenAI's encrypted reasoning) – and only with the
+ * prepaid mark the turn began with. Else the turn stays on the key it has.
  */
 export function sameUse(began: Account, now: Account | undefined): boolean {
   return now !== undefined && now.provider === began.provider && now.baseUrl === began.baseUrl && now.auth === began.auth && keyOf(now) === keyOf(began)
-    && (!enteredKey(began) || enteredKey(now)) && (!began.prepaidOnly || now.prepaidOnly === true);
+    && (!began.prepaidOnly || now.prepaidOnly === true);
 }
 
 /** The key as the engines read it (compose/services.ts): for a turn that is `running` only while sameUse holds and the key does not name
@@ -58,8 +49,8 @@ export function keyReader(accounts: { get(id: string): Account | undefined; apiK
 
 /** The accounts whose key is the catalog entry `id`, without what was approved for the value it held before; only those that had something. */
 export function keySwapped(accounts: readonly Account[], id: string): Account[] {
-  return accounts.filter((account) => account.auth === 'api_key' && keyOf(account) === id && (account.credits || account.personKey !== undefined))
-    .map((account) => ({ ...account, ...UNMARKED, personKey: undefined }));
+  return accounts.filter((account) => account.auth === 'api_key' && keyOf(account) === id && account.credits)
+    .map((account) => ({ ...account, ...UNMARKED }));
 }
 
 /**

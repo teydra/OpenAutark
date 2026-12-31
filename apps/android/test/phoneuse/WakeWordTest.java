@@ -84,7 +84,7 @@ public final class WakeWordTest {
                 && screen.contains("main.post(() -> { sync(); opened(); });") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
         check(screen.contains("\n            wakeRest.there("), "a press so short that the screen is dark again before followWake looks: the receiver itself ends the rest, on every one of its broadcasts");
         check(button.contains("if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);"), "event: the switch and the choice for the locked phone");
-        check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
+        check(button.contains("onRecordingConfigChanged(List<AudioRecordingConfiguration> all) { recorded(all); }") && part(button, "    private void recorded(", "\n    }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
                 "event: another app's recording, and the app's own hushed one");
         // the audio mode: a phone call or one of another app
         check(begins.contains("mode = now -> followWake();") && begins.contains("audio.addOnModeChangedListener(main::post, mode);") && ends.contains("if (modeOver != null) modeOver.run();"),

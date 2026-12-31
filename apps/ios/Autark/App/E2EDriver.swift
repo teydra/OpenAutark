@@ -133,9 +133,11 @@ final class E2EDriver {
           const phoneSettings = store && devices && location.hash === devicesRoute
             ? document.getElementById('settings-this-phone') : null;
           const addDevice = phoneSettings ? document.getElementById('settings-add-device') : null;
-          const nativeHint = phoneSettings?.innerText.includes('Manage notification permission in iPhone Settings for Autark');
-          const noBrowserHint = !phoneSettings?.innerText.includes('Add to Home Screen');
-          const deviceSettingsReady = !!(nativeHint && noBrowserHint && addDevice?.innerText.includes('My ID'));
+          const nativeHint = !!phoneSettings?.innerText.includes('Manage notification permission in iPhone Settings for Autark');
+          const noBrowserHint = !!phoneSettings && !phoneSettings.innerText.includes('Add to Home Screen');
+          // Either wording of addOwnHint (desktop ui/settings/connect-text.ts); connect-text.test.ts holds this pattern to it.
+          const ownDeviceHint = /(device code|My ID) in the profile menu/.test(addDevice?.innerText || '');
+          const deviceSettingsReady = nativeHint && noBrowserHint && ownDeviceHint;
           const box = atChat ? document.querySelector('textarea.composer-input') : null;
           const canType = visible(box) && !box.disabled && !box.readOnly;
           const connectCard = /Connect this phone/.test(document.body?.innerText || '');
@@ -184,7 +186,7 @@ final class E2EDriver {
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            atChat, deviceSettingsReady, word, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
+            atChat, deviceSettingsReady, nativeHint, noBrowserHint, ownDeviceHint, word, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes(word), echoVisible: texts.some(isEcho),
             // Told apart when the echo is missing: never reached the page (no agent line in the DOM), or rendered but out of view.

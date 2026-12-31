@@ -7,7 +7,7 @@
 // none: a route to another model or provider is refused with the router's reason (routing/unfit.ts askedMiss, as
 // model.set's `instead`), the turn runs `exact` (ACP confirms the model and sends nothing otherwise, acp/turn.ts; Claude
 // Code, Codex and the HTTP engines send the exact id to their CLI or API) and runOn has no failover; with paid use off only a
-// key the person entered may be billed (accounts/paid-lock.ts workCause), anything else that costs money is refused before
+// connected API key may be billed (accounts/paid-lock.ts paidCause), anything else that costs money is refused before
 // dispatch. A paid turn – answered, blank or failed after
 // the provider billed it – is priced and booked like an agent turn (agents/turn-cost.ts priceTurn, bookTurnCost); one the
 // provider reported no usage for (run-on.ts reportedUsage: a 0-token record counts as none) or whose usage cannot be priced
@@ -18,9 +18,9 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Account, RouteDecision } from '../../../shared/model/providers.ts';
-import { accountCharge, enteredKey } from '../../../shared/model/charge.ts';
+import { accountCharge } from '../../../shared/model/charge.ts';
 import type { TokenUsage } from '../../models/pricing.ts';
-import { paidAllowed } from '../../accounts/paid-lock.ts';
+import { paidAllowed, paidCause } from '../../accounts/paid-lock.ts';
 import { catalogModel } from '../../agents/next-route.ts';
 import { bookTurnCost, priceTurn } from '../../agents/turn-cost.ts';
 import { runOn, type RanOn } from '../../decision/run-on.ts';
@@ -106,7 +106,7 @@ export const ask = defineTool<AskArgs>({
     try {
       ran = await runOn({ engines: s.engines, paths: s.paths, clock: s.clock, catalog: s.catalog, accounts: s.accounts, settings: s.settings, timeoutMs: ASK_MS }, route, {
         system: ASK_SYSTEM, input: [{ type: 'text', text: `Question: ${question}` }], exact: true,
-        allowPaid: paidAllowed(s.settings) || enteredKey(account), purpose: 'asking another AI', only: ONLY_PAID, failed: `${info.name} gave no answer.`, signal: ctx.signal,
+        allowPaid: paidAllowed(s.settings) || paidCause(account, s.clock.now()) === undefined, purpose: 'asking another AI', only: ONLY_PAID, failed: `${info.name} gave no answer.`, signal: ctx.signal,
       });
     } catch (error) {
       const details = error instanceof WorkforceError ? error.details : undefined;

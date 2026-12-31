@@ -62,10 +62,21 @@ while IFS= read -r -d '' manifest; do
   plutil -p "$manifest" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || bad "could not read $manifest"
   out '```'
 done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0 | sort -z)
-# Variant B (apps/ios/app-store/privacy-labels.md, Vera 04.12.2026): exactly one manifest, the app's, declaring exactly one collected
-# data type - Device ID, not linked, no tracking, purpose App Functionality - and no tracking. Anything else needs a new privacy review.
+# Variant B (apps/ios/app-store/privacy-labels.md): the app's manifest declares exactly one collected data type - Device ID, not linked,
+# no tracking, purpose App Functionality - and no tracking. Beside it only WebRTC's own manifest may ship (the direct connection, the
+# app's one package), and only while it declares no collected data and no tracking. Anything else needs a new privacy review.
+RTC="$APP/Frameworks/WebRTC.framework/PrivacyInfo.xcprivacy"
 nman=$(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')
-[ "$nman" = 1 ] || bad "expected exactly 1 privacy manifest in the archive (the app's), found $nman"
+while IFS= read -r -d '' manifest; do
+  [ "$manifest" = "$APP/PrivacyInfo.xcprivacy" ] || [ "$manifest" = "$RTC" ] || bad "a privacy manifest nobody reviewed is in the archive: ${manifest#"$ARCHIVE/"}"
+done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0)
+if [ -d "$APP/Frameworks/WebRTC.framework" ]; then
+  rtc() { /usr/libexec/PlistBuddy -c "Print :$1" "$RTC" 2>/dev/null || echo "<absent>"; }
+  if [ ! -f "$RTC" ]; then bad "WebRTC.framework ships without its privacy manifest"
+  elif [ "$(rtc NSPrivacyTracking)" != false ] || [ "$(rtc NSPrivacyCollectedDataTypes:0)" != "<absent>" ] || [ "$(rtc NSPrivacyTrackingDomains:0)" != "<absent>" ]; then
+    bad "WebRTC's privacy manifest now declares collected data or tracking: the label needs a new privacy review"
+  else out "- WebRTC's own privacy manifest: no collected data, no tracking"; fi
+fi
 M="$APP/PrivacyInfo.xcprivacy"
 if [ -f "$M" ]; then
   pv() { /usr/libexec/PlistBuddy -c "Print :$1" "$M" 2>/dev/null || echo "<absent>"; }
@@ -123,6 +134,42 @@ then
   out "- iOS knows \"Talk to Autark\" as a recording action"
 else
   bad "\"Talk to Autark\" is not marked as a recording action in the app's metadata"
+fi
+# Apple refuses a build whose actions name its own products in a title or description (90626, seen for "siri" and "iphone"), and says
+# so only some minutes after the upload has succeeded. "ipad" is of the same kind.
+if python3 -I - "$APP" <<'PY'
+import json, pathlib, re, sys
+app = pathlib.Path(sys.argv[1])
+texts, bad = 0, []
+def strings(value):
+    if isinstance(value, str): yield value
+    elif isinstance(value, dict):
+        for part in value.values(): yield from strings(part)
+    elif isinstance(value, list):
+        for part in value: yield from strings(part)
+def walk(value, where):
+    global texts
+    if isinstance(value, dict):
+        for key, part in value.items():
+            if re.search("title|description", key, re.I):
+                for text in strings(part):
+                    texts += 1
+                    bad.extend(f'{where}: "{text}" contains "{word}"' for word in ("siri", "iphone", "ipad") if word in text.lower())
+            else: walk(part, f"{where}.{key}")
+    elif isinstance(value, list):
+        for part in value: walk(part, where)
+files = sorted(app.rglob("extract.actionsdata"))
+for file in files:
+    walk(json.loads(file.read_text())["actions"], str(file.relative_to(app).parent))
+talk = json.dumps(json.loads((app / "Metadata.appintents/extract.actionsdata").read_text())["actions"]["TalkIntent"])
+if "sends it to Autark" not in talk: bad.append("the description of TalkIntent was not found, so this check reads nothing")
+print("\n".join(bad) or f"{texts} titles and descriptions in {len(files)} files")
+sys.exit(bool(bad))
+PY
+then
+  out "- no title or description of an action names Siri, iPhone or iPad"
+else
+  bad "a title or description of an action would make Apple refuse the build (90626), see the lines above"
 fi
 if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
    && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then

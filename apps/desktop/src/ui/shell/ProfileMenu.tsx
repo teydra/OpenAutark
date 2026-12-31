@@ -3,7 +3,7 @@
 // settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
 // plus (AddMenu.tsx). Then this user's companies and under them, as tiles, those that lie only on my other devices
 // (CompanyTiles.tsx), then this PC's other users, each with their companies (user-groups.ts), and on the PC Settings (the phone has its plans and its gear in the top row, MobileShell.tsx).
-// 26.12.2026: under the bar stands My ID, a small QR code with the number below it (or the number alone); a press shows it large
+// Stanislaus 30.12.2026: between the name and the gear stands My ID as a small QR code (without one the number, under the bar); a press shows it large
 // in the place of the rows, as the account view does (my-id/menu.tsx). Today it is the open company's code for this person; once
 // My ID is on (shared/model/my-id.ts), the one number of the person.
 // Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
@@ -204,15 +204,16 @@ export function BarLine(props: { onAdd?: (event: MouseEvent) => void }) {
   );
 }
 
-/** The user bar, the same on the PC and the phone and in every view: picture, name (`line`: what stands under it), gear. In the
+/** The user bar, the same on the PC and the phone and in every view: picture, name (`line`: what stands under it), My ID's small code, gear. In the
  *  account view the picture and the name are there to change; `title` takes the place of all but the picture. */
-export function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren }) {
+export function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren; code?: ComponentChildren }) {
   if (props.title) return <div class="profile-head-row"><div class="profile-own">{props.face}<span class="profile-own-text"><span class="profile-name my-id-title" role="heading" aria-level={2}>{props.title}</span></span></div></div>;
   return (
     <div class="profile-head-row">
       {props.account
         ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} line={props.line} /></span></div>
         : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span>{props.line}</span></button>}
+      {props.code}
       <span ref={props.gear} class="profile-gear"><IconButton icon="gear-six" label="Your account" pressed={props.account} onClick={props.onGear} /></span>
     </div>
   );
@@ -274,7 +275,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         class="profile-menu"
         label={my.label ?? 'Profile'}
         header={<>
-          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={my.toggle} title={my.title} line={my.line} />
+          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={my.toggle} title={my.title} line={my.line} code={my.code} />
           {my.small}
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />

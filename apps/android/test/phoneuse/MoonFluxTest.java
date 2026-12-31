@@ -77,14 +77,16 @@ public final class MoonFluxTest {
     /** The PC: gives a pass for `url`, or refuses. */
     private static final class Pc implements PlanHearing.Pc {
         int asks;
-        String url = "wss://api.eu.deepgram.com/v2/listen?model=flux-general-multi";
+        String url = "wss://api.eu.deepgram.com/v2/listen?model=flux-general-multi", scheme;
         Runnable meanwhile = () -> { };
         @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed { throw new PlanHearing.Missed("no plan here"); }
         @Override public Map<String, Object> live(String language) throws PlanHearing.Missed {
             asks++;
             meanwhile.run();
             if (url == null) throw new PlanHearing.Missed("no key here");
-            return Json.map("url", url, "token", "pass-" + asks, "expiresAt", (double) (NOW + 600_000));
+            Map<String, Object> answer = Json.map("url", url, "token", "pass-" + asks, "expiresAt", (double) (NOW + 600_000));
+            if (scheme != null) answer.put("scheme", scheme);
+            return answer;
         }
         @Override public String place() { return PLACE; }
         @Override public String id() { return "pc-a"; }
@@ -95,6 +97,7 @@ public final class MoonFluxTest {
         Pc pc = new Pc();
         FluxPass first = FluxPass.of(pc, PLACE, "de", NOW);
         check(first != null && "pass-1".equals(first.token) && first == FluxPass.of(pc, PLACE, "de", NOW + 60_000) && pc.asks == 1, "one pass opens every line while it lasts");
+        check("Authorization: Bearer pass-1\r\n".equals(first.header()), "a pass goes as Bearer, also from a PC that names no scheme");
         check("pass-2".equals(FluxPass.of(pc, PLACE, null, NOW).token), "another language is another address");
         check(FluxPass.of(pc, PLACE, null, NOW + 599_000) == null, "one that ends now is not used, nor one that comes so late");
 
@@ -104,6 +107,11 @@ public final class MoonFluxTest {
         check(FluxPass.of(pc, PLACE, "de", NOW) == null && FluxPass.of(pc, PLACE, "de", NOW + 59_000) == null && pc.asks == 1, "a refusal rests");
         pc.url = "ws://api.eu.deepgram.com/v2/listen";
         check(FluxPass.of(pc, PLACE, "de", NOW + 60_000) == null && pc.asks == 2, "never without encryption");
+
+        PlanHearing.forgetAll();
+        pc = new Pc();
+        pc.scheme = "Token";
+        check("Authorization: Token pass-1\r\n".equals(FluxPass.of(pc, PLACE, "de", NOW).header()), "the key itself goes as Token");
 
         PlanHearing.forgetAll();
         Pc left = new Pc();

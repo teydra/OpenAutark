@@ -2,6 +2,9 @@ import { site, release } from '../config.mjs';
 import { page, pageHero, esc } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 
+// The release text has no heading marks: a short line right above a list names its group ("Fixed", "Please read before you update").
+const withHeadings = (html) => html.replace(/<p>([^<]{1,45})<\/p>(?=\s*<ul>)/g, '<h3>$1</h3>');
+
 export default function changelog(rel) {
   const list = rel.history || [];
   return page({
@@ -10,7 +13,7 @@ export default function changelog(rel) {
     title: 'Changelog',
     description: `Every public release of ${site.name}: versions, dates, what changed and the download files. Current version ${rel.windows.version}.`,
     body: (root) => `
-${pageHero({ root, crumb: 'Changelog', title: 'Every release, <em>in the open.</em>', lead: `${site.name} ships often. Each release lists what changed and how it was checked; The changelog starts with 0.3.3, the first release in OpenAutark.`, actions: `<a class="btn btn--ghost btn--lg" href="${site.url}/download/" rel="noopener">${icon('github')}All downloads</a><a class="btn btn--ghost btn--lg" href="${root}changelog/feed.xml">RSS feed</a>` })}
+${pageHero({ root, crumb: 'Changelog', title: 'Every release, <em>in the open.</em>', lead: `${site.name} ships often. Each release lists what changed and how it was checked. The changelog starts with 0.3.3, the first release in OpenAutark.`, actions: `<a class="btn btn--ghost btn--lg" href="${site.url}/download/" rel="noopener">${icon('github')}All downloads</a><a class="btn btn--ghost btn--lg" href="${root}changelog/feed.xml">RSS feed</a>` })}
 <section class="section section--tight">
   <div class="wrap">
     ${list.length ? list.map((r, i) => `
@@ -18,7 +21,7 @@ ${pageHero({ root, crumb: 'Changelog', title: 'Every release, <em>in the open.</
       <div class="release__v">${esc(r.version)}${i === 0 ? ' <span class="pill pill--available" style="vertical-align:middle">Latest</span>' : ''}<small>${esc(r.date)}</small></div>
       <div class="release__body">
         <h2 class="h4">${esc(r.title)}</h2>
-        <div class="prose" style="font-size:15.5px">${r.summary}</div>
+        <div class="prose" style="font-size:15.5px">${withHeadings(r.summary)}</div>
         <div class="release__files">${r.assets.map(({ href, label }) => href ? `<a href="${esc(href)}">${esc(label)}</a>` : `<span>${esc(label)}</span>`).join('')}</div>
       </div>
     </article>`).join('') : `<p class="lead">The release list could not be loaded while this page was built. <a href="${release.releasesUrl}" rel="noopener">See every release on GitHub</a>.</p>`}

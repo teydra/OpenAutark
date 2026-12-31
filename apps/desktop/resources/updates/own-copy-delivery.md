@@ -1,1 +1,0 @@
-- **Answers no longer get lost with an older "How I work".** An agent or company with its own copy of that text from before could still read there that its closing words reach you, so its answer stayed in its run log. The copy now always carries the rule that is true, and the rest of it stays as you wrote it.

@@ -13,7 +13,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     ['linux-deb', files.linuxDeb, rel.linuxDeb],
     ['android', files.android, rel.android],
     ['android-lite', files.android, rel.android],
-    ['android-full', files.androidFull, rel.androidFull],
+    ['android-full', files.android, rel.android],
   ]) {
     const object = plan[id];
     if (!object || object.name !== file || !(object.key.endsWith('/' + file) || (id === 'mac' && file === files.macDmg && object.key.endsWith('/notarized-' + rel.sums?.[file]?.slice(0, 16) + '.dmg')))  || !Number.isSafeInteger(object.bytes) || object.bytes <= 0 ||
@@ -28,7 +28,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
   if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '-filename-v2.txt') || sums?.key.endsWith('/SHA256SUMS-' + ownHash + '-filename-v3.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
     throw new Error('Invalid website release entry: checksums');
   }
-  for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {
+  for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite'], ['android', 'android-full']]) {
     if (plan[a].key !== plan[b].key || plan[a].bytes !== plan[b].bytes) throw new Error(`Release map aliases differ: ${a}, ${b}`);
   }
   // The DMG can be stored and listed in the checksums while /get/mac still serves the ZIP, but never only one of the two.

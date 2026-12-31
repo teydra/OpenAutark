@@ -107,7 +107,8 @@ public final class SentPageTest {
         check(service.contains("R.id.autark_flash).equals(id)"), "a light Android still lists is a known cover, not a foreign window");
         check(service.contains("R.id.autark_camera).equals(id)") && service.contains("R.id.autark_drop_bin).equals(id)"),
                 "the camera preview and the drop target are our own covers: Send with an open camera still takes the page");
-        check(service.contains("if (getResources().getResourceName(R.id.autark_flash).equals(id) || getResources().getResourceName(R.id.autark_cover).equals(id)) continue;"),
+        check(service.contains("if (getResources().getResourceName(R.id.autark_flash).equals(root.getViewIdResourceName())) continue;")
+                && service.contains("Overlay.framed(this, root)) root = root.getChildCount() == 0 ? null : root.getChild(0);"),
                 "the light and the black cover are no control of the bubble");
         check(flash.contains("FLAG_NOT_FOCUSABLE") && flash.contains("FLAG_NOT_TOUCHABLE"), "a tap during the light reaches the page");
         check(flash.contains("if (!ValueAnimator.areAnimatorsEnabled()) return;"), "no light with animations switched off");

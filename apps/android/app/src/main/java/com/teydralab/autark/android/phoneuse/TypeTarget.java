@@ -9,7 +9,7 @@ import java.util.Objects;
 
 final class TypeTarget {
     /** A text field as seen on screen: Android's node snapshot as its identity (null when unknown), its app, view id,
-     *  class and bounds (left, top, right, bottom). The identity is compared with equals() only – AccessibilityNodeInfo's
+     *  class and bounds (left, top, right, bottom). The identity is compared with equals() only – UiNode's
      *  equals compares the full source node id and window id; its 32-bit hashCode folds them and may collide. */
     static final class Field {
         final Object key;

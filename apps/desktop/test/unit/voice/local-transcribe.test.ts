@@ -197,7 +197,7 @@ test('B-058 G4 (Einfach-Runde 29.11.2026: the local model is the last way): a se
   } finally { alone.data.done(); }
 });
 
-test('B-058: with nothing set up, a free listening model transcribes (paid-only listeners do not); its "no speech" is silence', async () => {
+test('B-058: with nothing set up, a listening model transcribes, free or on a connected key; its "no speech" is silence', async () => {
   const t = setup({ installed: false, voice: { localStt: '' }, listener: true, listenerAnswer: '[no speech]' });
   try {
     assert.equal(t.transcriber.state(), 'ready');
@@ -206,10 +206,9 @@ test('B-058: with nothing set up, a free listening model transcribes (paid-only 
   } finally { t.data.done(); }
   const paid = setup({ installed: false, voice: { localStt: '' }, listener: 'paid' });
   try {
-    assert.equal(paid.transcriber.state(), 'missing');
-    assert.equal(paid.transcriber.localModels().hears, 'missing', 'the page asks what to use');
-    await assert.rejects(paid.transcriber.transcribe({ fileId: FILE_ID }), /Speech to text is not set up/);
-    assert.equal(paid.listened.length, 0);
+    assert.equal(paid.transcriber.state(), 'ready');
+    assert.equal((await paid.transcriber.transcribe({ fileId: FILE_ID })).by, 'listener');
+    assert.equal(paid.listened.length, 1);
   } finally { paid.data.done(); }
 });
 

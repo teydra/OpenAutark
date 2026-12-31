@@ -186,7 +186,7 @@ test('what the company excludes never stands in, is never best, named, pinned or
   assert.equal((await route()).engine, 'codex');
 });
 
-test('a key a person entered runs the chosen model with no second consent – after the plans, and not when it is switched off or kept for another use', async () => {
+test('a connected key runs the chosen model with no second consent – after the plans, and not when it is switched off or kept for another use', async () => {
   const key = entered('own_key', 'anthropic');
   const { h, route } = await mac({ claude: { limits: week(100, T0 + 3 * DAY) }, more: [key] });
   assert.equal((await route()).engine, 'codex', 'a plan that can stand in goes first');
@@ -195,10 +195,8 @@ test('a key a person entered runs the chosen model with no second consent – af
   assert.deepEqual([own.modelId, own.accountId, own.standIn], [API_OPUS, 'own_key', undefined]);
   h.accounts.upsert({ ...key, enabled: false });
   await assert.rejects(route(), /Waiting for Claude Opus 5\.5/);
-  h.accounts.upsert({ ...key, personKey: undefined }); // an agent connected it, or it is from before anybody kept who did
-  await assert.rejects(route(), /Waiting for Claude Opus 5\.5/, 'nobody agreed to its bill');
   h.accounts.upsert({ ...key, secretId: 'sec_other' });
-  await assert.rejects(route(), /Waiting for Claude Opus 5\.5/, 'nor to the one that took its place');
+  assert.equal((await route()).accountId, 'own_key', 'another key in its place is used just the same');
 });
 
 test('a strong model on an entered key goes before a weak one on a plan, unless that key is kept for another use', async () => {

@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID } = await import('../src/config.mjs');
+const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID, iphoneStoreNote } = await import('../src/config.mjs');
 const { SUMS_PATH } = await import('../src/file-links.mjs');
 const { BASE } = await import('../src/layout.mjs');
 const { platformPages } = await import('../src/platform.mjs');
@@ -33,7 +33,7 @@ test('My ID is in the profile menu and the Company ID under Team; the older plac
   const { faq } = await import('../src/data/faq.mjs');
   const said = (words) => faq.find(({ q }) => q === words).a;
   const older = /before version 0\.3\.77[^)]*Settings › Devices/;
-  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID stands under your name/);
+  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID is the small QR code beside your name/);
   assert.match(said('Can I use it from my phone?'), older);
   assert.match(said('Can colleagues join my company?'), /Company ID on their own device\. You find it in Settings › Team under Add a person/);
   assert.match(said('Can colleagues join my company?'), older);
@@ -142,7 +142,7 @@ test('file links live on OpenAutark under /get/, the old checksums link keeps an
   assert.equal(release.repo, 'teydra/OpenAutark');
   const byId = Object.fromEntries(downloads.map((d) => [d.id, d]));
   for (const id of ['windows', 'mac', 'mac-zip', 'linux', 'android', 'checksums']) assert.equal(byId[id].path, `get/${id}`);
-  assert.equal(byId.android.file, 'autark-android-lite.apk');
+  assert.equal(byId.android.file, 'autark-android.apk');
   assert.deepEqual(legacyFileLinks, [{ path: 'download/checksums', id: 'checksums' }]);
   assert.deepEqual(release.historyApis, ['https://api.github.com/repos/teydra/OpenAutark/releases'], 'the changelog reads only the public repo; the old one is private');
 });
@@ -247,10 +247,11 @@ test('/pair/ with a company\'s newer QR code: the whole link goes to the app, no
   }
 });
 
-test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {
+test('Android has one app and one button, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
-  assert.ok(html.includes(`href="${site.url}/get/android-full" data-dl="android-full"`));
+  assert.equal(html.match(/data-dl="android[^"]*"/g).length, 1);
+  assert.ok(html.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
   // Samsung Auto Blocker: where it is, in English and German. What the page says to do there: android.test.mjs.
   assert.match(html, /Unbekannte App gesperrt/);
   assert.match(html, /Settings › Security and privacy › Auto Blocker/);
@@ -308,6 +309,12 @@ test('download page and FAQ: the iPhone app comes from the App Store, no web app
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
   assert.ok(phone.includes('App Store') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
+});
+
+test('while the App Store app is behind, the iPhone page and the download page each say so once', () => {
+  if (!iphoneStoreNote) return;
+  const iphone = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
+  for (const html of [iphone, download(rel)]) assert.equal(html.split(iphoneStoreNote).length, 2);
 });
 
 test('no built page or text sends anyone to TestFlight; the changelog keeps its history', () => {
@@ -507,7 +514,6 @@ test('every download page the built files and facts name was built, and so was t
 test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
   const pages = platformPages(rel);
   const android = pages.find((p) => p.slug === 'download/android').html;
-  assert.ok(android.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
   assert.doesNotMatch(android, /(?:disable|turn off|switch off) (?:Google )?Play Protect|Play Protect off|switch it off/i);
   const win = pages.find((p) => p.slug === 'download/windows').html;
   assert.match(win, /Get-AuthenticodeSignature/);

@@ -1,7 +1,7 @@
 // The person at the phone of screen.mjs, by their own hands: a PIN and a finger, Full access as the app's page leads to it, writing in an
 // app of theirs, the phone put away locked and dark, and taken up again. And what they would notice of an agent meanwhile.
 // All of it goes through adb's user shell, as on a phone one buys. The screen is read with probe/Read.java: `uiautomator dump` suspends the
-// phone's accessibility services while it looks, and Autark's phone use is one of them.
+// phone's accessibility services while it looks, and Autark Control is one of them.
 // Owns: those ways, and how each is seen. Never: what must hold while an agent works (screen.mjs says that); never prints a pairing code.
 
 import path from 'node:path';
@@ -133,7 +133,7 @@ export class Person {
       await phone.letAgents(true); await sleep(3000);
       if ((await this.front()).includes('UseDisclosure')) await key('BACK');
     }
-    const bound = async () => /Bound services:\{([\s\S]*?)\n\s*Enabled services:\{/.exec(await mine('dumpsys accessibility'))?.[1].includes('label=Use this phone');
+    const bound = async () => /Bound services:\{([\s\S]*?)\n\s*Enabled services:\{/.exec(await mine('dumpsys accessibility'))?.[1].includes('label=Autark Control');
     for (let go = 1; ; go += 1) {
       await phone.screenUse(true);
       try { await until(bound, (on) => on === true, 'Android to run Autark’s phone use', 20_000, 1000); break; } catch (error) { if (go === 2) throw error; await phone.screenUse(false); await sleep(1500); }

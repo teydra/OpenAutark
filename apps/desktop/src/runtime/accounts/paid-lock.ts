@@ -1,31 +1,21 @@
-// 30.11.2026 (feedback 3EF84743, Konrad): the hard cost lock of settings.json routing.allowPaidFallback. False (the
-// default) means no call that costs money beyond a plan: no API or environment key, no CLI signed in with an API key
-// (shared/model/charge.ts accountCharge 'paid'), no plan's paid extra usage (Claude Code, Codex past a used-up window –
-// whatever Autark's own switch says, the provider's may be on) and no account nobody can classify. Until then `false` was
-// a preference: with the plan at its limit, split and task turns went to a stored OpenAI key. Nothing releases it but the
-// setting: no stored key, pin, start model, Settings choice, stand-in, retry, resumed session, split or task. True keeps
-// the behaviour from before. A key with monthly API credits may spend beyond them and is locked too.
+// The cost lock of settings.json routing.allowPaidFallback. False (the default) means: no plan runs on into paid extra usage
+// (Claude Code, Codex past a used-up window – whatever Autark's own switch says, the provider's may be on), no command line
+// signed in with an API key works (Autark finds such a login on the PC by itself, nobody handed it over), and no account
+// nobody can classify. Before 30.11.2026 (feedback 3EF84743) `false` was only a preference and a plan at its limit spent.
+// 31.12.2026 (2.1.381: a key is connected to be used, so connecting it is the yes): an API
+// or environment key connected here is never held back, for agents' work, media, speech and hearing alike, whoever connected
+// it. "Not this one" is said at the key: its account switched off, or its connection kept to other uses. Plans still go first
+// (routing/router.ts). Before, a key waited for a second yes at the key, so a free credit lay unused without a word.
+// Two questions, two functions. paidCause: does the lock hold this call back? costCause: would it cost beyond a plan? The second
+// ranks plans before keys, and keeps a call that may never pay (`allowPaid: false`, PaidCheck.free) off keys too.
 // Consulted twice: where accounts are chosen (routing/pool.ts and the pickers of media, speech, embeddings and listening –
 // withinPlan) and again right before every external call or job start (assertChargeAllowed), which reads the setting that
 // holds now – a route, a stored session or a choice from before it was switched off is no way around it.
-// 14.12.2026 (the CEO: a plan at its limit goes on with the included API credit by itself): a key with plan credits whose
-// organisation has no payment method (Account.prepaidOnly – the mark somebody sets after checking the Console) cannot spend
-// beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts). Since 22.12.2026 (3.1.44)
-// only the person sets that mark while paid use is off, as only their click switches paid use on: the setting is their no to
-// spending, so no agent takes either way round it, in Trust AI mode too (rpc/handlers/providers.ts, security/person-click.ts).
-// A used-up balance cools it like every credits key (engines/http/common.ts creditError, a day). Paid use on: unchanged.
-// 22.12.2026 (2.1.112): a key a person entered here themselves pays for the agents' own work (turns, helper calls, the call
-// voice) without a second yes – entering it was the yes; plans still go first (routing/router.ts). "Off" is said at the key:
-// its account switched off, or its connection kept to other uses. A key an agent connected or swapped, settings.json brought
-// or nobody recorded keeps the lock until the person switches it on at the key. workCause is that rule; what a plan would bill on its
-// own (extra usage), a CLI signed in with a key, an account nobody can classify, media and speech keep the lock as it was.
-// 30.12.2026 (18.1.15): the key of a provider that only hears (Deepgram), entered by a person, is let through the same way:
-// hearing them is all it can do. One an agent connected keeps the lock until the person switches it on at the key.
 // Owns: this rule, its error (code 'unavailable', details.reason paid_fallback_off) and its words. Never: I/O, picks an
 // account, reads a key, or changes the setting.
 
-import { HEARING_ONLY_PROVIDERS, type Account, type AccountLimits } from '../../shared/model/providers.ts';
-import { accountCharge, enteredKey, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
+import type { Account, AccountLimits } from '../../shared/model/providers.ts';
+import { accountCharge, extraUsageOf, onKey, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
 import { hasPools, POOLS, quotaResetAt, windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
@@ -68,10 +58,10 @@ function includedGone(account: Pick<Account, 'limits'>, now: number, model?: str
  * What a call on `account` running `model` (the provider's model id) would cost beyond a plan now; undefined = a plan's
  * included quota, or free.
  */
-export function paidCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
+export function costCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
   if (!account || !KNOWN_AUTH.has(account.auth)) return 'unclassified';
   const charge = accountCharge(account);
-  if (charge === 'paid') return HEARING_ONLY_PROVIDERS.includes(account.provider) && enteredKey(account) ? undefined : 'pay_per_use';
+  if (charge === 'paid') return 'pay_per_use';
   // 3.4.47: credits whose organisation cannot pay more stop at their balance
   // A credits label is not a provider-enforced stop. A key may continue on purchased credits once included credits run out.
   // Likewise a CLI quota snapshot cannot bound the cost of the next native turn, which can do multiple provider requests.
@@ -87,9 +77,9 @@ export function paidCause(account: Account | undefined, now: number, model?: str
   return undefined;
 }
 
-/** The same for the agents' own work: a key a person entered here themselves (charge.ts enteredKey) is meant for it. */
-export function workCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
-  return account && enteredKey(account) ? undefined : paidCause(account, now, model);
+/** Why the lock holds a call on `account` back while paid use is off; undefined = it may run. A connected key always may. */
+export function paidCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
+  return account && onKey(account) ? undefined : costCause(account, now, model);
 }
 
 /** The accounts a call on `model` may use under the setting as it stands now. */
@@ -122,10 +112,10 @@ export function paidOffError(what: string, details: PaidDetails = {}, retryAfter
   });
 }
 
-/** The moment of a check, the provider's model id and what the refusal's details carry besides; `work`: the agents' own work (workCause). */
-export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDetails, 'fallback'>; work?: true }
+/** The moment of a check, the provider's model id and what the refusal's details carry besides; `free`: a call that may never cost anything, on a connected key neither (costCause). */
+export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDetails, 'fallback'>; free?: true }
 
-const causeAt = (account: Account | undefined, at: PaidCheck): PaidCause | undefined => (at.work ? workCause : paidCause)(account, at.now, at.model);
+const causeAt = (account: Account | undefined, at: PaidCheck): PaidCause | undefined => (at.free ? costCause : paidCause)(account, at.now, at.model);
 
 /** The refusal for one account (its label without e-mail addresses; never a key). */
 export function accountPaidError(account: Account | undefined, cause: PaidCause, purpose: string, at: PaidCheck): WorkforceError {

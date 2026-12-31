@@ -99,7 +99,9 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
    accepts it for code signing, installs the three profiles and writes `ExportOptions.plist` (`app-store-connect`, manual,
    profile names).
 3. Archive, verify, export; **then keychain and profiles are removed** (also after any failure); only then the upload key is
-   written, `altool` uploads, and the key is deleted. Only altool's success message counts as success.
+   written, `altool` uploads, and the key is deleted. altool's success message says only that the file arrived, so
+   `Tools/asc_accepted.py` then waits up to 45 minutes for Apple's answer: green only once the build is `VALID`, red with Apple's
+   text if it is refused.
 4. No artifact is uploaded. The run summary shows bundle IDs, versions, signing authority, entitlements and the TestFlight link.
 
 ## After the upload
@@ -141,7 +143,7 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
 
 ## Tests (offline)
 
-`cd apps/ios/Tools`, then `python3 <file>` for `test_asc_preflight.py`, `test_testflight_material.py`,
+`cd apps/ios/Tools`, then `python3 <file>` for `test_asc_preflight.py`, `test_asc_accepted.py`, `test_testflight_material.py`,
 `test_testflight_profile_validation.py`, `test_testflight_signing.py`, `test_testflight_workflow.py`, `test_set_repo_secrets.py`
 and `test_testflight_dryrun.py` (Linux). They need `cryptography`, PyYAML and OpenSSL 3; without OpenSSL 3 the signature cases
 are skipped and say so. They use synthetic material, a fake `security` and stand-ins for Xcode.

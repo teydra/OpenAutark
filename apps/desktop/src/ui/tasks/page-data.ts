@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow, createDayView, dayRange, daySession, loadDay } from '../lib/day-store.ts';
 import { readsLocal } from '../lib/local-store.ts';
+import { isShared } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { putTasks, setFinishedWindow } from '../lib/task-map.ts';
@@ -29,8 +30,9 @@ export function useCalendarRange(first: string, days: number, zone: string) {
     const window = shown.value;
     if (!window || window.from !== range.from || window.to !== range.to || (view ? !view.current() : !can('calendar.list'))) return [];
     const hidden = new Set(sources.value.filter((source) => !source.visible).map((source) => source.id));
+    const shared = isShared();
     return window.list.events.filter((row) => row.startAt < range.to && row.endAt > range.from
-      && !calendarOff.value.has(chipOf(row)) && !hidden.has(row.sourceId));
+      && !calendarOff.value.has(chipOf(row, shared)) && !hidden.has(row.sourceId));
   }), [range, view]);
   return { range, view, window: shown.value, rows };
 }

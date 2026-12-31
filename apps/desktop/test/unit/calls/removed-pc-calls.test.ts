@@ -251,11 +251,9 @@ test('a take-over the provider refuses leaves the call to the voice that ran: it
   assert.deepEqual([news.events.map((event) => event.type), news.closed], [['speaking'], undefined]);
 });
 
-test('a take-over the provider refuses does not bring back a voice that ended meanwhile (paid use went off)', async (t) => {
-  const { s, voices, heard, log, pulled, callId, go, phone } = await takingOver(t);
-  const settings = s.settings.get();
-  Object.assign(s.settings, { get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: false } }) });
-  s.bus.emit('settings.updated', s.settings.get());
+test('a take-over the provider refuses does not bring back a voice that ended meanwhile (its line broke)', async (t) => {
+  const { sinks, voices, heard, log, pulled, callId, go, phone } = await takingOver(t);
+  sinks[0].closed('The line broke.');
   assert.deepEqual(heard, ['closed']);
   go(new Error('The provider refused.'));
   await phone;
