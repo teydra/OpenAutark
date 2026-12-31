@@ -160,9 +160,11 @@ def safari(app, port):
     until(lambda: page(app, "Safari"), "the page", tries=120)  # a fresh Simulator took over 9 s to start Safari's web part (run 52972378365)
     app.ask("tap", middle(find(app.nodes(), "Count up")), note="button")
     until(lambda: (page(app) or {}).get("count") == "1", "count 1")
-    app.ask("tap", middle(find(app.nodes(), "Your name")), note="field")
+    nodes = app.nodes()
+    assert not any(node.get("focused") for node in nodes), "a focus before a field was touched"
+    app.ask("tap", middle(find(nodes, "Your name")), note="field")
     typed = "Anna 42 äöü"
-    until(lambda: any(node.get("focused") for node in app.nodes("focus")), "the focus")
+    until(lambda: [words(node).strip() for node in app.nodes("focus") if node.get("focused")] == ["Your name"], "the focus on this field alone")
     app.ask("type", {"text": typed}, note="11 characters")
     until(lambda: (page(app) or {}).get("name") == typed, "the typed name")
     app.picture("safari-typed")

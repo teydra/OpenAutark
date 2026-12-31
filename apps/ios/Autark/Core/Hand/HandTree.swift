@@ -71,6 +71,7 @@ public struct HandRow: Equatable {
         if selected { out["selected"] = true }
         if secret { out["password"] = true }
         guard moon else {
+            if desc.isEmpty && !hint.isEmpty { out["desc"] = hint } // often the only name an empty field has
             if !app.isEmpty { out["pkg"] = app }
             return out
         }
@@ -147,7 +148,6 @@ public enum HandTree {
         row.type = type
         row.id = Json.str(node, "id") ?? ""
         row.enabled = node["enabled"] as? Bool != false
-        row.focused = node["focused"] as? Bool == true
         row.selected = node["selected"] as? Bool == true
         row.edit = fields.contains(type)
         row.scrollable = lists.contains(type)
@@ -157,6 +157,7 @@ public enum HandTree {
         if row.edit {
             row.secret = type == "SecureTextField" || node["secure"] as? Bool == true
             row.lines = type == "TextView"
+            row.focused = node["focused"] as? Bool == true // only where one writes: in web pages iOS says it of texts and buttons too
             row.hint = hint
             row.desc = label == hint ? "" : label
             // an empty field gives its placeholder as its value

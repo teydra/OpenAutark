@@ -370,6 +370,7 @@ final class RunnerOps {
         } catch {
             return .fail(.treeFailed, "iOS returned no UI tree.")
         }
+        if diag { log("focus in \(rootId): \(RunnerSnapshot.focusNote(snapshot))") }
         var budget = 20_000
         var roots = [(element: RunnerSnapshot.element(snapshot, depth: 0, maxDepth: maxDepth, budget: &budget), app: rootId)]
         if rootId != Self.springboardId {

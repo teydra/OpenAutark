@@ -27,7 +27,8 @@ agent → PC ──phoneUse.request {op, args}──▶ Autark app (Core/Hand) �
 | `moon` | one Moonwalk step: `{seen?, act?, row?, x?, y?, toRow?, toX?, toY?, text?, mode?, old?, up?}` | `{done, why?, over?, late?, changed?, screen}` |
 | `alive` | – | `{}` |
 
-A node: `{text?, hint?, id?, type, bounds?: [left, top, right, bottom], clickable?, edit?, password?, focused?, …}`; exact in `Core/Hand/HandTree.swift`.
+A node: `{text?, desc?, id?, cls, bounds?: [left, top, right, bottom], clickable?, password?, focused?, …}`; exact in `Core/Hand/HandTree.swift`.
+A field without a name of its own has its placeholder as `desc`; `focused` stands only on a field one writes in. `moon` tells `hint` and `edit` besides.
 
 ## Setting it up (PC → Autark app, over their encrypted link)
 

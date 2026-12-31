@@ -29,10 +29,23 @@ enum RunnerSnapshot {
         return r.isUsable ? r : nil
     }
 
-    /// The keyboard's focus, or `hasFocus`, where the snapshot object answers it (read at run time, so no SDK difference breaks the build).
-    static func focused(_ s: XCUIElementSnapshot) -> Bool {
-        guard let object = s as AnyObject as? NSObject else { return false }
-        return ["hasKeyboardFocus", "hasFocus"].contains { object.responds(to: NSSelectorFromString($0)) && (object.value(forKey: $0) as? Bool) == true }
+    /// The keyboard's focus (read at run time, so no SDK difference breaks the build). `hasFocus` only where iOS does not answer that:
+    /// in web pages it is true for every element (run 52976757215).
+    static func focused(_ s: XCUIElementSnapshot) -> Bool { says("hasKeyboardFocus", s) ?? says("hasFocus", s) ?? false }
+
+    private static func says(_ key: String, _ s: XCUIElementSnapshot) -> Bool? {
+        guard let object = s as AnyObject as? NSObject, object.responds(to: NSSelectorFromString(key)) else { return nil }
+        return object.value(forKey: key) as? Bool
+    }
+
+    /// For the CI log: what each of the two says on this screen.
+    static func focusNote(_ s: XCUIElementSnapshot) -> String {
+        var all = [s], at = 0
+        while at < all.count { all += all[at].children; at += 1 }
+        return ["hasKeyboardFocus", "hasFocus"].map { key in
+            let told = all.compactMap { says(key, $0) }
+            return "\(key) answered by \(told.count), true for \(told.filter { $0 }.count)"
+        }.joined(separator: "; ") + " of \(all.count)"
     }
 
     /// Whether a secret field holds something, never what: one dot for any content (RunnerTree sends only `filled`).

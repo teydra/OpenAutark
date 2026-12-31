@@ -149,6 +149,20 @@ final class HandTests: XCTestCase {
         XCTAssertFalse(desk.ready)
     }
 
+    /// A web page as Safari gives it: the field has only its placeholder for a name, and texts and buttons claim the focus too.
+    func testAWebFieldHasANameAndOnlyFieldsHaveTheFocus() {
+        let screen = HandScreen(["width": 390.0, "height": 844.0, "scale": 3.0])
+        func node(_ i: Int, _ type: String, _ more: JSONObject) -> JSONObject {
+            more.merging(["i": i, "p": i - 1, "type": type, "focused": true, "frame": [10.0, 10.0, 100.0, 40.0]]) { $1 }
+        }
+        let rows = HandTree.rows(["nodes": [node(0, "WebView", [:]), node(1, "Button", ["label": "Count up"]),
+                                            node(2, "TextField", ["label": "Your name", "placeholder": "Your name", "value": "Your name"])]], screen)
+        XCTAssertEqual(rows.map(\.focused), [false, false, true])
+        XCTAssertEqual(rows[2].json(moon: false)["desc"] as? String, "Your name")
+        XCTAssertNil(rows[2].json(moon: false)["text"])
+        XCTAssertEqual(rows[2].json(moon: true)["hint"] as? String, "Your name")
+    }
+
     /// iOS lets nothing under a dialog be touched, and the keyboard's own keys are no things of the page.
     func testDialogAndKeyboard() {
         func row(_ type: String, _ depth: Int, _ parent: Int, _ text: String, _ bounds: [Int]) -> HandRow {
