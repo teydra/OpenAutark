@@ -112,7 +112,7 @@ export const installSteps = {
   // `button`: the words on the page's download button. `play`: the app is in Google Play, whose way comes first then.
   android: (button, play = false) => {
     const file = `${androidFile(button, files.android)}
-      <li><strong>Install.</strong> Tap ${tap('install')}, or ${tap('update')} if ${app.name} is already on the phone: your chats stay. If asked, tap ${tap('scan')} and wait for the result.</li>`;
+      <li><strong>Install.</strong> Tap ${tap('install')}, or ${tap('update')} if ${app.name} is already on the phone: your chats stay. If asked, tap ${tap('scan')} and wait for the result. Keep Google Play Protect on. If it blocks the app, stop.</li>`;
     return play ? `
     <ol>
       <li><strong>Install the app.</strong> In Google Play tap ${tap('install')}, then ${tap('open')}</li>${androidLink('Link your Android phone.')}

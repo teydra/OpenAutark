@@ -251,6 +251,7 @@ test('Android has one app and one button, Samsung’s Auto Blocker is named (the
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
   assert.equal(html.match(/data-dl="android[^"]*"/g).length, 1);
+  assert.ok(html.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
   // Samsung Auto Blocker: where it is, in English and German. What the page says to do there: android.test.mjs.
   assert.match(html, /Unbekannte App gesperrt/);
   assert.match(html, /Settings › Security and privacy › Auto Blocker/);
