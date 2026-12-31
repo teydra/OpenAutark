@@ -609,8 +609,10 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await nothing('the next answer failed');
       // The PC says something changed: the new link's own code comes.
       await page.evaluate(() => { window.failQr = false; window.say('remote.updated', { self: {}, hosts: [], incoming: [] }); });
-      await button(shownAs(COMPANY)).waitFor({ timeout: 5000 });
+      if (large) await see(grouped(COMPANY)); // the large view is still the one that was opened
+      else await button(shownAs(COMPANY)).waitFor({ timeout: 5000 });
       assert.equal(await button(shownAs(OWN)).count(), 0);
+      assert.doesNotMatch(await text(), new RegExp(grouped(OWN)));
       assert.deepEqual(errors, []);
     }
   });
