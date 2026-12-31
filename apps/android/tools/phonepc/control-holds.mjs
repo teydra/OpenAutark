@@ -58,7 +58,7 @@ async function notThePersonsField({ phone, fact }) {
   let taps = 0;
   const focus = async (display) => { // on the field itself: a tap on the status bar does not bring the keyboard to that screen
     await phone.until(() => last(display, 'field at='), Boolean, `the field's place on screen ${display}`, 10_000);
-    let tapped = 0; // the field has its place before its window takes a finger, so a tap that did nothing is made again
+    let tapped = 0; // the field may have its place before its window takes a finger
     await phone.until(async () => {
       const has = `${await last(display, 'focus=')} ${await last(display, 'field focused=')}`;
       if (has !== 'true true' && Date.now() - tapped > 2500) {
@@ -71,7 +71,8 @@ async function notThePersonsField({ phone, fact }) {
     await sleep(1500); // Android connects its keyboard after that
   };
   const where = async () => `${(await said()).join('; ') || 'no field changed'} | ${(await told()).slice(-14).join('; ')} | ${(await look("dumpsys window displays | grep -E 'mTopFocusedDisplayId|mCurrentFocus='").catch(() => '')).replace(/\s+/g, ' ')}`;
-  await shell(`am force-stop ${FIELD}; logcat -c; settings put global overlay_display_devices 720x1280/160`);
+  // Android shows this second screen as a window at the top left of the first, half its size, and that window takes the taps on it: it stays left of the field.
+  await shell(`am force-stop ${FIELD}; logcat -c; settings put global overlay_display_devices 360x640/160`);
   try {
     const other = await phone.until(async () => (await displays()).find((id) => id > 0), Boolean, 'the second screen', 20_000);
     await start(0); await start(other);
