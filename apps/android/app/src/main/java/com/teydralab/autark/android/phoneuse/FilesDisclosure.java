@@ -40,7 +40,7 @@ public final class FilesDisclosure extends ApprovalPage {
         TextView title = new TextView(this);
         title.setTextSize(24); title.setText("Shared files"); form.addView(title);
         gate(form, SharedFiles.FILES, "Agents may copy files", "AI agents on this company's PCs can see, copy and add files in shared storage, like photos, downloads and documents. They can't delete or replace files, or read what other apps keep to themselves, like WhatsApp chats.");
-        gate(form, SharedFiles.FOLDERS, "Synced folders", "This company's PCs keep the folders chosen for it the same here as on your other devices. In those folders they add, replace and delete files. What they replace or delete stays in the hidden folder .autark-sync for 30 days. If a file changed on two devices, you are asked which one to keep.");
+        gate(form, SharedFiles.FOLDERS, "Synced folders", "This company's PCs keep the folders chosen for this phone the same here as on your other devices. In those folders they add, replace and delete files. What they replace or delete stays in the hidden folder .autark-sync for 30 days. If a file changed on two devices, you are asked which one to keep.");
         String recent = SharedFiles.activity(this, device);
         if (!recent.isEmpty()) {
             TextView heading = new TextView(this);
