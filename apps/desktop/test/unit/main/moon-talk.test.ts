@@ -182,6 +182,31 @@ test('the line hears without a break, and only its text is cut', async (t) => {
   assert.deepEqual([parts[4], hows.at(-1)!.way], ['read', 'pieces'], 'without the line the sound is read');
 });
 
+test('a line closed after the microphone leaves no old words for the next one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const parts: string[] = [], steps: LineStep[] = [], say = speech();
+  let told: LineTold = { state: 'up', items: [] }, reads = 0;
+  const line = moonLine({ async ask(step) { steps.push(step); const now = told; told = { ...now, items: [] }; return now; }, heard: (n, words) => ear.heard(n, words), lost: () => ear.lost() });
+  const ear = moonEar({ line, hear: async () => { reads++; return 'read'; }, live: () => {}, part: (words) => parts.push(words), unheard: () => assert.fail('unheard') });
+  say.on(ear, () => { t.mock.timers.tick(32); line.tick(); });
+  const hear = (n: number, words: string) => { told = { state: 'up', items: [{ n, words }] }; };
+  line.want(true);
+  await say.quiet(1000);
+  await say.words(2);
+  hear(0, 'Open paint');
+  await say.quiet(1000);
+  assert.deepEqual([parts, reads], [['Open paint'], 0]);
+  line.want(false);
+  for (let i = 0; i < 70; i++) { t.mock.timers.tick(100); line.tick(); await tick(); } // the microphone is off: no sound at all
+  assert.ok(steps.some((step) => step.close), 'the line closes after the microphone');
+  line.want(true);
+  await say.quiet(1000);
+  const said = ['Open', 'Open paint', 'Open paint and', 'Open paint and draw', 'Open paint and draw a circle'];
+  for (const words of said) { await say.words(1); hear(0, words); }
+  await say.quiet(1000);
+  assert.deepEqual([parts.slice(1), reads], [['Open paint and draw a circle'], 0], 'the new line starts from nothing');
+});
+
 /** An ear on a line that is always there; the test says what the line hears. */
 function onLine() {
   const own = { parts: [] as string[], hows: [] as MoonHow[], ends: 0, dead: 0, reads: 0, sent: 0, say: speech() };
