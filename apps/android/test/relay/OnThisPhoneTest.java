@@ -223,7 +223,7 @@ public final class OnThisPhoneTest {
         check(!asking.due(none, now) && asking.waitMs(now) == Long.MAX_VALUE, "listed or gone: no question is left");
     }
 
-    /** "Run agents on this phone" while the phone is linked: the PC names the new one only when asked, and not at once. */
+    /** "Use this phone as a PC" while the phone is linked: the PC names the new one only when asked, and not at once. */
     private static void joinsWhileLinked() throws Exception {
         byte[] pcSeed = Crypto.newSeed(), pcPub = Crypto.ed25519Public(pcSeed), seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
         String pcFp = Crypto.fingerprint(pcPub), fp = Crypto.fingerprint(pub);

@@ -18,7 +18,7 @@ import { Blobs } from '../../../src/runtime/files/store.ts';
 import { Dictation } from '../../../src/runtime/media/dictation.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
-import { storedHearing } from '../../../src/runtime/voice/hear-file.ts';
+import { storedHearing, storeHearing } from '../../../src/runtime/voice/hear-file.ts';
 import { DEAF_MS, HEAR_METHOD, LINKED_MAX_BYTES, serveHearing, SHUT_MS, startHearingAnswers } from '../../../src/runtime/voice/linked-hearing.ts';
 import type { LocalSpeech } from '../../../src/runtime/voice/local/service.ts';
 import type { PlanTranscription } from '../../../src/runtime/voice/plan-transcribe.ts';
@@ -120,11 +120,26 @@ test('two questions with the same recording at once: both get the words, and the
   assert.equal(soundOn(pc('server'), fileId), false);
 });
 
-test('unsure places and the small model\'s mark come along from the PC that heard it', async (t) => {
+test('an older PC\'s marks read as plain words here; that its small model heard it comes along', async (t) => {
   const { pc, record } = office(t, { notebook: { plan: busy() }, server: { plan: busy(), local: 'Geh zur ⟦?Kasse|60%⟧ dort' } });
   const heard = await pc('notebook').stt.transcribe({ fileId: await record('notebook') });
   assert.deepEqual([heard.text, heard.by, heard.fallback], ['Geh zur Kasse dort', 'linked', true]);
-  assert.deepEqual(heard.marks?.map((mark) => [mark.start, mark.end, mark.pct]), [[8, 13, 60]]);
+});
+
+test('a recording this PC has heard already, with who speaks and the notes on it: the PC that asks gets the words alone, also one from before the notes', async (t) => {
+  const { pc, record } = office(t, { server: { plan: busy() } });
+  const { services, heard, db } = pc('server');
+  for (const [stored, words] of [
+    ['<words by="Lena">Bitte ruf mich an.</words><words by="Tim">Morgen.</words><notes>"Morgen" 60 %, maybe "Montag"\nsounds tired</notes>', 'Bitte ruf mich an. Morgen.'],
+    ['Geh zur ⟦?Kasse|60%⟧ dort', 'Geh zur Kasse dort'],
+  ]) {
+    const fileId = await record('server');
+    storeHearing(services, fileId, stored!);
+    assert.equal(storedHearing(db, fileId), stored);
+    const ask = { dataBase64: Buffer.from(await services.files.read(fileId)).toString('base64'), name: 'Utterance.wav', mime: 'audio/wav' };
+    for (const purpose of ['dictation', 'file']) assert.deepEqual(await serveHearing(services, { ...ask, purpose }), { text: words });
+  }
+  assert.deepEqual(heard, []);
 });
 
 test('a PC that is off is not asked; this PC\'s small model is the last way', async (t) => {

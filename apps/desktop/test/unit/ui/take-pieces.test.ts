@@ -1,11 +1,12 @@
 // B-082 decision 7 (ui/lib/take-pieces.ts): a running take is cut at a pause once a piece is 25 s long, at the
 // quietest 300 ms of the last 8 s at 90 s; pauses above 1.2 s shrink to 0.6 s (never soft speech, the floor adapts to
-// room noise); joinPieces joins texts with one space and moves the marks along.
+// room noise); joinPieces joins texts with one space.
 // Owns: these assertions only. Never: a microphone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PieceCutter, joinPieces, type Piece } from '../../../src/ui/lib/take-pieces.ts';
+import { PieceCutter, type Piece } from '../../../src/ui/lib/take-pieces.ts';
+import { joinPieces } from '../../../src/shared/voice/pieces.ts';
 import { pcmLevel } from '../../../src/shared/voice/stamps.ts';
 
 const BLOCK_MS = 32;
@@ -100,18 +101,9 @@ test('the quiet level adapts to room noise (noise is a pause, speech never)', ()
   assert.ok(piece && Math.abs(piece.ms - (1_000 + 2_000 + 640 + 2_000)) < 100, `${piece?.ms}`);
 });
 
-test('joinPieces: trimmed texts with one space, marks moved along, empty pieces skipped', () => {
-  const span = (start: number, end: number) => ({ start, end, pct: 50, alts: [{ t: 'x', pct: 30 }] });
-  const joined = joinPieces([
-    { text: 'Hello world', marks: { uncertain: [span(6, 11)] } },
-    { text: '   ' },
-    { text: '  again here ', marks: { uncertain: [span(2, 7)], dictated: [{ start: 2, end: 12 }] } },
-  ]);
-  assert.equal(joined.text, 'Hello world again here');
-  assert.deepEqual(joined.marks?.uncertain?.map((mark) => joined.text.slice(mark.start, mark.end)), ['world', 'again']);
-  assert.deepEqual(joined.marks?.dictated, [{ start: 12, end: 22 }]);
-  assert.deepEqual(joinPieces([{ text: ' a ' }, { text: 'b' }]), { text: 'a b' });
-  assert.deepEqual(joinPieces([]), { text: '' });
+test('joinPieces: trimmed texts with one space, empty pieces skipped', () => {
+  assert.equal(joinPieces(['Hello world', '   ', '  again here ']), 'Hello world again here');
+  assert.equal(joinPieces([]), '');
 });
 
 test('quiet speech in a noisy room is speech, not one long pause (STIMME 21.11.2026: a minute was kept as 1 s)', () => {

@@ -203,6 +203,10 @@ jobs:
         run: node --test test/unit/accounts/sign-in-browser.test.ts
       - name: A hung adb server is found and ended, and nothing else (real processes under the name adb.exe, on ports of their own)
         run: node --test test/unit/phone/adb-server.test.ts
+      - name: A call's sound passes adb unchanged (the real adb.exe and its server, a pretend phone)
+        env:
+          AUTARK_ADB_PIPE_TEST: '1'
+        run: node --test test/unit/phone/adb-pipe.test.ts
       - name: Secure mode Windows desktop gate (no real lock screen)
         run: node --test test/isolated/windows-secure-desktop.test.mjs
       - name: One bubble per person on a real named pipe (several companies, quit and crash takeover)

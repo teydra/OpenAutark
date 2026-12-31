@@ -1,5 +1,5 @@
 // Audit 20.12.2026 (one question asked up to 11 times): tasks.add refuses an ask whose words match one any agent put to the
-// same person in the last 7 days – answered or dropped too – and names the earlier one (tools/builtin/tasks.ts askedBefore).
+// same person in the last 7 days – answered or dropped too – and names the earlier one (tools/builtin/tasks-ask.ts askedBefore).
 // Owns: these assertions only.
 
 import { test } from 'node:test';

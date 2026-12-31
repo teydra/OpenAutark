@@ -10,7 +10,8 @@ import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { speechMeta } from '../../../src/runtime/chat/speech-meta.ts';
 import { retakePrompt } from '../../../src/shared/voice/retake-prompt.ts';
 import { cleanFrom, fromLine } from '../../../src/shared/voice/spoken-from.ts';
-import { FILE, setup, tick } from './retake-harness.ts';
+import type { TextMarks } from '../../../src/shared/voice/marks.ts';
+import { FILE, said, setup, tick } from './retake-harness.ts';
 
 const FROM = { way: 'field', device: 'Android app 0.3.80 · Pixel 9', mic: 'Headset (Jabra Evolve)' } as const;
 
@@ -24,7 +25,7 @@ test('cleanFrom keeps the known way and short single-line names; quotes, bracket
 
 test('the hearing model reads the app, the way, the device and the microphone; the app alone when nothing is known', () => {
   assert.equal(fromLine(FROM), 'Recorded in Autark, an app in which people and AI agents work together as a company; dictated into the text field of a message; on this device: Android app 0.3.80 · Pixel 9; with this microphone: Headset (Jabra Evolve).');
-  assert.match(retakePrompt({ fast: 'x', lines: [], people: [] }), /Recorded in Autark, [^;]*company\.\n\nTranscribe this voice message\.$/);
+  assert.match(retakePrompt({ fast: 'x', lines: [], people: [] }), /Recorded in Autark, [^;]*company\.\n\n[\s\S]*Transcribe this voice message\.$/);
   assert.match(retakePrompt({ fast: 'x', lines: [], people: [], from: FROM }), /microphone: Headset \(Jabra Evolve\)\./);
 });
 
@@ -39,11 +40,11 @@ test('a line keeps how it was spoken; a line sent with it tells its hearing', as
   await h.settle();
 });
 
-test('voice.best: the take\'s better words with their marks, told what was typed and how it was recorded', async () => {
+test('voice.best: the take\'s better words with their notes, told what was typed and how it was recorded', async () => {
   const table = new HandlerTable();
   register(table);
   const call = (params: unknown, services: unknown = h.services) => table.get('voice.best')!.handler(params as never, { services } as never) as Promise<{ text?: string; marks?: unknown }>;
-  const h = setup({ answer: 'Bitte buche den ⟦?Flug|70%|Zug 20%|⟧ für Montag' });
+  const h = setup({ answer: said('Bitte buche den Flug für Montag', '"Flug" 70 %, maybe "Zug"') });
   await assert.rejects(async () => call({ fileId: FILE }), /text/);
   await assert.rejects(async () => call({ text: 'Bitte' }), /fileId/);
   assert.deepEqual(await call({ fileId: FILE, text: 'Bitte buche den Zug' }, {}), {}, 'no hearing here: the plain words stay');
@@ -54,5 +55,5 @@ test('voice.best: the take\'s better words with their marks, told what was typed
   await h.settle();
   const best = await asked;
   assert.equal(best.text, 'Bitte buche den Flug für Montag');
-  assert.deepEqual((best.marks as { uncertain: Array<{ start: number; end: number }> }).uncertain.map((one) => best.text!.slice(one.start, one.end)), ['Flug']);
+  assert.deepEqual((best.marks as TextMarks).dictated?.[0].notes, ['"Flug" 70 %, maybe "Zug"']);
 });

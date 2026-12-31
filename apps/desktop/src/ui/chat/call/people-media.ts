@@ -71,6 +71,19 @@ export function scaleDown(kind: CallShareKind, size: { width?: number; height?: 
   return Math.max(1, (upright ? height : width) / cap.width, (upright ? width : height) / cap.height);
 }
 
+/** Ask for the preceding Opus packet too, on the microphone alone. Leave every fallback
+ *  available to peers without RED. The browser owns payload numbers and their association. */
+function preferRed(mic: SlotLike | undefined): void {
+  if (!mic?.setCodecPreferences) return;
+  try {
+    const codecs = globalThis.RTCRtpReceiver?.getCapabilities?.('audio')?.codecs ?? [];
+    const red = codecs.find((codec) => codec.mimeType.toLowerCase() === 'audio/red');
+    if (red && codecs.some((codec) => codec.mimeType.toLowerCase() === 'audio/opus')) {
+      mic.setCodecPreferences([red, ...codecs.filter((codec) => codec !== red)]);
+    }
+  } catch { /* browser defaults */ }
+}
+
 export class PeerSlots {
   private readonly pc: SlotPeer;
   private readonly codecs: () => unknown[];
@@ -112,6 +125,7 @@ export class PeerSlots {
     [this.voice, this.camera, this.screen] = negotiated.length ? [negotiated[1], negotiated[2], negotiated[3]] : [all.at(-3), all.at(-2), all.at(-1)];
     if (this.sendOnly) for (const slot of all) slot.direction = 'sendonly'; // the microphone's too
     else for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
+    preferRed(negotiated.length ? negotiated[0] : all.at(-4));
     const codecs = this.codecs();
     if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
   }

@@ -1,5 +1,5 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// Meetings in two groups by who can see them: the company's on top, yours (only invited people) below; in each the ones with a time first; then New call. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
+// Meetings in two groups by who can see them: the company's on top, yours (only invited people) below; in each the ones with a time first. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
 // the history takes entries out of it (calls-list-delete.ts); a right click or a long press on an entry does the same.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
@@ -33,7 +33,6 @@ import { stillAhead, upcomingKey, upcomingLine } from '../meeting/meeting-time.t
 import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
 import { CopyGuestLink, MeetingLink } from '../meeting/MeetingGuests.tsx';
 import { OutsideLink } from '../meeting/OutsideLink.tsx';
-import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
 import { canDelete, clearList, deleteEntry, entryMenu } from './calls-list-delete.ts';
 import { callSections, entryTrail, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
@@ -41,11 +40,10 @@ import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from '
 import { useNow } from './InCall.tsx';
 import { acceptRing } from './IncomingCall.tsx';
 
-/** The header's search (its field takes the title's place) and whether the New call sheet is open. */
+/** The header's search (its field takes the title's place). */
 const search = signal({ open: false, query: '' });
-const newCall = signal(false);
 
-/** The Meetings header: its name and the search (the side zone's row on a computer, the top row on a phone). New call stands in the page. */
+/** The Meetings header: its name and the search (the side zone's row on a computer, the top row on a phone). */
 export function callsListHeader(): HeaderProps {
   const state = search.value;
   return {
@@ -225,12 +223,12 @@ function Planned(props: { meeting: UpcomingMeeting; time: string }) {
   );
 }
 
-const GROUPS: ReadonlyArray<{ access: MeetingAccess; title: string; add: string; first: string; hint: string }> = [
-  { access: 'company', title: 'Company', add: 'New company meeting', first: 'Create a company meeting', hint: 'Everyone in the company can join' },
-  { access: 'restricted', title: 'Yours', add: 'New private meeting', first: 'Create your own meeting', hint: 'Only people and agents you invite see it' },
+const GROUPS: ReadonlyArray<{ access: MeetingAccess; title: string; add: string; hint: string }> = [
+  { access: 'company', title: 'Company', add: 'New company meeting', hint: 'Everyone in the company can join' },
+  { access: 'restricted', title: 'Yours', add: 'New private meeting', hint: 'Only people and agents you invite see it' },
 ];
 
-/** One group: the running meetings first, then the planned ones, then the others. New stands at its heading; an empty group offers its first meeting instead. */
+/** One group: the running meetings first, then the planned ones, then the others. New stands at its heading; an empty group says who would see its meetings. */
 function MeetingGroup(props: { group: (typeof GROUPS)[number]; ahead: UpcomingMeeting[]; rooms: ConversationSummary[]; now: number; searching: boolean }) {
   const { group } = props;
   const ahead = props.ahead.filter((meeting) => meeting.access === group.access);
@@ -249,13 +247,10 @@ function MeetingGroup(props: { group: (typeof GROUPS)[number]; ahead: UpcomingMe
     <div class="meeting-group">
       <div class="calls-head">
         <h3 class="calls-day">{group.title}</h3>
-        {!none && <button type="button" class="calls-edit meeting-add" aria-label={group.add} title={group.add} onClick={create}><Icon name="plus" size={14} /> New</button>}
+        <button type="button" class="calls-edit meeting-add" aria-label={group.add} title={group.add} onClick={create}><Icon name="plus" size={14} /> New</button>
       </div>
       {none ? (
-        <button type="button" class="meeting-first" onClick={create}>
-          <span class="meeting-first-disc"><Icon name="plus" size={18} /></span>
-          <span class="calls-words"><span class="calls-title">{group.first}</span><span class="calls-line"><span>{group.hint}</span></span></span>
-        </button>
+        <p class="muted meeting-none">{group.hint}</p>
       ) : (
         <ul class="calls-list" aria-label={group.title}>
           {entries.map(({ id, chat, meeting }) => {
@@ -316,9 +311,6 @@ export function CallsPage() {
         {calls === null ? <p class="muted calls-note"><Spinner inline label="Loading calls" /></p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
           {GROUPS.map((group) => <MeetingGroup key={group.access} group={group} ahead={ahead} rooms={rooms} now={now} searching={!!query.trim()} />)}
-          <div class="meeting-actions">
-            <button type="button" class="button secondary calls-new" onClick={() => { newCall.value = true; }}>New call</button>
-          </div>
         </section>
         {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
           <div class="calls-empty">
@@ -345,7 +337,6 @@ export function CallsPage() {
       </div>
       {current.view === 'calls' && current.settings && <MeetingSettings key={current.settings} conversationId={current.settings} raiseOn={current} />}
       {newMeeting.value && <NewMeeting />}
-      <CallSheet open={newCall.value} onClose={() => { newCall.value = false; }} wholeSystem />
     </div>
   );
 }

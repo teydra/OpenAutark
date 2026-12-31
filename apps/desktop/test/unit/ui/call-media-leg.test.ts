@@ -954,13 +954,63 @@ test('playback: repairs that do not help come more and more rarely', async () =>
   s.leg.stop();
 });
 
-test('playback: an element that failed or was paused is silence at once', async () => {
+test('playback: a player that failed or was paused plays the voice again at the next meter tick, and nobody is told (10.1.56)', async () => {
   for (const broken of [{ error: { code: 3 } }, { paused: true }]) {
     const s = await withSound();
-    Object.assign(s.audios[0], broken);
+    const audio = s.audios[0];
+    const play = audio.play.bind(audio);
+    audio.play = () => { audio.error = null; return play(); }; // as a browser's does with a stream set anew
+    for (let i = 0; i < 3; i++) {
+      Object.assign(audio, broken);
+      await s.look(false, 50);
+      assert.deepEqual([audio.played, audio.paused, audio.error, audio.srcObject], [2 + i, false, null, s.voice]);
+      await s.look(true);
+    }
     await s.look(true);
-    assert.equal(s.told()[0]?.still, true);
-    assert.equal(s.audios[0].played, 2);
+    assert.deepEqual(s.told(), []);
+    assert.equal(s.audios.length, 1);
+    s.leg.stop();
+  }
+});
+
+test('playback: a player that does not play again is silence at the next look, and is then repaired at the watch\'s pace', async () => {
+  const s = await withSound();
+  const refuse = (one: (typeof s.audios)[number]) => Object.defineProperty(one, 'paused', { get: () => true, set: () => undefined });
+  refuse(s.audios[0]);
+  const open = s.h.deps.audio;
+  s.h.deps.audio = () => { const one = open(); refuse(s.audios.at(-1)!); return one; };
+  for (let ms = 0; ms < LOOK_MS; ms += 50) await s.look(false, 50);
+  assert.deepEqual(s.told().map((one) => one.still), [true]);
+  const tries = () => s.audios.length - 1 + s.audios.reduce((sum, one) => sum + one.played - 1, 0);
+  assert.ok(tries() <= 5, String(tries()));
+  for (let ms = 0; ms < 60_000; ms += 50) await s.look(false, 50);
+  assert.ok(tries() <= 13, String(tries()));
+  assert.equal(s.told().length, 1);
+  s.leg.stop();
+});
+
+test('playback: a player that breaks again right after each restart is silence at the next look, and a fresh one takes over', async () => {
+  const s = await withSound();
+  const [audio] = s.audios;
+  audio.paused = true; // at a look: the restart there must not hide what follows
+  await s.look(true);
+  for (let ms = 0; ms < 3 * LOOK_MS; ms += 50) {
+    audio.paused = true;
+    await s.look(true, 50); // a few samples come through each time
+  }
+  assert.equal(s.told()[0]?.still, true);
+  assert.equal(s.audios.length, 2);
+  s.leg.stop();
+});
+
+test('playback: after a hang-up, a stop or a cut a paused player stays as it is', async () => {
+  for (const end of ['hang-up', 'stop', 'cut'] as const) {
+    const s = await withSound();
+    if (end === 'hang-up') s.leg.hangUp(); else if (end === 'stop') s.leg.stop(); else s.control({ type: OUTPUT_CUT, on: true });
+    s.audios[0].paused = true;
+    const { played } = s.audios[0];
+    await s.look(false, 500);
+    assert.equal(s.audios[0].played, played, end);
     s.leg.stop();
   }
 });

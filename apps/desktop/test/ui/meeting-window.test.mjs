@@ -182,7 +182,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');
   assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
   assert.equal(await page.getByRole('button', { name: 'New company meeting' }).count(), 1, 'one way to a new company meeting across both panes');
-  assert.equal(await page.getByRole('button', { name: /Create your own meeting/ }).count(), 1, 'and one to the first of your own');
+  assert.equal(await page.getByRole('button', { name: 'New private meeting' }).count(), 1, 'and one to one of your own');
   await shot('pc-page');
 
   // ---------------------------------------------------------------- a meeting's own settings, on pc

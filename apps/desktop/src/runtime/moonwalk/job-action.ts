@@ -127,7 +127,7 @@ export const WENT_HOME = 'went to the home screen';
 export const SCROLLED = 'scrolled ';
 
 /** What was done, in words for the agent. */
-function didOf(c: MoonLine, label: string, onto: string): string {
+export function didOf(c: MoonLine, label: string, onto: string): string {
   const text = quote((c.text ?? '').slice(0, 60));
   const thing = label ? quote(label) : String(c.n ?? '');
   switch (c.do) {

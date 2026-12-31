@@ -92,8 +92,9 @@ test('a refused send gives the draft back as typed – the command, its file, se
 test('B-082: the hidden marks go out beside the plain body (only when there are some) and come back with a refused send', async () => {
   sent.length = 0;
   const text = 'ask Kodex now';
-  const marks = { uncertain: [{ start: 4, end: 9, pct: 55, alts: [{ t: 'Codex', pct: 40 }] }], dictated: [{ start: 4, end: 13 }] };
-  updateDraft('ch_marks', { text: `/important ${text}`, marks: { uncertain: marks.uncertain.map((m) => ({ ...m, start: m.start + 11, end: m.end + 11 })), dictated: [{ start: 15, end: 24 }] } });
+  const notes = ['"Kodex" 55 %, maybe "Codex"'];
+  const marks = { dictated: [{ start: 4, end: 13, notes }] };
+  updateDraft('ch_marks', { text: `/important ${text}`, marks: { dictated: [{ start: 15, end: 24, notes }] } });
   await enter('ch_marks');
   assert.equal(sent[0].body, text);
   assert.deepEqual(sent[0].marks, marks, 'moved to the sent text');
@@ -109,5 +110,5 @@ test('B-082: the hidden marks go out beside the plain body (only when there are 
   updateDraft('ch_marks', { text: `${text}!` });
   assert.deepEqual(draftFor('ch_marks').peek().marks, marks, 'typing after them keeps them (updateDraft moves marks along)');
   updateDraft('ch_marks', { text: 'ask Kodax now!' });
-  assert.equal(draftFor('ch_marks').peek().marks?.uncertain, undefined, 'typing into the unsure word drops it');
+  assert.ok(!draftFor('ch_marks').peek().marks?.dictated?.some((span) => span.notes), 'typing into the unsure word ends its note');
 });

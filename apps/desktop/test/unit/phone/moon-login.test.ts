@@ -38,6 +38,30 @@ test('a page in the browser: the login saved for the site goes in, and nobody he
   assert.ok(!phone.did.some((did) => did.includes(PASSWORD) && !did.startsWith('text Password=')));
 });
 
+test('the screen moves right before the press on "Log in": it looks again and presses once, and never after a touch that may have gone out', async () => {
+  const strip: Row = { in: 0, cls: 'Button', text: 'Fill in another way', clickable: true, bounds: [0, 1900, 1000, 2000] };
+  const press = async (upset: (phone: PretendPhone) => void) => {
+    const { secrets } = vault('https://shop.test');
+    const { phone, sent } = await work(web('shop.test/login'), ['x "needs a login"'], { pkg: CHROME }, (on, act) => {
+      if (on.did.at(-1)?.startsWith('text Password=')) upset(on);
+      else if (act === 'tap') on.show([ROOT, words('3 orders are open')]);
+    }, { secrets, job: 'How many orders are open in the shop?' });
+    const count = (list: string[], one: string) => list.filter((it) => it === one).length;
+    return { tried: count(phone.asked, 'tap'), pressed: count(phone.did, 'tap Log in'), fills: phone.did.filter((did) => did.startsWith('text')).length, signedIn: sent.includes('signed in with @shop') };
+  };
+  const moved = (rows: (now: Row[]) => Row[]) => (phone: PretendPhone) => {
+    phone.before = () => { phone.now = { ...phone.now, nodes: rowsOf(rows(phone.now.nodes.map(({ parent, ...row }) => ({ ...row, in: parent })))) }; };
+  };
+  const once = { tried: 2, pressed: 1, fills: 2, signedIn: true };
+  assert.deepEqual(await press(moved((now) => [...now, strip])), once, 'the keyboard\'s strip came');
+  assert.deepEqual(await press(moved((now) => now.map((row, i) => (i > 2 ? { ...row, bounds: row.bounds!.map((at, side) => (side % 2 ? at - 90 : at)) as Row['bounds'] } : row)))), once, 'the page slid');
+  const not = { pressed: 0, fills: 2, signedIn: false };
+  assert.deepEqual(await press((phone) => { phone.refuse.push(...Array<string>(9).fill('changed')); }), { ...not, tried: 3 }, 'a screen that never stands still');
+  assert.deepEqual(await press((phone) => { phone.before = () => phone.show(web('evil.test/login', {}, 2)); }), { ...not, tried: 1 }, 'another site');
+  assert.deepEqual(await press((phone) => { phone.refuse.push('person'); }), { ...not, tried: 1 }, 'Android broke the touch off, it may have had an effect');
+  assert.deepEqual(await press((phone) => { phone.refuse.push('a word of a newer app'); }), { ...not, tried: 1 }, 'a reason nobody knows here');
+});
+
 test('an app gets the login that was saved for it', async () => {
   const { phone, used } = await signIn([ROOT, ...form(0)], 'com.shop', 'android://c2ln@com.shop/');
   assert.equal(phone.filled, PASSWORD);

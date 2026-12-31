@@ -7,7 +7,7 @@
 // that is already open it only listens to it and leaves its tracks to their owner. The graph (context, worklet module) is
 // readied while the device opens, so speech from the moment it opens is not lost (B-058 F2).
 // Three callers only: the app's ui/lib/microphone.ts (arms main's media gate, names the worklet), a meeting guest's browser page
-// (ui/meeting/guest-room.ts, only the stream) and the floating button's page
+// (ui/meeting/guest-browser.ts, only the stream) and the floating button's page
 // (main/float-bar-page.ts), which has no imports and so carries this function's source (Function.toString) – therefore
 // openCapture and microphoneConstraints use NOTHING outside themselves (no module constants, no imports, no platform
 // global but `globalThis` – the device list comes in as `mediaDevices`), and must stay so.

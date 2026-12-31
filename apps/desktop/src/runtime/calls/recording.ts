@@ -385,7 +385,7 @@ export class Recordings {
       if (this.stopped) return ''; // stopped, or removed from the company, while its sound was read and stored: nobody hears it, and hear() leaves the turn for the next start
       const chatId = this.room(rec);
       if (!chatId) throw new WorkforceError('unavailable', 'Waiting for the meeting chat.');
-      text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId, wordsOnly: true, signal: this.hearing.signal })).text, 20_000);
+      text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId, signal: this.hearing.signal })).text, 20_000);
       return text;
     } finally {
       const again = this.better(rec, turn, file.id, text).catch(() => undefined).then(async () => {

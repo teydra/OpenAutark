@@ -1,5 +1,5 @@
 // RPC handlers: incoming phone and app calls in Meetings. appCalls.report and .here come only from a linked phone app (secure
-// transport, a paired phone row with its key) and count for that phone's own person. list, choose, set, helper and act are the
+// transport, a paired phone row with its key) and count for that phone's own person. list, missing, choose, set, helper and act are the
 // person's own window or device, and act only for the call of the one who asks. No agent and no guest reaches any of them; an
 // agent changes the switches only with the tool call.apps (tools/builtin/call-apps.ts).
 // Owns: param checks and who is asking. Never: decides what a call becomes (calls/app/).
@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callChoice, callHelper, helperChoices, helperSettings, othersChoice, setChoice, setHelper, setOthers } from '../../calls/app/helper.ts';
 import { appCallsOf } from '../../calls/app/meetings.ts';
-import { anyDeaf, appSound, callExceptions, DIALERS, listRules, oneForPhone, ordinary, sawWatch, switchApp } from '../../calls/app/rules.ts';
+import { anyDeaf, appSound, callExceptions, DIALERS, listRules, oneForPhone, ordinary, sawWatch, switchApp, watchSeen } from '../../calls/app/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { actorOf } from '../actor.ts';
@@ -103,6 +103,23 @@ export function register(table: HandlerTable): void {
     const settings = helperSettings(ctx.services, person);
     const choice = callChoice(ctx.services, person);
     return { apps: appsOf(ctx, person, settings.helperId), ...settings, choice, others: othersChoice(ctx.services, person), exceptions: callExceptions(ctx.services, person, choice, settings.helperId) };
+  });
+
+  table.add('appCalls.missing', {
+    agent: 'person', person: 'member',
+    params: { type: 'object', properties: {}, additionalProperties: false },
+  }, async (_params, ctx) => {
+    const { services: s } = ctx;
+    const person = askerOf(ctx);
+    const own = person === HUMAN_ID ? '' : person;
+    const linked = (id: string): number => Number(s.phones?.useOf(id) !== undefined);
+    const heard = (id: string): number => watchSeen(s, id) ?? 0;
+    // The phone whose calls come here: one that is linked now, else the one heard last.
+    const [phone] = new DevicesRepo(s.db).list()
+      .filter((device) => device.kind === 'phone' && device.publicKey && !device.revokedAt && personOf({ db: s.db, numbers: () => s.numbers }, device.id) === own)
+      .sort((a, b) => linked(b.id) - linked(a.id) || heard(b.id) - heard(a.id));
+    const missing = phone && s.phones?.callMissing ? await s.phones.callMissing(phone.id) : 'away';
+    return missing ? { missing } : {};
   });
 
   table.add('appCalls.choose', {

@@ -15,9 +15,9 @@ import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { DICTATION_CLOSE, DICTATION_OPEN, MARKS_LEGEND, markedForAgent, type TextMarks } from '../../../src/shared/voice/marks.ts';
 
 const SAID = 'Send the offer to Teydra by three';
-const MARKS: TextMarks = { uncertain: [{ start: 18, end: 24, pct: 55, alts: [{ t: 'Tedra', pct: 30 }] }] };
+const MARKS: TextMarks = { dictated: [{ start: 0, end: SAID.length, notes: ['"Teydra" 55 %, maybe "Tedra" 30 %'] }] };
 
-test('steer: a person\'s line folded into a running turn carries its unsure places, the legend once', () => {
+test('steer: a person\'s line folded into a running turn carries its notes, the legend once', () => {
   const f = fixture();
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
   const start = f.chats.send({ conversationId: chat.id, body: 'Start', authorId: 'human' });
@@ -26,7 +26,7 @@ test('steer: a person\'s line folded into a running turn carries its unsure plac
   const steered = steerInput(f.services, f.vid.id, chat.id, start.seq)!;
   const inline = markedForAgent(SAID, MARKS);
   assert.notEqual(inline, SAID);
-  assert.equal(steered.text.split(inline).length - 1, 2, 'both lines with their marks written in');
+  assert.equal(steered.text.split(inline).length - 1, 2, 'both lines with their notes');
   assert.equal(steered.text.split(MARKS_LEGEND).length - 1, 1, 'the legend once');
   const plain = f.chats.send({ conversationId: chat.id, body: 'Typed', authorId: 'human' });
   assert.doesNotMatch(steerInput(f.services, f.vid.id, chat.id, plain.seq - 1)!.text, /⟦/, 'no marks, no legend');
@@ -78,8 +78,8 @@ test('c1: a line dictated whole carries one dictation mark and the legend; typed
   assert.ok(lines.includes(`${DICTATION_OPEN}Mach mir einen Würfel für den Elternabend${DICTATION_CLOSE}`), lines);
   assert.equal(lines.split(MARKS_LEGEND).length - 1, 1, 'the legend explains the mark');
 
-  const unsure = send(SAID, { speech: { source: 'endpoint' }, marks: MARKS }); // whole and unsure: one tag around, the mark inside
-  assert.equal(agentBody(unsure), `${DICTATION_OPEN}${markedForAgent(SAID, MARKS)}${DICTATION_CLOSE}`);
+  const unsure = send(SAID, { speech: { source: 'endpoint' }, marks: MARKS }); // whole and unsure: one tag around, the note under it
+  assert.equal(agentBody(unsure), `${DICTATION_OPEN}${SAID}${DICTATION_CLOSE}\n⟦Heard: "Teydra" 55 %, maybe "Tedra" 30 %⟧`);
   const mixed = send('Hallo Felix, bitte den Würfel', { speech: { source: 'endpoint' }, marks: { dictated: [{ start: 13, end: 29 }] } });
   assert.equal(agentBody(mixed), `Hallo Felix, ${DICTATION_OPEN}bitte den Würfel${DICTATION_CLOSE}`, 'a partly typed line keeps its own tag');
   const heard = send('Ruf Lena an', { meta: { dictation: { fileId: 'f1' } } }); // a recording heard into its body

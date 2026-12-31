@@ -1,9 +1,13 @@
 // The guest page's media contract. Types only: the website ships the room and the view without this file.
 // Owns: what the browser supplies to the room and what it shows. Never: opens devices or draws controls.
+import type { CallDevices, DeviceKind, DeviceLists } from '../chat/call/device-list.ts';
 import type { MediaRelay } from '../../shared/model/media-relay.ts';
 import type { PeerLike } from '../chat/call/people-audio.ts';
 import type { GuestGone, GuestPerson, GuestTrouble } from './guest-link.ts';
 import type { LiveLine } from './stage.ts';
+
+/** The devices this page may name, and which the guest picked. */
+export type GuestDevices = DeviceLists & { picked: CallDevices };
 
 /** What the browser gives: devices, sound and connections (a test has its own). */
 export interface GuestMedia {
@@ -12,6 +16,9 @@ export interface GuestMedia {
   /** Fails when the browser refuses or `close` came first, and then leaves nothing open. `lost`: it stopped by itself. */
   openMic(lost: () => void): Promise<void>;
   openCamera(): Promise<MediaStream>;
+  devices?(): Promise<GuestDevices>;
+  /** Remembers the pick (id '': the standard one) and takes it for an open microphone and for the sound. */
+  pick?(kind: DeviceKind, id: string): Promise<void>;
   tabCapture?: boolean;
   openScreen(withSound?: boolean): Promise<MediaStream>;
   /** `relays`: the media relay's servers, for somebody there is no direct way to. */
@@ -41,6 +48,7 @@ export interface GuestState {
   muted: boolean;
   /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
   volume: number;
+  devices?: GuestDevices;
   /** A camera can start as a local preview. Sharing a screen never replaces it. */
   camera?: MediaStream;
   screen?: MediaStream;

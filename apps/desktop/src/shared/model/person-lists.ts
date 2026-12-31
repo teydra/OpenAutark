@@ -35,6 +35,7 @@ export function myLists(tasks: Iterable<Task>, finished: readonly Task[], now: n
   const asked = new Set(all.filter((task) => isMine(task, who) && !isFinished(task.status)).map((task) => task.ledger?.askedFor));
   for (const task of all) {
     if (isFinished(task.status) || task.kind === 'quest') continue;
+    if (isMine(task, who) && task.ledger?.hidden) continue; // its agent needs nothing of them now (tasks.save shown)
     if (isMine(task, who)) (isLater(task, now, dayEnd) ? later : mine).push(task);
     else if (waitsForMe(task, who) && !asked.has(task.id)) waiting.push(task);
   }

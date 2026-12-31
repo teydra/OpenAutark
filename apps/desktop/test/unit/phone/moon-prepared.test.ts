@@ -29,6 +29,16 @@ test('the screens come as expected: one answer goes over all of them, the send w
   assert.match(seen[1]!, /Noon works\./, 'the worker gets the screen it decides on');
 });
 
+test('Send comes only with the words: the number behind them does not go, the worker looks; on a login page the answer goes on', async () => {
+  const attach = button('Attach', { bounds: [700, 0, 1000, 100] }), send = button('Send', { bounds: [700, 1500, 1000, 1650] });
+  const chat = await work([ROOT, field('Message'), attach], [
+    (n: Aim) => `t ${n('Message')} "Noon works."\n${n('Attach')}`, (n: Aim) => n('Send'), 'x "enough"',
+  ], {}, (phone, act) => { if (act === 'text') phone.show([ROOT, field('Message', { text: 'Noon works.' }), attach, send]); });
+  assert.deepEqual(taps(chat.phone), ['text Message=set Noon works.', 'tap Send']);
+  assert.match(chat.seen[1]!, /a new button came with the words: \\"Send\\"/);
+  const login = await work([ROOT, field('Name'), attach], [(n: Aim) => `t ${n('Name')} "Anna"\n${n('Attach')}`, 'x "enough"']);
+  assert.deepEqual(taps(login.phone), ['text Name=set Anna', 'tap Attach']);
+});
 test('another screen comes: nothing prepared goes, and the worker decides on the one that is there', async () => {
   const { phone, seen } = await work(LIST, [
     (n: Aim) => `${n('Anna Berger')}\n> "Reply"\n> t "Message" "Noon works."`, 'x "enough"',

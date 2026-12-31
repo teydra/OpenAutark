@@ -32,12 +32,15 @@ export function targetKey(target: AskTarget): string {
 
 /**
  * Sends the human's answer. Idempotent per click via clientId (double-tap guard). 22.12.2026: a to-do its agent already
- * ended takes no late answer – then this answers what stands on it instead (undefined: the answer counts).
+ * ended takes no late answer – then this answers what stands on it instead (undefined: the answer counts). 30.12.2026:
+ * `asked` is the id of the block they saw; null: the question had changed, the answer went to its agent and the new one is open.
  */
-export async function submitAnswer(target: AskTarget, answer: unknown): Promise<string | undefined> {
+export async function submitAnswer(target: AskTarget, given: unknown, asked?: string): Promise<string | undefined | null> {
   const clientId = newId('up');
+  const answer = asked && given && typeof given === 'object' && !Array.isArray(given) ? { ...given, asked } : given;
   const task = target.kind === 'task' ? await rpc.call('tasks.finish', { id: target.taskId, answer, clientId })
     : (await rpc.call('blocks.answer', { messageId: target.messageId, blockIndex: target.blockIndex, answer, clientId })).task;
+  if (asked && task && !isFinished(task.status) && task.widget?.id !== asked) return null;
   return task && isFinished(task.status) && task.result?.answer === undefined ? standing(task) : undefined;
 }
 
