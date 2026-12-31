@@ -31,7 +31,8 @@ export async function typesAsAKeyboard({ phone, turn, fact }) {
   const lines = (await look(`logcat -d -s PROBE:I | grep '${TAG} display='`)).split('\n').map((line) => line.replace(/^.*?display=\d+ /, ''));
   const has = (line) => { if (!lines.includes(line)) throw new Error(`the field never said "${line}": ${lines.join('; ')} | the steps gave ${results.join(' | ').slice(0, 900)}`); };
   has('refused action=text'); has(`text=${FIRST}`); has(`text=${FIRST}${THEN}`);
-  has('refused action=enter'); has('enter action=3 key=false'); has('enter action=0 key=true');
+  has('refused action=enter'); has('enter action=3 key=false');
+  if (!lines.some((line) => /^enter action=\d+ key=true$/.test(line))) has('enter action=(any) key=true'); // the number beside a key differs: 0 before, the field's own on Android 16
   if (wrong.length) throw new Error(`steps ${wrong.join()} did not give what they should: ${results.join(' | ').slice(0, 900)}`);
   fact(`a field that refuses accessibility's text and Enter: both came as from a keyboard, the second words behind the first, Enter once as its Search and once as the key (${lines.filter((line) => /^(refused|text=|enter)/.test(line)).join('; ')})`);
   await shell(`am force-stop ${FIELD}`);
