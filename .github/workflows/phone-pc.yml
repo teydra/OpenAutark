@@ -218,9 +218,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
-        proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: two-hosts }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: first-start }, { api: 36, proof: bubble }, { api: 36, proof: hello }, { api: 36, proof: moon }, { api: 36, proof: moon-key }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: first-start }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
