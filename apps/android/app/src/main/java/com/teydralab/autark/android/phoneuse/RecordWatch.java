@@ -19,13 +19,11 @@
 // from=… why=…, PatternDots.logged); an event read before Start or after the end.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -64,7 +62,7 @@ final class RecordWatch {
         List<List<Object>> clickables;
     }
 
-    private final AccessibilityService service;
+    private final Hands service;
     private final RecordSession session;
     private final Supplier<List<Map<String, Object>>> rows;
     private final BooleanSupplier locked;
@@ -87,7 +85,7 @@ final class RecordWatch {
     private long firstInput = -1;
     private final List<Long> clicks = new ArrayList<>(), texts = new ArrayList<>();
     private PatternDots dots = new PatternDots();
-    private AccessibilityNodeInfo host;
+    private UiNode host;
     private Map<String, Object> hostElement;
     private String hostClass = "", hostId = "";
     private List<List<Object>> endedOn;
@@ -117,7 +115,7 @@ final class RecordWatch {
     /** At most this many nodes of the lock screen are looked through for its pattern view. */
     private static final int PAD_NODES = 1_500;
 
-    RecordWatch(AccessibilityService service, RecordSession session, Supplier<List<Map<String, Object>>> rows, BooleanSupplier locked, Consumer<String> notice) {
+    RecordWatch(Hands service, RecordSession session, Supplier<List<Map<String, Object>>> rows, BooleanSupplier locked, Consumer<String> notice) {
         this.service = service;
         this.session = session;
         this.rows = rows;
@@ -304,14 +302,14 @@ final class RecordWatch {
             // Review of PR 894, S6: a key of the lock screen pressed in a pause is part of a try the take does not hold.
             if (screen.locked && locked.getAsBoolean() && session.between(time)) {
                 settle(true, false);
-                AccessibilityNodeInfo source = event.getSource();
+                UiNode source = Hands.source(event);
                 List<Map<String, Object>> tapped = source == null ? null : ScreenTree.flatten(new UseService.Wrapped(source));
                 lose(tapped != null && !tapped.isEmpty() && RecordRule.confirmKey(tapped, 0));
             }
             return;
         }
         settle(true, false);
-        AccessibilityNodeInfo source = event.getSource();
+        UiNode source = Hands.source(event);
         if (source == null) { spoil(RecordRule.LOST_TAP); return; }
         List<Map<String, Object>> tapped = ScreenTree.flatten(new UseService.Wrapped(source));
         int[] b = tapped.isEmpty() ? null : RecordRule.bounds(tapped.get(0));
@@ -343,7 +341,7 @@ final class RecordWatch {
         String name = cls == null ? "" : cls.toString();
         if (host == null) {
             if (!"android.view.View".equals(name) && !name.contains("Pattern")) return;
-            AccessibilityNodeInfo source = event.getSource();
+            UiNode source = Hands.source(event);
             if (source == null || !pattern(source, name)) return;
             host = source;
             hostClass = name;
@@ -353,7 +351,7 @@ final class RecordWatch {
         } else {
             // Review 2 of PR 894, F7: a view made anew may come as another class; it is followed when it is a pattern view.
             if (!name.equals(hostClass) && !"android.view.View".equals(name) && !name.contains("Pattern")) return;
-            AccessibilityNodeInfo source = event.getSource();
+            UiNode source = Hands.source(event);
             if (source == null) return;
             if (!source.equals(host) && !follow(source, name, time)) return;
         }
@@ -369,7 +367,7 @@ final class RecordWatch {
      * event. While the old one is still there, a drawing on the other cannot be read in step, so it spoils the take. True: the
      * event is the new view's and counts.
      */
-    private boolean follow(AccessibilityNodeInfo source, String name, long time) {
+    private boolean follow(UiNode source, String name, long time) {
         if (!pattern(source, name)) return false;
         if (host.refresh()) {
             Cells other = cells(source);
@@ -392,7 +390,7 @@ final class RecordWatch {
     }
 
     /** The pattern view, by its id or class (Settings: lockPattern, the keyguard: lockPatternView), on the lock screen also by nine cells in a 3×3 grid. */
-    private boolean pattern(AccessibilityNodeInfo source, String name) {
+    private boolean pattern(UiNode source, String name) {
         String id = source.getViewIdResourceName();
         if ((id != null && id.toLowerCase(Locale.ROOT).contains("pattern")) || name.contains("Pattern")) return true;
         if (screen == null || !screen.locked || source.getChildCount() != PatternDots.CELLS) return false;
@@ -402,7 +400,7 @@ final class RecordWatch {
 
     private static final class Cells { int[] host; int[][] boxes; boolean[] clickable; }
 
-    private static Cells cells(AccessibilityNodeInfo node) {
+    private static Cells cells(UiNode node) {
         Cells out = new Cells();
         Rect r = new Rect();
         node.getBoundsInScreen(r);
@@ -410,7 +408,7 @@ final class RecordWatch {
         List<int[]> boxes = new ArrayList<>();
         List<Boolean> clickable = new ArrayList<>();
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
+            UiNode child = node.getChild(i);
             if (child == null) continue;
             child.getBoundsInScreen(r);
             boxes.add(new int[] { r.left, r.top, r.right, r.bottom });
@@ -529,17 +527,17 @@ final class RecordWatch {
             Cells known = cells(host);
             if (padShaped(known.host)) return known;
         }
-        AccessibilityNodeInfo found = null;
+        UiNode found = null;
         long area = Long.MAX_VALUE;
         Rect r = new Rect();
-        List<AccessibilityNodeInfo> stack = new ArrayList<>();
-        for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
-            AccessibilityNodeInfo root = window.getRoot();
+        List<UiNode> stack = new ArrayList<>();
+        for (UiWindow window : service.getWindows()) {
+            UiNode root = window.getRoot();
             if (root == null || service.getPackageName().contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) continue;
             stack.clear();
             stack.add(root);
             for (int seen = 0; !stack.isEmpty() && seen < PAD_NODES; seen++) {
-                AccessibilityNodeInfo node = stack.remove(stack.size() - 1);
+                UiNode node = stack.remove(stack.size() - 1);
                 if (!node.isVisibleToUser()) continue;
                 CharSequence kind = node.getClassName();
                 if (pattern(node, kind == null ? "" : kind.toString())) {
@@ -549,7 +547,7 @@ final class RecordWatch {
                     continue;
                 }
                 for (int i = node.getChildCount() - 1; i >= 0; i--) {
-                    AccessibilityNodeInfo child = node.getChild(i);
+                    UiNode child = node.getChild(i);
                     if (child != null) stack.add(child);
                 }
             }
@@ -695,7 +693,7 @@ final class RecordWatch {
     private static boolean editable(AccessibilityEvent event) {
         String name = event.getClassName() == null ? "" : event.getClassName().toString();
         if (event.isPassword() || name.contains("EditText") || name.contains("Password")) return true;
-        AccessibilityNodeInfo source = event.getSource();
+        UiNode source = Hands.source(event);
         return source != null && source.isEditable();
     }
 

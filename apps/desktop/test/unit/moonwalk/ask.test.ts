@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { account, entered } from '../models/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { isPaidLock } from '../../../src/runtime/accounts/paid-lock.ts';
 import { openMoonLine } from '../../../src/runtime/moonwalk/ask.ts';
 import { answered, begins, bills, company, ends, gate, noPause, provider, question, refused, says, silent, streamed } from './ask-company.ts';
 
@@ -187,7 +186,7 @@ test('a worker that never answers gives way to the next one, for the whole job',
 });
 
 test('a refused key is not tried again, nor its twin, and no error shows it', async () => {
-  const t = await line([() => refused(401, '{"error":{"message":"bad key key-of-acc_key"}}')], [key, entered('acc_twin', 'anthropic', { secretId: key.secretId, personKey: key.secretId })]);
+  const t = await line([() => refused(401, '{"error":{"message":"bad key key-of-acc_key"}}')], [key, entered('acc_twin', 'anthropic', { secretId: key.secretId })]);
   await assert.rejects(t.ask(), (error: unknown) => {
     assert.ok(error instanceof WorkforceError);
     assert.doesNotMatch(JSON.stringify([error.message, error.details]), /key-of-/);
@@ -217,10 +216,9 @@ test('changing or disabling a connection during lookup stops before sending', as
   }
 });
 
-test('the lock on paid use holds at the moment of sending: nothing leaves', async () => {
+test('a connected key asks, also when paid use is switched off after the choice', async () => {
   const t = await line([() => answered('done')], [account('acc_key', 'anthropic', { secretId: 'sec_x' })]);
-  Object.assign(t.h.accounts, { apiKey: async () => { t.h.settings.update({ routing: { allowPaidFallback: false } }); return 'key-of-acc_key'; } }); // switched off after the choice
-  await assert.rejects(t.ask(), (error: unknown) => error instanceof WorkforceError && isPaidLock(error));
-  assert.equal(t.sent.length, 0);
-  assert.deepEqual([t.bill, t.used], [[], []]);
+  Object.assign(t.h.accounts, { apiKey: async () => { t.h.settings.update({ routing: { allowPaidFallback: false } }); return 'key-of-acc_key'; } });
+  await t.ask();
+  assert.equal(t.sent.length, 1);
 });

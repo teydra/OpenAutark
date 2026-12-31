@@ -145,8 +145,6 @@ export interface AccountService {
   remove(id: string, options?: { synced?: boolean; everywhere?: boolean }): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
-  /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */
-  keyByPerson?(id: string, yes: boolean): Account;
   /** `newest`: on a phone also when an older release is there (accounts/cli-installs.ts). */
   install(provider: InstallableCli | PhoneCli, options?: { newest?: boolean }): Promise<void>;
   /** On a phone: whether npm has a newer release of a program that is there. Fetches nothing; rejects without a connection. */

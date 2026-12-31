@@ -94,8 +94,8 @@ test('allowPaidFallback true keeps today\'s behaviour: the login takes the part 
   assert.deepEqual(h.started, ['acc_key']);
 });
 
-test('a key the person entered takes the part over while paid use is off', async () => {
-  const h = await world(false, { auth: 'api_key', plan: undefined, secretId: 'sec_1', personKey: 'sec_1' });
+test('a connected key takes the part over while paid use is off', async () => {
+  const h = await world(false, { auth: 'api_key', plan: undefined, secretId: 'sec_1' });
   const outcome = await h.run('run_entered');
   assert.equal(outcome.status, 'done');
   assert.deepEqual(h.started, ['acc_key']);

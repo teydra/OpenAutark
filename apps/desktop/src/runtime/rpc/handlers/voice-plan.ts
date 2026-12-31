@@ -11,8 +11,8 @@
 // an employee's). `at` lies within PROOF_WINDOW_MS of this PC's clock and rises with every call of a device (no replay).
 // Besides: device scope with 'chat' on a secure transport; an owner session (an agent's wf, the window), or a person's scope never. While dictation here goes to another choice than the plan (routing.stt "local" or a
 // service) the phone keeps the PC's way. Registered from handlers/index.ts.
-// 18.1.15: voice.liveLogin gives the same proven phone a ten-minute pass for the live line at Deepgram (voice/live-deepgram.ts
-// phonePass), never the key. The phone signs another text for it, so a proof for one login is none for the other.
+// 18.1.15: voice.liveLogin gives the same proven phone its own access to the live line at Deepgram (voice/live-deepgram.ts
+// phonePass): a ten-minute pass, or the key where Deepgram gives that key no passes. The phone signs another text for it, so a proof for one login is none for the other.
 // Owns: who gets the login, the proof check and the param check. Never: logs the token or the account id, reads the
 // login itself (voice/plan-transcribe.ts phoneLogin does), or hands it to anyone but the proven phone.
 
@@ -96,7 +96,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('voice.liveLogin', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'My paired Android phone\'s ten-minute pass for the live line at Deepgram, which it opens itself: the address, the token and when it ends (ms). Never the Deepgram key.',
+    description: 'My paired Android phone\'s access to the live line at Deepgram, which it opens itself: the address, the token, its scheme (Bearer: a ten-minute pass; Token: the key, where Deepgram gives it no passes) and until when to use it (ms).',
     properties: {
       language: { type: ['string', 'null'], maxLength: 16 },
       at: { type: ['integer', 'null'], minimum: 0 },
@@ -108,10 +108,10 @@ export function register(table: HandlerTable): void {
     const language = optLanguage(o, 'language');
     const at = num(o, 'at', { integer: true, min: 0 });
     const proof = text(o, 'proof', { max: 200 });
-    if (!mayHaveLogin(ctx, at, proof, 'live')) throw new WorkforceError('forbidden', 'The pass for live hearing goes only to the person\'s own Android phone, proven by its device key.');
+    if (!mayHaveLogin(ctx, at, proof, 'live')) throw new WorkforceError('forbidden', 'The access to live hearing goes only to the person\'s own Android phone, proven by its device key.');
     const s = ctx.services;
     const pass = await phonePass(s, hintFor(language), s.clock.now());
-    s.log.info('live hearing pass to phone', { expiresAt: pass.expiresAt }); // never the token
+    s.log.info('live hearing access to phone', { scheme: pass.scheme, expiresAt: pass.expiresAt }); // never the token
     return pass;
   });
 }

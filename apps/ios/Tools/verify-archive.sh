@@ -67,10 +67,21 @@ while IFS= read -r -d '' manifest; do
   plutil -p "$manifest" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || bad "could not read $manifest"
   out '```'
 done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0 | sort -z)
-# Variant B (apps/ios/app-store/privacy-labels.md, Vera 04.12.2026): exactly one manifest, the app's, declaring exactly one collected
-# data type - Device ID, not linked, no tracking, purpose App Functionality - and no tracking. Anything else needs a new privacy review.
+# Variant B (apps/ios/app-store/privacy-labels.md): the app's manifest declares exactly one collected data type - Device ID, not linked,
+# no tracking, purpose App Functionality - and no tracking. Beside it only WebRTC's own manifest may ship (the direct connection, the
+# app's one package), and only while it declares no collected data and no tracking. Anything else needs a new privacy review.
+RTC="$APP/Frameworks/WebRTC.framework/PrivacyInfo.xcprivacy"
 nman=$(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')
-[ "$nman" = 1 ] || bad "expected exactly 1 privacy manifest in the archive (the app's), found $nman"
+while IFS= read -r -d '' manifest; do
+  [ "$manifest" = "$APP/PrivacyInfo.xcprivacy" ] || [ "$manifest" = "$RTC" ] || bad "a privacy manifest nobody reviewed is in the archive: ${manifest#"$ARCHIVE/"}"
+done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0)
+if [ -d "$APP/Frameworks/WebRTC.framework" ]; then
+  rtc() { /usr/libexec/PlistBuddy -c "Print :$1" "$RTC" 2>/dev/null || echo "<absent>"; }
+  if [ ! -f "$RTC" ]; then bad "WebRTC.framework ships without its privacy manifest"
+  elif [ "$(rtc NSPrivacyTracking)" != false ] || [ "$(rtc NSPrivacyCollectedDataTypes:0)" != "<absent>" ] || [ "$(rtc NSPrivacyTrackingDomains:0)" != "<absent>" ]; then
+    bad "WebRTC's privacy manifest now declares collected data or tracking: the label needs a new privacy review"
+  else out "- WebRTC's own privacy manifest: no collected data, no tracking"; fi
+fi
 M="$APP/PrivacyInfo.xcprivacy"
 if [ -f "$M" ]; then
   pv() { /usr/libexec/PlistBuddy -c "Print :$1" "$M" 2>/dev/null || echo "<absent>"; }

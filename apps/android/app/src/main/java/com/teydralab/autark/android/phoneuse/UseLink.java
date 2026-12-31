@@ -12,8 +12,8 @@
 // steps of that run still waiting are refused instead of reviving it (StepOrder, cleared when the link ends); a step
 // starts only while no silent update is being handed to Android (UpdatePhoneGate). 'alive', also taken at once, says that a
 // run still works (Relock: the phone it opened stays open for it); 'done' with `over` says that it really ended.
-// When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
-// phone-use build instead (PhoneUseUpgrade).
+// When phone use is off it answers 'off' and shows the enable notification (EnablePrompt),
+// also where Autark Control is still missing.
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
 // It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
 // chats.get, phoneUse.line) – call() sends one request and hands its result or error {message, code} to the caller's
@@ -42,7 +42,6 @@ import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.CallNotice;
 import com.teydralab.autark.android.CallWatch;
-import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.code.AgentCode;
 import com.teydralab.autark.android.phonepc.PhonePc;
@@ -697,7 +696,6 @@ public final class UseLink {
         if (!AgentsHere.screen(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // a no of the person's: nothing asks again
         if (!ready) {
             EnablePrompt.show(context);
-            PhoneUseUpgrade.prompt(context);
             reply.error("off", offText(service != null));
             return;
         }
@@ -723,8 +721,8 @@ public final class UseLink {
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
     private String offText(boolean serviceOn) {
         if (UseConsent.available(context)) return serviceOn ? "The person has not yet agreed to the phone-use disclosure in the app." : "Phone use is off on this phone.";
-        if (PhoneUseUpgrade.offered(context)) return "In Autark Lite the person can tap 'Let the AI use this phone' "
-                + "or Settings › Devices › Whole version › Get. I try again once they agree and switch phone use on.";
+        if (UseConsent.possible(context)) return "Autark Control, the small add-on for phone use, is not on this phone yet. The person can tap "
+                + "'Let the AI use this phone' there, or go to 'Agents may work on this phone' in Settings › Devices. I try again once they switched it on.";
         return "Phone use is unavailable in the Google Play edition of Autark.";
     }
 

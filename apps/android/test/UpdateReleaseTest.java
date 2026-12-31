@@ -1,5 +1,5 @@
-// Owns: host checks of Lite/full update separation, which installs read the feed at all (never a Play install or the
-// Play build, whose line is the neutral "Check in Google Play"), when the feed is due, the feed URL contract of 0.3.6 Lite clients, the download's progress and integrity
+// Owns: host checks of the update line: which installs read the feed at all (never a Play install or the
+// Play build, whose line is the neutral "Check in Google Play"), when the feed is due, the download's progress and integrity
 // rules, and the wiring in UpdateCheck/SelfUpdate those rules depend on (read from the sources). Never: claims
 // real-device installation, Play Protect or a Google Play update.
 package com.teydralab.autark.android;
@@ -37,7 +37,7 @@ public final class UpdateReleaseTest {
             for (String draft : drafts) if (url.startsWith(tagged + draft + "/")) throw new FileNotFoundException(url);
             return url;
         };
-        for (String name : new String[] { UpdateRelease.feed(false), UpdateRelease.feed(true), "ui.json", "ui.json.sig" }) {
+        for (String name : new String[] { UpdateRelease.FEED, "ui.json", "ui.json.sig" }) {
             asked.clear();
             check(UpdateRelease.read(UpdateRelease.tag(false, github), name, github).equals(latest + name));
             check(asked.equals(List.of(latest + name)));                                    // off: the official release and nothing else
@@ -67,36 +67,20 @@ public final class UpdateReleaseTest {
         check(UpdateRelease.versions("&lt;a href=&quot;https://github.com/teydra/OpenAutark/releases/tag/v9.9.9-beta.1&quot;").isEmpty()); // words in release notes
         check(versions().isEmpty());
         String json = "{\"versionCode\":75,\"versionName\":\"0.3.70-beta.1\",\"url\":\"" + tagged + "v0.3.70-beta.1/autark-android.apk\"}";
-        Map<String, Object> beta = UpdateRelease.newer(json, 74, false), official = UpdateRelease.newer(json.replace("-beta.1", "").replace("75", "76"), 75, false);
+        Map<String, Object> beta = UpdateRelease.newer(json, 74), official = UpdateRelease.newer(json.replace("-beta.1", "").replace("75", "76"), 75);
         check(beta != null && UpdateRelease.wanted(beta, true) == beta && UpdateRelease.wanted(beta, false) == null);
         check(official != null && UpdateRelease.wanted(official, true) == official && UpdateRelease.wanted(official, false) == official); // everyone, beta phones too
-        check(UpdateRelease.wanted(null, true) == null && UpdateRelease.newer(json, 75, false) == null);
+        check(UpdateRelease.wanted(null, true) == null && UpdateRelease.newer(json, 75) == null);
     }
 
     public static void main(String[] args) throws IOException {
         String full = "{\"versionCode\":6,\"url\":\"https://github.com/teydra/OpenAutark/releases/download/v0.3.6/autark-android.apk\"}";
-        String lite = full.replace("autark-android.apk", "autark-android-lite.apk").replace("{", "{\"channel\":\"lite\",");
-        check(!UpdateRelease.feed(true).equals(UpdateRelease.feed(false)));
-        check(UpdateRelease.feed(true).equals("latest-android-lite.json"));
-        check(UpdateRelease.feed(false).equals("latest-android.json"));
+        check(UpdateRelease.FEED.equals("latest-android.json"));
         betas();
-        check(UpdateRelease.newer(full, 5, false) != null);
-        check(UpdateRelease.newer(full, 5, true) == null);
-        check(UpdateRelease.newer(lite, 5, true) != null);
-        check(UpdateRelease.newer(lite, 5, false) == null);
-        check(UpdateRelease.newer(lite, 6, true) == null);
-        check(UpdateRelease.newer(lite, 7, true) == null);
-        check(UpdateRelease.newer(lite.replace("\"channel\":\"lite\",", ""), 5, true) == null);
-        check(UpdateRelease.newer(lite.replace("-lite.apk", ".apk"), 5, true) == null);
-        check(UpdateRelease.newer(lite.replace("github.com/", "github.com.evil/"), 5, true) == null);
-        check(UpdateRelease.newer("not JSON", 5, true) == null);
-        check(UpdateRelease.newer("{}", 5, true) == null);
-
-        // The feed URL contract of the published 0.3.6 Lite clients: a tag-fixed address with the stable file name passes,
-        // a versioned file name does not (publisher: .local/android-release/publish.py).
-        check(UpdateRelease.newer(liteAt("download/android-v0.3.7/autark-android-lite.apk", 7), 6, true) != null);
-        check(UpdateRelease.newer(liteAt("download/v0.3.7/autark-android-lite.apk", 7), 6, true) != null);
-        check(UpdateRelease.newer(liteAt("download/android-v0.3.7/autark-android-lite-0.3.7.apk", 7), 6, true) == null);
+        check(UpdateRelease.newer(full, 5) != null);
+        check(UpdateRelease.newer(full, 6) == null && UpdateRelease.newer(full, 7) == null);
+        check(UpdateRelease.newer(full.replace("github.com/", "github.com.evil/"), 5) == null);
+        check(UpdateRelease.newer("not JSON", 5) == null && UpdateRelease.newer("{}", 5) == null);
 
         // Which installs read the GitHub feed: only a website APK that Google Play did not install.
         check(UpdateRelease.source(null, true) == UpdateRelease.Source.FEED);
@@ -117,8 +101,8 @@ public final class UpdateReleaseTest {
         check(UpdateRelease.due(t, t - 1));
 
         String sha = "34452b5a09639e0be244bfd5581d600aab01fe63e61cf8f8c0e5666d40e3463f";
-        java.util.Map<String, Object> signed = UpdateRelease.newer(lite.replace("{", "{\"sha256\":\"" + sha.toUpperCase() + "\",\"bytes\":3715286,"), 5, true);
-        java.util.Map<String, Object> bare = UpdateRelease.newer(lite, 5, true);
+        java.util.Map<String, Object> signed = UpdateRelease.newer(full.replace("{", "{\"sha256\":\"" + sha.toUpperCase() + "\",\"bytes\":3715286,"), 5);
+        java.util.Map<String, Object> bare = UpdateRelease.newer(full, 5);
         check(signed != null && bare != null);
         check(UpdateRelease.route(signed) == UpdateRelease.Route.DOWNLOAD);
         check(UpdateRelease.route(bare) == UpdateRelease.Route.BROWSER);
@@ -129,7 +113,7 @@ public final class UpdateReleaseTest {
         check(!UpdateRelease.verified(signed, sha, 3715285));
         check(!UpdateRelease.verified(signed, sha.replace('3', '4'), 3715286));
         check(!UpdateRelease.verified(bare, sha, 3715286));
-        java.util.Map<String, Object> huge = UpdateRelease.newer(lite.replace("{", "{\"sha256\":\"" + sha + "\",\"bytes\":999999999,"), 5, true);
+        java.util.Map<String, Object> huge = UpdateRelease.newer(full.replace("{", "{\"sha256\":\"" + sha + "\",\"bytes\":999999999,"), 5);
         check(UpdateRelease.route(huge) == UpdateRelease.Route.BROWSER);
         check(UpdateRelease.percent(0, 100) == 0 && UpdateRelease.percent(42, 100) == 42 && UpdateRelease.percent(100, 100) == 100);
         check(UpdateRelease.percent(150, 100) == 100 && UpdateRelease.percent(5, -1) == 0);
@@ -183,9 +167,9 @@ public final class UpdateReleaseTest {
         for (String feedOnly : new String[] {"offer(", "look(", "SelfUpdate.", "getString(", "versionName", "Json."}) check(!playBranch.contains(feedOnly));
         for (String later : new String[] {"present(", "look(", "SelfUpdate.attach(", "getString(\"release\""}) check(start.indexOf(later) > play + playBranch.length());
         check(playBranch.contains("UpdateRelease.due("));                                   // not on every return to the app
-        check(count(updateCheck, "UpdateRelease.feed(") == 1 && body(updateCheck, "static String feed(").contains("UpdateRelease.feed("));
+        check(count(updateCheck, "UpdateRelease.FEED") == 1 && body(updateCheck, "static String feed(").contains("UpdateRelease.FEED"));
         check(count(updateCheck, "UpdateRelease.tag(") == 1 && updateCheck.contains("UpdateRelease.tag(beta(context), UpdateCheck::fetch)"));
-        check(body(updateCheck, "private static void look(").contains("feed(context, lite)") && !playBranch.contains("feed("));
+        check(body(updateCheck, "private static void look(").contains("feed(context)") && !playBranch.contains("feed("));
         // A beta remembered, found or ready as the switch goes off is neither shown nor installed.
         check(start.contains("known = wanted(activity, ") && body(updateCheck, "private static void deliver(").contains("release = wanted(shown, release)"));
         String commit = body(site, "private static void commit(");
@@ -218,7 +202,15 @@ public final class UpdateReleaseTest {
         String silent = body(site, "static void pageIdle(");
         check(silent.indexOf("idle.allow(") < silent.indexOf("beginInstall()"));
         check(silent.lastIndexOf("idleNow(") > silent.indexOf("beginInstall()"));
-        check(silent.lastIndexOf("idleNow(") < silent.indexOf("commit(update, true)"));
+        check(silent.lastIndexOf("idleNow(") < silent.indexOf("handOver(update)"));
+        // Owner 31.12.2026: what loaded by itself is not loaded again. "Install" commits the waiting session itself, and an
+        // app started anew takes that session up before it would open another.
+        String install = body(site, "private static void install(");
+        check(install.indexOf("beginInstall()") > 0 && install.indexOf("beginInstall()") < install.indexOf("handOver(update)"));
+        check(!install.contains("discard(") && !install.contains("start(") && body(site, "private static void handOver(").contains("commit(update, true)"));
+        check(body(site, "private static void stage(").contains("() -> install(update)"));
+        check(download.indexOf("held(context") > 0 && download.indexOf("held(context") < download.indexOf("createSession("));
+        check(body(site, "private static Staged held(").contains(".equals(UpdateRelease.sha256(release))"));
         check(!site.contains("Map<String, Object> current") && body(site, "static void failed(").contains("again"));
         // Owner 10.11.2026: a newer release goes through present(), which downloads by itself when automatic() allows it,
         // remembers the try per version, and otherwise shows the line; Play installs never get there.
@@ -228,17 +220,8 @@ public final class UpdateReleaseTest {
         check(start.contains("present(activity, bar, known)") && deliver.contains("present(shown, shown.updates(), release)"));
         check(!playBranch.contains("present("));
         check(body(updateCheck, "static boolean canInstall(").contains("canRequestPackageInstalls()"));
-        String upgrade = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseUpgrade.java");
-        // Owner/Konrad 24.11.2026 (#821): the request is an ongoing notification on every AI ask (no throttle, nothing downloads
-        // silently) and, with the app in front, the large card; the card's button and the tap go through begin().
-        String prompt = body(upgrade, "public static void prompt(");
-        check(prompt.contains("PhoneUseAsk.builder(app)") && prompt.contains("PhoneUseAsk.post(app, ID, notification)") && prompt.contains("PhoneUseAsk.card(app, PhoneUseAskRule.Kind.LITE)"));
-        check(!prompt.contains("install(") && !prompt.contains("start(") && !upgrade.contains("AGAIN_MS") && !upgrade.contains("shownAt"));
-        String begin = body(upgrade, "static void begin(");
-        check(begin.contains("ACTION_MANAGE_UNKNOWN_APP_SOURCES") && begin.contains("allowInstallFirst(UpdateCheck.canInstall(activity))") && body(upgrade, "private static void start(").contains("install(activity, progress)"));
-        check(body(upgrade, "static void resumed(").contains("UpdateCheck.canInstall(activity)"));
         String main = read(root, "app/src/main/java/com/teydralab/autark/android/MainActivity.java");
-        check(main.contains("PhoneUseUpgrade.begin(this, updates::step)") && main.contains("PhoneUseUpgrade.resumed(this, updates::step)") && main.contains("PhoneUseAsk.settle(this)") && main.contains("PhoneUseCard.close()"));
+        check(main.contains("PhoneUseAsk.settle(this)") && main.contains("PhoneUseCard.moved(this)") && main.contains("PhoneUseCard.close()"));
         String permission = body(site, "static void resumed(");
         check(body(site, "static boolean busy(").contains("waitingForPermission != null"));
         check(permission.indexOf("waitingForPermission = null") < permission.indexOf("start(activity, release"));
@@ -264,24 +247,20 @@ public final class UpdateReleaseTest {
         String ask = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseAsk.java");
         check(ask.contains("\"phone-use-ask\"") && ask.contains("IMPORTANCE_HIGH") && ask.contains(".setOngoing(true)") && ask.contains(".setOnlyAlertOnce(true)") && !ask.contains("CATEGORY_CALL"));
         String full = read(root, "app/src/main/java/com/teydralab/autark/android/phoneuse/EnablePrompt.java");
-        check(full.contains("PhoneUseAsk.builder(app)") && full.contains("PhoneUseAsk.card(app, PhoneUseAskRule.Kind.FULL)") && !full.contains("AGAIN_MS") && !full.contains("shownAt"));
+        check(full.contains("PhoneUseAsk.builder(app)") && full.contains("PhoneUseAsk.card(app)") && full.contains("if (!UseConsent.possible(context)) return;") && !full.contains("AGAIN_MS") && !full.contains("shownAt"));
         String card = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseCard.java");
-        check(card.contains("new Intent(activity, UseDisclosure.class)") && !card.contains("ACTION_ACCESSIBILITY_SETTINGS") && card.contains("PhoneUseUpgrade.begin(activity"));
+        check(card.contains("new Intent(activity, UseDisclosure.class)") && !card.contains("ACTION_ACCESSIBILITY_SETTINGS"));
         String again = body(updateCheck, "static void again(");
         check(again.contains("forget(") && again.contains("lookAgain()") && body(updateCheck, "private static void lookAgain(").contains("look(shown"));
         check(deliver.contains("retry = wanted && !answered") && deliver.contains("Again.againIn(unanswered, Again.SEND)")); // pressed once, it holds
         // Android 12+ honours SelfUpdate's USER_ACTION_NOT_REQUIRED only with this permission declared: the website build
-        // (full and lite share src/site) has it, the main manifest and so the Play build do not.
+        // has it, the main manifest and so the Play build do not.
         String own = "<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" />";
         check(download.contains("setRequireUserAction(silent") && download.contains("PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED"));
         check(read(root, "app/src/site/AndroidManifest.xml").contains(own));
         check(!read(root, "app/src/main/AndroidManifest.xml").contains("UPDATE_PACKAGES_WITHOUT_USER_ACTION"));
         check(!Files.exists(Paths.get(root, "app/src/play/AndroidManifest.xml")));
         check(read(root, "build.ps1").contains("-match 'UPDATE_PACKAGES_WITHOUT_USER_ACTION'"));
-    }
-
-    private static String liteAt(String path, int code) {
-        return "{\"channel\":\"lite\",\"versionCode\":" + code + ",\"url\":\"https://github.com/teydra/OpenAutark/releases/" + path + "\"}";
     }
 
     private static String read(String root, String file) throws IOException {

@@ -1,5 +1,5 @@
-// The open company's own code for this person's devices (remote.qr) in the profile menu: the small QR code with the number under
-// it, and both large. It is another number in every company, so it is called "Device code" and never My ID. Once this device has the one My ID (door.ts myIdHere) that stands here instead, and
+// The open company's own code for this person's devices (remote.qr) in the profile menu: the small QR code beside
+// the name, and code and number large. It is another number in every company, so it is called "Device code" and never My ID. Once this device has the one My ID (door.ts myIdHere) that stands here instead, and
 // this code only in a view of its own: an iPhone and an older app know no other number (menu.tsx 'old').
 // A page can be served by another person's PC: their code never stands under this person's name. So a code is asked for only
 // on a link that said who it is, counts only while that link stands (once it is cut the code is gone, also while the next
@@ -18,7 +18,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { can, negotiated, session, sessionConfirmed, sessionConnection } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
-import { BackRow } from './bar.tsx';
+import { BackRow, CodeButton } from './bar.tsx';
 import { myIdHere } from './door.ts';
 import { DEVICE_CODE, oldLine } from './words.ts';
 
@@ -110,15 +110,10 @@ export function useCompanyCode(open: boolean, stands: boolean, old = false): Com
   return { code, asking: said?.incoming ?? [], note: noteOf(said, of(relay)) };
 }
 
-/** The small code with the number under it, one button. Its place stands while the first answer is on its way. */
+/** The small code beside the name. Its place stands while the first answer is on its way. */
 export function SmallCode(props: { code?: Pick<CodeQr, 'code' | 'qrDataUrl'>; button?: RefObject<HTMLButtonElement>; onPress: () => void }) {
   const digits = props.code && groupDigits(props.code.code);
-  return (
-    <button ref={props.button} type="button" class="my-id-show coded" aria-label={digits ? `${DEVICE_CODE} ${digits}. Show the QR code large` : DEVICE_CODE} disabled={!digits} onClick={props.onPress}>
-      <span class="my-id-small-code">{props.code && <img src={props.code.qrDataUrl} alt="" />}</span>
-      <span class="my-id-line-number"><span>{DEVICE_CODE}</span><span class="my-id-number">{digits}</span></span>
-    </button>
-  );
+  return <CodeButton label={digits ? `${DEVICE_CODE} ${digits}. Show the QR code large` : DEVICE_CODE} title={DEVICE_CODE} picture={props.code?.qrDataUrl} disabled={!digits} button={props.button} onPress={props.onPress} />;
 }
 
 /** Both large, with Copy. `company`: the open company, which another device opens with this code. `old`: beside the one My ID. */

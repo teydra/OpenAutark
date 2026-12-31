@@ -37,12 +37,9 @@ async function world() {
   return h;
 }
 
-test('3.4.60 runnableNow: the plan and an entered key run, a CLI billed per use is offered apart, a paused account is not offered', async () => {
+test('3.4.60 runnableNow: the plan and a connected key run, a CLI billed per use is offered apart, a paused account is not offered', async () => {
   const h = await world();
   assert.deepEqual(runnableNow(h.services), { runs: [SOL, QWEN], paid: [] });
-  h.accounts.upsert({ ...h.accounts.get('acc_qwen')!, personKey: undefined });
-  assert.deepEqual(runnableNow(h.services), { runs: [SOL], paid: [QWEN] }, 'a key no person entered is offered with its price, like that CLI');
-  h.accounts.upsert(entered('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1' }));
   h.accounts.markLimited('acc_codex', T0 + 5 * 60_000);
   assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [] }, 'paused: it cannot run now, so it is not offered');
   h.accounts.remove('acc_codex');

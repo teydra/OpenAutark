@@ -52,23 +52,34 @@ an alternate download. For an already-published release, the separate **Mac Deve
 notarize** workflow can produce the same checked trio, but does not publish or authorize
 an asset replacement.
 
-## Android Full and Lite
+## Android: the app
 
 ```sh
 gh workflow run android-release.yml --ref vX.Y.Z
 ```
 
 The build job reuses the established PowerShell packaging on a Windows runner, without
-keys. A separate Ubuntu runner checks those exact unsigned APKs, requests approval,
+keys. A separate Ubuntu runner checks that exact unsigned APK, requests approval,
 signs with the existing key, verifies the expected certificate fingerprint, and uploads
-the APKs and their two feeds to the same draft. Signed APKs are not Actions artifacts.
+the APK and its feed to the same draft, and the same APK once more as `autark-android-lite.apk`
+with its feed, from which the ended Lite app updates to it. The signed APK is not an Actions artifact.
 PR runs exercise unsigned packaging and a throwaway signer, never the release environment.
+
+### Autark Control, the add-on that is published once
+
+The app without this add-on cannot read the screen or tap. It has a tag of its own, `autark-control-N` (N = `versionCode` in
+`apps/android/hand/build.gradle`), and stays a prerelease, so that it never becomes the "latest" release. **Android control
+add-on** (`android-control.yml`; its head holds each step) builds, checks and signs it into a draft and prints the size and
+SHA-256 for `apps/android/hand/release.json`. The order: publish the add-on, commit that file, then tag the app's release;
+`android-release.yml` stops when the published file and `release.json` differ. Publish it shortly before the next version:
+until a newer `v` tag exists, desktops on beta look at the add-on's tag first and fall back to the official version.
+A second one means every phone has to install it again, so it is not a place for fixes the app can carry.
 
 ### Signing environment
 
 Before setting any real signing secrets, configure repository Settings → Environments →
-`android-release`. Use **Selected branches and tags**, with one **Tag** rule `v*` and no
-branch rules. Require a reviewer for every run and disallow administrator bypass. Do not
+`android-release`. Use **Selected branches and tags**, with the two **Tag** rules `v*` and
+`autark-control-*` and no branch rules. Require a reviewer for every run and disallow administrator bypass. Do not
 store these as repository-wide secrets:
 
 - `ANDROID_KEYSTORE_B64`: base64 of the existing release keystore (not a new signing identity).
@@ -85,11 +96,12 @@ source or provenance you have not checked.
 Google Play Protect asks "Scan app" on every phone that installs one of our files from the website, until one phone has
 scanned **exactly that file**. After that it lets the file through on the next phones without the question; the next
 release has new files and starts again (tested 24.12.2026 with new emulated Android 16 phones, runs 51656157232 and 51667452369).
-So **Android first scan** starts by itself after each run of `publish-release.yml` that published a release: two new emulated
-phones install Lite and the whole version through Chrome, as a person does, and tap "Scan app". It is a run of its own, so the
+So **Android first scan** starts by itself after each run of `publish-release.yml` that published a release: a new emulated
+phone installs the app through Chrome, as a person does, and taps "Scan app". It is a run of its own, so the
 release run never waits for it. A few phones get a second question, "Send app for a security check?" (seen 25.12.2026, run
 51694886535), also for a file Google already lets through; the script answers it "Send this time". Whether that spares the
-next phones this question is not known. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
+next phones this question is not known. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`,
+and once with `-f tag=autark-control-N` after the add-on is published.
 
 Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared
 "Scan app". Red: the release is public all the same, but phones may still be asked, or Google blocks the file. The job has then

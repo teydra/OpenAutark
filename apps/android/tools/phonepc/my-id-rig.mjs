@@ -17,6 +17,12 @@ export const desktop = (file) => import(new URL(`../../../desktop/${file}`, impo
 /** Waits for a yes; what a failure prints is "false", never what was read. */
 export const yes = (read, what, ms) => until(async () => Boolean(await read()), (is) => is === true, what, ms);
 
+/** My ID in the profile menu: the small QR code beside the name, or the number under it where the code is off. Both say the number in their
+ *  label. A company's own "Device code" stands in the same place and is none. */
+export const MY_ID = '.my-id-show, .my-id-small-code[aria-label^="My ID "]';
+/** Its digits as the page has them now; '' while there are none. */
+export const numberOn = async (page) => (await page(`document.querySelector(${JSON.stringify(MY_ID)})?.getAttribute('aria-label') ?? ''`)).replace(/\D/g, '');
+
 /** Whether the app was built for this machine's meeting server and its code knows no other; the page beside it asks none itself. */
 export async function ownServer(apk) {
   const found = { [LIVE]: false, [LOCAL]: false };

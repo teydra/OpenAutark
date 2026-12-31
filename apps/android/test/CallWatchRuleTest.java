@@ -1,6 +1,6 @@
 // Owns: host checks of what another app's call notice becomes (CallWatchRule) – ringing, active, ended, one report per change,
-// what waits for the PC – and the wiring that cannot be run here but can be read: the listener in the manifest and not in
-// playLite, the report's method, and the attach answer that sends what waits. Never: claims a notice is heard (needs a phone).
+// what waits for the PC – and the wiring that cannot be run here but can be read: the listener in the add-on's manifest and not
+// in the app's, the report's method, and the attach answer that sends what waits. Never: claims a notice is heard (needs a phone).
 package com.teydralab.autark.android;
 
 import java.util.List;
@@ -198,10 +198,10 @@ public final class CallWatchRuleTest {
     }
 
     private static void wiring() throws java.io.IOException {
-        String manifest = source("app/src/main/AndroidManifest.xml"), lite = source("app/src/playLite/AndroidManifest.xml");
-        check(manifest.contains("android:name=\".CallWatch\"") && manifest.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
-                && manifest.contains("android.service.notification.NotificationListenerService"), "the listener is declared");
-        check(lite.contains("<service android:name=\".CallWatch\" tools:node=\"remove\" />"), "not in playLite");
+        String app = source("app/src/main/AndroidManifest.xml"), hand = source("hand/src/main/AndroidManifest.xml");
+        check(hand.contains("android:name=\".Ears\"") && hand.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+                && hand.contains("android.service.notification.NotificationListenerService"), "the listener is declared");
+        check(!app.contains("BIND_NOTIFICATION_LISTENER_SERVICE") && !app.contains("BIND_ACCESSIBILITY_SERVICE"), "the app itself holds neither");
         String folder = "app/src/main/java/com/teydralab/autark/android/";
         check(source(folder + "CallWatch.java").contains("\"appCalls.report\""), "the report's method");
         check(source(folder + "phoneuse/UseLink.java").contains("CallWatch.linked(UseLink.this)"), "the attach answer sends what waits");

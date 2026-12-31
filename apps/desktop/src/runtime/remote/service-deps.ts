@@ -46,7 +46,7 @@ export interface RemoteDeps {
   joinedCompany?(company: string, person?: string, zone?: unknown): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
-  joinedPc?(personId: string, device: { id: string; name: string }): void;
+  joinedWith?(personId: string, device: { id: string; name: string }): void;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
   addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean; after?: number }): { deviceId: string; old?: string[] };
   /** Ends the earlier rows of a phone that paired again, for the whole company (devices/removals.ts endEverywhere). */

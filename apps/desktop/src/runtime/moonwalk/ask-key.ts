@@ -38,7 +38,7 @@ export function assertCurrent(s: RuntimeServices, seat: MoonSeat): void {
   if (!current?.enabled || current.provider !== account.provider || current.auth !== account.auth
       || current.baseUrl !== account.baseUrl || current.home !== account.home || current.secretId !== account.secretId
       || current.envVar !== account.envVar || current.deviceId !== account.deviceId) throw changed();
-  assertChargeAllowed(s.settings, current, 'helper call', { now: s.clock.now(), model: model.model, work: true });
+  assertChargeAllowed(s.settings, current, 'helper call', { now: s.clock.now(), model: model.model });
   const now = s.catalog.list().find((one) => one.id === model.id);
   const access = modelAccess(s, new Set(), 'decision', 'work');
   if (!now || now.provider !== model.provider || now.engine !== model.engine || now.model !== model.model

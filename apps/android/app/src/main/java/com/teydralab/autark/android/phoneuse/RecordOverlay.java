@@ -103,7 +103,7 @@ final class RecordOverlay {
 
     RecordOverlay(Context context, RecordSession session, Listener listener) {
         this.context = context;
-        this.windows = context.getSystemService(WindowManager.class);
+        this.windows = new Overlay(context);
         this.session = session;
         this.listener = listener;
     }
@@ -208,7 +208,7 @@ final class RecordOverlay {
         bar.setBackground(barShape);
         // A window as big as the pill and no bigger, in every state: the phone around it works as always.
         barParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BAR_FLAGS, PixelFormat.TRANSLUCENT);
         barParams.gravity = Gravity.TOP | Gravity.LEFT;
         inScreen(barParams);
         refill();
@@ -349,7 +349,7 @@ final class RecordOverlay {
         shape.setCornerRadius(px(10));
         view.setBackground(shape);
         WindowManager.LayoutParams at = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, TEXT_FLAGS, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, TEXT_FLAGS, PixelFormat.TRANSLUCENT);
         at.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         at.y = RecordPlace.textY(barParams == null ? 0 : barParams.y, barH, px(6));
         inScreen(at);
@@ -405,7 +405,7 @@ final class RecordOverlay {
             View strip = new View(context);
             strip.setBackgroundColor(RED);
             WindowManager.LayoutParams place = new WindowManager.LayoutParams(side[0], side[1],
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FRAME_FLAGS, PixelFormat.TRANSLUCENT);
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, FRAME_FLAGS, PixelFormat.TRANSLUCENT);
             place.gravity = side[2];
             try { windows.addView(strip, place); frame.add(strip); } catch (RuntimeException refused) { /* the pill still says it records */ }
         }

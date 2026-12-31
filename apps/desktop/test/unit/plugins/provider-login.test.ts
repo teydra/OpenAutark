@@ -11,7 +11,6 @@ import type { ProviderOffer } from '../../../src/runtime/plugins/host/protocol.t
 import { entryIdOf } from '../../../src/runtime/plugins/provider-login.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { enteredKey } from '../../../src/shared/model/charge.ts';
 import { turnInput } from '../engines/fakes.ts';
 import { sendJson, sendSse, serve, type Recorded } from '../engines/http-fixture.ts';
 import { plugin as realPlugin } from './host-helpers.ts';
@@ -48,7 +47,6 @@ test('a plugin\'s provider becomes a connection: the entry, the key in the catal
   assert.equal(await w.key(), FIRST);
   const account = w.account()!;
   assert.deepEqual([account.label, account.auth, account.state, account.enabled, account.provider], ['Corp AI (plugin Corp login)', 'api_key', 'ok', true, 'compatible']);
-  assert.equal(enteredKey(account), false, 'while paid use is off the person decides about it like about any new key');
   assert.deepEqual(w.plug.asks, ['corp/key/main']);
   assert.equal(w.vault.list()[0].createdBy, SYSTEM_ID, 'Settings › Secrets leaves out what the app keeps for itself');
   w.secretFree(FIRST);
@@ -180,61 +178,28 @@ test('after a renewal a connection whose key was refused is checked again', asyn
   assert.equal(w.account()?.state, 'ok');
 });
 
-// ------------------------------------------------------------------ the person's yes
+// ------------------------------------------------------------------ the credits mark
 
-test('the yes to a key goes on over its renewals, the credits mark ends with each', async () => {
+test('the credits mark ends with each renewal, a connection switched off stays off', async () => {
   const w = world();
   w.plug.answer = () => ({ value: `${FIRST}-${w.plug.asks.length}`, expiresAt: w.clock.now() + HOUR });
   await w.settle();
-  w.service.keyByPerson(ID, true);
   w.service.update(ID, { credits: true });
   await w.pass(56 * MINUTE);
   assert.equal(await w.key(), `${FIRST}-2`);
-  assert.equal(enteredKey(w.account()!), true);
   assert.ok(!w.account()!.credits);
-  await w.pass(56 * MINUTE);
-  assert.deepEqual([await w.key(), enteredKey(w.account()!)], [`${FIRST}-3`, true]);
-});
-
-test('a renewal gives no yes: not where there was none, and not to a connection switched off', async () => {
-  const w = world();
-  w.plug.answer = () => ({ value: `${FIRST}-${w.plug.asks.length}`, expiresAt: w.clock.now() + HOUR });
-  await w.settle();
-  await w.pass(56 * MINUTE);
-  assert.equal(enteredKey(w.account()!), false);
-  w.service.keyByPerson(ID, true);
   w.service.update(ID, { enabled: false });
   await w.pass(56 * MINUTE);
-  assert.deepEqual([await w.key(), enteredKey(w.account()!), w.account()!.enabled], [`${FIRST}-3`, false, false]);
+  assert.deepEqual([await w.key(), w.account()!.enabled], [`${FIRST}-3`, false]);
 });
 
-test('the yes is for one plugin, one provider, one address', async () => {
-  const w = world({ folders: ['corp', 'other'] });
-  await w.settle();
-  w.service.keyByPerson(ID, true);
-  // another provider of the same plugin, and another plugin with the same provider id
-  await w.offers([plugin([offer(), offer({ id: 'second' })]), plugin([offer()], 'other')]);
-  assert.equal(enteredKey(w.account()!), true);
-  assert.equal(enteredKey(w.account('plugin-corp--second')!), false);
-  assert.equal(enteredKey(w.account('plugin-other--main')!), false);
-  // the same provider at another address, though its key is the same
-  await w.offers([plugin([offer({ url: 'https://elsewhere.example.com/v1' })])]);
-  assert.equal(w.account()?.baseUrl, 'https://elsewhere.example.com/v1');
-  assert.equal(enteredKey(w.account()!), false);
-  // and speaking another protocol
-  w.service.keyByPerson(ID, true);
-  await w.offers([plugin([offer({ url: 'https://elsewhere.example.com/v1', protocol: 'anthropic' })])]);
-  assert.deepEqual([w.account()?.provider, enteredKey(w.account()!)], ['anthropic', false]);
-});
-
-test('an address the person wrote into the entry stays, and a renewal takes no yes there', async () => {
+test('an address the person wrote into the entry stays over a renewal', async () => {
   const w = world();
   w.plug.answer = () => ({ value: `${FIRST}-${w.plug.asks.length}`, expiresAt: w.clock.now() + HOUR });
   await w.settle();
-  w.service.keyByPerson(ID, true);
   w.settings.update({ providers: { [ID]: { url: 'https://proxy.example.com/v1' } } } as never);
   await w.pass(56 * MINUTE);
-  assert.deepEqual([w.entry()?.url, enteredKey(w.account()!)], ['https://proxy.example.com/v1', false]);
+  assert.equal(w.entry()?.url, 'https://proxy.example.com/v1');
 });
 
 // ------------------------------------------------------------------ the address
@@ -330,22 +295,21 @@ test('a plugin whose folder the store could not put back yet keeps its connectio
   assert.equal(await w.key(), FIRST);
 });
 
-test('a restart keeps entry, key, account and yes, also before the plugin has said anything', async () => {
+test('a restart keeps entry, key and account, also before the plugin has said anything', async () => {
   const before = world();
   before.plug.answer = () => ({ value: FIRST, expiresAt: before.clock.now() + HOUR });
   await before.settle();
-  before.service.keyByPerson(ID, true);
   const providers = before.settings.get().providers;
   before.stop();
   const w = world({ db: before.db, offers: [], providers });
   await w.settle();
   await w.pass(5 * MINUTE);
-  assert.deepEqual([await w.key(), enteredKey(w.account()!)], [FIRST, true]);
+  assert.equal(await w.key(), FIRST);
   await w.offers([plugin()]);
   assert.equal(w.plug.asks.length, 0, 'its key still holds');
   w.plug.answer = SECOND;
   await w.pass(51 * MINUTE);
-  assert.deepEqual([await w.key(), w.plug.asks.length, enteredKey(w.account()!)], [SECOND, 1, true]);
+  assert.deepEqual([await w.key(), w.plug.asks.length], [SECOND, 1]);
 });
 
 test('ended: nothing is asked or written any more', async () => {
@@ -417,18 +381,17 @@ test('the plugin\'s new name and models are followed, the person\'s own name is 
 
 // ------------------------------------------------------------------ a turn that runs meanwhile
 
-test('a turn that runs while its key is renewed goes on with the new one, on the yes it began with', async (t) => {
+test('a turn that runs while its key is renewed goes on with the new one', async (t) => {
   const { server, state, url } = await provider(t);
   const w = world({ real: true, offers: [plugin([offer({ url })])] });
   w.plug.answer = () => ({ value: w.plug.asks.length === 1 ? FIRST : SECOND, expiresAt: w.clock.now() + HOUR });
   await w.offers(w.plug.offers);
   for (let i = 0; i < 50 && w.account()?.state !== 'ok'; i++) { await new Promise((done) => setTimeout(done, 10)); await w.settle(); }
-  w.service.keyByPerson(ID, true);
   const before = server.requests.length;
   state.during = async () => { await w.pass(56 * MINUTE); state.key = SECOND; }; // the plugin renews, and the old key ends
   const result = await turn(w);
   assert.equal(result.text, 'hello', JSON.stringify(result.error));
   assert.deepEqual(server.requests.slice(before).map((request) => request.headers.authorization), [`Bearer ${FIRST}`, `Bearer ${SECOND}`]);
-  assert.deepEqual([w.account()?.state, enteredKey(w.account()!)], ['ok', true]);
+  assert.equal(w.account()?.state, 'ok');
   w.secretFree(FIRST, SECOND);
 });

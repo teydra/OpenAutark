@@ -24,8 +24,8 @@ Warum angegeben: Der Treffpunkt läuft bei Render hinter Cloudflare. Render häl
 we need it“ und verarbeitet sie laut DPA (Z. 1.4, 6.2.4) als eigener Verantwortlicher. Apple zählt das als „erfasst“, sobald ein
 Drittpartner Daten länger lesbar hält, als die Anfrage braucht, und ordnet IP-Adressen nach ihrer Verwendung ein, z. B. als Device ID.
 
-Warum „nicht verknüpft“: Die App hat kein Konto, keinen Namen und keine E-Mail. Der Geräteschlüssel ist ein Gerätemerkmal, kein Konto,
-und der Treffpunkt kennt keine Person. Das ist eine Auslegung (Vera). Verlangt Apple auf Rückfrage „verknüpft“, stellen wir um.
+Warum „nicht verknüpft“: Die App hat kein Konto und keine E-Mail; ein Name, den die Person beim Beitritt eintippt, geht nur an
+ihre eigene Firma. Der Geräteschlüssel ist ein Gerätemerkmal, kein Konto, und der Treffpunkt kennt keine Person. Das ist eine Auslegung (Vera). Verlangt Apple auf Rückfrage „verknüpft“, stellen wir um.
 
 Manifest: `NSPrivacyCollectedDataTypes` mit genau einem Eintrag (`NSPrivacyCollectedDataTypeDeviceID`, Linked false, Tracking false,
 Zweck `NSPrivacyCollectedDataTypePurposeAppFunctionality`), `NSPrivacyTracking` false, `NSPrivacyTrackingDomains` leer,
@@ -38,8 +38,8 @@ waren mit dem Feedback-Formular begründet, und das ist im Store-Build nicht vor
 
 | Weg | Was dort ankommt | Einordnung | Fundstelle |
 |---|---|---|---|
-| Eigener PC der Person (direkt oder über den Treffpunkt) | Chats, Fotos, Dokumente, Text, geteilte Inhalte | Ende-zu-Ende verschlüsselt an das eigene Gerät der Person: Handshake mit ephemerem X25519, beide Geräteschlüssel signieren, je Richtung ein AES-256-GCM-Schlüssel; nach dem Handshake keine Klartextframes. Der Treffpunkt leitet beim Umweg laut seinem Code-Kommentar nur diese verschlüsselten Frames weiter → nicht erfasst | `Core/PeerChannel.swift` (Kopf: „ephemeral X25519, both device keys sign the transcript, HKDF into one AES-256-GCM key per direction“; „Never: … a text frame after the handshake“), `services/remote-relay/src/relay.ts` Kopf („opaque binary frames (the devices' own end-to-end-encrypted peer channel)“), `Core/DirectPipe.swift` |
-| Treffpunkt-Server `wss://telecoding-relay.onrender.com/autark` | IP-Adresse und Port, öffentlicher Geräteschlüssel, Verbindungszeit; verschlüsselte Bytes beim Umweg | Unser Relay-Code hält das nur im Arbeitsspeicher, solange das Gerät verbunden ist, und schreibt laut Code keine Adressen, Schlüssel oder Inhalte in Logs oder auf Platte. Er gibt die gesehene Adresse an Geräte weiter, die das Gerät gekoppelt haben oder zur selben Firma gehören (Anwesenheit). Der Dienst läuft auf **Render** hinter dessen **Cloudflare**-Netz; beide verarbeiten Verbindungsdaten (IP, Zeit) unter eigenen Bedingungen. Render hält IP-Daten laut seiner Datenschutzerklärung „as long as we need it“, ohne feste Frist, und verarbeitet sie laut DPA (Z. 1.4, 6.2.4) als eigener Verantwortlicher (Vera, 04.12.). **Angegeben als Device ID, App Functionality, nicht verknüpft, kein Tracking** | `Core/ConnectionAddress.swift`, `services/remote-relay/src/relay.ts` (Kopf, `entry`/`presence`), `services/remote-relay/src/company.ts` Kopf („every device of a company sees the others online, with the address it is seen on“), openautark.com/privacy#meeting-server |
+| Eigener PC der Person (direkt) | Chats, Fotos, Dokumente, Text, geteilte Inhalte | Ende-zu-Ende verschlüsselt an das eigene Gerät der Person: Handshake mit ephemerem X25519, beide Geräteschlüssel signieren, je Richtung ein AES-256-GCM-Schlüssel; nach dem Handshake keine Klartextframes. Seit 0.3.77 läuft das nur noch direkt zwischen den Geräten (WebRTC oder dasselbe WLAN); der Treffpunkt stellt sie einander vor und leitet nichts davon weiter → nicht erfasst | `Core/PeerChannel.swift` (Kopf: „ephemeral X25519, both device keys sign the transcript, HKDF into one AES-256-GCM key per direction“; „Never: … a text frame after the handshake“), `services/remote-relay/src/relay.ts` Kopf („No application frames“), `Core/DirectPipe.swift` |
+| Treffpunkt-Server `wss://telecoding-relay.onrender.com/autark` | IP-Adresse und Port, öffentlicher Geräteschlüssel, Verbindungszeit; je Vorstellung eine Verbindungsbeschreibung (WebRTC) | Unser Relay-Code hält das nur im Arbeitsspeicher, solange das Gerät verbunden ist, und schreibt laut Code keine Adressen, Schlüssel oder Inhalte in Logs oder auf Platte. Er gibt die gesehene Adresse an Geräte weiter, die das Gerät gekoppelt haben oder zur selben Firma gehören (Anwesenheit). Der Dienst läuft auf **Render** hinter dessen **Cloudflare**-Netz; beide verarbeiten Verbindungsdaten (IP, Zeit) unter eigenen Bedingungen. Render hält IP-Daten laut seiner Datenschutzerklärung „as long as we need it“, ohne feste Frist, und verarbeitet sie laut DPA (Z. 1.4, 6.2.4) als eigener Verantwortlicher (Vera, 04.12.). **Angegeben als Device ID, App Functionality, nicht verknüpft, kein Tracking** | `Core/ConnectionAddress.swift`, `services/remote-relay/src/relay.ts` (Kopf, `entry`/`presence`), `services/remote-relay/src/company.ts` Kopf („every device of a company sees the others online, with the address it is seen on“), openautark.com/privacy#meeting-server |
 | Oberflächen-Aktualisierung | – | Im Store-Build aus: `UiUpdate.updatesEnabled = false`, keine Schlüssel, kein Abruf; die Oberfläche kommt nur aus dem App-Bundle | `Core/UiUpdate.swift` (`#if APP_STORE`) |
 | Feedback-Formular | – | Im Store-Build nicht vorhanden (Einstellungen, Befehlspalette, Versand und Warteschlange gesperrt); die CSP des Store-Builds erlaubt nur `connect-src 'self' blob:` | `apps/desktop/src/ui/feedback/*` (`iosStoreTextOnly()`), `Core/UiFiles.swift` Z. 27, `Tests/CoreTests/UiTests.swift` |
 | „Hey Autark“ („Talk to Autark“) | Was die Person nach dem Ton sagt, als Aufnahme; verweigert iOS die Aufnahme, ihre Antwort auf Siris Frage „Was soll Autark tun?“ als Text (Siri schreibt ihn nach Apples eigenen Bedingungen, die App öffnet dafür kein Mikrofon) | Nur auf ihren Ruf oder Tipp, mit Mikrofonzeichen, Ton und Live Activity oder Mitteilung; Ende-zu-Ende verschlüsselt an den eigenen PC wie Chats und Fotos (Zeile 1), kein Server von uns liest mit. Zustimmung vorher im Text der KI-Datennutzung (`AiConsent`, Fassung 2). Keine neue Datenart auf dem Label, solange Zeile 1 so eingeordnet ist; vor der Einreichung datenschutzseitig gegenlesen | `App/Quick/TalkCenter.swift`, `Core/VoiceInbox.swift` |
@@ -48,7 +48,10 @@ waren mit dem Feedback-Formular begründet, und das ist im Store-Build nicht vor
 | Nutzungssignal | – | Die iPhone-App sendet keines; Aktivität kann nur am verbundenen PC als dessen Nutzung zählen, das sendet der PC | `git grep usage` in `apps/ios`: kein Aufruf |
 | Push-Token für Anrufe (PushKit) | Eine Kennung, die Apple dieser App auf diesem iPhone gibt | Ende-zu-Ende verschlüsselt an die eigenen PCs der Person. Klingelt ein Agent, gibt der PC sie dem Treffpunkt-Server und der Apple; der Push ist leer: kein Name, keine Firma, keine Anrufnummer. Alles Weitere holt die App direkt vom PC. Gehört zur angegebenen Device ID, App Functionality | `Core/RingDesk.swift`, `Core/RingSearch.swift`, `App/RingPhone.swift`, `services/remote-relay` |
 | Push für gewöhnliche Mitteilungen | – | Aus (`AutarkPushEnabled: false`) | `project.yml`, `Core/PushRegistration.swift` |
-| Drittanbieter-Code | – | Einzige Paketabhängigkeit `apple/swift-crypto`; kein Analyse-, Absturz- oder Werbe-SDK | `Package.swift` |
+| Direktverbindung (WebRTC, seit 0.3.77) | IP-Adresse und Port bei `stun.cloudflare.com` | Die App fragt dort ihre eigene öffentliche Adresse, um das Gerät der Person direkt zu erreichen; Inhalte gehen nicht dorthin. Dieselbe Datenart wie beim Treffpunkt (IP-Adresse, Device ID), keine neue Angabe | `App/RTCLink.swift` |
+| Nummer einer neuen Firma (Company ID) | Firmenschlüssel und Nummer | Der Treffpunkt speichert dauerhaft nur, dass eine Nummer vergeben ist, an welchen Schlüssel (Fingerabdruck) und ob sie fertig eingerichtet ist, ohne Name, Gerät oder Adresse. Das Handy lässt sich die Nummer nur bestätigen, es vergibt keine | `Core/RelayLink.swift` („A phone joins, it never allocates numbers“), `services/remote-relay/src/numbers.ts` Kopf |
+| Name beim Beitritt mit Company ID | Der Name, den die Person eintippt | Geht in der verschlüsselten Direktverbindung an ein Gerät der eigenen Firma, nicht an den Treffpunkt → nicht erfasst | `Core/WhoJoins.swift`, `Core/RemotePair.swift` |
+| Drittanbieter-Code | – | Einziges Paket im Store-Build ist WebRTC (`stasel/WebRTC`); sein eigenes Manifest nennt keine erfassten Daten und kein Tracking. `apple/swift-crypto` gehört nur zu den Kerntests, nicht zur App. Kein Analyse-, Absturz- oder Werbe-SDK | `project.yml`, `Package.swift` |
 | Protokolle, Keychain, App-Group | – | Bleiben auf dem Gerät (`os.Logger`, `AfterFirstUnlockThisDeviceOnly`) | `Core/RelayLink.swift`, `Platform/KeychainStore.swift` |
 
 Daten, die Apple selbst über TestFlight, Absturzberichte mit Opt-in der Person oder die Systemeinstellungen erhebt, sind Apples
@@ -60,8 +63,9 @@ Erhebung und gehören nicht in dieses Label.
 
 Variante B ist von Vera datenschutzseitig freigegeben (Konrads Ja), unter diesen Bedingungen:
 
-- Das Archiv des freigegebenen Builds enthält **genau ein** `*.xcprivacy`, mit dem Inhalt oben. `Tools/verify-archive.sh` druckt jeden
-  Datenschutz-Manifest des Archivs per `plutil -p` und bricht ab, wenn es nicht genau eines mit genau dieser Device-ID-Angabe ist.
+- Das Archiv des freigegebenen Builds enthält das `PrivacyInfo.xcprivacy` der App mit genau dem Inhalt oben und daneben höchstens das
+  von WebRTC (seit 31.12.2026), solange dieses keine erfassten Daten und kein Tracking nennt. `Tools/verify-archive.sh` druckt jedes
+  Datenschutz-Manifest des Archivs per `plutil -p` und bricht bei jedem weiteren oder abweichenden ab.
 - App Store Connect wird erst nach Veras Gegenlesung der SHA und des Archivberichts auf diese eine Angabe gesetzt (Device ID ›
   App Functionality › nicht verknüpft › kein Tracking).
 - Keine Änderung am Store-Build ohne erneute Prüfung (siehe unten).
@@ -85,6 +89,9 @@ Offen sind noch einige Punkte. Sie können das Label nur verkleinern, und keiner
 
 Neu prüfen, bevor ein Build mit dieser Änderung hochgeladen wird: Feedback, Nutzungssignal, ein weiterer Push oder ein weiterer Weg für Ton im Store-Build, ein neues
 Paket oder SDK, ein neuer Netzwerkweg in `apps/ios` oder in der gebündelten Oberfläche, eine eigene Datenhaltung des Treffpunkts.
+
+Geprüft am 31.12.2026 für 0.3.78, am Code: neu sind das Paket WebRTC, der Netzwerkweg zu `stun.cloudflare.com` und die gespeicherten
+Nummern des Treffpunkts (Zeilen oben). Die Angabe bleibt eine einzige: Device ID, App Functionality, nicht verknüpft, kein Tracking.
 
 ## Weitere Pflicht aus 5.1.1(i): Datenschutz-Link in der App
 

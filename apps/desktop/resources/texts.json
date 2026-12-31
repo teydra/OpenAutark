@@ -11,9 +11,9 @@
    ]
   },
   "prompts/chat-tool.md": {
-   "v": 1,
-   "sha256": "04f8427ec3e224095087e3fd349b1d2438563d21b742e99c87687496b48d258e",
-   "minApp": "0.3.71",
+   "v": 2,
+   "sha256": "0d1dad400340b6c1ad24f4176803fab3e9e4ca12440e15de10c11ab723663aec",
+   "minApp": "0.3.78-beta.3",
    "uses": [
     "chat.send"
    ]
@@ -358,8 +358,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 13,
-   "sha256": "a64eda97b69c696a9d1895c74042cde5b46e4e2a1158dfa6de3e7abcb1419cfb",
+   "v": 14,
+   "sha256": "4e2a550af90bd90d4832bfed70e8897f4242ce4501bfd2ae61b9405c8ce5ce8f",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "accounts.update",
@@ -376,8 +376,8 @@
    ]
   },
   "skills/autark/plugins-code.md": {
-   "v": 6,
-   "sha256": "7aaae97bd0fc902e43faad9ada5fbf7820fbd374b17a1285ad095dedaea0c955",
+   "v": 7,
+   "sha256": "e007fcc32e7bb60867f850c84879a32edc268cc23961a5c1fd3952092e7f5540",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.update",
@@ -609,9 +609,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 19,
-   "sha256": "b6f26154ed0edc7f1125a724e1ed08d0c69318b5c843c0d6199441f338d1bab2",
-   "minApp": "0.3.77-beta.6",
+   "v": 21,
+   "sha256": "99e85f58a0bcc0227fe522c38d9139c180287ee4333df0afa96a4075d896b2d1",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -647,9 +647,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 22,
-   "sha256": "01c606bfb202b80b802fb68aa13121aa599522a6ba0e9e2ffbbe5bd88f9495e3",
-   "minApp": "0.3.78-beta.2",
+   "v": 23,
+   "sha256": "f3310b24646f2219ad83bc9087a5342faa3b7add0293132ef2453470d7552b8a",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "browser.act",
     "computer.act",
@@ -1109,8 +1109,8 @@
    "minApp": "0.3.75"
   },
   "skills/tour/SKILL.md": {
-   "v": 3,
-   "sha256": "72f052102bb41cda0d37c7ce844839b5ddfe17b1342e916ddafe6f0810688add",
+   "v": 4,
+   "sha256": "0fce580644c016fa9f560086f71546b8d0930af246e5293181f9b58902044a28",
    "minApp": "0.3.76",
    "uses": [
     "app.status",
@@ -1122,8 +1122,8 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 7,
-   "sha256": "4edb913f7de7f71c0d02b52149764b8eff02e32d3a43544b290da98b7f6c5f00",
+   "v": 8,
+   "sha256": "07bb089d4ed2970eced38937e8b07a6b4dc0afc22d86ee089fcadd26a5d636d9",
    "minApp": "0.3.76",
    "uses": [
     "app.status",
@@ -1138,8 +1138,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 12,
-   "sha256": "c8e5fe296959bd2c6a04e04bd506c9d08c336bc9ba59a5596d5912d62d03af67",
+   "v": 13,
+   "sha256": "617340e947c33525a50a1a072e856b55625574f115ea8f30050181da3c3577aa",
    "minApp": "0.3.78-beta.2",
    "uses": [
     "agents.update",
@@ -1247,8 +1247,8 @@
    ]
   },
   "skills/tour/safety.md": {
-   "v": 3,
-   "sha256": "6c5c651a657d4b985068bc8d8ba54a4c503e8a9c35a97b401200605f3220ff23",
+   "v": 4,
+   "sha256": "617c11a69a3e8f33f3b1dd07d433c47e7c3226a23542066ad193545cf0e9b0e6",
    "minApp": "0.3.76",
    "uses": [
     "feedback.report",

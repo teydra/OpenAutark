@@ -10,7 +10,7 @@ import { arg, Pc, proof, until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { adb, APP, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
-import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
+import { desktop, furnished, hush, LOCAL, MY_ID, numberOn, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
 
 const [baseline, oldRoot, appRoot, out, before, apk] = ['baseline', 'before-runtime', 'runtime', 'out', 'before-apk', 'apk']
   .map((name) => arg(name) && path.resolve(arg(name)));
@@ -105,7 +105,7 @@ async function main() {
     await phone.open();
   };
   const withoutNumber = async () => {
-    assert.ok(!await page("Boolean(document.querySelector('.my-id-show, .my-id-number'))"), 'the page showed a My ID before the update');
+    assert.ok(!await page(`Boolean(document.querySelector(${JSON.stringify(MY_ID)}))`), 'the page showed a My ID before the update');
     const folders = `${DATA}/no_backup/my-id ${DATA}/no_backup/users/*/my-id`;
     assert.ok(await shell(`for d in ${folders}; do for f in list list.new made; do [ ! -e $d/$f ] || exit 1; done; done; echo none`).catch(() => '') === 'none',
       'Android has a My ID record before the update');
@@ -124,7 +124,7 @@ async function main() {
     await glass.ready();
     await glass.measure();
     await glass.tap('button.profile-button');
-    await yes(async () => (await page("document.querySelector('.my-id-show, .my-id-number')?.innerText ?? ''")).replace(/\D/g, '') === number,
+    await yes(async () => (await numberOn(page)) === number,
       'the phone to show the same My ID as its PC', WAIT);
     assert.equal(personNumbers().length, 1, 'more than one My ID was made for one person');
   };

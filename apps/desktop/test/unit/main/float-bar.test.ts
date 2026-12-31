@@ -26,7 +26,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once'; lose?: number; moon?: () => void } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; by?: { small?: true; fallback?: true }; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once'; lose?: number; moon?: () => void } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -49,7 +49,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
         if (method === 'files.uploadChunk') return { received: params.index + 1, ...(params.final ? { file: { id: `f${calls.length}`, name: params.name, mime: params.mime, size: 1, createdAt: 0 } } : {}) };
         if (method === 'voice.transcribe') {
           if (deaf-- > 0) throw new Error('no ears');
-          return { text: options.heard ?? 'fix the header' };
+          return { text: options.heard ?? 'fix the header', ...options.by };
         }
         if (method === 'tasks.addLine') {
           if (++posts === options.lose || failures-- > 0) throw new Error('runtime away');
@@ -742,4 +742,11 @@ test('words added while a post runs stay, and a post without the unseen keeps th
   await r.bar.act({ act: 'send', text: 'and bread' }); // the button: the screenshot goes along
   assert.equal(r.calls.filter((one) => one.method === 'tasks.addLine')[1]!.params.attachments.length, 1);
   assert.deepEqual([r.bar.view().text, r.bar.view().shots.length], ['', 0]);
+});
+
+test('Moonwalk hears whether only the small model heard it, also from an older runtime that says fallback', async () => {
+  const take = { before: '', live: false };
+  assert.deepEqual(await rig().bar.moonWords('AAAA', take), { words: 'fix the header' });
+  assert.deepEqual(await rig({ by: { small: true } }).bar.moonWords('AAAA', take), { words: 'fix the header', small: true });
+  assert.deepEqual(await rig({ by: { fallback: true } }).bar.moonWords('AAAA', take), { words: 'fix the header', small: true });
 });

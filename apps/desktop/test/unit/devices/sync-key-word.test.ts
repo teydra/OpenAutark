@@ -1,6 +1,7 @@
 // 3.1.42 (22.12.2026): two PCs were apart, an agent put another key behind an account on one of them, and the person changed the same
-// account on the other. The newer row won as a whole, so "Plan credits" and the person's yes, given for the old key, stood on the
-// agent's. Now they go by the key they were given for (migration 156, accounts/new-key.ts keyWord), on both PCs alike.
+// account on the other. The newer row won as a whole, so "Plan credits", given for the old key, stood on the agent's. Now it goes by
+// the key it was given for (migration 156, accounts/new-key.ts keyWord), on both PCs alike. The column person_key (until 31.12.2026
+// the person's yes to a key) still travels for a linked PC on an older version.
 // Owns: these assertions only. Never: a real key, account or second PC (the sync test harness, sync-net.ts).
 
 import { test } from 'node:test';
@@ -14,7 +15,7 @@ import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const ID = 'acc_key';
 const KEY: Account = { id: ID, provider: 'anthropic', label: 'Claude key', auth: 'api_key', secretId: 'claude-key', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
-const MARKED = { credits: true, personKey: 'claude-key' } as const;
+const MARKED = { credits: true } as const;
 
 /** Two of the person's PCs that hold the same key account; `change` is an edit in Settings, `swap` an agent's other value in the key's entry. */
 async function pcs(first: Partial<Account>) {
@@ -40,20 +41,20 @@ async function pcs(first: Partial<Account>) {
       a.sync.core.online(b.id);
       b.sync.core.online(a.id);
       for (let i = 0; i < 4; i++) await settle();
-      const [onA, onB] = [a, b].map((pc) => { const account = repo(pc).get(ID)!; return { label: account.label, credits: account.credits === true, yes: account.personKey !== undefined }; });
+      const [onA, onB] = [a, b].map((pc) => { const account = repo(pc).get(ID)!; return { label: account.label, credits: account.credits === true }; });
       assert.deepEqual(onA, onB, 'both PCs say the same');
       return onA!;
     },
   };
 }
 
-test('an agent swapped the key on one PC while the person renamed the account on the other: the name stays, the mark and the yes do not', async () => {
+test('an agent swapped the key on one PC while the person renamed the account on the other: the name stays, the mark does not', async () => {
   for (const swapper of ['a', 'b'] as const) {
     const w = await pcs(MARKED);
     const [agents, persons] = swapper === 'a' ? [w.a, w.b] : [w.b, w.a];
     w.swap(agents);
     for (const label of ['Work', 'Work key']) w.change(persons, { label }); // the newer row, also by its count of changes
-    assert.deepEqual(await w.both(), { label: 'Work key', credits: false, yes: false }, swapper);
+    assert.deepEqual(await w.both(), { label: 'Work key', credits: false }, swapper);
   }
 });
 
@@ -62,7 +63,7 @@ test('the person marked the key while an agent swapped it elsewhere, also one th
   w.swap(w.a);
   w.change(w.b, { label: 'Work' });
   w.change(w.b, MARKED);
-  assert.deepEqual(await w.both(), { label: 'Work', credits: false, yes: false });
+  assert.deepEqual(await w.both(), { label: 'Work', credits: false });
 });
 
 test('without a swap the newer word counts as before, and a word given after the swap was seen stands', async () => {
@@ -70,13 +71,13 @@ test('without a swap the newer word counts as before, and a word given after the
   w.change(w.a, { label: 'Old name' });
   w.change(w.b, { label: 'Work' });
   w.change(w.b, { priority: 3 });
-  assert.deepEqual(await w.both(), { label: 'Work', credits: true, yes: true });
+  assert.deepEqual(await w.both(), { label: 'Work', credits: true });
   w.swap(w.a);
   await settle();
-  w.change(w.b, MARKED); // B has heard of it, and the person says yes to this key
-  assert.deepEqual(await w.both(), { label: 'Work', credits: true, yes: true });
+  w.change(w.b, MARKED); // B has heard of it, and the person marks this key
+  assert.deepEqual(await w.both(), { label: 'Work', credits: true });
   w.change(w.a, { ...UNMARKED });
-  assert.deepEqual(await w.both(), { label: 'Work', credits: false, yes: true });
+  assert.deepEqual(await w.both(), { label: 'Work', credits: false });
 });
 
 test('a draw keeps only what both say; another key and a PC from before bring their own', () => {

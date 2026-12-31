@@ -1,9 +1,11 @@
-# Owns: the two website APKs of Autark for Android (full and lite). One job builds them unsigned from the checked-out
-# commit (apps/android/build.ps1 -Release -Unsigned -Lite, the same packaging as a local release build). On a dispatch,
-# a second job behind the protected environment android-release signs exactly those files, writes their update feeds,
-# wipes the key and adds the five files straight to the unpublished draft of the tag. On a pull request the same signing
+# Owns: the website APK of Autark for Android. One job builds it unsigned from the checked-out
+# commit (apps/android/build.ps1 -Release -Unsigned, the same packaging as a local release build). On a dispatch,
+# a second job behind the protected environment android-release signs exactly that file, writes its update feeds,
+# wipes the key and adds the five files straight to the unpublished draft of the tag. The same APK goes there twice: the Lite app,
+# which ended with 0.3.78, looks for its update only as autark-android-lite.apk with latest-android-lite.json. The control add-on
+# the app fetches is signed and published once, by android-control.yml. On a pull request the same signing
 # and checking scripts run with a throwaway key made on the spot, and nothing is written to any release.
-# Before that, a job on Linux makes what the APKs carry for the phone as a PC of its own (docs/PHONE_RUNTIME.md): proot from its hashed
+# Before that, a job on Linux makes what the APK carries for the phone as a PC of its own (docs/PHONE_RUNTIME.md): proot from its hashed
 # sources and Autark's headless runtime. proot's licence wants its complete source offered beside every APK that carries it, so that
 # archive goes into the draft with them, from the same build: the notice inside each APK names its SHA-256.
 # Never: creates or publishes a release, changes a published one, keeps a signed APK in a (public) Actions artifact,
@@ -89,6 +91,12 @@ jobs:
           if ($gradle -cnotmatch "(?m)^\s*versionName = '([^']+)'\s*$") { throw 'versionName not found in build.gradle.' }
           $name = $Matches[1]
           if ($name -cne $tag.Substring(1)) { throw "apps/android has versionName $name, the tag is $tag." }
+          # The app fetches exactly this one control add-on: it must be public, with these bytes, before an app that names it.
+          $hand = (gh api "repos/$repo/contents/apps/android/hand/release.json?ref=$sha" -H 'Accept: application/vnd.github.raw') -join "`n" | ConvertFrom-Json
+          if ($hand.url -cnotmatch "^https://github\.com/$([regex]::Escape($repo))/releases/download/(autark-control-\d+)/(autark-control\.apk)$") { throw "hand/release.json has another address: $($hand.url)" }
+          $handTag = $Matches[1]; $handFile = $Matches[2]
+          $public = gh release view $handTag --repo $repo --json isDraft,assets --jq "{draft: .isDraft, asset: (.assets[] | select(.name == `"$handFile`") | {size, digest})}" | ConvertFrom-Json
+          if ($public.draft -or $public.asset.size -ne $hand.bytes -or $public.asset.digest -cne "sha256:$($hand.sha256)") { throw "The published $handTag is not the add-on hand/release.json names." }
           # Installed apps take an update only with a higher versionCode than the published one.
           # The official one, and the betas out since: who has a beta must be offered the official version too.
           $latest = gh release view --repo $repo --json tagName --jq .tagName
@@ -131,7 +139,7 @@ jobs:
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost && node scripts/runtime-tarball.mjs
       - id: pack
-        name: Lay out what the APKs carry, with the hashes
+        name: Lay out what the APK carries, with the hashes
         run: |
           bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz
           out="$RUNNER_TEMP/out"; mkdir "$out"
@@ -147,7 +155,7 @@ jobs:
           retention-days: 3
 
   build:
-    name: Build the unsigned APKs
+    name: Build the unsigned APK
     needs: [preflight, phonepc]
     # A pull request skips the preflight and still builds; a dispatch builds only after the preflight passed.
     if: ${{ !cancelled() && needs.phonepc.result == 'success' && (needs.preflight.result == 'success' || (github.event_name == 'pull_request' && needs.preflight.result == 'skipped')) }}
@@ -156,8 +164,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      full_sha256: ${{ steps.stage.outputs.full_sha256 }}
-      lite_sha256: ${{ steps.stage.outputs.lite_sha256 }}
+      app_sha256: ${{ steps.stage.outputs.app_sha256 }}
       source_sha256: ${{ needs.phonepc.outputs.source_sha256 }}
       version_code: ${{ steps.stage.outputs.version_code }}
       version_name: ${{ steps.stage.outputs.version_name }}
@@ -203,23 +210,20 @@ jobs:
       - name: Resolve the libraries the host tests read from Gradle's cache
         shell: pwsh
         run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
-      - name: Verify the shared-file permission and the phone as a PC stay out of both Play manifests
+      - name: Verify the shared-file permission and the phone as a PC stay out of the Play manifest
         if: github.event_name == 'pull_request'
         shell: pwsh
         run: |
-          ./apps/android/gradlew.bat -p apps/android --no-daemon --max-workers=1 :app:processPlayReleaseMainManifest :app:processPlayPlayLiteMainManifest
+          ./apps/android/gradlew.bat -p apps/android --no-daemon --max-workers=1 :app:processPlayReleaseMainManifest
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $paths = @(
-            'playRelease/processPlayReleaseMainManifest',
-            'playPlayLite/processPlayPlayLiteMainManifest'
-          )
-          foreach ($variant in $paths) {
+          foreach ($variant in 'playRelease/processPlayReleaseMainManifest') {
             $manifest = Get-Content -Raw "apps/android/app/build/intermediates/merged_manifest/$variant/AndroidManifest.xml"
             if (-not $manifest -or $manifest -match 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|FilesDisclosure|requestLegacyExternalStorage') {
               throw "Shared-file access leaked into $variant."
             }
             if ($manifest -match 'phonepc|SPECIAL_USE') { throw "The phone as a PC leaked into $variant." }
             if ($manifest -match 'android\.code\.|_LOCATION|BLUETOOTH_|NEARBY_WIFI|_CALENDAR|_CONTACTS|ACTIVITY_RECOGNITION|_WIFI_STATE|READ_MEDIA_|ACCESS_MEDIA_LOCATION|permission\.NFC') { throw "Code from agents leaked into $variant." }
+            if ($manifest -match 'BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE|REQUEST_INSTALL_PACKAGES') { throw "The control add-on's part leaked into $variant." }
           }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -237,21 +241,18 @@ jobs:
           $to = (New-Item -ItemType Directory -Force -Path 'apps/android/app/build/generated').FullName
           & "$env:SystemRoot\System32\tar.exe" -xf $parts -C $to
           if ($LASTEXITCODE) { throw 'phonepc.tar could not be unpacked.' }
-      - name: Host tests, interface, both website APKs without a key
+      - name: Host tests, interface, the website APK and the add-on without a key
         shell: pwsh
-        run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite
+        run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned
       - id: stage
-        name: Stage the unsigned APKs with their hashes
+        name: Stage the unsigned APK with its hash
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $staged = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'unsigned')).FullName
-          $files = [ordered]@{ full_sha256 = 'autark-android-unsigned.apk'; lite_sha256 = 'autark-android-lite-unsigned.apk' }
-          foreach ($key in $files.Keys) {
-            $target = Join-Path $staged $files[$key]
-            Copy-Item -LiteralPath (Join-Path 'apps/android/app/build/outputs/apk/release' $files[$key]) -Destination $target
-            "$key=$((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          }
+          $target = Join-Path $staged 'autark-android-unsigned.apk'
+          Copy-Item -LiteralPath 'apps/android/app/build/outputs/apk/release/autark-android-unsigned.apk' -Destination $target
+          "app_sha256=$((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'phonepc/autark-android-proot-source.tar.gz') -Destination $staged
           $gradle = Get-Content -LiteralPath apps/android/app/build.gradle -Raw
           if ($gradle -cnotmatch '(?m)^\s*versionCode = (\d+)\s*$') { throw 'versionCode not found in build.gradle.' }
@@ -262,7 +263,7 @@ jobs:
           "version_name=$($Matches[1])" >> $env:GITHUB_OUTPUT
       # The two signing jobs run this same step before they touch a key.
       - &check_unsigned
-        name: Check package, version, manifest variant and contents of both unsigned APKs
+        name: Check package, version, manifest and contents of the unsigned APK
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -272,8 +273,7 @@ jobs:
           $zipalign = Join-Path $tools ($IsWindows ? 'zipalign.exe' : 'zipalign')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $source = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'unsigned/autark-android-proot-source.tar.gz') -Algorithm SHA256).Hash.ToLowerInvariant()
-          foreach ($lite in $false, $true) {
-            $name = $lite ? 'autark-android-lite-unsigned.apk' : 'autark-android-unsigned.apk'
+          foreach ($name in 'autark-android-unsigned.apk') {
             $apk = Join-Path $env:RUNNER_TEMP 'unsigned' $name
             $badging = @(& $aapt dump badging $apk)
             if ($LASTEXITCODE) { throw "aapt2 cannot read $name." }
@@ -284,9 +284,7 @@ jobs:
             $manifest = @(& $aapt dump xmltree --file AndroidManifest.xml $apk)
             if ($LASTEXITCODE) { throw "aapt2 cannot read the manifest of $name." }
             if (-not ($manifest -cmatch 'REQUEST_INSTALL_PACKAGES') -or -not ($manifest -cmatch 'UpdateReceiver')) { throw "$name lacks its own updater." }
-            if ($lite) {
-              if ($manifest -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw "$name declares phone use." }
-            } elseif (-not ($manifest -cmatch 'BIND_ACCESSIBILITY_SERVICE')) { throw "$name lacks phone use." }
+            if ($manifest -match 'BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE') { throw "$name asks for what only the control add-on may." }
             $zip = [IO.Compression.ZipFile]::OpenRead($apk)
             try {
               $entries = @($zip.Entries.FullName)
@@ -336,12 +334,11 @@ jobs:
         name: Check these are the files the build job made
         shell: pwsh
         env:
-          FULL_SHA256: ${{ needs.build.outputs.full_sha256 }}
-          LITE_SHA256: ${{ needs.build.outputs.lite_sha256 }}
+          APP_SHA256: ${{ needs.build.outputs.app_sha256 }}
           SOURCE_SHA256: ${{ needs.build.outputs.source_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($pair in @(@{ file = 'autark-android-unsigned.apk'; sha = $env:FULL_SHA256 }, @{ file = 'autark-android-lite-unsigned.apk'; sha = $env:LITE_SHA256 }, @{ file = 'autark-android-proot-source.tar.gz'; sha = $env:SOURCE_SHA256 })) {
+          foreach ($pair in @(@{ file = 'autark-android-unsigned.apk'; sha = $env:APP_SHA256 }, @{ file = 'autark-android-proot-source.tar.gz'; sha = $env:SOURCE_SHA256 })) {
             $actual = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'unsigned' $pair.file) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($pair.sha -cnotmatch '^[0-9a-f]{64}$' -or $actual -cne $pair.sha) { throw "$($pair.file) is not the file the build job hashed." }
           }
@@ -362,7 +359,7 @@ jobs:
           "keystore=$([Convert]::ToBase64String([IO.File]::ReadAllBytes($store)))" >> $env:GITHUB_OUTPUT
           "password=$env:FIXTURE_PASSWORD" >> $env:GITHUB_OUTPUT
           "signer=$((Get-FileHash -LiteralPath $certificate -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-      - name: Sign both APKs (throwaway key)
+      - name: Sign the APK (throwaway key)
         shell: pwsh
         env:
           ANDROID_KEYSTORE_B64: ${{ steps.fixture.outputs.keystore }}
@@ -382,13 +379,15 @@ jobs:
             if (-not $IsWindows) { chmod 600 $keystore; if ($LASTEXITCODE) { throw 'chmod failed.' } }
             [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
             Remove-Item Env:ANDROID_KEYSTORE_B64
-            foreach ($name in 'autark-android', 'autark-android-lite') {
+            foreach ($name in 'autark-android') {
               # Passwords reach apksigner through the environment, never a command line. v2 alone, as every release so far.
               & $apksigner sign --ks $keystore --ks-key-alias $env:ANDROID_KEY_ALIAS --ks-pass env:ANDROID_STORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD `
                 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false `
                 --out (Join-Path $signed "$name.apk") (Join-Path $env:RUNNER_TEMP 'unsigned' "$name-unsigned.apk")
               if ($LASTEXITCODE) { throw "apksigner could not sign $name.apk." }
             }
+            # The same file once more under the name the ended Lite app takes its update from.
+            Copy-Item -LiteralPath (Join-Path $signed 'autark-android.apk') -Destination (Join-Path $signed 'autark-android-lite.apk')
           } finally {
             if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
           }
@@ -454,7 +453,7 @@ jobs:
       - *download_unsigned
       - *check_hashes
       - *check_unsigned
-      - name: Sign both APKs with the release key
+      - name: Sign the APK with the release key
         shell: pwsh
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

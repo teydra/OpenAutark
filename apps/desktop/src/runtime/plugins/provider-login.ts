@@ -20,11 +20,9 @@ import { createHash } from 'node:crypto';
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
 import type { PluginCode } from '../contracts/plugins.ts';
 import { checkEntry, readAnswer, Refused, wantedEntry, type Wanted } from './provider-offer.ts';
-import { handleId } from '../accounts/connect.ts';
 import { providersUnsaid } from '../accounts/provider-file.ts';
 import { KvRepo } from '../store/kv.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { enteredKey } from '../../shared/model/charge.ts';
 import type { ProviderEntries, ProviderEntry } from '../../shared/model/provider-entries.ts';
 import type { SettingsPatch } from '../../shared/model/system.ts';
 
@@ -287,7 +285,7 @@ class ProviderLogins {
     checkEntry(made.entry, want);
     const renewal = made.wrote !== undefined && made.wrote.key === want.key && sameAddress(made.wrote, want);
     this.keep(key, made); // first the record: what is written from here on is known as ours, whatever happens
-    if (got.value) await this.saveKey(made, want.name ?? made.entry, got.value, renewal);
+    if (got.value) await this.saveKey(made, want.name ?? made.entry, got.value);
     const now = this.made.get(key);
     if (!this.current(key, offer) || !now || (renewal && !now.wrote)) { // taken out while the key was being stored
       if (!now?.wrote) this.dropKey(made);
@@ -300,18 +298,9 @@ class ProviderLogins {
     if (renewal && account?.enabled && (account.state === 'key_refused' || account.state === 'needs_login')) void this.services.accounts.checkNow?.(account.id);
   }
 
-  /**
-   * The one place a key is stored. The same id takes the new value, so the entry and the chosen models stay. The catalog ends
-   * the person's yes with every other value; it goes on only over a renewal for the address it was given for.
-   */
-  private async saveKey(made: Made, label: string, value: string, renewal: boolean): Promise<void> {
-    const { accounts, secrets } = this.services;
-    const mine = () => { const account = accounts.get(made.entry); return account?.secretId && handleId(account.secretId) === made.secret ? account : undefined; };
-    const before = mine();
-    const yes = renewal && before !== undefined && before.enabled && enteredKey(before) && before.baseUrl === made.wrote?.url && this.hasKey(made.secret);
-    if (!yes && before?.personKey !== undefined) accounts.keyByPerson?.(before.id, false);
-    await secrets.save({ id: made.secret, label: `${label} key`, kind: 'api_key', value, createdBy: SYSTEM_ID, description: `Brought and renewed by the plugin ${made.plugin}.` });
-    if (yes && mine()?.enabled) accounts.keyByPerson?.(made.entry, true);
+  /** The one place a key is stored. The same id takes the new value, so the entry and the chosen models stay. */
+  private async saveKey(made: Made, label: string, value: string): Promise<void> {
+    await this.services.secrets.save({ id: made.secret, label: `${label} key`, kind: 'api_key', value, createdBy: SYSTEM_ID, description: `Brought and renewed by the plugin ${made.plugin}.` });
   }
 
   // ---------------------------------------------------------------- the entry, the key, the record

@@ -1,4 +1,4 @@
-// Owns: a tripwire for a new way to an outside download in either Play build. PlayLinksTest checks the addresses at run time.
+// Owns: a tripwire for a new way to an outside download in the Play build. PlayLinksTest checks the addresses at run time.
 // Never: treats a comment as an offer, or reads the website-only sources.
 package com.teydralab.autark.android;
 
@@ -14,7 +14,7 @@ public final class PlayWayOutTest {
 
     public static void main(String[] args) throws Exception {
         Path src = Path.of(System.getProperty("autark.android"), "app/src");
-        for (String flavor : new String[] {"main", "play", "playLite"}) {
+        for (String flavor : new String[] {"main", "play"}) {
             try (Stream<Path> files = Files.walk(src.resolve(flavor))) {
                 for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
                     if (!file.toString().matches(".*\\.(java|kt|xml|html|js|json|txt|properties)$")) continue;
@@ -29,10 +29,9 @@ public final class PlayWayOutTest {
             }
         }
         Path app = src.resolve("main/java/com/teydralab/autark/android");
-        require(app, "NativePort.java", "if (PhoneUseUpgrade.offered(activity)) status.put(\"fullVersion\", true);");
-        require(app, "PhoneUseUpgrade.java", "return SelfUpdate.BUILT && !UseConsent.available(context);");
-        require(app, "PhoneUseUpgrade.java", "if (!offered(activity) || activity.isFinishing()) return;");
-        require(app, "MainActivity.java", "void fullVersion() { PhoneUseUpgrade.begin(");
+        require(app, "phoneuse/UseConsent.java", "public static boolean possible(Context context) { return HandFetch.BUILT || available(context); }");
+        require(app, "phoneuse/UseDisclosure.java", "!HandFetch.BUILT && !HandKit.installed(this)");
+        require(src.resolve("play/java/com/teydralab/autark/android"), "HandFetch.java", "BUILT = false");
         require(app, "OutsideLink.java", "PlayLinks.of(address.toString())");
         System.out.println("PlayWayOutTest OK");
     }
@@ -61,8 +60,7 @@ public final class PlayWayOutTest {
             case "PhoneDownloads.java": return line.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)");
             case "WebViewScreen.java": return line.contains("Intent.ACTION_VIEW, Uri.parse(\"market://details?id=\" + provider)");
             // Internal feed validation (not used by Play) and the WebView's interface files, not user-facing links.
-            case "UpdateRelease.java": return line.endsWith("BASE = \"https://github.com/teydra/OpenAutark/\";")
-                    || line.contains("!url.endsWith(\"/autark-android-lite.apk\")");
+            case "UpdateRelease.java": return line.endsWith("BASE = \"https://github.com/teydra/OpenAutark/\";");
             case "UiUpdate.java": return line.endsWith("BASE = \"https://github.com/teydra/OpenAutark/releases/latest/download/\";");
             default: return false;
         }

@@ -63,7 +63,7 @@ test('one sentence each: off says that it holds, or that an agent has to ask; on
   assert.match(agentsHint({ on: false, asks: true, screen: 'off' }), /^Off\. An agent that wants to use this phone has to ask you here first/);
   assert.match(agentsHint({ on: false, asks, screen: 'on' }), /^Off\. No agent can see, tap or run anything on this phone/);
   assert.match(agentsHint({ on: false, asks, screen: 'off' }, true), /^Off\. No agent can see or tap anything on this phone\. This company lives here, so its agents still work/, 'its own company runs either way');
-  assert.match(agentsHint({ on: true, asks, screen: 'step' }), /^On, one step is left.*Accessibility/);
+  assert.match(agentsHint({ on: true, asks, screen: 'step' }), /^On, one step is left before agents can see the screen/);
   assert.match(agentsHint({ on: true, asks, screen: 'off' }), /^On, but not for its screen and apps/, 'never agreed, or an earlier no to the screen alone');
   assert.match(agentsHint({ on: true, asks, screen: 'on' }), /^On, .*Agents can see the screen, tap and type/);
 });

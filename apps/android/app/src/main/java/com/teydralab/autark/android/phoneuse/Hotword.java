@@ -5,7 +5,7 @@
 // time opened and closed the microphone and was deaf in between (CEO 19.12.2026). While the switch is on, the service
 // holds the microphone with its notice and an Off (KeepAlive.hotword); TodoButton runs the listener while the bubble is there
 // (WakeWhen, Stanislaus 23.12.2026: put away, it must not listen; turned on, it brings the bubble back: flip) unless a take uses the
-// microphone, and WakeTalk does what is said after the words. It lives in the accessibility service, so the switch shows as on
+// microphone, and WakeTalk does what is said after the words. It lives in the bubble, so the switch shows as on
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. On the
 // locked phone it listens too (the lock setting, BubbleLock, says what may be done there), except where somebody of an earlier app
 // said no to it (BubbleLock.OFF). Where nobody is at the dark phone it rests after a while (WakeRest), and anybody near the phone
@@ -62,8 +62,8 @@ public final class Hotword {
     /** On, and nothing is missing: what the switch shows – never on while the phone is deaf. */
     public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }
 
-    /** The bubble's service, which the listener lives in, is on and agreed to. */
-    private static boolean there(Context context) { return UseService.current() != null && UseConsent.agreed(context); }
+    /** The bubble, which the listener lives in, is there: by phone use, agreed to, or floating by its permission. */
+    private static boolean there(Context context) { return FloatBubble.button() != null || UseService.current() != null && UseConsent.agreed(context); }
 
     /** The person put the bubble away (TodoButton.hide, park): nothing listens until it is back. */
     static boolean putAway(Context context) { return place(context).getBoolean(TodoButton.HIDDEN, false); }
