@@ -498,7 +498,8 @@ class Proof:
         self.check("input works again after unlocking (open Settings)", again.get("ok"), "%d ms" % ms)
         time.sleep(1.2)
 
-        # The notification center (the same cover sheet, but unlocked) must not count as locked.
+        # The notification center is the same cover sheet. Xcode 16.4's Simulator itself said 1 (locked) for it (run 52966910827), so the
+        # runner is held to what iOS says at that moment; what a real, unlocked iPhone says there only a real iPhone can show.
         op, fields = probe.parse_step("swipe:%s,1,%s,%s,450" % (round(w * 0.25, 1), round(w * 0.25, 1), round(h * 0.75, 1)))
         pulled, _, _ = self.call("nc-swipe-down", op, **fields)
         time.sleep(1.5)
@@ -507,7 +508,8 @@ class Proof:
         self.call("nc-screenshot", "screenshot", format="jpeg", maxEdge=1300, quality=0.8)
         st, _, ms = self.call("nc-state", "state")
         self.call("nc-tree", "tree", bundle=SPRINGBOARD, all=True, maxNodes=3000)
-        self.check("the notification center pulled down is not taken for the lock", pulled.get("ok") and st.get("locked") is False,
+        agrees = st.get("locked") is False if truth is None else (st.get("locked") is True) == (truth == 1)
+        self.check("the notification center pulled down: the runner says what iOS says about the lock", pulled.get("ok") and agrees,
                    "runner %s, simulator lockstate %s, %d ms" % (json.dumps(st.get("locked")), truth, ms))
         self.call("nc-button-home", "button", name="home")
         time.sleep(1.5)

@@ -197,6 +197,8 @@ def main():
     threading.Thread(target=functools.partial(server.serve_forever), daemon=True).start()
     folder = tempfile.mkdtemp(prefix="hand-")
     app, failed = Autark(folder, a.out), ""
+    for used in ("com.apple.Preferences", "com.apple.mobilesafari"):  # an earlier walk may have left them on another page
+        subprocess.run(["xcrun", "simctl", "terminate", a.udid, used], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["xcrun", "simctl", "launch", a.udid, "com.teydralab.autark", "-AutarkHandProof", folder], check=True, stdout=subprocess.DEVNULL)
     try:
         wrong = app.ask("runner", {"port": a.port, "token": "0" * 64}, wait=60, note="a wrong secret")
