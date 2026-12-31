@@ -178,7 +178,7 @@ bei jedem Verbinden neu; ein älterer PC lehnt die Anfrage ab, und das ist alles
 
 **Annehmen:** WebKit gibt einer Seite unter einem CallKit-Anruf kein Mikrofon, und der Ton des Anrufs lebt in der Seite. Darum ist der Anruf als Video gemeldet (iOS fragt nach Face ID und holt die App nach vorn), dann endet
 der CallKit-Anruf, und die Seite öffnet ihn über `?answer=<Anruf>&autoAudio=1` wie bei Android. Kommt die App nicht nach vorn, sagt eine Mitteilung, dass der Anruf wartet. Nativer Ton (libwebrtc) kann später an
-derselben Stelle ansetzen (`takenRing`, `openRing`). Ist die App schon vorn, klingelt die Seite selbst, und der gemeldete Anruf endet gleich. Zum Probieren ohne Push: `-AutarkRingDemo <Name>` (nur Debug).
+derselben Stelle ansetzen (`takenRing`, `openRing`). Ist die App schon vorn, klingelt die Seite selbst, und der gemeldete Anruf endet gleich. Zum Probieren ohne Push: `-AutarkRingDemo <Name>` (nur Debug). Der Simulator hat keinen Anrufbildschirm: CallKit verwirft dort jeden Anruf gleich nach der Meldung, und `simctl push` stellt keinen VoIP-Push zu (iOS 26.2, 31.12.2026). Den Bildschirm, Face ID und den Weg nach vorn zeigt nur ein echtes iPhone.
 **Nur ein echtes iPhone zeigt:** ob Apples Push die geschlossene App weckt, den Weg vom Sperrbildschirm nach vorn und das Mikrofon der Seite danach.
 
 ## Benachrichtigungen – was jetzt geht und was APNs braucht

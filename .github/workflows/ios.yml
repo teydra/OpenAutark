@@ -255,40 +255,33 @@ jobs:
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           ls -la "$SHOTS"
 
-      # An agent's call: what the Simulator shows of Apple's call screen (-AutarkRingDemo goes the push's way after 6 s, the name comes 2 s
-      # later) and whether it delivers a VoIP push. A look, not a gate: the pictures and the app's own log lines say what happened.
-      - name: Look at an agent's call on Apple's call screen
+      # An agent's call up to Apple's door: -AutarkRingDemo goes the push's way after 6 s, the name comes 2 s later. The Simulator has no call
+      # screen (CallKit drops each call right after the report) and simctl push delivers no VoIP push, so this proves the report and no more:
+      # iOS ends an app that owes it, on a real iPhone. In front the report is followed by its end.
+      - name: Check that an agent's call is reported to iOS
         if: env.IOS_CONFIGURATION == 'Debug'
         run: |
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
-          SHOTS="$GITHUB_WORKSPACE/screens"
-          shot() { xcrun simctl io "$UDID" screenshot "$SHOTS/ring-$1.png" || true; }
-          ring() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"; sleep 2; }
+          [ "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["voip"]' ] || { echo "::error::UIBackgroundModes is not voip alone"; exit 1; }
           xcrun simctl uninstall "$UDID" com.teydralab.autark || true
           xcrun simctl install "$UDID" "$APP"
-          ring # behind another app
-          xcrun simctl launch "$UDID" com.apple.Preferences || true
-          sleep 5; shot 1-behind; sleep 3; shot 2-behind-named
-          ring # locked
-          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "l" using command down' || echo "UI scripting refused"
-          sleep 5; shot 3-locked; sleep 3; shot 4-locked-named
-          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}' || true
+          xcrun simctl privacy "$UDID" grant camera com.teydralab.autark || true
+          echo "== behind another app"
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"
           sleep 2
-          ring # in front: reported and ended at once
-          sleep 7; shot 5-in-front
           xcrun simctl launch "$UDID" com.apple.Preferences || true
-          sleep 2
-          printf '{"aps":{}}' > "$RUNNER_TEMP/ring.apns"
-          for topic in com.teydralab.autark com.teydralab.autark.voip; do
-            echo "== push to $topic"
-            xcrun simctl push "$UDID" "$topic" "$RUNNER_TEMP/ring.apns" || true
-            sleep 4
-          done
-          shot 6-after-pushes
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'eventMessage CONTAINS "ring: "' || true
-          echo "== what iOS says"
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate '(process == "callservicesd" OR process == "Autark") AND (eventMessage CONTAINS[c] "voip" OR eventMessage CONTAINS[c] "incoming call")' | cut -c1-300 | tail -40 || true
+          sleep 9
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/screens/ring-behind.png" || true
+          xcrun simctl terminate "$UDID" com.teydralab.autark || echo "::warning::Autark was not running any more after the ring"
+          echo "== in front"
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"
+          sleep 11
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/screens/ring-in-front.png" || true
+          xcrun simctl terminate "$UDID" com.teydralab.autark || echo "::warning::Autark was not running any more after the ring"
+          xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "Autark" AND (subsystem == "com.apple.calls.callkit" OR (subsystem == "com.teydralab.autark" AND eventMessage BEGINSWITH "ring: "))' > "$RUNNER_TEMP/ring.log" || true
+          cut -c1-400 "$RUNNER_TEMP/ring.log"
+          [ "$(grep -c 'ring: told iOS' "$RUNNER_TEMP/ring.log")" = 2 ] || { echo "::error::Not every ring was reported to iOS"; exit 1; }
 
       # An action that iOS does not know as a recording one gets no microphone while Autark is closed, and nothing else would show it.
       - name: Verify that "Talk to Autark" is known to iOS as a recording action

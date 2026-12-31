@@ -171,6 +171,7 @@ final class RingPhone: NSObject {
     }
 
     private func report(_ id: UUID, _ name: String, _ done: (() -> Void)?) {
+        LinkLog.write("ring: told iOS")
         posting[id] = Posting()
         provider.reportNewIncomingCall(with: id, update: RingPhone.look(name)) { error in
             done?()
@@ -276,7 +277,9 @@ extension RingPhone: PKPushRegistryDelegate {
 }
 
 extension RingPhone: CXProviderDelegate {
+    /// iOS dropped every call. The Simulator does so right after each report: it has no call screen.
     nonisolated func providerDidReset(_ provider: CXProvider) {
+        LinkLog.write("ring: iOS dropped the calls")
         MainActor.assumeIsolated { posting = [:]; carryOut(desk.outOfTime()) }
     }
 
