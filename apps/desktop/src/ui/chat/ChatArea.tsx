@@ -7,7 +7,7 @@
 // header has Back. The header's Chat tabs cell opens and closes it (ChatHeader.tsx), per chat.
 // Owns: that section. Never: tab logic (workspace/pages.ts) or whether it is open (lib/shell-state.ts).
 
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
 import { leaveArea } from '../lib/shell-state.ts';
@@ -15,7 +15,8 @@ import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 
 export function ChatArea(props: { chat: ConversationSummary }) {
   const { id } = props.chat;
-  useEffect(() => () => leaveArea(id), [id]);
+  // useEffect starts only after the next paint: whoever left the chat before it found the area over the messages again.
+  useLayoutEffect(() => () => leaveArea(id), [id]);
   return (
     <section class="chat-area" aria-label="Chat tabs">
       <WorkspacePane key={id} space={chatSpace(id)} />
