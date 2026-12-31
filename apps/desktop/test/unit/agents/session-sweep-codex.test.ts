@@ -1,12 +1,14 @@
-// 6.1.17 (23.12.2026): old Codex threads leave the disk over an app-server that runs (agents/session-sweep.ts, CodexEngine.deleteSession,
-// engines/codex/stale.ts), and what Codex answers decides how the sweep goes on: a refusal about one thread, or a server that does
-// not answer. The other rules: session-sweep.test.ts. Real files in a temp folder, the real engine over a scripted app-server.
+// 6.1.17 (23.12.2026), 31.12.2026: the files of old Codex threads leave every login of this app without a server, then an app-server
+// that runs clears its records (agents/session-sweep.ts, engines/codex/stale.ts, CodexEngine.deleteSession), and what Codex answers
+// decides how the sweep goes on. The other rules: session-sweep.test.ts. Real files in a temp folder, the real engine over a
+// scripted app-server.
 // Owns: these assertions only. Never a real login or rollout.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fsp, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import * as path from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 import { SessionSweep, SWEEP_MS } from '../../../src/runtime/agents/session-sweep.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcError, threadHeld } from '../../../src/runtime/engines/codex/rpc.ts';
@@ -46,12 +48,12 @@ function codexWorld(t: TestContext) {
   const clock = { at: NOW, now: () => clock.at };
   const logged: { message: string }[] = [];
   const log = { info: (message: string) => logged.push({ message }), warn: (message: string) => logged.push({ message }) } as any;
-  const day = path.join(acc.home!, 'sessions', '2026', '12', '22');
-  mkdirSync(day, { recursive: true });
-  /** A thread marked 30 (`mark`) hours ago with its rollout, last written `age` hours ago; `known`: the mark holds its path. `first`: another first line. */
-  const put = (ref: string, o: { age?: number; mark?: number; cwd?: string; known?: boolean; first?: string } = {}) => {
+  /** A thread marked 30 (`mark`) hours ago with its rollout, last written `age` hours ago; `known`: the mark holds its path. `first`: another first line. `login`: it lies in another login. `base`: the thread whose history it reads. */
+  const put = (ref: string, o: { age?: number; mark?: number; cwd?: string; known?: boolean; first?: string; login?: string; base?: string } = {}) => {
+    const day = path.join(path.dirname(acc.home!), o.login ?? 'acc_x', 'sessions', '2026', '12', '22');
+    mkdirSync(day, { recursive: true });
     const file = path.join(day, `rollout-2026-12-22T10-00-00-${ref}.jsonl`);
-    const meta = { type: 'session_meta', payload: { id: ref, base_instructions: { text: 'ü'.repeat(200_000) }, cwd: o.cwd ?? workspace } }; // longer than one read
+    const meta = { type: 'session_meta', payload: { id: ref, base_instructions: { text: 'ü'.repeat(200_000) }, cwd: o.cwd ?? workspace, ...(o.base ? { history_base: { thread_id: o.base } } : {}) } }; // longer than one read
     writeFileSync(file, `${o.first ?? JSON.stringify(meta)}\n{"type":"event_msg"}\n`);
     const written = new Date(NOW - (o.age ?? 30) * HOUR);
     utimesSync(file, written, written);
@@ -61,7 +63,7 @@ function codexWorld(t: TestContext) {
   const bind = (ref: string) => db.run("INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, updated_at) VALUES ('ag_1', 'main', 'codex', 'acc_x', ?, 1)", [ref]);
   const marks = () => db.all<{ session_ref: string }>('SELECT session_ref FROM managed_paths WHERE updated_at < ? ORDER BY session_ref', [NOW - HOUR]).map((row) => row.session_ref);
   /** The sweep of one app start. */
-  const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [{ ...acc }], folders: () => [workspace], copy: () => undefined, engine: () => codex, random });
+  const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [{ ...acc }], folders: () => [workspace], stores: () => [path.join(root, 'logins', 'codex')], copy: () => undefined, engine: () => codex, random });
   const sweep = start(() => 0); // all alike: the oldest first
   /** One turn, and its seal: it dates the mark of thr_open anew a moment after the turn's end. */
   const serve = async () => {
@@ -71,23 +73,66 @@ function codexWorld(t: TestContext) {
   return { acc, workspace, other, codex, clock, logged, on, deletes, calls, put, bind, marks, start, sweep, serve };
 }
 
-test('Codex: the sweep deletes over a server that runs and starts none; a refused delete keeps the mark for the next sweep', async (t) => {
+test('Codex: the files go without a server and none is started; a server that runs clears its records, and only then the mark goes', async (t) => {
   const w = codexWorld(t);
-  w.put('thr_old');
-  w.put('thr_bound');
+  const old = w.put('thr_old');
+  const bound = w.put('thr_bound');
   w.bind('thr_bound');
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.calls.length, w.marks()], [0, ['thr_bound', 'thr_old']], 'no server is started for it');
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual([existsSync(old), existsSync(bound), w.calls.length, w.marks()], [false, true, 0, ['thr_bound', 'thr_old']]);
   await w.serve();
   w.on.answer = () => ({ code: -32000, message: 'busy' });
   assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 1 });
   assert.deepEqual(w.marks(), ['thr_bound', 'thr_old']);
   w.on.answer = () => undefined;
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
   assert.deepEqual([w.deletes, w.marks()], [['thr_old', 'thr_old'], ['thr_bound']]);
 });
 
-test('Codex: a rollout written after its old mark stays, found by the path of its mark or by its name', async (t) => {
+test('Codex: an hour after its last write a thread goes', async (t) => {
+  const w = codexWorld(t);
+  const files = [w.put('thr_ended', { age: 1.1, mark: 1.1 }), w.put('thr_now', { age: 0.9, mark: 0.9 })];
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual(files.map((file) => existsSync(file)), [false, true]);
+});
+
+test('Codex: after a plan moved, the files in its first login go too, though no account uses it any more', async (t) => {
+  const w = codexWorld(t);
+  const files = [w.put('thr_left', { login: 'acc_first' }), w.put('thr_left_known', { login: 'acc_first', known: true })];
+  const others = w.put('thr_others', { login: 'acc_first', cwd: w.other });
+  await w.serve();
+  w.on.answer = (ref) => ({ code: -32600, message: `no rollout found for thread id ${ref}` }); // its records lie in the first login
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 2, failed: 0 });
+  assert.deepEqual([files.some((file) => existsSync(file)), existsSync(others), w.marks()], [false, true, ['thr_others']]);
+});
+
+test('Codex: a login folder that is a link is looked through like the others', async (t) => {
+  const w = codexWorld(t);
+  const file = w.put('thr_linked', { login: 'acc_link' });
+  const store = path.dirname(w.acc.home!);
+  renameSync(path.join(store, 'acc_link'), path.join(w.other, 'login'));
+  symlinkSync(path.join(w.other, 'login'), path.join(store, 'acc_link'), 'junction');
+  assert.ok(existsSync(file));
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.equal(existsSync(file), false);
+});
+
+test('Codex: a thread another one reads stays until that one is gone, also when Codex packed it', async (t) => {
+  for (const packed of [false, true]) {
+    const w = codexWorld(t);
+    const parent = w.put('thr_parent');
+    let fork = w.put('thr_fork', { base: 'thr_parent', age: 0 });
+    if (packed) { writeFileSync(`${fork}.zst`, zstdCompressSync(readFileSync(fork))); rmSync(fork); fork += '.zst'; }
+    assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
+    assert.ok(existsSync(parent));
+    const written = new Date(NOW - 30 * HOUR);
+    utimesSync(fork, written, written);
+    assert.deepEqual([await w.sweep.sweep('codex'), existsSync(fork)], [{ deleted: 1, failed: 0 }, false]);
+    assert.deepEqual([await w.sweep.sweep('codex'), existsSync(parent)], [{ deleted: 1, failed: 0 }, false]);
+  }
+});
+
+test('Codex: a rollout written after its old mark stays', async (t) => {
   const w = codexWorld(t);
   w.put('thr_recent', { age: 0.1 }); // the app ended before the turn's mark was renewed
   w.put('thr_recent_known', { age: 0.1, known: true });
@@ -106,103 +151,69 @@ test('Codex: a thread of another folder stays, and one whose rollout does not sa
   await w.serve();
   assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
   assert.deepEqual([w.deletes, w.marks().length], [[], 4]);
-  const stale = { before: NOW, folders: [w.workspace], free: () => true };
-  w.put('thr_mine');
-  assert.equal(await w.codex.deleteSession({ ...w.acc, detected: true }, 'thr_mine', stale), 'kept');
-  assert.equal(await w.codex.deleteSession({ ...w.acc, home: undefined }, 'thr_mine', stale), 'kept');
-  assert.deepEqual(w.deletes, []);
 });
 
-test('Codex: absence in this home proves nothing about a pending mark without a known path', async (t) => {
+test('Codex: only the recorded worktree and not a neighbouring folder after both closed', async (t) => {
   const w = codexWorld(t);
-  await w.serve();
-  rmSync(w.put('thr_gone'));
-  rmSync(w.put('thr_gone_known', { known: true }));
-  const stale = { before: NOW, folders: [w.workspace], free: () => false };
-  assert.equal(await w.codex.deleteSession(w.acc, 'thr_gone', stale), 'kept');
-  assert.deepEqual(w.marks(), ['thr_gone', 'thr_gone_known']);
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_gone']]);
+  const part = path.join(w.workspace, '.worktrees', 'repo', 'part');
+  const files = [w.put('thr_part', { cwd: part }), w.put('thr_other', { cwd: part + '-2' })];
+  const drop = await w.codex.staleFiles([path.dirname(w.acc.home!)]);
+  const stale = { before: NOW, folders: [w.workspace], worktrees: [part], free: () => true };
+  assert.ok(await drop('thr_part', stale));
+  assert.equal(await drop('thr_other', stale), undefined);
+  assert.deepEqual(files.map((file) => existsSync(file)), [false, true]);
 });
 
-test('Codex: pending marks share one walk per sweep; the next sweep finds a rollout that returned', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  const first = w.put('thr_first');
-  const day = path.dirname(first);
-  for (const file of [first, w.put('thr_second'), w.put('thr_third')]) rmSync(file);
-  const reads = t.mock.method(fsp, 'readdir');
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.equal(reads.mock.calls.filter((call) => call.arguments[0] === day).length, 1);
-  assert.equal(w.marks().length, 3);
-  w.put('thr_second');
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
-  assert.deepEqual(w.deletes, ['thr_second']);
-});
-
-test('Codex: a login folder change during background cleanup stops deletion even on the still-running server', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  w.put('thr_open', { known: true });
-  w.on.clean = () => { w.acc.home = path.join(w.acc.home, 'moved'); };
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_open']]);
-});
-
-test('Codex: an incomplete search or a moved rollout is not proof of absence', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  const moved = w.put('thr_moved', { known: true });
-  renameSync(moved, path.join(path.dirname(moved), 'rollout-2026-12-22T11-00-00-thr_moved.jsonl'));
-  rmSync(w.put('thr_unknown'));
-  const blocked = path.join(w.acc.home!, 'sessions', '2025');
-  writeFileSync(blocked, 'not a directory'); // readdir fails even as root
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_moved', 'thr_unknown']]);
-  rmSync(blocked);
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_moved', 'thr_unknown']]);
-});
-
-test('Codex: if the rollout goes during background cleanup, the second check forgets only the mark', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  const file = w.put('thr_open', { known: true });
-  w.on.clean = () => rmSync(file);
-  assert.equal(await w.codex.deleteSession(w.acc, 'thr_open', { before: NOW, folders: [w.workspace], free: () => true }), 'missing');
-  assert.deepEqual([w.deletes, w.marks()], [[], []]);
-});
-
-test('Codex: a thread bound again, or written to, while its background commands are cleaned stays', async (t) => {
+test('Codex: a thread its server still has open stays, file and records', async (t) => {
   const w = codexWorld(t);
   await w.serve(); // thr_open is loaded in the server
-  for (const during of [() => { w.put('thr_open', { age: 0 }); }, () => w.bind('thr_open')]) {
-    w.put('thr_open');
-    let cleaned = 0;
-    w.on.clean = () => { cleaned++; during(); };
-    assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-    assert.deepEqual([cleaned, w.deletes, w.marks()], [1, [], ['thr_open']]);
-  }
+  const file = w.put('thr_open');
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
+  assert.equal(await w.codex.deleteSession(w.acc, 'thr_open', { before: NOW, folders: [w.workspace], free: () => true }), 'kept');
+  assert.deepEqual([existsSync(file), w.deletes, w.marks()], [true, [], ['thr_open']]);
+  let cleaned = 0;
+  w.on.clean = () => { cleaned++; };
+  assert.equal(await w.codex.deleteSession(w.acc, 'thr_open'), 'deleted', 'a person who asks for it gets it');
+  assert.deepEqual([cleaned, w.deletes], [1, ['thr_open']]);
+});
+
+test('Codex: while a login folder cannot be read nothing goes: a link whose target is offline is not an empty folder', async (t) => {
+  const w = codexWorld(t);
+  await w.serve();
+  const file = w.put('thr_here');
+  const away = path.join(path.dirname(w.acc.home!), 'acc_away', 'sessions');
+  mkdirSync(path.dirname(away), { recursive: true });
+  symlinkSync(away + '-offline', away, 'junction');
+  await assert.rejects(w.sweep.sweep('codex'), { code: 'ENOENT' });
+  assert.deepEqual([existsSync(file), w.deletes, w.marks()], [true, [], ['thr_here']]);
+  rmSync(away);
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual([existsSync(file), w.marks()], [false, []]);
+});
+
+test('Codex: a plan that moves during the sweep: the server of its first login is asked for nothing more', async (t) => {
+  const w = codexWorld(t);
+  await w.serve();
+  w.put('thr_1');
+  w.put('thr_2');
+  w.on.answer = () => { w.acc.home = path.join(path.dirname(w.acc.home!), 'acc_moved'); return undefined; };
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 2, failed: 0 });
+  assert.deepEqual([w.deletes.length, w.marks().length], [1, 2]);
 });
 
 const HELD = 'cannot delete thread thr_parent: forked history still references it'; // Codex 0.180.0, seen on 23.12.2026
 
-test('Codex: a parent that a fork still reads is refused, the fork behind it goes, and the parent in the next sweep', async (t) => {
+test('Codex: a thread Codex still needs keeps its mark without a warning; a person who asked for it hears of it', async (t) => {
   const w = codexWorld(t);
-  w.put('thr_parent', { mark: 40 });
-  w.put('thr_fork');
   await w.serve();
-  w.on.answer = (ref) => (ref === 'thr_parent' && w.marks().includes('thr_fork') ? { code: -32600, message: HELD } : undefined);
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
-  assert.deepEqual([w.deletes.splice(0), w.marks()], [['thr_parent', 'thr_fork'], ['thr_parent']]);
-  assert.deepEqual(w.logged.map((line) => line.message), ['old engine sessions deleted'], 'a refusal is normal: no warning');
-  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [['thr_parent'], []]);
+  w.put('thr_parent');
   w.on.answer = () => ({ code: -32600, message: HELD });
-  await assert.rejects(w.codex.deleteSession(w.acc, 'thr_parent'), /still references it/, 'a person who asked for it hears of it');
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual([w.deletes, w.marks(), w.logged.map((line) => line.message)], [['thr_parent'], ['thr_parent'], ['old engine sessions deleted']]);
+  await assert.rejects(w.codex.deleteSession(w.acc, 'thr_parent'), /still references it/);
 });
 
-test('Codex: any other refusal is counted and logged and the sweep goes on; only a server that does not answer ends it', async (t) => {
+test('Codex: any other refusal is counted and logged and the sweep goes on; only a server that does not answer is asked no more', async (t) => {
   const SILENT = -32000;
   const answers: [number, string][] = [
     [SILENT, 'codex did not answer thread/delete'],
@@ -219,11 +230,11 @@ test('Codex: any other refusal is counted and logged and the sweep goes on; only
     w.put('thr_second');
     await w.serve();
     w.on.answer = () => ({ code, message });
-    const asked = code === SILENT ? ['thr_first'] : ['thr_first', 'thr_second'];
-    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes.splice(0), w.marks().length], [{ deleted: 0, failed: asked.length }, asked, 2], message);
-    assert.deepEqual(w.logged.map((line) => line.message), ['old engine sessions not deleted'], message);
+    const asked = code === SILENT ? 1 : 2;
+    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes.splice(0).length, w.marks().length], [{ deleted: 2, failed: asked }, asked, 2], message);
+    assert.deepEqual(w.logged.map((line) => line.message), ['old engine sessions deleted', 'old engine sessions not deleted'], message);
     w.on.answer = () => undefined;
-    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes], [{ deleted: 2, failed: 0 }, ['thr_first', 'thr_second']], message);
+    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes.sort(), w.marks()], [{ deleted: 0, failed: 0 }, ['thr_first', 'thr_second'], []], message);
   }
   assert.equal(threadHeld(new RpcError(-32600, HELD)), true);
   assert.equal(threadHeld(new RpcError(-32600, 'thread thr_a already has an active writer')), true);
@@ -234,91 +245,20 @@ test('Codex: any other refusal is counted and logged and the sweep goes on; only
 /** Always the same row of numbers. */
 const seeded = () => { let at = 1; return () => (at = (at * 48271) % 2147483647) / 2147483647; };
 
-/** Threads that are due, and a server that needs 1.1 s for each answer: 19 fit into one sweep. */
-function slow(t: TestContext) {
+test('Codex: all due files go at once; a slow server is asked until the time is over, and one thread it never answers blocks no others', async (t) => {
   const w = codexWorld(t);
   const small = (ref: string) => JSON.stringify({ type: 'session_meta', payload: { id: ref, cwd: w.workspace } });
-  const due = (name: string, mark: number, count = 20) => { for (let i = 0; i < count; i++) w.put(`${name}_${i}`, { mark, first: small(`${name}_${i}`) }); };
-  const held = (is: (ref: string) => boolean) => { w.on.answer = (ref) => { w.clock.at += 1100; return is(ref) ? { code: -32600, message: HELD } : undefined; }; };
-  return { ...w, due, held };
-}
-
-test('Codex: a timeout draws just one candidate; another thread goes first next time on that account', async (t) => {
-  const w = slow(t);
-  w.due('thr_slow', 40, 1);
-  w.due('thr_other', 30);
-  w.put('thr_bound', { mark: 50 });
-  w.bind('thr_bound');
-  await w.serve();
-  let draws = 0;
-  const sweep = w.start(() => { draws++; return 0; });
-  w.on.answer = () => ({ code: -32000, message: 'codex did not answer thread/delete' });
-  assert.deepEqual(await sweep.sweep('codex', w.acc.id), { deleted: 0, failed: 1 });
-  assert.deepEqual([draws, w.deletes, w.marks().length], [1, ['thr_slow_0'], 22]);
-  w.on.answer = () => undefined;
-  assert.deepEqual(await sweep.sweep('codex', w.acc.id), { deleted: 21, failed: 0 });
-  assert.match(w.deletes[1]!, /^thr_other_/);
-  assert.equal(w.deletes.filter((ref) => ref === 'thr_slow_0').length, 2);
-  assert.deepEqual(w.marks(), ['thr_bound']);
-});
-
-test('Codex: a sweep ends after its time', async (t) => {
-  const w = slow(t);
-  w.due('thr_new', 30);
-  await w.serve();
-  w.held(() => false);
-  assert.deepEqual([await w.sweep.sweep('codex'), w.marks().length], [{ deleted: Math.ceil(SWEEP_MS / 1100), failed: 0 }, 1]);
-});
-
-test('Codex: more held parents than one sweep can ask for do not keep their forks from going, also with one sweep per app start', async (t) => {
-  const w = slow(t);
-  w.due('thr_parent', 40);
-  w.due('thr_fork', 30);
-  await w.serve();
-  w.held((ref) => w.marks().includes(ref.replace('parent', 'fork')) && ref.startsWith('thr_parent'));
-  const random = seeded();
-  let rounds = 0;
-  while (w.marks().length && rounds < 20) { rounds++; await w.start(random).sweep('codex'); }
-  assert.deepEqual(w.marks(), [], `after ${rounds} app starts`);
-});
-
-test('Codex: a parent held once goes after its fork, although every sweep finds more new threads than it can delete', async (t) => {
-  const w = slow(t);
-  w.due('thr_parent', 40, 1);
+  const fits = Math.ceil(SWEEP_MS / 3100);
+  const refs = ['thr_silent', ...Array.from({ length: fits * 2 }, (_, i) => `thr_${i}`)];
+  refs.forEach((ref, i) => w.put(ref, { mark: 90 - i, first: small(ref) }));
   await w.serve();
   const sweep = w.start(seeded());
-  w.held(() => true);
-  assert.deepEqual([await sweep.sweep('codex'), w.marks()], [{ deleted: 0, failed: 0 }, ['thr_parent_0']]);
-  w.held(() => false); // its fork is gone
-  let rounds = 0;
-  while (w.marks().includes('thr_parent_0') && rounds < 10) { w.due(`thr_new${rounds++}`, 30); await sweep.sweep('codex'); }
-  assert.ok(!w.marks().includes('thr_parent_0'), `after ${rounds} sweeps`);
-});
-
-test('Codex: only the recorded worktree and not a neighbouring folder after both closed', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  const part = path.join(w.workspace, '.worktrees', 'repo', 'part');
-  const stale = { before: NOW, folders: [w.workspace], worktrees: [part], free: () => true };
-  w.put('thr_part', { cwd: part });
-  w.put('thr_other', { cwd: part + '-2' });
-  assert.equal(await w.codex.deleteSession(w.acc, 'thr_part', stale), 'deleted');
-  assert.equal(await w.codex.deleteSession(w.acc, 'thr_other', stale), 'kept');
-  assert.deepEqual(w.deletes, ['thr_part']);
-});
-
-test('Codex: a dangling sessions link is not a missing folder', async (t) => {
-  const w = codexWorld(t);
-  await w.serve();
-  w.put('thr_away', { known: true });
-  const dir = path.join(w.acc.home!, 'sessions');
-  renameSync(dir, dir + '-away');
-  symlinkSync(dir + '-offline', dir, 'junction');
-  await w.sweep.sweep('codex');
-  assert.deepEqual(w.marks(), ['thr_away']);
-  rmSync(dir);
-  await w.sweep.sweep('codex');
-  assert.deepEqual(w.marks(), []);
+  w.on.answer = (ref) => { w.clock.at += 3100; return ref === 'thr_silent' ? { code: -32000, message: 'codex did not answer thread/delete' } : undefined; };
+  assert.equal((await sweep.sweep('codex')).deleted, refs.length);
+  assert.ok(w.deletes.length <= fits, `${w.deletes.length} asked`);
+  let rounds = 1;
+  while (w.marks().length > 1 && rounds < 20) { rounds++; await sweep.sweep('codex'); }
+  assert.deepEqual(w.marks(), ['thr_silent'], `after ${rounds} sweeps`);
 });
 
 test('Codex: a mark protected again during the final request stays, also when the server says missing', async (t) => {
