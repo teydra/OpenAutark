@@ -110,7 +110,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const view = account ? <AccountView onBack={my.back} request={my.request} devices={my.devices} /> : my.body;
   return (
     <section class="profile-menu home-menu" aria-label={my.label ?? 'Your menu'} onKeyDown={(event) => { if (event.key === 'Escape' && my.top) { event.stopPropagation(); my.back(); } }}>
-      <UserBar face={<OwnFace size={40} />} name={settings.value?.profile.name || 'Profile'} account={account} gear={gear} onProfile={my.toggle} onGear={my.toggle} title={my.title} line={my.line} />
+      <UserBar face={<OwnFace size={40} />} name={settings.value?.profile.name || 'Profile'} account={account} gear={gear} onProfile={my.toggle} onGear={my.toggle} title={my.title} line={my.line} code={my.code} />
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}

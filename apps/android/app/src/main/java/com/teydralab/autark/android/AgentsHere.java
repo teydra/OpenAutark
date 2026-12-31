@@ -2,8 +2,8 @@
 // stored choice, an earlier no to the phone's screen and apps alone, and what follows from them. The phone refuses by itself (UseLink
 // asks here before every step), so off holds with the PC gone or older; each company's PC is told and shows it (UseLink, phoneUse.agents).
 // Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc), what full access runs, code an agent wrote (code/AgentCode). What was on beneath it stays
-// remembered and comes back with it. Only in the full version from the website: the Lite app and the Play builds have no such
-// switch and go on as they were. Rules and words: AgentsRule.
+// remembered and comes back with it. Only in the website's app: Google Play's has no such
+// switch and goes on as it was. Rules and words: AgentsRule.
 // Never: turns anything on by itself (an update leaves the choice open and every part as it was), or stands in for Android's own rights.
 package com.teydralab.autark.android;
 
@@ -36,8 +36,8 @@ public final class AgentsHere {
 
     private AgentsHere() {}
 
-    /** Whether this app has the switch: the full version from the website. */
-    public static boolean built(Context context) { return SelfUpdate.BUILT && UseConsent.available(context); }
+    /** Whether this app has the switch: the one from the website. */
+    public static boolean built(Context context) { return SelfUpdate.BUILT; }
 
     /** Agents may do anything here at all. */
     public static boolean allowed(Context context) { return AgentsRule.allowed(built(context), choice(context)); }

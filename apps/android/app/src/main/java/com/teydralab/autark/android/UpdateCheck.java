@@ -1,5 +1,5 @@
 // Owns: the website APK's update check (B-078, D18; Android 0.3.6) – in the release build, at start and on return at most
-// once a minute (UpdateRelease.INTERVAL_MS, owner 19.11.2026: every opening; at once when the clock went back), it reads latest-android.json (full) or latest-android-lite.json (Lite)
+// once a minute (UpdateRelease.INTERVAL_MS, owner 19.11.2026: every opening; at once when the clock went back), it reads latest-android.json
 // of the newest public release (github.com/teydra/OpenAutark: {versionCode, versionName, url, sha256, bytes, signer}); a
 // newer versionCode shows the update line at the top (UpdateBar) of the screen on display when the answer arrives, until
 // it is installed. Owner 10.11.2026 ("automatisch downloaden … kein Aufwand"): once the person allowed Autark to install
@@ -62,11 +62,10 @@ final class UpdateCheck {
         }
         if (SelfUpdate.busy()) { SelfUpdate.attach(activity, bar::step); return; }
         long installed = installedCode(activity);
-        boolean lite = lite(activity);
-        Map<String, Object> known = wanted(activity, UpdateRelease.newer(preferences.getString("release", ""), installed, lite));
+        Map<String, Object> known = wanted(activity, UpdateRelease.newer(preferences.getString("release", ""), installed));
         if (known != null) present(activity, bar, known);
         else if (preferences.contains("release")) preferences.edit().remove("release").apply(); // installed now
-        if (!fetching && UpdateRelease.due(preferences.getLong("checkedAt", 0), System.currentTimeMillis())) look(activity, installed, lite);
+        if (!fetching && UpdateRelease.due(preferences.getLong("checkedAt", 0), System.currentTimeMillis())) look(activity, installed);
     }
 
     /** True with the person's "Beta versions" switch on, as a page last said it. */
@@ -87,8 +86,8 @@ final class UpdateCheck {
     static Map<String, Object> wanted(Context context, Map<String, Object> release) { return UpdateRelease.wanted(release, beta(context)); }
 
     /** The feed this person's updates come from (off the main thread). */
-    static String feed(Context context, boolean lite) throws IOException {
-        return UpdateRelease.read(releaseTag(context), UpdateRelease.feed(lite), UpdateCheck::fetch);
+    private static String feed(Context context) throws IOException {
+        return UpdateRelease.read(releaseTag(context), UpdateRelease.FEED, UpdateCheck::fetch);
     }
 
     /** The beta this person's updates come from, or null for the official release (off the main thread). */
@@ -114,7 +113,7 @@ final class UpdateCheck {
     /** Reads the feed for a "Try again" that still waits; with no screen shown the next start does it. */
     private static void lookAgain() {
         MainActivity shown = MainActivity.shown();
-        if (retry && !fetching && shown != null && !shown.isDestroyed()) look(shown, installedCode(shown), lite(shown));
+        if (retry && !fetching && shown != null && !shown.isDestroyed()) look(shown, installedCode(shown));
     }
 
     /** Forgets the remembered release and when the feed was read, so the next start reads it anew (a download failed). */
@@ -122,7 +121,7 @@ final class UpdateCheck {
         preferences(context).edit().remove("release").remove("checkedAt").apply();
     }
 
-    private static void look(Context context, long installed, boolean lite) {
+    private static void look(Context context, long installed) {
         if (!SelfUpdate.BUILT) return; // the Play build has no feed, whoever asks
         SharedPreferences preferences = preferences(context);
         fetching = true;
@@ -130,9 +129,9 @@ final class UpdateCheck {
             Map<String, Object> release = null;
             boolean answered = true;
             try {
-                String json = feed(context, lite);
+                String json = feed(context);
                 preferences.edit().putLong("checkedAt", System.currentTimeMillis()).apply();
-                release = UpdateRelease.newer(json, installed, lite);
+                release = UpdateRelease.newer(json, installed);
                 if (release != null) preferences.edit().putString("release", json).apply();
             } catch (IOException | RuntimeException error) {
                 answered = false; // offline or no feed yet: the next start looks again
@@ -190,8 +189,6 @@ final class UpdateCheck {
     private static SharedPreferences preferences(Context context) {
         return context.getApplicationContext().getSharedPreferences("update", Context.MODE_PRIVATE);
     }
-
-    private static boolean lite(Context context) { return context.getResources().getBoolean(R.bool.lite_updates); }
 
     private static void openBrowser(Activity activity, String url) {
         if (!SelfUpdate.BUILT) return;

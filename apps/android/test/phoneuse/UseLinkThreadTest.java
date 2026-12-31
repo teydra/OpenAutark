@@ -167,7 +167,7 @@ public final class UseLinkThreadTest {
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
         check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
-        check(link.contains("\"In Autark Lite the person can tap 'Let the AI use this phone' \""));
+        check(link.contains("\"Autark Control, the small add-on for phone use, is not on this phone yet. The person can tap \""));
         check(link.contains("\"Phone use is unavailable in the Google Play edition of Autark.\""));
     }
 
@@ -182,7 +182,7 @@ public final class UseLinkThreadTest {
             String body = part(here, off, "\n    }");
             check(body.indexOf(".commit();") > 0 && body.lastIndexOf(".commit();") < body.indexOf("end("));
         }
-        String gone = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"), "public boolean onUnbind(", "\n    }");
+        String gone = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"), "void onGone()", "\n    }");
         check(gone.indexOf("current = null;") > 0 && gone.indexOf("current = null;") < gone.indexOf("FullAccess.stopped();"));
         String full = source("app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java");
         String all = part(full, "public static void stopped()", "\n    }"), one = part(full, "public static void off(", "\n    }");
@@ -194,8 +194,8 @@ public final class UseLinkThreadTest {
         check(door.indexOf("helper = came;") > 0 && door.indexOf("helper = came;") < door.indexOf("FullAccess.returned(context);"));
         check(part(full, "static void returned(", "\n    }").contains("WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); }")); // the door's thread does not wait
         String allowed = part(full, "private static List<String> allowed(", "\n    }");
-        check(allowed.contains("phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
-        check(!allowed.contains("UseService.current()") && !part(full, "private static boolean phoneUse(", "\n    }").contains("current()"));
+        check(allowed.contains("HandKit.handsOn(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
+        check(!allowed.contains("UseService.current()"));
     }
 
     private static String part(String text, String from, String to) {
@@ -205,8 +205,8 @@ public final class UseLinkThreadTest {
     }
 
     private static void restricted() {
-        String text = DisclosureText.restricted();
-        for (String needed : new String[] {"Settings › Apps › Autark", "⋮", "Allow restricted settings", "Accessibility", "Use this phone", "screen", "operate", "differ"}) {
+        String text = UseGuide.words(UseGuide.Step.UNLOCK, "");
+        for (String needed : new String[] {"App info", "⋮", "Allow restricted settings", "Autark Control"}) {
             check(text.contains(needed));
         }
     }

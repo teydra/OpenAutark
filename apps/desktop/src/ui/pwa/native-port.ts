@@ -34,7 +34,7 @@
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
 // the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
-// AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from the Lite app)
+// AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from Google Play's app)
 // SHARED CLIPBOARD 30.12.2026: page → app {t:'clipboard', on?}, app → page {t:'clipboard', on} (settings/clipboard-here.tsx); an older app never answers and the row stays hidden.
 // MOONWALK 29.12.2026: page → app {t:'moon'} – the moon was tapped: the app steps back and its small bubble listens ('status' says moon:true; workspace/moonwalk.ts).
 // PHONE PC 22.12.2026: page → app {t:'phonePc', on?, code?, remove?, licences?}, app → page {t:'phonePc', on, state, joined, …}
@@ -61,8 +61,6 @@
 // has it, so that the phone leaves its device list), all true first asks a PC of it to carry the leave (phone.leave); when none
 // answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
 // reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
-// FULL VERSION: 'status' says fullVersion:true only in the Android Lite app that updates itself. Page → app fullVersion {}
-// asks Android to start the upgrade on the person's tap in Settings › Devices. Older apps don't offer the button.
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
 // (replayed, also by itself when it changes); page → app offerAdd {key, join?, shifted?} – the tap; join: the name of a company My ID lists and this phone has to ask for –, app → page offerAdded {key, ok: true, id} |

@@ -2,8 +2,9 @@
 // provider's plans – the one in use first, then in the router's order (UsageSummary.rank, runtime/accounts/monitor.ts).
 // What a plan shows is what is left before it stops: the smaller of its 5-hour and its weekly share, with that limit's
 // reset. Unknown or a passed reset is no number, never a full or an empty one.
-// 28.12.2026: the closed icon has one line, the plan used first (planNow); the arcs of all plans in one circle could not be read.
-// Owns: the turns, the shares and which plan the icon shows. Never: draws, reads a store or names a colour.
+// 28.12.2026: the arcs of all plans in one circle could not be read. 30.12.2026 (Stanislaus): the closed icon has a ring for
+// each provider in use, at most three (plansNow).
+// Owns: the turns, the shares and which plans the icon shows. Never: draws, reads a store or names a colour.
 
 import type { UsageSummary } from '../../shared/model/providers.ts';
 import { fiveHourOf, shortWait } from '../lib/limits.ts';
@@ -50,6 +51,12 @@ export function waitInOne(resetsAt: number, now: number): string | undefined {
   return hours < 24 ? `${hours}h` : `${Math.round((resetsAt - now) / (24 * HOUR))}d`;
 }
 
-/** The one plan the closed icon shows: the first in use whose share is known, else the first in turn. */
-export const planNow = (plans: readonly PlanTurn[]): PlanTurn | undefined =>
-  plans.find((plan) => plan.entry.active && plan.left !== undefined) ?? plans[0];
+/** The plans the closed icon shows, one per provider in use: its first whose share is known, else its first. None in use: the first in turn. */
+export function plansNow(plans: readonly PlanTurn[]): PlanTurn[] {
+  const byProvider = new Map<string, PlanTurn>();
+  for (const plan of plans.filter((one) => one.entry.active)) {
+    const has = byProvider.get(plan.entry.provider);
+    if (!has || (has.left === undefined && plan.left !== undefined)) byProvider.set(plan.entry.provider, plan);
+  }
+  return byProvider.size ? [...byProvider.values()].slice(0, 3) : plans.slice(0, 1);
+}

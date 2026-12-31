@@ -1,11 +1,11 @@
-// Which view of My ID stands in the profile menu, and the parts ProfileMenu.tsx puts under its bar, into its rows and its account
+// Which view of My ID stands in the profile menu, and the parts ProfileMenu.tsx puts into and under its bar, into its rows and its account
 // view. The views lie on each other: Back, Escape and the phone's Back take one away, the gear goes straight to its own. My ID
 // stands small in the menu's first view alone: the account view with the devices and every other view go without it.
 // A new device's request opens in place of the large My ID at once, and once when the menu is opened; left without an answer it
 // stays as a line in the menu. When too many ask and a phone can scan the code, it stays, with that line above it. An own request
 // comes back whenever the menu opens, until it ends; leaving its view inside the menu ends it, also while the press is still on
 // its way, closing the menu does not. While the open company still has its own code for this person (company-code.tsx), that one stands
-// under the name, small and large, and a device that asks is answered in Settings › Devices. Beside the one My ID it has the view 'old': its row
+// beside the name and large, and a device that asks is answered in Settings › Devices. Beside the one My ID it has the view 'old': its row
 // stands under the large number, and under the bar while this device has no number, so an iPhone never waits for one.
 // Owns: the order of the views, where the focus goes between them, how long the QR code is asked for. Never: a call or a word.
 
@@ -17,7 +17,7 @@ import { AskRow, AskView } from './ask.tsx';
 import type { Asked } from './ask.tsx';
 import { friends, show as showPeople } from '../friends/state.ts';
 import { newsLine, PEOPLE, PEOPLE_LINE } from '../friends/words.ts';
-import { BackRow, freshKey, MyIdButton, Notice, OldRow, WaitsLine } from './bar.tsx';
+import { BackRow, freshKey, MyIdButton, MyIdCode, Notice, OldRow, WaitsLine } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { AsksToJoin, LargeCode, mine, SmallCode, useCompanyCode } from './company-code.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
@@ -145,7 +145,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     return () => { here = false; };
   }, [wanted]);
 
-  // The code is asked for while it stands on the screen: small under the bar, large in its own view. Every other view, a closed
+  // The code is asked for while it stands on the screen: small in the bar, large in its own view. Every other view, a closed
   // menu and a hidden window end it; what comes back is a fresh one. Without a code in this build nothing is asked. At once with
   // the view, not after the next paint: news between the two would ask for a code that no longer stands there.
   const seenNow = useInView();
@@ -244,10 +244,12 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     /** Instead of the name while a request is answered. */
     title: top === 'ask' ? askTitle(asking ?? asked) : undefined,
     line: <WaitsLine state={state} />,
-    /** Under the bar: the person's own My ID, or the open company's code while this device has none. */
-    small: top ? undefined : state
-      ? <MyIdButton state={state} button={small} onPress={() => to(['qr'])} />
+    /** In the bar: the person's own My ID, or the open company's code while this device has none. */
+    code: top ? undefined : state
+      ? <MyIdCode state={state} button={small} onPress={() => to(['qr'])} />
       : company && <SmallCode code={company.code} button={small} onPress={() => to(['qr'])} />,
+    /** Under the bar: the number, where My ID has no code to show. */
+    small: top || !state ? undefined : <MyIdButton state={state} button={small} onPress={() => to(['qr'])} />,
     notice: !top || top === 'account' ? <>
       <Notice state={state} speaker={speaker} onFirst={() => to([])} onConnect={() => add('connect')} onSetUpAgain={() => add('again')} onOther={() => add('other')} />
       {!top && state && !number && !props.home && mine() && <OldRow button={older} onPress={() => add('old')} />}

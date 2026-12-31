@@ -14,7 +14,7 @@ public final class ScreenTree {
     public static final int MAX = 1500;
     private static final int HIDDEN = 200;
 
-    /** What the tree needs of one accessibility node (UseService wraps AccessibilityNodeInfo). */
+    /** What the tree needs of one accessibility node (UseService wraps UiNode). */
     public interface Node {
         CharSequence text();
         CharSequence desc();

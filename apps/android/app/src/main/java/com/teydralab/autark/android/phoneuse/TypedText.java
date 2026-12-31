@@ -31,6 +31,17 @@ final class TypedText {
         return plain(a).equals(plain(b));
     }
 
+    /** Whether the field that shows `shown` can be the one in which a keyboard reads `around`; `part`: it holds more than that. A password shows dots: only their number counts. */
+    static boolean holds(CharSequence shown, CharSequence hint, CharSequence around, boolean part, boolean password) {
+        String there = line(around);
+        if (there.isEmpty() && placeholder(shown, hint)) return true;
+        if (password) return shown != null && (part ? shown.length() >= around.length() : shown.length() == around.length());
+        return part ? line(shown).contains(there) : line(shown).equals(there);
+    }
+
+    /** A field of one line shows a break as a space. */
+    private static String line(CharSequence text) { return plain(text).replace('\n', ' '); }
+
     /** What goes into a field: U+FFFC stands for a picture, without it it is only a character nobody sees. */
     static String written(CharSequence text) {
         return text == null ? "" : text.toString().replace("\ufffc", "");

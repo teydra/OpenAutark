@@ -64,7 +64,7 @@ final class Relock {
     /** The main thread, as the service starts. */
     Relock(UseService service) {
         this.service = service;
-        cover = new DarkCover(service, main, () -> end("finger"));
+        cover = new DarkCover(main, () -> end("finger"));
         kept = service.getSharedPreferences("relock", Context.MODE_PRIVATE);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_USER_PRESENT);
@@ -264,7 +264,7 @@ final class Relock {
     private boolean lock() {
         Log.i(TAG, "locks: " + (why.isEmpty() ? "no sign of life" : why));
         service.letDark();
-        return Build.VERSION.SDK_INT >= 28 && service.performGlobalAction(UseService.GLOBAL_ACTION_LOCK_SCREEN);
+        return Build.VERSION.SDK_INT >= 28 && service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN);
     }
 
     private void publish() {

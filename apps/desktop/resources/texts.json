@@ -609,9 +609,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 19,
-   "sha256": "b6f26154ed0edc7f1125a724e1ed08d0c69318b5c843c0d6199441f338d1bab2",
-   "minApp": "0.3.77-beta.6",
+   "v": 21,
+   "sha256": "99e85f58a0bcc0227fe522c38d9139c180287ee4333df0afa96a4075d896b2d1",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -647,9 +647,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 22,
-   "sha256": "01c606bfb202b80b802fb68aa13121aa599522a6ba0e9e2ffbbe5bd88f9495e3",
-   "minApp": "0.3.78-beta.2",
+   "v": 23,
+   "sha256": "f3310b24646f2219ad83bc9087a5342faa3b7add0293132ef2453470d7552b8a",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "browser.act",
     "computer.act",

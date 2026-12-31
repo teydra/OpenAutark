@@ -60,7 +60,7 @@ export function PhoneHomeMenu(props: { look: HomeLook; choose: () => void; creat
   const view = my.top === 'account' ? <Settings look={look} request={my.request} devices={my.devices} onBack={my.back} /> : my.body;
   return (
     <section class="profile-menu home-menu" aria-label={my.label ?? 'Your menu'} onKeyDown={(event) => { if (event.key === 'Escape' && my.top) { event.stopPropagation(); my.back(); } }}>
-      <UserBar face={<Badge name={look.name ?? ''} photo={look.picture} size={40} />} name={look.name ?? 'Profile'} account={false} gear={gear} onProfile={my.toggle} onGear={my.toggle} title={my.title} line={my.line} />
+      <UserBar face={<Badge name={look.name ?? ''} photo={look.picture} size={40} />} name={look.name ?? 'Profile'} account={false} gear={gear} onProfile={my.toggle} onGear={my.toggle} title={my.title} line={my.line} code={my.code} />
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}

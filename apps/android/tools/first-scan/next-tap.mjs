@@ -48,7 +48,7 @@ export function nextTap(parts, file, seen) {
     ?? (() => { const row = parts.find((part) => part.text.replace(/ \(\d+\)(?=\.apk$)/, '') === file && /chrome|documentsui/.test(part.app)); return row ? { tap: row } : null; })();
 }
 
-/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan; 15 and 0 let the file through. beta.8's Lite got 15 on its first day and 0 a few hours later, on three new phones out of three (run 51721934547, 25.12.2026). Some phones never write one, whatever Google says. */
+/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan; 15 and 0 let the file through. beta.8's app without accessibility got 15 on its first day and 0 a few hours later, on three new phones out of three (run 51721934547, 25.12.2026). Some phones never write one, whatever Google says. */
 export const answersIn = (log, app) => [...log.matchAll(/Verification package=([\w.]+), id=\d+, response=(\d+)/g)].filter(([, name]) => name === app).map(([, , code]) => Number(code));
 
 /** Google lets a file through and still wants a copy of it: then it can ask "Send app for a security check?" (seen 25.12.2026, run 51694886535). */

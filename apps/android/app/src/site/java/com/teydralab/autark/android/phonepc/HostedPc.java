@@ -21,8 +21,7 @@ import java.util.function.Consumer;
 
 /**
  * The switch "Use this phone as a PC" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
- * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs. The Lite app has no such
- * switch above it; there this one stands alone.
+ * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs.
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.
  * One host is a PC of one company, the one it was switched on in, or one of its own that lives nowhere else (OwnStart). The switch and
  * that company survive the app's end; the code does not, it stays in memory until the runtime takes it.

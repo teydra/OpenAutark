@@ -55,8 +55,8 @@ export function minuteOf(value: string): number | undefined {
 export const snapped = (minute: number) => Math.min(DAY_MINUTES - SNAP_MINUTES, Math.max(0, Math.round(minute / SNAP_MINUTES) * SNAP_MINUTES));
 
 /** Which chip an entry belongs to: the person's own, the company's, or a connected calendar (its source id). */
-export function chipOf(row: Pick<CalendarEvent, 'ownerId' | 'sourceId'>): string {
-  if (row.ownerId === COMPANY_CALENDAR) return 'company';
+export function chipOf(row: Pick<CalendarEvent, 'ownerId' | 'sourceId'>, shared: boolean): string {
+  if (shared && row.ownerId === COMPANY_CALENDAR) return 'company';
   return row.sourceId === LOCAL_SOURCE_ID ? 'mine' : row.sourceId;
 }
 

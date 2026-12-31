@@ -15,7 +15,7 @@ public final class DisclosureText {
 
     public static String body() {
         return "Autark can let the AI of your own company operate this phone for you – for example open an app, read the screen, tap, swipe and type. This only happens when you give it a task on the PC or in a chat that needs this phone.\n\n"
-                + "To do this, Autark uses Android's Accessibility Service API. Once you turn it on, Autark can, when asked:\n"
+                + "To do this, Autark uses a small add-on, Autark Control, and through it Android's Accessibility Service API. Once you turn it on, Autark can, when asked:\n"
                 + "• read everything on the screen: texts, buttons and field names of the open app (the text of password fields is not read)\n"
                 + "• open and read the notification shade – including private messages, emails and bank alerts shown there\n"
                 + "• take screenshots that show whatever is on the screen\n"
@@ -24,20 +24,13 @@ public final class DisclosureText {
                 + "You stay in control: apart from the notifications that arrive, nothing is read in the background. The service keeps those – the newest 50 – in the phone's memory only until you turn it off, and passes them on only when asked; between two requests it does nothing else. A small bubble at the top shows when the AI acts. You can keep using the phone meanwhile: what you tap or type, the AI sees at its next look and carries on from there – so you can also help it along. \"Pause\" holds it until you tap \"Continue\", and \"✕\" ends it for that task. The AI can ask first in the bubble (✓ yes, ✕ not now) or show a short status line there. Turning it on covers every app; there is no question per app. You can turn it off any time under Settings › Accessibility.";
     }
 
-    /** The regular way when Android greys out the switch for an app from outside the store (Android 13+, "restricted
-     *  setting"): what to allow and where – the menu names differ a little between phone makers. */
-    public static String restricted() {
-        return "Is \"Use this phone\" greyed out, or does Android say a setting is restricted? That is Android's protection for apps from outside the Play Store. To allow it: Settings › Apps › Autark › ⋮ (top right) › Allow restricted settings. Then turn on Settings › Accessibility › Use this phone. Autark may then read the screen and operate the phone when asked, as described above. The names can differ a little between phone makers.";
-    }
-
     public static String agree() { return "Agree and continue"; }
 
     /** The short hint as Android's Accessibility settings open for someone who already agreed (no silent jump there). */
     public static String turnOn() { return turnOn(""); }
 
-    /** The name Android's list shows for the service: its label (res/values use_label, not translated) – not "Autark"
-     *  (S9 27.11.2026: "Installierte Dienste" lists "Use this phone"). */
-    public static final String SERVICE = "Use this phone";
+    /** The add-on's name, as Android's list shows it (hand/src/main/res, label; the same in every language). */
+    public static final String SERVICE = "Autark Control";
 
     /** The same hint, through the entry that holds the service where the phone has one (section(); "" keeps the general words). */
     public static String turnOn(String section) {
