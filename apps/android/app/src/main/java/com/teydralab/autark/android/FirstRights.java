@@ -5,6 +5,7 @@
 package com.teydralab.autark.android;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -77,7 +78,7 @@ public final class FirstRights extends Activity {
         if (results.length > 0 && code == step) go(step + 1); // none: Android broke its question off, the screen stays
     }
 
-    @SuppressWarnings("deprecation") // Android 8 to 12; from 13 on the callback in onCreate
+    @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation") // Android 8 to 12; from 13 on the callback in onCreate
     @Override public void onBackPressed() { go(step + 1); }
 
     private void go(int from) {

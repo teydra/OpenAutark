@@ -54,6 +54,8 @@ export type Hearing = Heard & {
   planMissed?: true;
   /** Dictation: this PC's small model wrote it because no better way could – nobody chose it. */
   fallback?: true;
+  /** The small local model heard it and nobody chose it, whether or not a better way is there. */
+  small?: true;
 };
 
 export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'linked' | 'local';

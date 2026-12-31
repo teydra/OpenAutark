@@ -18,7 +18,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SECOND = 24_000;
 const turn = (turn_index: number, ...words: Array<[string, number]>) => ({ type: 'TurnInfo', turn_index, words: words.map(([word, end]) => ({ word, end })) });
 const key = (over: Partial<Account> = {}): Account => ({
-  id: 'acc_dg', provider: 'deepgram', label: 'Deepgram', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1',
+  id: 'acc_dg', provider: 'deepgram', label: 'Deepgram', auth: 'api_key', secretId: 'sec_1',
   state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1, ...over,
 }) as Account;
 const having = (accounts: Account[], routing: Record<string, unknown> = {}) => ({
@@ -86,8 +86,7 @@ test('who hears: a stored key, unless another ear was chosen, the language is no
   assert.equal(ear([key()], { stt: 'local' }), undefined);
   assert.equal(ear([key()], { stt: 'openai:gpt-transcribe' }), undefined);
   assert.equal(ear([key()], { stt: 'deepgram:nova-3' }), 'acc_dg');
-  assert.equal(ear([key()], { allowPaidFallback: false }), 'acc_dg', 'the person entered it for hearing: that is the yes');
-  assert.equal(ear([key({ personKey: undefined })], { allowPaidFallback: false }), undefined, 'an agent connected it: it waits for the yes');
+  assert.equal(ear([key()], { allowPaidFallback: false }), 'acc_dg', 'connected for hearing: that is the yes');
 });
 
 async function server(t: TestContext, answer: (sent: Buffer[]) => object | undefined) {
@@ -163,15 +162,22 @@ const unavailable = (error: unknown) => error instanceof WorkforceError && error
 test('the phone\'s pass: ten minutes, fetched with the key, and the key is not in it', async (t) => {
   const { s, asked, port } = await grants(t, 200, { access_token: 'pass-1', expires_in: 600 });
   const now = Date.now(), pass = await phonePass(s, 'de', now);
-  assert.equal(pass.token, 'pass-1');
+  assert.deepEqual([pass.token, pass.scheme], ['pass-1', 'Bearer']);
   assert.equal(pass.expiresAt, now + 600_000);
   assert.ok(pass.url.startsWith(`ws://127.0.0.1:${port}/v2/listen?`));
   assert.doesNotMatch(JSON.stringify(pass), /the-key/);
   assert.deepEqual(asked, [{ path: '/v1/auth/grant', auth: 'Token the-key', body: '{"ttl_seconds":600}' }]);
 });
 
-test('a key that may not give passes: the phone rests ten minutes, this PC goes on hearing with it', async (t) => {
-  const { s, asked } = await grants(t, 403, { err_code: 'FORBIDDEN' });
+test('a key that may not give passes: the phone gets the key itself for ten minutes', async (t) => {
+  const { s, port } = await grants(t, 403, { err_code: 'FORBIDDEN' });
+  const now = Date.now(), access = await phonePass(s, 'de', now);
+  assert.deepEqual([access.token, access.scheme, access.expiresAt], ['the-key', 'Token', now + 600_000]);
+  assert.ok(access.url.startsWith(`ws://127.0.0.1:${port}/v2/listen?`));
+});
+
+test('a refused key goes nowhere: the phone rests ten minutes, this PC keeps its own line', async (t) => {
+  const { s, asked } = await grants(t, 401, { err_code: 'INVALID_AUTH' });
   const now = Date.now();
   await assert.rejects(phonePass(s, 'de', now), unavailable);
   await assert.rejects(phonePass(s, 'de', now + 9 * 60_000), unavailable);

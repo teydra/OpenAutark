@@ -1,5 +1,5 @@
-// Owns: the pass with which this phone opens a live line at Deepgram. The person's key stays on the PC; the PC trades it for a pass of a
-// few minutes (voice.liveLogin, asked with the device key's proof). One per company, in this process's memory only.
+// Owns: the access with which this phone opens a live line at Deepgram (voice.liveLogin, asked with the device key's proof): a pass of a few
+// minutes the PC trades the person's key for, or the key itself where Deepgram gives it no passes. One per company, in this process's memory only.
 // Any refusal rests that way for REST_MS and the ChatGPT plan's line goes on: no key there, another ear chosen, an older PC, no link.
 // Never: stores, logs or shows a pass, or dials anything but wss.
 package com.teydralab.autark.android.phoneuse;
@@ -22,10 +22,12 @@ final class FluxPass {
     private static int forgets;
 
     final String url, token;
+    /** How Deepgram wants the token: "Bearer" for a pass, "Token" for a key. */
+    final String scheme;
     private final String asked;
     private final long expires;
 
-    private FluxPass(String url, String token, String asked, long expires) { this.url = url; this.token = token; this.asked = asked; this.expires = expires; }
+    private FluxPass(String url, String token, String scheme, String asked, long expires) { this.url = url; this.token = token; this.scheme = scheme; this.asked = asked; this.expires = expires; }
 
     /** The pass for `language` (a tag or null): the one at hand, or a new one from the PC; null when there is none now. */
     static FluxPass of(PlanHearing.Pc pc, String place, String language, long now) throws InterruptedException {
@@ -42,7 +44,7 @@ final class FluxPass {
             Map<String, Object> answer = pc.live(language);
             String url = Json.str(answer, "url"), token = Json.str(answer, "token");
             long expires = Json.num(answer, "expiresAt", -1);
-            if (url != null && url.startsWith("wss://") && token != null && token.matches("[\\x21-\\x7e]+") && expires - now > SPARE_MS) given = new FluxPass(url, token, language, expires);
+            if (url != null && url.startsWith("wss://") && token != null && token.matches("[\\x21-\\x7e]+") && expires - now > SPARE_MS) given = new FluxPass(url, token, "Token".equals(Json.str(answer, "scheme")) ? "Token" : "Bearer", language, expires);
         } catch (PlanHearing.Missed none) { /* it rests below */ }
         synchronized (FluxPass.class) {
             if (before != forgets) return null;
@@ -50,6 +52,9 @@ final class FluxPass {
             return given;
         }
     }
+
+    /** The header line that opens the line. */
+    String header() { return "Authorization: " + scheme + " " + token + "\r\n"; }
 
     /** Deepgram did not hear with it: the plan's line takes over for a while. */
     static void rest(String place, long now) {

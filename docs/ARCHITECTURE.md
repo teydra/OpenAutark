@@ -1711,9 +1711,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
   (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists. On an API key the mark also says "no payment method there"
-  (`prepaidOnly`, `accounts/repo.ts`), which frees the key of the paid lock; so while paid use is off only the person sets it
-  (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode), an agent only takes it off, and a key that already has it keeps it.
-  Another key behind the same account starts without it and without the person's yes (`accounts/new-key.ts`): by a new key at the
+  (`prepaidOnly`, `accounts/repo.ts`), so its use counts as costing nothing beyond the plans and serves helpers that may not spend;
+  so while paid use is off only the person sets it (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode, kept 31.12.2026),
+  an agent only takes it off, and a key that already has it keeps it.
+  Another key behind the same account starts without it (`accounts/new-key.ts`): by a new key at the
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
@@ -1779,10 +1780,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (`agents/route-line.ts`) and a line under the profile's model; when nothing can run, the chat where a person waits says so once
   with what to do (`agents/held-line.ts`). What a company excludes (`models.setPolicy` without an agent, `avoid`: a connection, a
   maker or a model id, `routing/policies.ts excludes`) is never chosen, named or stood in with; an agent's own `avoid` yields to
-  its own pin. A key a person entered here themselves runs agents' work after the plans without `allowPaidFallback`
-  (`paid-lock.ts workCause`): `accounts.person_key` holds which key that was – set by a person's add, new key or switching on
-  (`isPersonScope`), taken back by their switching off, never touched by an agent's call in any mode –, and a key that is another
-  one by now, or was there before the column, stays behind the lock until the person's click (`charge.ts keyWaits`).
+  its own pin. An API key connected here and switched on runs after the plans without `allowPaidFallback`, whoever connected it
+  (`paid-lock.ts paidCause`, since 31.12.2026: connecting it is the yes, switching it off takes it out); `accounts.person_key`
+  (migration 154), which until then held whose key it was, is no longer read.
   How it was until then (KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
   measured 15.–17.11.: 177 model switches in 1,474 runs, 147 on a live one-hour cache, 60 % undone within two runs, and a
   model that comes back does not find its old cache), one route per turn in this order: category (the mode's, refined by a
@@ -1863,9 +1863,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   or `<provider>:<model>`; `work` can also name a plan (`codex`: that plan's best model each turn); the media uses can
   be `off`. They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
-  3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
-  pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
-  Codex past a used-up or unverified window), no account of unknown billing; an API key marked as plan credits runs (B-083 above). Who
+  3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – except on
+  an API key connected here, which is there to be used (since 31.12.2026, 2.1.381): no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
+  Codex past a used-up or unverified window), no account of unknown billing. Who
   may switch it on: §7.6 Approval requests, the person's click. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a

@@ -15,7 +15,7 @@ import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { callLink, callRequest, navigate, route } from '../lib/router.ts';
+import { callLink, callRequest, go, navigate, route } from '../lib/router.ts';
 import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft, draftOutlivesRestart } from '../chat/composer/draft.ts';
@@ -49,6 +49,7 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.moonTab) { switchToTab(request.moonTab); return; }
+  if (request.hear === 'choose') { go.settings('models'); return; }
   if (request.hear) { await askForMoon(); return; }
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }

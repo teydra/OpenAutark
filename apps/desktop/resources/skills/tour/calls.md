@@ -9,7 +9,7 @@ minApp: 0.3.78-beta.2
 # Talking instead of typing
 
 A call is the fastest "oh": they speak, I answer, and real work goes on while we talk. Whether a live one can start now
-stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Google key with paid use on.
+stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Google key.
 
 ## Show these
 

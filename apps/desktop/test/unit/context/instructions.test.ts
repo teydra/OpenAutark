@@ -141,7 +141,9 @@ test('legacy overrides remain the bodies; the template never rewrites SYSTEM.md'
   const identity = templates.agentFile('identity', vid.id)!;
   mkdirSync(path.dirname(identity), { recursive: true });
   writeFileSync(identity, '# Old opening\nHello {{agent_name}}.');
-  assert.ok(preview().startsWith('# Rules\nOld company rules.\n# Opening\nHello ' + vid.name + '.\n# Person\n'));
+  const [rules, rest] = preview().split('\n# Opening\n');
+  assert.match(rules!, /^# Rules\nOld company rules\.\n\nA line reaches someone only [^\n]*$/, 'the own body, and how a line reaches someone (org/standard.ts withDelivery)');
+  assert.ok(rest!.startsWith('Hello ' + vid.name + '.\n# Person\n'));
   const legacy = '# How I work\nPersonal rules.\n\n# Me\nPersonal role.';
   org.texts.set(vid.id, legacy);
   assert.match(prompt().stable, /^# Rules\nPersonal rules\./);

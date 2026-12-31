@@ -139,7 +139,7 @@ export function planLine(s: RuntimeServices): PlanLine {
       const engine = s.engines.get(seat.model.engine);
       if (closed || talks.has(role) || opening.has(role) || seat.way !== 'plan' || !engine.keepOpen || !engine.caps.sessions) return Promise.resolve();
       const start = async () => {
-        assertChargeAllowed(s.settings, seat.account, 'helper call', { now: s.clock.now(), model: seat.model.model, work: true });
+        assertChargeAllowed(s.settings, seat.account, 'helper call', { now: s.clock.now(), model: seat.model.model });
         const cwd = path.join(s.paths.temp, HELPER_DIR);
         await mkdir(cwd, { recursive: true, mode: 0o700 });
         const session = await engine.keepOpen!({ account: seat.account, model: seat.model.model, effort: seat.effort, system: { stable: systemFor(seat, system), volatile: '' }, cwd });

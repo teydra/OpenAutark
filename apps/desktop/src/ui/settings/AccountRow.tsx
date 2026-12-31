@@ -3,19 +3,18 @@
 // one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
 // windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
 // usage – "Paid extra usage on" also shows closed). Where the company has other people a plan says who uses it, always in
-// sight: "Only me" (Account.thisPcOnly: all of the person's own devices), "CEOs" or "Everyone" (CEO 23.12.2026, plan-users.ts). Then a plan login's "+ API key" or, at a key no person entered
-// while paid use is off, "Let agents use it" (22.12.2026, charge.ts keyWaits), one action slot (Sign in /
+// sight: "Only me" (Account.thisPcOnly: all of the person's own devices), "CEOs" or "Everyone" (CEO 23.12.2026, plan-users.ts). Then a plan login's "+ API key", one action slot (Sign in /
 // Replace key / Use reset / Plan credits), a signed-in plan without a banked reset says where to reset or that none is available
 // (lib/limits.ts planReset), On/Off and the "…" menu (also the right-click menu). Another login of a plan
 // is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { HEARING_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { canReserve, reserveUntil } from '../../shared/model/plan-reserve.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
-import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
+import { creditsPossible } from '../../shared/model/charge.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { askText, confirm } from '../lib/dialog.tsx';
@@ -24,7 +23,7 @@ import { colleagues } from '../lib/people.ts';
 import { planInk } from '../lib/plan-ink.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { models, settings, signInFailures } from '../lib/store.ts';
+import { models, signInFailures } from '../lib/store.ts';
 import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
@@ -171,8 +170,6 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
   const reserve = signedIn && canReserve(account); // a share of its week kept for the person (29.12.2026)
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const reset = cli && signedIn ? planReset(account.provider, account.limits) : undefined; // keys and local servers are no plan
-  // the runtime takes a person's switching on as their yes to this key (rpc/handlers/providers.ts accounts.update)
-  const waits = !newKey && settings.value?.routing.allowPaidFallback === false && keyWaits(account) && (HEARING_ONLY_PROVIDERS.includes(account.provider) || listed.some((model) => !model.functions?.length));
   const menu = (): MenuSection[] => {
     const order: MenuItem[] = [];
     if (siblings.length > 1) order.push({ label: 'Move up', disabled: index <= 0, onSelect: () => move(-1) }, { label: 'Move down', disabled: index >= siblings.length - 1, onSelect: () => move(1) });
@@ -240,7 +237,6 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
       </>}
     >
       {props.onAddKey && <Button variant="ghost" class="small account-add-key" disabled={busy} onClick={props.onAddKey}>+ API key</Button>}
-      {waits && <Button variant="secondary" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
       <span class="account-slot">
         {!account.enabled ? (reset?.kind === 'banked' ? <ResetButton account={account} /> : null) // shown switched off too, disabled
           : props.download ? <ActionButton class="account-install" label="Install" busy={busy || Boolean(getting)} onClick={() => install(props.download!)} />

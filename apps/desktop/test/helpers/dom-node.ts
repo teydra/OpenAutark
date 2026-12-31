@@ -12,7 +12,11 @@ export class Node {
   data: string;
   nodeType: number;
   private listeners = new Map<string, (event: object) => void>();
-  constructor(localName: string, data = '') { this.localName = localName; this.data = data; this.nodeType = localName === '#text' ? 3 : 1; }
+  constructor(localName: string, data = '') { this.localName = localName; this.data = data; this.nodeType = localName === '#text' ? 3 : 1;
+    // Not printed by a failed assertion: over the parent it would spell out the whole page with Preact's tree, over 2 GB, and the
+    // machine dies before it says what failed.
+    Object.defineProperty(this, 'parentNode', { value: null, writable: true, enumerable: false });
+  }
   get firstChild() { return this.childNodes[0] ?? null; }
   get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
   get textContent(): string { return this.nodeType === 3 ? String(this.data) : this.childNodes.map((child) => child.textContent).join(''); }

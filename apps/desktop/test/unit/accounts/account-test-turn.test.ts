@@ -40,7 +40,7 @@ function form(kind: 'anthropic' | 'compatible', turn: Reply, over: Partial<Endpo
   };
   const engine = kind === 'anthropic' ? new AnthropicEngine(deps) : new CompatibleEngine(deps);
   const full: EndpointTestDeps = {
-    engine: () => engine, keys, secrets: { read: async () => KEY }, now: () => 1, settings: { get: () => ({ routing: { allowPaidFallback: true } }) },
+    engine: () => engine, keys, secrets: { read: async () => KEY }, now: () => 1,
     chatModel: async () => ({ id: 'anthropic:claude-opus-5-5', model: 'claude-opus-5-5', engine: kind, effort: kind === 'anthropic' ? 'medium' : 'none' }), ...over,
   };
   return { sent, keys, deps: full };
@@ -89,12 +89,8 @@ test('green: the engine\'s own chat request – the chat\'s model, its auth, a s
   assert.ok(turn.body.system && turn.body.thinking && turn.body.max_tokens, 'as the chat sends it, its output limit included');
 });
 
-test('a key billed per use while paid use is off: a message only for the person\'s own click, else none is sent', async () => {
-  const off = { settings: { get: () => ({ routing: { allowPaidFallback: false } }) } };
-  const agentCall = form('anthropic', ANSWER, off);
-  assert.deepEqual(await testEndpoint({ provider: 'anthropic', apiKey: KEY }, agentCall.deps), { models: ['claude-haiku-5-5', 'claude-opus-5-5'], untried: 'paid' });
-  assert.equal(agentCall.sent.length, 0);
-  const click = form('anthropic', ANSWER, off);
-  assert.equal((await testEndpoint({ provider: 'anthropic', apiKey: KEY, allowPaid: true }, click.deps)).answered, 'claude-opus-5-5');
-  assert.equal(click.sent.length, 1);
+test('an agent\'s test of a key sends its one message too: a key is there to be used', async () => {
+  const h = form('anthropic', ANSWER);
+  assert.equal((await testEndpoint({ provider: 'anthropic', apiKey: KEY }, h.deps, 'ag_tom')).answered, 'claude-opus-5-5');
+  assert.equal(h.sent.length, 1);
 });

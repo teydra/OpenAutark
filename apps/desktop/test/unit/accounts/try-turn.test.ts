@@ -239,10 +239,10 @@ test('lightEffort: low when offered, else the lightest offered, else the model d
 });
 
 test('paid account: the check only reads models and never runs a turn, with the next step named', async () => {
-  const account = acct('acc_key', { provider: 'openai', auth: 'api_key' });
+  const account = acct('acc_api', { plan: 'api' }); // a CLI signed in with an API key: nobody gave Autark that key
   const r = rig({
     accounts: [account],
-    models: [model('openai:gpt-mini', { accounts: ['acc_key'] })],
+    models: [model('codex:gpt-mini', { accounts: ['acc_api'] })],
     listed: [{ model: 'gpt-mini', name: 'Mini', efforts: [] }],
   });
   const refused = await tryAccount(r.deps, account.id);
@@ -255,4 +255,10 @@ test('paid account: the check only reads models and never runs a turn, with the 
   assert.equal(r.runs.length, 0);
   assert.equal((await tryAccount(r.deps, account.id)).ok, false);
   assert.equal(r.runs.length, 0, 'no paid turn, however often it is asked');
+});
+
+test('a connected key runs its test turn with paid use off', async () => {
+  const r = rig({ accounts: [acct('acc_key', { provider: 'openai', auth: 'api_key', limits: undefined })], models: [model('openai:gpt-mini', { accounts: ['acc_key'] })] });
+  assert.equal((await tryAccount(r.deps, 'acc_key')).ok, true);
+  assert.equal(r.runs.length, 1);
 });
