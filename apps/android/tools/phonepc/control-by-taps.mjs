@@ -45,10 +45,11 @@ export async function controlByTaps(phone) {
 
   /** Android's own question, with the bubble beside it: tapped once it stands still. A tap it lets fall is counted, for the fact and the picture. */
   const answered = async (yes) => {
-    await front('GrantPermissionsActivity'); await sleep(4000); await phone.picture('control-question');
+    const asks = 'GrantPermissionsActivity';
+    await front(asks); await sleep(4000); await phone.picture('control-question');
     for (let taps = 1; ; taps++) {
       await phone.pressText(yes);
-      try { await front('MainActivity', 12_000); return taps; } catch (error) { await phone.picture(`control-question-tap-${taps}`); if (taps === 3) throw error; }
+      try { await until(() => look(FRONT), (line) => typeof line === 'string' && line.includes('Resumed') && !line.includes(asks), 'the question to go', 12_000, 1000); return taps; } catch (error) { await phone.picture(`control-question-tap-${taps}`); if (taps === 3) throw error; }
     }
   };
 
@@ -90,7 +91,8 @@ export async function controlByTaps(phone) {
     const taps = await answered('While using the app');
     const hears = await look(`dumpsys package ${HAND} | grep 'RECORD_AUDIO: granted'`);
     if (!/granted=true/.test(hears)) throw new Error(`${NAME} has no microphone after the yes: ${hears}`);
-    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen, and the app stands at its own page again`);
+    fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android ${locked ? 'refused the switch once and took it after "Allow restricted settings"' : 'took the switch at the first try'}, the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen`);
+    await phone.battery(); // the one question that follows, now that agents reach this phone
     await phone.openSettings(); await phone.picture('control-done');
   } finally {
     server.close(); server.closeAllConnections();
