@@ -12,13 +12,14 @@ import { workModel } from '../../../src/runtime/agents/next-route.ts';
 import { pinFor } from '../../../src/runtime/tools/builtin/agent-pin.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { servesAuto } from '../../../src/shared/model/provider-entries.ts';
+import type { Effort } from '../../../src/shared/model/providers.ts';
 
 const DAY = 86_400_000;
 const ASTRA = 'gpt-6.3-astra';
 const LUNA = 'gpt-6-luna';
 const OPUS = 'claude-opus-5-6';
 const NAME = 'GPT-6.3 Astra';
-const EFFORTS = ['low', 'medium', 'high'];
+const EFFORTS: Effort[] = ['low', 'medium', 'high'];
 const caps = { vision: true, tools: true, structuredOutput: true };
 const prior = (model: string, name: string, tier: string, relCost: number) => ({ match: `${model}*`, name, tier, relCost, caps, efforts: EFFORTS, strengths: { chat: 0.5 } });
 const PRIORS = Priors.parse({
