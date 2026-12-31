@@ -8,6 +8,17 @@ extension RunnerOps {
         base.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
     }
 
+    /// The points as the pointer path takes them: on the screen held upright, also while the app lies on its side. The orientation given
+    /// to the path does not turn them; a swipe down then went across, and nothing scrolled (CI run 53049415659). XCTest tells the place
+    /// of three points, each time with a look at the app; the others follow from those.
+    private func onScreen(_ points: [RunnerPoint], _ base: XCUIApplication) -> [CGPoint] {
+        let zero = coordinate(base, 0, 0).screenPoint, right = coordinate(base, 100, 0).screenPoint, down = coordinate(base, 0, 100).screenPoint
+        return points.map { p in
+            let x = CGFloat(p.x / 100), y = CGFloat(p.y / 100)
+            return CGPoint(x: zero.x + (right.x - zero.x) * x + (down.x - zero.x) * y, y: zero.y + (right.y - zero.y) * x + (down.y - zero.y) * y)
+        }
+    }
+
     func tap(x: Double, y: Double, count: Int, holdMs: Int) -> RunnerAnswer {
         let screen = screenNow()
         guard screen.contains(x: x, y: y) else { return .fail(.outOfBounds, "The point is outside the screen.", detail: ["screen": screen.bounds]) }
@@ -27,14 +38,15 @@ extension RunnerOps {
         if RunnerSwipe.outside(points, screen: screen) != nil {
             return .fail(.outOfBounds, "A point of the swipe is outside the screen.", detail: ["screen": screen.bounds])
         }
+        let base = anchor()
         if pathReady {
-            let why = ATKRunnerBridge.swipe(xs: points.map { NSNumber(value: $0.x) }, ys: points.map { NSNumber(value: $0.y) },
+            let places = onScreen(points, base)
+            let why = ATKRunnerBridge.swipe(xs: places.map { NSNumber(value: Double($0.x)) }, ys: places.map { NSNumber(value: Double($0.y)) },
                                             offsets: RunnerSwipe.offsets(points).map { NSNumber(value: $0) }, orientation: screen.interface)
             if why == nil { return .done(["mode": "path"]) }
             log("pointer path refused (\(why!)): straight line instead")
         }
         let line = RunnerSwipe.line(points)
-        let base = anchor()
         let start = coordinate(base, line.fromX, line.fromY)
         if line.velocity == 0 {
             start.press(forDuration: Double(line.pressMs) / 1000)

@@ -223,6 +223,14 @@ def sideways(app):
     assert int(after["scrolled"]) <= 0 < before, "dragged from %d to %s" % (before, after["scrolled"])
     app.ask("tap", middle(find(app.nodes(), "Count up")), note="button, on its side")
     until(lambda: int((page(app) or {}).get("count", "0")) == int(after["count"]) + 1, "one more count")
+    turn(124)
+    until(lambda: not lies_wide(app, "Safari upright between the sides"), "an upright screen", tries=10)
+    turn(124)
+    until(lambda: lies_wide(app, "Safari on its other side"), "a wide screen", tries=10)
+    was = int(until(lambda: page(app), "the page on its other side")["scrolled"])
+    app.ask("swipe", {"x1": w * 0.7, "y1": h * 0.85, "x2": w * 0.7, "y2": h * 0.4, "durationMs": 400}, note="down the page, on its other side")
+    until(lambda: int((page(app) or {}).get("scrolled", "0")) > was + 50, "a page scrolled on its other side")
+    app.picture("safari-other-side")
 
 
 def main():
@@ -257,7 +265,7 @@ def main():
         app.picture("home-sideways")
         app.ask("tap", middle(find(app.nodes("Home Screen"), "Safari", cls="Icon")), note="an icon on the Home Screen")
         until(lambda: page(app, "Safari again"), "the page behind the tapped icon")
-        turn(124)
+        turn(123)
         until(lambda: not lies_wide(app, "Safari upright again"), "an upright screen", tries=10)
         app.picture("icon-tapped")
         app.ask("done", note="the run is over")
