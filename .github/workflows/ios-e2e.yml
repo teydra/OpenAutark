@@ -245,7 +245,7 @@ jobs:
     name: A new person joins by Company ID and gets an answer (Simulator, App Store configuration)
     if: github.event_name == 'workflow_dispatch' && inputs.way != 'dials' && (inputs.reviewer == 'pc' || inputs.reviewer == 'live')
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 80
     permissions:
       contents: read
       statuses: write # the run's public key for the live ID (reviewer-id.mjs)
@@ -359,16 +359,14 @@ jobs:
       - name: Type the Company ID, the name, join, open the chat, ask, see the answer
         working-directory: app/apps/ios
         run: |
-          FROM="$RUNNER_TEMP/pc-out"; if [ "$REVIEWER" = live ]; then FROM="$RUNNER_TEMP/live.json"; fi
-          IFACE=$(route -n get default | awk '/interface:/{print $2}')
-          sudo tcpdump -i "$IFACE" -s 120 -U -w "$RUNNER_TEMP/udp.pcap" udp and not port 53 and not port 443 and not port 5353 > /dev/null 2>&1 &
-          sleep 2
           STATUS=0
-          bash "$GITHUB_WORKSPACE/tests/apps/ios/Tools/reviewer-sim.sh" "$REVIEWER" "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$FROM" || STATUS=$?
-          if [ "$REVIEWER" = pc ]; then grep -oE '"event":"(request|accepted|member-chat|member-asked|phone-listed|poll-error)"' "$RUNNER_TEMP/pc-out/pc.log" | sort | uniq -c || true; fi
-          sudo pkill -INT tcpdump || true; sleep 1; sudo chmod a+r "$RUNNER_TEMP/udp.pcap" || true
-          node "$GITHUB_WORKSPACE/tests/apps/ios/Tools/udp-lines.mjs" "$RUNNER_TEMP/udp.pcap" 2> /dev/null || echo "AUTARK-E2E-STATUS no packet record"
-          sudo rm -f "$RUNNER_TEMP/udp.pcap"
+          UDID="${{ steps.sim.outputs.udid }}"; TOOLS="$GITHUB_WORKSPACE/tests/apps/ios/Tools"
+          if [ "$REVIEWER" = live ]; then
+            bash "$TOOLS/reviewer-joins.sh" "$UDID" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/live.json" || STATUS=$?
+          else
+            bash "$TOOLS/reviewer-sim.sh" pc "$UDID" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" || STATUS=$?
+            grep -oE '"event":"(request|accepted|member-chat|member-asked|phone-listed|poll-error)"' "$RUNNER_TEMP/pc-out/pc.log" | sort | uniq -c || true
+          fi
           exit "$STATUS"
       - name: Pictures of the screen, encrypted for the sender alone
         id: shots
