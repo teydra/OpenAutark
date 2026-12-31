@@ -5,7 +5,7 @@ import XCTest
 final class RingDeskTests: XCTestCase {
     private let ids = (0..<4).map { _ in UUID() }
     private var made = 0
-    private lazy var desk = RingDesk(makeId: { [unowned self] in defer { made += 1 }; return ids[made] })
+    private lazy var desk = RingDesk(makeId: { [unowned self] in defer { self.made += 1 }; return self.ids[self.made] })
     private let start: Int64 = 1_000_000
 
     private func ring(_ call: String = "call_1", in company: String = "lab", _ name: String = "Jonas") -> LiveRing {

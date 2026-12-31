@@ -5,7 +5,7 @@ import XCTest
 
 final class RingSearchTests: XCTestCase {
     private let relay = FakeRelay()
-    private let lab = FakeCompany.first(), orchard = FakeCompany.second()
+    private let lab = FakeCompany(), orchard = FakeCompany(name: "Orchard")
     private lazy var labPc = FakeRelay.Pc(seed: Bytes(repeating: 0x07, count: 32), company: lab)
     private lazy var orchardPc = FakeRelay.Pc(seed: Bytes(repeating: 0x08, count: 32), company: orchard)
 
