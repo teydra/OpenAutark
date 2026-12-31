@@ -586,12 +586,14 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 9,
-   "sha256": "825a65eef5f83b0d51b95ed1b911de63ab394800372d508a1ed069ce5c3c8018",
+   "v": 10,
+   "sha256": "f98d72c21c2abdbdde8b2743356b6239dd82b66aa5622da9d776f8d319df894d",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
+    "phone.logcat",
     "phone.record_input",
+    "phone.status",
     "secrets.save"
    ]
   },

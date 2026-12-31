@@ -10,7 +10,9 @@
 // At the next start, before a PC answers, the snapshot and the chats come back (store `cachedAt` marks the data as
 // the copy; the status line says "as of 14:02" – shell/connection-line.ts – until a live load replaces it; a chat's lines go back
 // into store.ts restoreList and are replaced by the PC's page). A cold start without a PC opens the whole app with its last data.
-// Written only from live data (loaded, not from the copy, the connection open, nothing refused): the snapshot once when the page
+// Written only from live data (loaded, not from the copy, the connection open, nothing refused): the snapshot once a moment after
+// the first live load (31.12.2026: a write begun while a browser reloads or closes the page is lost, and a start offline without
+// a session shows nothing, not even a task that waits), once when the page
 // goes to the background (Android may end the process there) and once when the connection goes (a phone put away after its
 // PC went offline hides with nothing live to write), and only when something it keeps changed since the last write; a chat's
 // lines a moment after they changed (gathered for WRITE_AFTER_MS) and when the page hides. A phone a PC removed (4403) drops
@@ -320,8 +322,8 @@ export interface KeepOptions {
   phone?: LocalPage;
 }
 
-/** Keeps the copy current: the live data's changes are gathered and written when the page goes to the background or the connection
- *  goes (the snapshot) or a moment after (a chat's lines); everything is dropped when a PC removed this device (4403). Returns the stop. */
+/** Keeps the copy current: the live data's changes are gathered and written a moment after the first live load, when the page goes
+ *  to the background or the connection goes (the snapshot) or a moment after (a chat's lines); everything is dropped when a PC removed this device (4403). Returns the stop. */
 export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   const store = options.store ?? idbCopyStore;
   const now = options.now ?? Date.now;
@@ -330,6 +332,8 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   let changed = false;
   const dirty = new Map<string, string | undefined>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Set once per page: its first snapshot does not wait for the page to be left. */
+  let first: ReturnType<typeof setTimeout> | undefined;
   const removed = () => rpc.refused.peek() === 4403;
   /** What shows was loaded from a PC, not from the copy, and no PC has removed this device. */
   const fromPc = () => loaded.peek() && cachedAt.peek() === null && !removed();
@@ -361,7 +365,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   const stopData = effect(() => {
     void [session.value, settings.value, systemInfo.value, accounts.value, usage.value, people.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
     if (!local) void [conversations.value, allAgents.value, taskRows.value];
-    if (fromPc() && rpc.status.peek() === 'open') changed = true;
+    if (fromPc() && rpc.status.peek() === 'open') { changed = true; first ??= setTimeout(saveApp, WRITE_AFTER_MS); }
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write
   });
   const stopLines = local ? () => undefined : onListChange((id) => {
@@ -385,6 +389,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   return () => {
     waiting.get(store)?.delete(flushChats);
     clearTimeout(timer);
+    clearTimeout(first);
     stopData();
     stopLines();
     stopRemoved();
