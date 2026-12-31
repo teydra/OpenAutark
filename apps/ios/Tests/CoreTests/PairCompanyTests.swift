@@ -59,6 +59,19 @@ final class PairCompanyTests: XCTestCase {
         }
     }
 
+    /// The first tries of a join get lost on the way: the person sees no error, and the PC hears one request.
+    func testAJoinGetsInThoughTheFirstTriesAreLost() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first)
+        relay.addPc(mine)
+        mine.remote.decision.complete(true)
+        relay.lostDials.value = 2
+        let run = start(relay, company: first.pub)
+        XCTAssertEqual(try run.done.get(timeout: 15).by, mine.fingerprint)
+        XCTAssertEqual(run.codes.value, [mine.remote.code])
+        XCTAssertEqual(mine.remote.cancels, 0)
+        XCTAssertEqual(relay.helloCount, 1, "the same connection to the meeting server")
+    }
+
     func testWithTheKeyAnotherCompanysDeviceIsNoAnswer() {
         let relay = FakeRelay(), other = pc(0x23, second)
         relay.addPc(other)
@@ -490,6 +503,33 @@ final class PairCompanyTests: XCTestCase {
             XCTAssertEqual(try done.get(timeout: 10).company?.companyPub, first.pub)
             XCTAssertEqual(waits.value.count, 2)
         }
+    }
+
+    /// While tries get lost the screen says that it goes on; a code that stands there stays.
+    func testTheScreenSaysItIsStillTryingAndKeepsTheCode() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first), waits = Locked([PairRun.Wait]()), done = Future<Paired>()
+        relay.addPc(mine)
+        mine.remote.types = true
+        relay.lostDials.value = 2
+        let running = PairRun.start(code: SameNumber.digits, company: first.pub, name: "x", connector: relay, status: { wait in waits.with { $0.append(wait) } },
+                                    done: { paired, reason in if let paired = paired { done.complete(paired) } else { done.fail(AutarkError(reason ?? "")) } })
+        eventually(5, "a device answered") { waits.value.last?.code != nil }
+        let again = PairRun.Wait(line: "No connection yet. Trying again, this can take half a minute…", code: nil)
+        XCTAssertEqual(Array(waits.value.dropFirst().dropLast()), [again, again])
+        running.lostTry()
+        XCTAssertEqual(waits.value.count, 4)
+        XCTAssertTrue(mine.remote.typedThere(try XCTUnwrap(waits.value.last?.code)))
+        XCTAssertEqual(try done.get(timeout: 10).company?.companyPub, first.pub)
+    }
+
+    func testWithNoWayAtAllThePersonReadsWhatToDo() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first), reason = Future<String>()
+        relay.addPc(mine)
+        relay.lostDials.value = 99
+        _ = PairRun.start(code: SameNumber.digits, company: first.pub, name: "x", connector: relay, status: { _ in }, done: { _, why in reason.complete(why ?? "") })
+        XCTAssertEqual(try reason.get(timeout: 15), "Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
+        XCTAssertNil(mine.remote.phoneDeviceIdSeen.value, "the other device heard nothing")
+        XCTAssertEqual(relay.dials.value.count, 5)
     }
 
     func testTheLinesThePersonReadsWithAnOlderDevice() throws {

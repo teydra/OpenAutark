@@ -5,10 +5,10 @@ import WebRTC
 import AutarkCore
 
 extension URLSessionSocket: DirectDialer {
-    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+    func dial(_ fp: String, pairing: Bool, within: TimeInterval, exchange: (String) throws -> String) throws -> LinkPipe {
         let pipe = RTCLink(pairing: pairing)
         do {
-            try pipe.open(exchange)
+            try pipe.open(within: within, exchange)
             return pipe
         } catch {
             pipe.close()
@@ -44,7 +44,7 @@ private final class RTCLink: NSObject, LinkPipe, RTCPeerConnectionDelegate, RTCD
     }
 
     // PhoneConnection and Pairing call on worker threads, never WebRTC's thread.
-    func open(_ exchange: (String) throws -> String) throws {
+    func open(within: TimeInterval, _ exchange: (String) throws -> String) throws {
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         config.tcpCandidatePolicy = .disabled
@@ -72,8 +72,8 @@ private final class RTCLink: NSObject, LinkPipe, RTCPeerConnectionDelegate, RTCD
         connection.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: answer)) { [opened, unavailable] error in
             if error != nil { opened.fail(unavailable) }
         }
-        _ = try opened.get(timeout: 10)
-        if isClosed { throw unavailable }
+        do { _ = try opened.get(timeout: within) } catch { throw NoDirectPath() }
+        if isClosed { throw NoDirectPath() }
     }
 
     func listen(_ target: PipeListener) {
