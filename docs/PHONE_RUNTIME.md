@@ -147,7 +147,7 @@ chat says so: "… works on Office PC, and that PC can't be reached right now. Y
 The person can move them to the phone meanwhile. Nothing moves by itself.
 
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
-phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
+phone's screen with the PC off as well: the app's link for that company then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
 **Moonwalk runs in the phone.** A Moonwalk job from the bubble runs in the runtime inside the phone when that is on and has a plan or key

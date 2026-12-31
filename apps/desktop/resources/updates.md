@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.78-beta.3
+
+- Android: the phone is now online for every company on it at the same time, not only for the one that is open, so messages, calls, shared folders and agents reach it from all of them; a notice says which company it is from, and a tap opens that company. This needs the new Android app and is checked by automatic tests only.
+
 ## 0.3.78-beta.2
 
 - Tasks page: every task is the same plain row now, with its title, a line or two of text, who gave it and when. A click opens its chat. A question is answered right in the row, by a button or in one field to type, speak or attach files, and the answer stands in the task's chat as the person's own words. A task without a question has one button, “Done”; “Open” stands where the answer needs more room, for example a recording or a form with several fields. In a wide window the open chat takes the calendar's place and the list stays beside it; closing the chat brings the calendar back. A form with a single text field reaches the agent as the words alone, without the field's name before them. A question with a single field can no longer be sent empty by a wrong tap; where an empty answer is fine, the agent writes `required: false` on that field. Nothing to repair.

@@ -55,6 +55,10 @@ public final class CallWatch extends NotificationListenerService {
     private static final List<String> CALLING = Arrays.asList("com.whatsapp", "com.whatsapp.w4b", "com.discord", "org.telegram.messenger",
         "org.thoughtcrime.securesms", "com.facebook.orca", "com.instagram.android", "com.snapchat.android", "com.viber.voip", "com.microsoft.teams",
         "com.skype.raider", "com.google.android.apps.tachyon", "us.zoom.videomeetings", "com.Slack", "jp.naver.line.android", "com.tencent.mm", "ch.threema.app");
+    /** Which company's PC a call was told, by its id: its end and its buttons stay there when another company comes on screen. Main thread only. */
+    private static final Map<String, UseLink> TOLD = new java.util.LinkedHashMap<String, UseLink>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, UseLink> eldest) { return size() > 32; }
+    };
     private static final String[] ACTIONS = { "answer", "decline", "hangup" };
     /** Notification.CallStyle's extras for them (AndroidX writes the same before Android 12). */
     private static final String[] EXTRAS = { "android.answerIntent", "android.declineIntent", "android.hangUpIntent" };
@@ -85,14 +89,20 @@ public final class CallWatch extends NotificationListenerService {
     /** The PC answered the link's attach: what it has not taken yet goes now. Any thread. */
     public static void linked(UseLink link) {
         MAIN.post(() -> {
-            for (CallWatchRule.Report report : CALLS.unsent()) deliver(link, report, false);
-            here(link);
+            for (CallWatchRule.Report report : CALLS.unsent()) if (home(report.call) == link) deliver(link, report, false);
+            if (UseLink.linked() == link) here(link);
         });
+    }
+
+    /** Where a call belongs: the company it was told to, for a new one the company on screen. Never two: calls are the person's own. */
+    private static UseLink home(String call) {
+        UseLink told = TOLD.get(call);
+        return told != null && told.running() ? told : UseLink.linked();
     }
 
     /** What the PC asks about a call of this phone, or does for its person (UseLink, op 'call'): {action, key, call}. 'can'
      *  answers {can:[…]}, 'apps' {apps:[{app, label}]} without a call; an action presses that button of the call's own notice. Any thread. */
-    public static void request(Context context, Map<String, Object> request, PageLink.Reply reply) {
+    public static void request(Context context, UseLink link, Map<String, Object> request, PageLink.Reply reply) {
         Context app = context.getApplicationContext();
         Object args = request.get("args");
         Map<?, ?> in = args instanceof Map ? (Map<?, ?>) args : Collections.emptyMap();
@@ -102,7 +112,7 @@ public final class CallWatch extends NotificationListenerService {
             String key = CALLS.find(String.valueOf(in.get("key")), call);
             Object action = in.get("action");
             // A notice that just went may be another call's by now: nothing is pressed with it.
-            if (key == null || GOING.containsKey(key) && !"can".equals(action)) { reply.error("not_found", "This call is over."); return; }
+            if (key == null || home(call) != link || GOING.containsKey(key) && !"can".equals(action)) { reply.error("not_found", "This call is over."); return; }
             PendingIntent[] buttons = CALLS.ownButtons(key) ? BUTTONS.get(key) : null;
             List<String> can = new ArrayList<>();
             for (int i = 0; buttons != null && i < ACTIONS.length; i++) {
@@ -248,7 +258,7 @@ public final class CallWatch extends NotificationListenerService {
 
     private void send(CallWatchRule.Report report) {
         if (report == null) return;
-        UseLink link = UseLink.linked();
+        UseLink link = home(report.call);
         if (link == null) openLink(); // it waits in CALLS; the attach answer brings linked()
         else deliver(link, report, false);
     }
@@ -260,6 +270,7 @@ public final class CallWatch extends NotificationListenerService {
     }
 
     private static void deliver(UseLink link, CallWatchRule.Report report, boolean named) {
+        TOLD.put(report.call, link);
         link.call("appCalls.report", named ? report.named() : report.params(), new UseLink.Answer() {
             @Override public void result(Object result) {
                 MAIN.post(() -> {

@@ -1,6 +1,6 @@
 // Owns: hearing that the phone's default network changed (B-084) – one ConnectivityManager callback per process; a new
-// network, the loss of the current one or another network taking over calls check() on the current PhoneConnection, so
-// the link proves itself within seconds instead of after the 65 s watchdog. My ID hears it beside the company (also), and before both the lines to the public relays (Finding). Needs ACCESS_NETWORK_STATE in the manifest.
+// network, the loss of the current one or another network taking over calls check() on the PhoneConnection of every company, so
+// each link proves itself within seconds instead of after the 65 s watchdog. My ID hears it beside the company (also), and before both the lines to the public relays (Finding). Needs ACCESS_NETWORK_STATE in the manifest.
 // Never: polls, keeps a connection itself, or reads anything about the network beyond which one is the default.
 // The only relay/* file with Android imports (the others compile on a host JVM for the tests).
 package com.teydralab.autark.android.relay;
@@ -9,21 +9,26 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 public final class NetworkWake extends ConnectivityManager.NetworkCallback {
     private static NetworkWake registered;
-    private static volatile PhoneConnection target;
+    private static final Set<PhoneConnection> TARGETS = new CopyOnWriteArraySet<>();
     private static volatile Runnable also;
     private Network last;
     private boolean seen;
 
     private NetworkWake() {}
 
-    /** Points the callback at `connection` (null: nobody) and registers it the first time. */
+    /** `connection` hears of a change from now on, beside those that do already; the callback registers the first time. */
     public static synchronized void register(Context context, PhoneConnection connection) {
-        target = connection;
+        TARGETS.add(connection);
         listen(context);
     }
+
+    /** A stopped connection hears nothing any more. */
+    public static void drop(PhoneConnection connection) { TARGETS.remove(connection); }
 
     /** Whoever else hears of it, with a company on this phone or without one: My ID (person/Start). Null: nobody. */
     public static synchronized void also(Context context, Runnable wake) {
@@ -61,8 +66,7 @@ public final class NetworkWake extends ConnectivityManager.NetworkCallback {
 
     private static void wake() {
         Finding.moved();
-        PhoneConnection connection = target;
-        if (connection != null) connection.check();
+        for (PhoneConnection connection : TARGETS) connection.check();
         Runnable other = also;
         if (other != null) other.run();
     }
