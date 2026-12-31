@@ -49,7 +49,7 @@ export function agentsHint(state: PhoneAgentsState, own = false): string {
   if (state.asks) return 'Off. An agent that wants to use this phone has to ask you here first.';
   if (!state.on && own) return 'Off. No agent can see or tap anything on this phone. This company lives here, so its agents still work inside Autark.';
   if (!state.on) return 'Off. No agent can see, tap or run anything on this phone, whatever your PC says.';
-  if (state.screen === 'step') return 'On, one step is left: turn on Autark in Android’s Accessibility settings.';
+  if (state.screen === 'step') return 'On, one step is left before agents can see the screen, tap and type.';
   if (state.screen === 'off') return 'On, but not for its screen and apps: agents cannot see it, tap or type.';
   return 'On, in all your companies on this phone. Agents can see the screen, tap and type. A bubble shows it, and its ✕ ends it.';
 }

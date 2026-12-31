@@ -673,7 +673,7 @@ public final class UseLink {
     private String offText(boolean serviceOn) {
         if (UseConsent.available(context)) return serviceOn ? "The person has not yet agreed to the phone-use disclosure in the app." : "Phone use is off on this phone.";
         if (UseConsent.possible(context)) return "Autark Control, the small add-on for phone use, is not on this phone yet. The person can tap "
-                + "'Let the AI use this phone' there, or Settings › Devices › Autark Control › Get. I try again once they switched it on.";
+                + "'Let the AI use this phone' there, or go to 'Agents may work on this phone' in Settings › Devices. I try again once they switched it on.";
         return "Phone use is unavailable in the Google Play edition of Autark.";
     }
 
