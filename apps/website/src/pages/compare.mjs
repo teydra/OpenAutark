@@ -85,7 +85,7 @@ ${pageHero({
         <h3>Where ${site.name} is different</h3>
         <p>A chat app waits for your next message. ${site.name} uses the same subscriptions, through OpenAI Codex for ChatGPT plans and Claude Code for a paid Claude plan, and turns them into agents that do not wait. A schedule, a timer, a new task, a message or an event wakes them up. They keep goals and open tasks between conversations, hand work to each other, and work in your browser and files on your own PC. Chats, tasks and memory are stored on your disk.</p>
         <h3>When to pick a chat app instead</h3>
-        <p>When you want to talk something through, get a quick answer or write together, a chat app is simpler. It also works from anywhere, while ${site.name} agents only work while your computer is on. You can keep both: the chat app for conversations, ${site.name} for work that should get done while you do something else.</p>
+        <p>When you want to talk something through, get a quick answer or write together, a chat app is simpler. It also works from anywhere, while ${site.name} agents only work while the computer or Android phone that runs your company is on. You can keep both: the chat app for conversations, ${site.name} for work that should get done while you do something else.</p>
 
         <h2 id="coding-agents">${site.name} vs. coding agents</h2>
         <p>OpenAI Codex and Claude Code are excellent at one focused job: reading a code base, changing it, running commands and checking the result. They come from the model providers themselves and improve quickly.</p>

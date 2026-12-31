@@ -47,9 +47,9 @@ final class RawWebSocket: WebSocketLink, DirectDialer {
         self.buffer = leftover
     }
 
-    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+    func dial(_ fp: String, pairing: Bool, within: TimeInterval, exchange: (String) throws -> String) throws -> LinkPipe {
         let pipe = try BridgeLink(port: rtc, pairing: pairing)
-        do { try pipe.open(exchange) } catch { pipe.close(); throw error }
+        do { try pipe.open(within: within, exchange) } catch { pipe.close(); throw error }
         return pipe
     }
 

@@ -261,7 +261,7 @@ final class DirectConnectionTests: XCTestCase {
         defer { use.stop() }
         eventually(10, "connected through the tunnel first") { statuses.value.contains("+Connected to Studio PC.") }
         eventually(10, "the addresses arrived with attach's answer") { connection.pcs.first?.addresses == [self.address] }
-        XCTAssertEqual(kept.value.last?.first?.addresses, [address], "the caller stores the list with its addresses")
+        eventually(5, "the caller stores the list with its addresses") { kept.value.last?.first?.addresses == [self.address] } // a moment after the connection has it
         connection.check()
         eventually(15, "then directly") { statuses.value.contains("+Connected to Studio PC directly.") }
         XCTAssertEqual(connection.linkedCount, 1)

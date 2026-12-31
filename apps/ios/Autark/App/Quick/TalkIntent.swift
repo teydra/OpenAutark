@@ -11,7 +11,7 @@ import AutarkCore
 /// Also listed on iOS 17, where it says what is missing: below iOS 17.4 Apple's list of App Shortcuts takes no entry for newer systems only.
 struct TalkIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Talk to Autark"
-    static let description = IntentDescription("Records what you say next and sends it to Autark when you stop talking. If your iPhone does not allow the recording, Autark opens and listens, or Siri asks what Autark should do.")
+    static let description = IntentDescription("Records what you say next and sends it to Autark when you stop talking. If the recording is not allowed, Autark opens and listens, or you are asked what Autark should do.")
     static let openAppWhenRun = false
     /// In the background, and in front only when `perform()` asks for it.
     @available(iOS 26.0, *)
