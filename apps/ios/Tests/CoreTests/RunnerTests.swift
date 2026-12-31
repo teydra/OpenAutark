@@ -517,6 +517,25 @@ final class RunnerSwipeTests: XCTestCase {
         XCTAssertEqual(RunnerSwipe.offsets([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 0, y: 0, t: 250)]), [0, 0.25])
     }
 
+    func testPointsKeepTheirDistanceAndTheShapeItsCorners() {
+        // a quick scroll: fewer points, the same way in the same time
+        let quick = RunnerSwipe.spaced(RunnerSwipe.glide(fromX: 201, fromY: 611, toX: 201, toY: 262, durationMs: 300))
+        XCTAssertEqual(quick.first, RunnerPoint(x: 201, y: 611, t: 0))
+        XCTAssertEqual(quick.last, RunnerPoint(x: 201, y: 262, t: 300))
+        XCTAssertGreaterThanOrEqual(quick.count, 5)
+        // a zigzag drawn faster than the points may follow each other: every corner stays, it takes longer
+        let zigzag = (0...20).map { RunnerPoint(x: Double($0) * 10, y: $0 % 2 == 0 ? 100 : 160, t: $0 * 10) }
+        let drawn = RunnerSwipe.spaced(zigzag)
+        XCTAssertEqual(drawn.map { $0.x }, zigzag.map { $0.x })
+        XCTAssertEqual(drawn.last?.t, 20 * RunnerSwipe.gapMs)
+        // a finger that rests before it moves still rests
+        let rest = RunnerSwipe.spaced([RunnerPoint(x: 5, y: 5, t: 0), RunnerPoint(x: 5, y: 5, t: 600), RunnerPoint(x: 5, y: 100, t: 900)])
+        XCTAssertEqual(rest.map { $0.t }, [0, 600, 900])
+        for way in [quick, drawn, RunnerSwipe.spaced([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 9, y: 9, t: 1)])] {
+            for i in 1..<way.count { XCTAssertGreaterThanOrEqual(way[i].t - way[i - 1].t, RunnerSwipe.gapMs) }
+        }
+    }
+
     func testGlideStartsAndEndsExactlyRisesAndArcs() {
         let path = RunnerSwipe.glide(fromX: 201, fromY: 611, toX: 201, toY: 262, durationMs: 300)
         XCTAssertEqual(path.count, 24)

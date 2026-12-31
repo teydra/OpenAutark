@@ -179,7 +179,7 @@ def safari(app, port):
     want = [round((min(flat[a::2]) if low else max(flat[a::2])) / scale - area["bounds"][a] / scale - 2) for low, a in ((1, 0), (1, 1), (0, 0), (0, 1))]
     got = [int(v) for v in drawn["box"].split()]
     print("star: %s points arrived, box %s, meant %s" % (drawn["points"], got, want), flush=True)
-    assert int(drawn["points"]) >= 40 and all(abs(a - b) <= 6 for a, b in zip(got, want)), "the star is another one"
+    assert int(drawn["points"]) >= 25 and all(abs(a - b) <= 6 for a, b in zip(got, want)), "the star is another one"
     screen = app.ask("ui_tree")["screen"]
     w, h = screen["width"], screen["height"]
     app.ask("swipe", {"x1": w / 2, "y1": h * 0.8, "x2": w / 2, "y2": h * 0.3, "durationMs": 300}, note="scroll")

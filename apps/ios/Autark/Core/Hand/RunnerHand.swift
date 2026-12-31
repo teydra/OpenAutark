@@ -103,14 +103,12 @@ public final class RunnerHand {
     /// One finger along `path` (pixels, milliseconds from its touch-down).
     func draw(_ screen: HandScreen, _ path: [(x: Double, y: Double, t: Int)]) throws {
         guard path.allSatisfy({ screen.holds($0.x, $0.y) }) else { throw RunnerHand.off }
-        var points = [JSONObject]()
-        var last = -1
-        for p in RunnerHand.thin(path, RunnerWire.swipePointsMax) {
+        let way = RunnerSwipe.spaced(path.map { p in
             let at = screen.point(p.x, p.y)
-            last = points.isEmpty ? 0 : max(last + 1, p.t)
-            points.append(["x": at.x, "y": at.y, "t": last])
-        }
-        _ = try client.call("swipe", ["points": points], waitMs: last + 5000)
+            return RunnerPoint(x: at.x, y: at.y, t: p.t)
+        })
+        let points = RunnerHand.thin(way, RunnerWire.swipePointsMax)
+        _ = try client.call("swipe", ["points": points.map { $0.json }], waitMs: (points.last?.t ?? 0) + 5000)
     }
 
     /// A finger that starts and ends softly, like the one Android draws.
