@@ -250,9 +250,9 @@ export function numbersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>)
   return `${me ? `I am user ${me}. ` : ''}An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and 1.3 behind a person's name or after "read" is user 1 on device 3, the device they wrote or read it on.`;
 }
 
-/** "Folders here: the company's data in <data> (README.md maps it; workspace holds the team's work, agents\1.1.1 my own files) and the CEO's own files in <home>." */
+/** "Folders here: the company's data in <data> (README.md maps it; workspace holds the team's work, agents\1.1.1 my own files, tmp what I need only for a while …) and the CEO's own files in <home>." files.delete keeps the agent folder and every backup copies it; in tmp neither holds (files/delete-zones.ts, portability/backup.ts). */
 export function foldersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>, home: string = os.homedir()): string {
-  const { data, workspace } = services.paths;
+  const { data, workspace, temp } = services.paths;
   const inside = (folder: string): string => {
     const rel = path.relative(data, folder);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : folder;
@@ -260,7 +260,7 @@ export function foldersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>,
   const self = safe(() => services.numbers?.self(), undefined);
   const owner = self && services.numbers?.user(self.user);
   const whose = owner && owner.role !== 'ceo' ? `${cleanLabel(owner.name)}'s` : "the CEO's";
-  return `Folders here: the company's data in ${data} (${ROOT_README} maps it; ${inside(workspace)} holds the team's work, ${inside(agentFolder(data, agent.id))} my own files) and ${whose} own files in ${home}, where what I make for them goes too, beside what it belongs to.`;
+  return `Folders here: the company's data in ${data} (${ROOT_README} maps it; ${inside(workspace)} holds the team's work, ${inside(agentFolder(data, agent.id))} my own files, ${inside(temp)} what I need only for a while, such as test runs, downloads and builds: there I can delete it again) and ${whose} own files in ${home}, where what I make for them goes too, beside what it belongs to.`;
 }
 
 /** The system's state, only while a part of it is not all right (root/status.ts; the details are in its file). */
