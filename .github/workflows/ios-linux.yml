@@ -30,6 +30,17 @@ jobs:
         run: |
           set -o pipefail
           swift build --build-tests 2>&1 | tail -60
+      - name: App Store build without the iPhone control part (the files project.yml leaves out of the Release build)
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/left-out"
+          mv Autark/Core/Hand Autark/Core/Runner "$RUNNER_TEMP/left-out/"
+          rc=0; swift build --target AutarkCore --scratch-path .build-left-out -Xswiftc -DAPP_STORE 2>&1 | tail -30 || rc=$?
+          mv "$RUNNER_TEMP/left-out/Hand" "$RUNNER_TEMP/left-out/Runner" Autark/Core/
+          rm -rf .build-left-out
+          exit $rc
       - name: Test (several rounds, core dumps on, memory reported)
         working-directory: apps/ios
         run: |

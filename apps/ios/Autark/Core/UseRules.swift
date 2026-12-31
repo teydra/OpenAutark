@@ -12,7 +12,7 @@ public final class UseState {
     public enum Mode: Equatable { case active, paused, ended }
 
     /// A refused step: its code and the words the AI reads (phoneUse.reply's error).
-    public struct Refusal: Equatable {
+    public struct Refusal: Error, Equatable {
         public let code: String
         public let message: String
     }

@@ -4,8 +4,6 @@
 // Never: runs on the main thread (every step waits for the runner), or acts on a screen another one than the caller expects.
 import Foundation
 
-extension UseState.Refusal: Error {}
-
 public final class RunnerHand {
     typealias Refusal = UseState.Refusal
 
