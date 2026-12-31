@@ -75,7 +75,7 @@ final class DirectIntroTests: XCTestCase {
         defer { link.close() }
         XCTAssertEqual(try link.request(found, body: ["op": "wake"], timeoutMs: 2000)["ok"] as? Bool, true)
         XCTAssertEqual(heard.value, 1)
-        XCTAssertEqual(server.dials.value, [4, 4, 4, 4, 10])
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10])
         XCTAssertEqual(server.controls.value.compactMap { Json.str($0, "t") }, ["hello"] + (1...5).flatMap { _ in ["find", "intro"] },
                        "each try is allowed anew")
     }
@@ -84,10 +84,33 @@ final class DirectIntroTests: XCTestCase {
         let (server, link, found, heard) = try lossy(99)
         defer { link.close() }
         XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000)) {
-            XCTAssertEqual(($0 as? AutarkError)?.message, "No direct connection. Try the same Wi-Fi or update Autark on both devices.")
+            XCTAssertEqual(($0 as? AutarkError)?.message, "This network lets no direct connection through. Connect this iPhone to the same Wi-Fi as the other device and join again.")
         }
         XCTAssertEqual(server.dials.value.count, 5)
         XCTAssertEqual(heard.value, 0)
+    }
+
+    /// A company has more devices: the wait on a network with no way must not grow with each of them.
+    func testAfterADeviceWithNoWayTheNextGetsOneTry() throws {
+        let (server, link, found, _) = try lossy(99)
+        defer { link.close() }
+        let pairing = Pairing(), lost = Locked(0)
+        pairing.lostTry = { lost.with { $0 += 1 } }
+        for _ in 1...2 { XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)) }
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10, 10])
+        XCTAssertEqual(lost.value, 6)
+    }
+
+    func testAChannelThatOpensBringsAllTriesBack() throws {
+        let (server, link, found, heard) = try lossy(0)
+        defer { link.close() }
+        let pairing = Pairing()
+        pairing.noPath = true
+        _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)
+        server.lostDials.value = 1
+        _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)
+        XCTAssertEqual(server.dials.value, [10, 3, 3])
+        XCTAssertEqual(heard.value, 2)
     }
 
     func testARefusalAndATakenBackRequestAreNotRepeated() throws {

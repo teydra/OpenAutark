@@ -83,6 +83,10 @@ public final class Pairing {
     let limitMs: Int64
     /// The rest between two questions while the other device does not answer (RemotePair; shorter in tests).
     var lostPace = Again.link
+    /// Runs on the pairing's thread after each try that opened no channel (RelayLink.request repeats it).
+    var lostTry: () -> Void = {}
+    /// One device got all its tries and none opened a channel. Touched on the pairing's thread only.
+    var noPath = false
 
     // Discovery counts by source, not by socket. Share this window across candidates,
     // reconnects and name corrections. Never hold the pairing lock during sleep or I/O.

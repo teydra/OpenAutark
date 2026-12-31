@@ -505,6 +505,33 @@ final class PairCompanyTests: XCTestCase {
         }
     }
 
+    /// While tries get lost the screen says that it goes on; a code that stands there stays.
+    func testTheScreenSaysItIsStillTryingAndKeepsTheCode() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first), waits = Locked([PairRun.Wait]()), done = Future<Paired>()
+        relay.addPc(mine)
+        mine.remote.types = true
+        relay.lostDials.value = 2
+        let running = PairRun.start(code: SameNumber.digits, company: first.pub, name: "x", connector: relay, status: { wait in waits.with { $0.append(wait) } },
+                                    done: { paired, reason in if let paired = paired { done.complete(paired) } else { done.fail(AutarkError(reason ?? "")) } })
+        eventually(5, "a device answered") { waits.value.last?.code != nil }
+        let again = PairRun.Wait(line: "No connection yet. Trying again, this can take half a minute…", code: nil)
+        XCTAssertEqual(Array(waits.value.dropFirst().dropLast()), [again, again])
+        running.lostTry()
+        XCTAssertEqual(waits.value.count, 4)
+        XCTAssertTrue(mine.remote.typedThere(try XCTUnwrap(waits.value.last?.code)))
+        XCTAssertEqual(try done.get(timeout: 10).company?.companyPub, first.pub)
+    }
+
+    func testWithNoWayAtAllThePersonReadsWhatToDo() throws {
+        let relay = FakeRelay(), mine = pc(0x22, first), reason = Future<String>()
+        relay.addPc(mine)
+        relay.lostDials.value = 99
+        _ = PairRun.start(code: SameNumber.digits, company: first.pub, name: "x", connector: relay, status: { _ in }, done: { _, why in reason.complete(why ?? "") })
+        XCTAssertEqual(try reason.get(timeout: 15), "This network lets no direct connection through. Connect this iPhone to the same Wi-Fi as the other device and join again.")
+        XCTAssertNil(mine.remote.phoneDeviceIdSeen.value, "the other device heard nothing")
+        XCTAssertEqual(relay.dials.value.count, 5)
+    }
+
     func testTheLinesThePersonReadsWithAnOlderDevice() throws {
         for (key, opened) in [(first.pub, false), (first.pub, true), (nil, false)] as [(String?, Bool)] {
             let relay = FakeRelay(), mine = pc(0x22, first), waits = Locked([PairRun.Wait]()), done = Future<Paired>()
