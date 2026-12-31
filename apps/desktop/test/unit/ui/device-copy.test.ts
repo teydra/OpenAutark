@@ -2,7 +2,7 @@
 // chat-copies.ts and the task details' own handling; Sicher-Runde 19.11.2026 D1/D2 for the snapshot): ONE version for every stored
 // shape (another version or a broken value is not used, and removed); ONE restore at start – the app snapshot with its task
 // details, and every chat (never over a list that has lines or live data); ONE watcher that writes only
-// from live data – the snapshot when the page is hidden or left or the connection goes and something changed, a chat's
+// from live data – the snapshot a second after the first live load, and when the page is hidden or left or the connection goes and something changed, a chat's
 // lines a second after they changed, never a line on its way – and ONE handler for 4403 (this device was removed): everything
 // is forgotten at once and nothing is written until a PC answers again.
 // Owns: these assertions only. Never: a real IndexedDB, socket or phone (the store is a fake).
@@ -429,7 +429,37 @@ test('a live load that came first is never covered by the snapshot', () => {
   } finally { reset(); }
 });
 
-test('the snapshot is written from live data only when the page is hidden or left or the connection goes, once per change; never the copy back', () => {
+test('the first live load is written a second later, without leaving the page: a reload that loses its write still starts offline with its session', async () => {
+  reset();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const store = fakeStore();
+  const stop = keepDeviceCopy({ store, now: () => 42 });
+  try {
+    applyCopy(readAppCopy(stored())!); // the copy shown at start
+    rpc.status.value = 'open';
+    mock.timers.tick(5_000);
+    assert.equal(store.apps.length, 0, 'the copy itself is never written back');
+
+    cachedAt.value = null; // the live load replaced it
+    replaceTasks([[task('ta_live')]], false);
+    mock.timers.tick(999);
+    assert.equal(store.apps.length, 0);
+    mock.timers.tick(1);
+    assert.equal(store.apps.length, 1, 'written while the page is in use');
+    assert.deepEqual(openIds(store.apps[0].tasks), ['ta_live']);
+
+    replaceTasks([[task('ta_second')]], false);
+    mock.timers.tick(60_000);
+    assert.equal(store.apps.length, 1, 'once per page: what changes later waits until the page is left or the connection goes');
+
+    stop();
+    reset(); // the page starts again, without a PC
+    await restoreDeviceCopy(fakeStore({ readApp: async () => JSON.parse(JSON.stringify(store.apps[0])) }), undefined);
+    assert.equal(session.value?.kind, 'device', 'the next start knows who it is without a PC');
+  } finally { stop(); mock.timers.reset(); reset(); }
+});
+
+test('after its first write the snapshot is written from live data only when the page is hidden or left or the connection goes, once per change; never the copy back', () => {
   reset();
   const page = { document: Object.assign(new EventTarget(), { visibilityState: 'visible' }), window: new EventTarget() };
   const before = { document: (globalThis as Record<string, unknown>).document, window: (globalThis as Record<string, unknown>).window };
