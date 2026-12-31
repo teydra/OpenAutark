@@ -1,0 +1,94 @@
+# One-off check for a release that is still a draft: take the signed and notarized Mac files from the staging run,
+# install the app from the DMG the way a person does (marked as downloaded), start it and see it running.
+# Lives only on this branch; it needs no secret and writes nothing to the repository.
+name: Mac DMG start (branch only)
+on:
+  push:
+    branches: ['ci/mac-dmg-start']
+permissions:
+  contents: read
+  actions: read
+env:
+  STAGING_RUN: '53004987325'
+  VERSION: '0.3.78'
+  TEAM_ID: PGVX9NCJ29
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Fetch the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/c" && cd "$RUNNER_TEMP/c"
+          gh run download "$STAGING_RUN" -R "$GITHUB_REPOSITORY" -n mac-signed-release-candidate
+          find . -type f -name '*.dmg' -exec shasum -a 256 {} \;
+      - name: Install from the DMG, start, stay up
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m; sw_vers -productVersion
+          dmg=$(find "$RUNNER_TEMP/c" -type f -name '*notarized.dmg' | head -1); test -n "$dmg"
+          mark="0083;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)"
+          xattr -w com.apple.quarantine "$mark" "$dmg"
+          spctl -a -t open --context context:primary-signature -vv "$dmg"
+          xcrun stapler validate "$dmg"
+          mnt="$RUNNER_TEMP/mnt"; mkdir -p "$mnt"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "$dmg" >/dev/null
+          test -d "$mnt/Autark.app"
+          ditto "$mnt/Autark.app" /Applications/Autark.app
+          hdiutil detach "$mnt" >/dev/null || true
+          app=/Applications/Autark.app
+          xattr -w com.apple.quarantine "$mark" "$app"
+          codesign --verify --deep --strict --verbose=1 "$app"
+          codesign -dvv "$app" 2>&1 | tee "$RUNNER_TEMP/sign.txt" | grep -E 'Authority=Developer ID Application|TeamIdentifier|flags|Timestamp'
+          grep -q "TeamIdentifier=$TEAM_ID" "$RUNNER_TEMP/sign.txt"
+          out=$(spctl -a -t exec -vv "$app" 2>&1); echo "$out"
+          grep -q 'accepted' <<<"$out"; grep -q 'Notarized Developer ID' <<<"$out"
+          xcrun stapler validate "$app"
+          v=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"); echo "version $v"; test "$v" = "$VERSION"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo -archs "$app/Contents/MacOS/$exe"
+          stamp="$RUNNER_TEMP/stamp"; touch "$stamp"
+          env -u GITHUB_TOKEN "$app/Contents/MacOS/$exe" >"$RUNNER_TEMP/out.txt" 2>&1 &
+          pid=$!
+          python3 - <<'PY'
+          import json,os,time,socket,glob,sys
+          base=os.path.expanduser('~/Library/Application Support'); end=time.time()+240
+          while time.time()<end:
+              for d,_,f in os.walk(base):
+                  if 'runtime.json' in f:
+                      try: j=json.load(open(os.path.join(d,'runtime.json')))
+                      except Exception: continue
+                      port=j.get('port'); p=j.get('pid')
+                      if not port or not p: print('runtime.json keys', sorted(j)); 
+                      try:
+                          os.kill(int(p),0); s=socket.create_connection(('127.0.0.1',int(port)),3); s.close()
+                      except Exception: continue
+                      print('runtime up, answers on its port'); sys.exit(0)
+              time.sleep(3)
+          print('NO RUNTIME'); sys.exit(1)
+          PY
+          sleep 70
+          kill -0 "$pid"; echo "main process alive after 70 s"
+          screencapture -x "$RUNNER_TEMP/screen.png" || true
+          crashes=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -iname '*autark*' -newer "$stamp" 2>/dev/null || true)
+          test -z "$crashes" || { echo "crash reports: $crashes"; exit 1; }
+          echo "no crash report"
+          kill -TERM "$pid"; for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          ! kill -0 "$pid" 2>/dev/null; echo "quit cleanly"
+          echo "MAC-DMG-START OK $(uname -m) $v"
+      - name: Picture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.os }}
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
+          retention-days: 3
