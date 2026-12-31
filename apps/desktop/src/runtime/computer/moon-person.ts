@@ -14,6 +14,7 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
+import { PC_PLACE, silence } from '../moonwalk/still-speaking.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import { takeAhead } from './moon-ahead.ts';
@@ -66,7 +67,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
     computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, ahead, app: ahead?.name ?? beginsIn(job), // not first a look at what happens to be in front of them
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
-    onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
+    onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true, silence: () => silence(services, PC_PLACE),
   }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;
   return endOf(services, worked);

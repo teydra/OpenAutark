@@ -9,12 +9,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaderMarkup } from '../../shared/brand/loader.ts';
 import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
+import { deviceChoices, type DeviceKind } from '../chat/call/device-list.ts';
+import { DeviceCaret } from './device-rows.ts';
 import { pageFinder } from './guest-finder.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone, type GuestTrouble } from './guest-link.ts';
-import { browserMedia, GuestRoom } from './guest-room.ts';
+import { browserMedia } from './guest-browser.ts';
+import { GuestRoom } from './guest-room.ts';
 import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Look, type StageTile } from './stage.ts';
 
-type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x';
+type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x' | 'caret-down';
 
 const PHONE = '(max-width: 640px)';
 const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address. Where that does not work, they go through a relay server, which cannot see or hear them.';
@@ -23,16 +26,24 @@ const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; 
   declined: { title: 'The host did not let you in' },
   removed: { title: 'The host removed you from the meeting' },
   ended: { title: 'The meeting is over' },
-  off: { title: 'The host turned guests off' },
+  off: { title: 'This link lets nobody in right now', text: 'The host ended it or turned guests off.' },
   lost: { title: 'The connection was lost', again: 'Join again' },
   refused: { title: 'You cannot join right now', text: 'The meeting may be full, or the link no longer valid.', again: 'Try again' },
   left: { title: 'You left the meeting', again: 'Join again' },
   link: { title: 'This link is not complete', text: 'Ask the host for a new one.' },
 };
 const TROUBLE: Record<NonNullable<GuestTrouble>, { title: string; text: string }> = {
-  nobody: { title: 'The host isn’t here yet.', text: 'This page keeps looking.' },
+  nobody: { title: 'Nobody is reachable right now.', text: 'Leave this page open: it connects by itself as soon as someone is there.' },
   blocked: { title: 'This Wi-Fi blocks the call.', text: 'Switch to mobile data or another Wi-Fi.' },
 };
+
+/** For who was in a meeting a button, before that and for who was turned away a quiet line; during the call nothing. */
+function GetAutark(props: { button?: boolean }): ComponentChild {
+  const link = (words: string, name?: string) => h('a', { class: name, href: 'https://openautark.com/download/', target: '_blank', rel: 'noopener' }, words);
+  return props.button
+    ? h('div', { class: 'guest-autark' }, h('p', null, 'This meeting ran on Autark.'), link('Get Autark', 'button secondary'))
+    : h('p', { class: 'guest-autark' }, link('Get Autark'));
+}
 
 const look: Look<Icon> = {
   icon: ({ name, size }) => h('span', { class: 'icon', 'aria-hidden': 'true', style: { width: `${size}px`, height: `${size}px`, '--icon': `url("${new URL(`./icons/${name}.svg`, document.baseURI).href}")` } }),
@@ -71,13 +82,18 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
   const { room } = props;
   const { muted, volume } = room.state;
   const camera = !!room.state.camera;
+  const { devices } = room.state;
+  const pick = (kind: DeviceKind, id: string) => void room.pick(kind, id);
+  /** A button with the small caret for the devices behind it (none where there is nothing to choose). */
+  const withCaret = (key: string, label: string, kinds: DeviceKind[], button: ComponentChild) => h('span', { key, class: 'meeting-mute' }, button,
+    h(DeviceCaret<Icon>, { label, look, sections: devices ? deviceChoices(devices, devices.picked, kinds, pick) : [] }));
   return [
-    h(RoundButton<Icon>, { key: 'mic', look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() }),
+    withCaret('mic', 'Audio devices', ['output', 'input'], h(RoundButton<Icon>, { look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() })),
     h(RoundButton<Icon>, {
       key: 'speaker', look, icon: volume ? 'speaker-high' : 'speaker-slash', word: 'Speaker',
       label: volume ? 'Turn speaker off' : 'Turn speaker on', tone: volume ? undefined : 'off', onClick: () => room.toggleSpeaker(),
     }),
-    hasCamera() && h(RoundButton<Icon>, { key: 'camera', look, icon: camera ? 'video-camera' : 'video-camera-slash', label: camera ? 'Turn camera off' : 'Turn camera on', word: 'Camera', on: camera, pressed: camera, onClick: () => void room.toggle('camera') }),
+    hasCamera() && withCaret('camera', 'Choose camera', ['camera'], h(RoundButton<Icon>, { look, icon: camera ? 'video-camera' : 'video-camera-slash', label: camera ? 'Turn camera off' : 'Turn camera on', word: 'Camera', on: camera, pressed: camera, onClick: () => void room.toggle('camera') })),
   ];
 }
 
@@ -89,7 +105,7 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
-  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host sees that you are here.' }
+  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host has been asked.' }
     : mic ? { title: 'Allow your microphone', text: 'Your browser is asking. If you block it, you join muted.' }
       : way ? TROUBLE[way] : { title: 'Connecting…', text: 'This can take a few seconds.' };
   const trouble = problem && h('p', { class: 'guest-problem', role: 'alert' }, problem);
@@ -110,7 +126,8 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
         h('h1', null, 'Join the meeting'),
         h('label', null, h('span', null, 'Your name'), h('input', { ref: field, class: 'input', value: name, maxLength: 60, autoComplete: 'name', required: true, onInput: (event: Event) => props.setName((event.currentTarget as HTMLInputElement).value) })),
         trouble,
-        h('button', { type: 'submit', class: 'meeting-join', disabled: !name.trim() }, 'Join')));
+        h('button', { type: 'submit', class: 'meeting-join', disabled: !name.trim() }, 'Join'),
+        h(GetAutark, null)));
 }
 
 function OwnScreen(props: { tile: StageTile }): ComponentChild {
@@ -178,6 +195,12 @@ function Page(props: { fragment: string }): ComponentChild {
     addEventListener('pagehide', leave);
     return () => { query.removeEventListener('change', follow); removeEventListener('pagehide', leave); };
   }, []);
+  useEffect(() => {
+    const seeDevices = () => void room.lookAtDevices();
+    seeDevices(); // named already where this browser allowed the page before
+    navigator.mediaDevices?.addEventListener?.('devicechange', seeDevices);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', seeDevices);
+  }, []);
   const join = () => void room.join(props.fragment, name.trim());
   const { phase, gone } = room.state;
   const over = !guestInvitation(props.fragment) ? GONE.link : phase === 'over' ? GONE[gone ?? 'left'] : undefined;
@@ -187,7 +210,8 @@ function Page(props: { fragment: string }): ComponentChild {
         h('div', { class: 'meeting-top' }, h('p', { class: 'guest-brand' }, 'Autark'), h(About, null)),
         over
           ? h('div', { class: 'meeting-empty', role: 'status' }, h('h1', null, over.title), over.text && h('p', null, over.text),
-            over.again && h('button', { type: 'button', class: 'meeting-join', onClick: join }, over.again))
+            over.again && h('button', { type: 'button', class: 'meeting-join', onClick: join }, over.again),
+            h(GetAutark, { button: over === GONE.left || over === GONE.ended }))
           : h(Entry, { room, name, setName, join })));
 }
 

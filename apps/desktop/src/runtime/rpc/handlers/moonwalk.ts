@@ -13,8 +13,10 @@ import { startPcMoon } from '../../computer/moon-person.ts';
 import { PC_RULES } from '../../computer/moon-rules.ts';
 import { placeNow } from '../../computer/moon-place.ts';
 import { maybePart, startInParts } from '../../computer/moon-start.ts';
+import { overAfter } from '../../moonwalk/cut.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
-import { warmMoon } from '../../moonwalk/warm.ts';
+import { PC_PLACE, wordFell, wordsTaken } from '../../moonwalk/still-speaking.ts';
+import { canMoon, warmMoon } from '../../moonwalk/warm.ts';
 import { appAhead, keepApps } from '../../phone/moon-ahead.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { PHONE_RULES } from '../../phone/moon-rules.ts';
@@ -60,9 +62,12 @@ export function register(table: HandlerTable): void {
     if (pc && (url || tab || optBool(o, 'phone'))) throw new WorkforceError('bad_request', '`pc` works the PC\'s programs, `url` and `tab` a browser tab, `phone` a phone: name only one.');
     if (optBool(o, 'phone')) {
       if (url || tab) throw new WorkforceError('bad_request', '`phone` works the phone\'s apps, `url` and `tab` a browser tab: name only one.');
-      void startPhoneMoon(ctx.services, job, callersPhone(ctx), {}, earlier && { earlier });
+      const phone = callersPhone(ctx);
+      wordsTaken(ctx.services, phone.id);
+      void startPhoneMoon(ctx.services, job, phone, {}, earlier && { earlier });
       return moonLiveOf(ctx.services).state();
     }
+    if (pc) wordsTaken(ctx.services, PC_PLACE);
     const openTab = (address: string): Promise<string | undefined> => openInPane(ctx.services, address);
     const place = await placeNow(ctx.services, { job, url, tab, pc });
     if (place === 'pc') void startPcMoon(ctx.services, job);
@@ -76,19 +81,27 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. Without `pc`, from a phone: `apps` = the names under its icons, and `words` brings back `app`, the one of them they surely ask for, for the phone to open. ready false: no account here can work.',
-    properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] }, words: { type: ['string', 'null'], maxLength: 4000 }, apps: { type: ['array', 'null'], maxItems: 400, items: { type: 'string', maxLength: 80 } } }, additionalProperties: false,
+    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. Without `pc`, from a phone: `apps` = the names under its icons, and `words` brings back `app`, the one of them they surely ask for, for the phone to open. `ends`, with `words`: nothing gets ready or opens, it only brings back `over`, the ms of silence after which the command in them is finished, or nothing where it may go on. ready false: no account here can work.',
+    properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] }, words: { type: ['string', 'null'], maxLength: 4000 }, apps: { type: ['array', 'null'], maxItems: 400, items: { type: 'string', maxLength: 80 } }, ends: { type: ['boolean', 'null'] } }, additionalProperties: false,
   } }, async (params, ctx) => {
     personsTabs(ctx);
     const o = input(params ?? {});
-    onlyKeys(o, ['pc', 'look', 'words', 'apps']);
+    onlyKeys(o, ['pc', 'look', 'words', 'apps', 'ends']);
     const pc = optBool(o, 'pc');
     const words = optText(o, 'words', { max: 4000, multiline: true, allowEmpty: true });
     const apps = optStrings(o, 'apps', { maxItems: 400, max: 80 });
     if (pc && apps) throw new WorkforceError('bad_request', '`apps` are a phone\'s: leave out `pc`.');
+    if (optBool(o, 'ends')) {
+      if (!words) throw new WorkforceError('bad_request', '`ends` asks about `words`: give them.');
+      if (!canMoon(ctx.services)) return { ready: false }; // the job runs elsewhere, and so do these words
+      wordFell(ctx.services, pc ? PC_PLACE : callersPhone(ctx).id);
+      // An answer to a job's question is no command: "yes" may be all of it or the beginning.
+      const over = moonLiveOf(ctx.services).mine()?.ask ? undefined : overAfter(ctx.services, words);
+      return { ready: true, ...(over === undefined ? {} : { over }) };
+    }
     if (apps) keepApps(ctx.services, callersPhone(ctx).id, apps);
     if (pc && optBool(o, 'look')) glanceAhead(ctx.services);
-    if (pc && words === '') { dropAhead(ctx.services); return { ready: false }; }
+    if (pc && words === '') { dropAhead(ctx.services); wordsTaken(ctx.services, PC_PLACE); return { ready: false }; }
     if (pc && words) hearAhead(ctx.services, words);
     else if (pc) listPrograms(ctx.services);
     const ready = warmMoon(ctx.services, pc ? PC_RULES : PHONE_RULES);
@@ -116,7 +129,9 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     onlyKeys(o, ['id', 'text']);
     const live = moonLiveOf(ctx.services);
-    if (!live.say(text(o, 'id', { max: 128 }), text(o, 'text', { max: 4000, multiline: true }))) throw new WorkforceError('conflict', 'This job is over or takes no more words.');
+    const id = text(o, 'id', { max: 128 });
+    wordsTaken(ctx.services, live.state().jobs.find((one) => one.id === id)?.device ?? PC_PLACE);
+    if (!live.say(id, text(o, 'text', { max: 4000, multiline: true }))) throw new WorkforceError('conflict', 'This job is over or takes no more words.');
     return live.state();
   });
 

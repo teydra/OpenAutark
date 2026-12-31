@@ -23,7 +23,7 @@ import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, guestAtPlayback, guestLine, holdsPiece, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged, withdrawn } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, guestAtPlayback, guestLine, holdsPiece, keptQuiet, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged, withdrawn } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -305,7 +305,10 @@ export class VoiceSessions {
     if (chat && recordingHeard(chat, message)) this.publish(); // before personSaid: that one knows the line already
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
-      if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
+      if (outOf(chat, record)) { // taken over, or over
+        if (keptQuiet(chat, record)) this.deps.takenOver?.(chat.conversationId, record.id);
+        chat.callId = undefined; this.end(chat); return;
+      }
       // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
       if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, record.hungUp ? undefined : CALL_LOST); return; }
     }

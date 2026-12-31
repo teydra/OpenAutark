@@ -4,6 +4,8 @@
 // instructions first. The login is picked as a dictation picks it (plan-transcribe.ts), not by the router: which models work
 // for the agents is another question than who writes down what the person says.
 // Only ever the preferred way, as every lean call: without a plan that hears, or after any failure, the listener goes on.
+// One end is no failure: OpenAI's filter stopped the answer (AnswerBlocked). The same request then goes to no other login and
+// no other model; each one is a log line with the filter's name, so the log shows how often it happens.
 // The same request asks whose turn at one microphone it is (planVoices, shared/voice/voices.ts); that has no second way.
 // Owns: the plan's hearing model, that request, the order of the two ways. Never: the prompt or the checks of the answer
 // (shared/voice/retake-prompt.ts, voices.ts), a pay-per-use key, or a word of a recording in the log.
@@ -16,7 +18,7 @@ import type { VoicesAnswer, VoicesAsk } from '../../shared/voice/voices.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { listenOptions, strongestFirst, type Listener, type ListenInput } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
-import { askLean, leanBody, type LeanDeps, type LeanServices } from '../engines/lean-codex.ts';
+import { AnswerBlocked, askLean, leanBody, type LeanDeps, type LeanServices } from '../engines/lean-codex.ts';
 import { LISTEN_TIMEOUT_MS } from './listen-transcribe.ts';
 
 /** Whose voice it was matters for the next lines, not a minute later (2.5–4.7 s measured, 22.12.2026). */
@@ -38,7 +40,11 @@ function ways(s: Hears, avoid: readonly string[]): Array<{ account: Account; mod
     .flatMap((account) => { const model = planHearingModel(s, account); return model ? [{ account, model }] : []; });
 }
 
-/** What the plan's hearing model heard, or undefined: no plan login hears now, the recording is no WAV of its size, or every try failed. */
+/** One log line per stopped answer: the filter's name, never a word of the recording. */
+const blocked = (s: LeanServices, purpose: string, model: ModelInfo, error: AnswerBlocked, ms: number): void =>
+  s.log.warn('lean call blocked', { purpose, model: model.id, filter: error.filters.join(', '), ms });
+
+/** What the plan's hearing model heard, or undefined: no plan login hears now, the recording is no WAV of its size, or every try failed. Throws AnswerBlocked. */
 async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): Promise<Awaited<ReturnType<Listener>> | undefined> {
   if (audioFormat(input.audio.mime, input.audio.name) !== 'wav') return undefined;
   let open: ReturnType<typeof ways>;
@@ -59,6 +65,7 @@ async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): P
       return { text: heard.text, modelId: model.id, accountId: account.id, paid: false };
     } catch (error) {
       input.signal?.throwIfAborted();
+      if (error instanceof AnswerBlocked) { blocked(s, 'hearing', model, error, s.clock.now() - started); throw error; }
       s.log.warn('lean call failed', { purpose: 'hearing', model: model.id, error: error instanceof Error ? error.message : 'unknown' });
       if (timeout.aborted) return undefined;
     }
@@ -85,6 +92,7 @@ export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortS
       return { text: heard.text };
     } catch (error) {
       if (signal.aborted) return 'failed';
+      if (error instanceof AnswerBlocked) { blocked(s, 'speakers', model, error, s.clock.now() - started); return 'failed'; }
       s.log.warn('lean call failed', { purpose: 'speakers', model: model.id, error: error instanceof Error ? error.message : 'unknown' });
       if (until.aborted) return 'failed';
     }
@@ -92,10 +100,10 @@ export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortS
   return 'failed';
 }
 
-/** `listener` behind the direct request: it hears what the plan's own model did not. */
+/** `listener` behind the direct request: it hears what the plan's own model did not – unless a filter stopped that answer (AnswerBlocked). */
 export function planFirst(s: LeanServices, listener: Listener, deps: LeanDeps = {}): Listener {
   return async (input) => {
-    const heard = await planHeard(s, input, deps).catch(() => undefined);
+    const heard = await planHeard(s, input, deps).catch((error: unknown) => { if (error instanceof AnswerBlocked) throw error; return undefined; });
     input.signal?.throwIfAborted();
     return heard ?? listener(input);
   };

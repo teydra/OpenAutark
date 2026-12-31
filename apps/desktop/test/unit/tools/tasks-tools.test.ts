@@ -379,7 +379,7 @@ test('tasks.save (19.12.2026): without id a new one, with id only what I name; a
   assert.equal(updated.data.taskId, id, 'an old update with a title and no id changes the turn\'s task');
   assert.equal(h.tasks.get(id)!.title, 'Release notes 0.3.70');
   assert.match((await h.run('tasks.save', { title: 'Too early', result: 'Shipped.' })).text, /A new to-do starts open; result change one that exists/);
-  assert.match((await h.run('tasks.save', { id, ask: { type: 'confirm' } })).text, /An ask makes a new to-do/);
+  assert.match((await h.run('tasks.save', { id, ask: { type: 'confirm' } })).text, /goes on a person's to-do/);
 
   await h.run('tasks.save', { id, waiting: 'Jonas: the review of the notes' });
   assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.waitingOn?.on], ['waiting', 'who']);

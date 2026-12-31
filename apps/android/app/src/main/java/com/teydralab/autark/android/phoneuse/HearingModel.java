@@ -12,8 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class HearingModel {
     static final String ENDPOINT = "https://chatgpt.com/backend-api/codex/responses";
@@ -69,6 +71,39 @@ final class HearingModel {
             }
         }
         return null;
+    }
+
+    /** The filters of OpenAI that stopped this answer ("generation.name"), or null when it ended otherwise: lean-codex.ts AnswerBlocked. */
+    static String blockedBy(String stream) {
+        Set<String> filters = new LinkedHashSet<>();
+        for (String row : stream.split("\r?\n")) {
+            if (!row.startsWith("data:")) continue;
+            Map<String, Object> event;
+            try { event = Json.object(row.substring(5).trim()); } catch (IllegalArgumentException partial) { continue; }
+            String type = Json.str(event, "type");
+            if ("response.metadata".equals(type)) blocked(fields(fields(event.get("metadata")).get("openai_chatgpt_moderation_metadata")), filters);
+            if (!"error".equals(type) && !"response.failed".equals(type)) continue;
+            Object code = fields(event.get("error")).get("code");
+            if (code == null) code = event.get("code");
+            if (code == null) code = fields(fields(event.get("response")).get("error")).get("code");
+            return "invalid_response".equals(code) && !filters.isEmpty() ? String.join(", ", filters) : null;
+        }
+        return null;
+    }
+
+    private static void blocked(Map<?, ?> parts, Set<String> filters) {
+        for (Map.Entry<?, ?> part : parts.entrySet()) {
+            for (Map.Entry<?, ?> filter : fields(part.getValue()).entrySet()) {
+                Object outputs = fields(filter.getValue()).get("outputs");
+                String name = part.getKey() + "." + filter.getKey();
+                if (!(outputs instanceof List) || !name.matches("[\\w.-]{1,60}")) continue;
+                for (Object one : (List<?>) outputs) if (Boolean.TRUE.equals(fields(one).get("is_blocked"))) filters.add(name);
+            }
+        }
+    }
+
+    private static Map<?, ?> fields(Object value) {
+        return value instanceof Map ? (Map<?, ?>) value : Collections.emptyMap();
     }
 
     /** The words of a finished message item. */

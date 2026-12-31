@@ -50,7 +50,7 @@ export function planPlace(facts: PlanPlaceFacts): PlanPlace {
   const pc = facts.pc || 'your PC';
   const place = { plans: `My plans on ${pc}`, keys: `Keys and local servers on ${pc}`, where: pc, there: 'there', away } as const;
   if (!away) return place;
-  const own = phone?.here && phone.ready && !phone.on ? ' To work without it, turn on “Run agents on this phone” under Devices.' : '';
+  const own = phone?.here && phone.ready && !phone.on ? ' To work without it, turn on “Use this phone as a PC” under Devices.' : '';
   return { ...place, note: `${facts.pc || 'Your PC'} is away. ${facts.asOf ? `This is its list as of ${facts.asOf}. ` : ''}Nothing was signed out: these plans work again once it is back.${own}` };
 }
 

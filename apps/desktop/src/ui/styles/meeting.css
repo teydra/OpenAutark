@@ -117,20 +117,31 @@
 /* the microphone's choice and the camera's picture: a small caret on the Mute and Camera buttons, not buttons of their own */
 .meeting-mute { position: relative; display: flex; align-items: flex-start; }
 .meeting-mute > .call-audio-line {
-  position: absolute; top: 30px; left: 32px; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 50%;
-  background: var(--meeting-menu); color: var(--call-fg);
+  position: absolute; top: 30px; left: 32px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--meeting-menu); color: var(--call-fg); cursor: pointer;
 }
 .meeting-mute > .call-audio-line:hover { background: var(--meeting-menu); filter: brightness(1.2); }
-.meeting-mute > .call-audio-line > .icon:first-child { display: none; } /* the speaker: the caret alone */
+.meeting-mute > .call-audio-line > .icon:first-child:not(:only-child) { display: none; } /* the speaker: the caret alone */
 .meeting-view.phone .meeting-stage { padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
 /* up to seven share the width equally, so none is cut at 360 px; a longer word runs over its share, centred */
 .meeting-view.phone .meeting-controls { gap: 0; }
 .meeting-view.phone .meeting-control { flex: 1 1 0; min-width: 0; max-width: 64px; }
 .meeting-view.phone .meeting-control > small { font-size: calc(11px * var(--ui-text, 1)); }
+.meeting-view.phone .meeting-mute { flex: 1 1 0; min-width: 0; max-width: 64px; justify-content: center; } /* as wide as a button without a caret */
 .meeting-view.phone .meeting-button { width: 44px; height: 44px; border-radius: 22px; }
 .meeting-view.phone .meeting-button.leave { padding: 0; }
 .meeting-view.phone .meeting-leave-word { display: none; }
 .meeting-view.phone .meeting-mute > .call-audio-line { top: 27px; left: 29px; }
+/* the devices to choose from (meeting/device-rows.ts): floating over the website's meeting, and inside the app's camera card */
+.device-panel { position: fixed; z-index: 40; width: min(300px, calc(100vw - 16px)); overflow-y: auto; padding: 4px 6px 6px; border-radius: 12px; background: var(--meeting-menu); color: var(--call-fg); box-shadow: var(--call-shadow); text-align: left; }
+.device-rows p { margin: 8px 8px 2px; font-size: calc(12px * var(--ui-text, 1)); opacity: .7; }
+.device-rows button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: inherit;
+  font: inherit; font-size: calc(14px * var(--ui-text, 1)); text-align: left; cursor: pointer;
+}
+.device-rows button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.device-rows button::before { content: ''; flex: none; width: 14px; }
+.device-rows button[aria-pressed='true']::before { content: '✓'; }
 
 /* ---------------------------------------------------------------- the chat beside it (PC) */
 .meeting-chat { display: flex; flex-direction: column; flex: none; width: min(380px, 45%); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
@@ -157,9 +168,6 @@
 .chat-column:has(> .app-call-bar) .status-line:not(.toggle) > span { overflow: visible; white-space: normal; }
 
 /* ---------------------------------------------------------------- the Meetings page */
-.meeting-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 10px 4px; }
-.meeting-actions > .button { display: flex; flex: 1 1 auto; min-height: 44px; white-space: nowrap; cursor: pointer; }
-.meeting-actions > .button:hover { background: var(--hover); }
 .meeting-group + .meeting-group { margin-top: 8px; }
 .meeting-group > .calls-head { align-items: center; }
 .meeting-group .calls-day { margin-block: 8px; }
@@ -168,10 +176,7 @@
 .mobile-shell .meeting-group + .meeting-group { margin-top: 0; }
 .mobile-shell .meeting-add { min-height: 44px; }
 .mobile-shell .meeting-add::before { content: none; }
-/* an empty group's first meeting: as wide and high as a card, dashed because it is not there yet */
-.meeting-first { display: flex; align-items: center; gap: 10px; width: calc(100% - 20px); min-height: 60px; margin: 4px 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.meeting-first:hover { background: var(--hover); }
-.meeting-first-disc { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--hover); }
+.meeting-none { margin: 0 16px 8px; font-size: calc(12.5px * var(--ui-text, 1)); }
 .new-meeting-form > * + .field-label { margin-top: 14px; }
 .new-meeting-form .dialog-choices { margin: 0; }
 .new-meeting-people { display: grid; gap: 6px; margin-top: 8px; }

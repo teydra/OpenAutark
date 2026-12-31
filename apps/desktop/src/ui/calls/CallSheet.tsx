@@ -126,26 +126,24 @@ export function MemberList(props: { chat: SheetMember[]; wholeSystem: boolean; o
 export interface CallSheetProps {
   open: boolean;
   onClose(): void;
-  /** The chat the sheet opened in; none: the Calls page (Whole system, nothing picked). */
-  chat?: ConversationSummary;
-  wholeSystem?: boolean;
-  onStarted?: (chatId: string) => void;
+  /** The chat the sheet opened in. */
+  chat: ConversationSummary;
 }
 
 export function CallSheet(props: CallSheetProps) {
   const { chat } = props;
-  const [whole, setWhole] = useState(!!props.wholeSystem || !chat);
+  const [whole, setWhole] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [engines, setEngines] = useState<{ list: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }>({ list: [] });
   const enginePick = pickedEngine(); // the setting voice.engine (Settings → Models shows the same one)
   useEffect(() => {
     if (!props.open) return;
-    setWhole(!!props.wholeSystem || !chat); setPicked([]);
-    void loadEngines(chat?.id ?? '').then((answer) => setEngines({ list: answer.engines, auto: answer.auto, note: answer.note }));
-  }, [props.open, chat?.id]);
+    setWhole(false); setPicked([]);
+    void loadEngines(chat.id).then((answer) => setEngines({ list: answer.engines, auto: answer.auto, note: answer.note }));
+  }, [props.open, chat.id]);
   const members = useMemo(() => chatMembers(chat), [chat, knownAgentMap.value, activity.value]);
-  const partner = chat ? chatPartner(chat) : undefined;
+  const partner = chatPartner(chat);
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name ?? peopleMap.value.get(id)?.name ?? id;
   const solo = privateChat(chat) && partner ? nameOf(partner.memberId) : undefined; // a private 1:1: nothing to pick
   const direct = solo ?? (partner?.kind === 'agent' ? knownAgentMap.value.get(partner.memberId)?.name : undefined);
@@ -158,17 +156,17 @@ export function CallSheet(props: CallSheetProps) {
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((entry) => entry !== id) : [...picked, id]);
   const start = () => {
     if (busy) return;
-    const params = startParams({ conversationId: chat?.id ?? '', wholeSystem: whole, picked });
+    const params = startParams({ conversationId: chat.id, wholeSystem: whole, picked });
     setBusy(true);
     void startScoped(params)
-      .then((home) => { props.onClose(); if (home && props.onStarted) props.onStarted(home); else if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
+      .then((home) => { props.onClose(); if (home && home !== chat.id) navigate({ view: 'chat', id: home }); })
       .catch((error: unknown) => toastError(error, 'Call not started'))
       .finally(() => setBusy(false));
   };
   return (
     <SheetFrame open={props.open} onClose={props.onClose} label="Call" onEnter={start}>
       <header class="call-sheet-head">
-        <strong>{solo ? label : <>Call{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</>}</strong>
+        <strong>{solo ? label : <>Call{!whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</>}</strong>
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       {faces.length > 0 && (

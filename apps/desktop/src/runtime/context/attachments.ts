@@ -8,7 +8,7 @@
 // dictated into the message body (meta.dictation) is read as that text; a speaker's own track of a meeting's recording is
 // never heard here (its words are in the transcript). For a turn on a model that cannot hear audio,
 // prepare() also waits (≤ FILE_RETAKE_WAIT_MS) for a recording's hearing-again with the uncertainty tags (voice/retake.ts
-// file(), owner 20.12.2026); the stored text is read with its marks (storedMarked). A model that hears gets the sound itself.
+// file(), owner 20.12.2026); the stored text is read with its notes (storedMarked). A model that hears gets the sound itself.
 // Owns: the in-memory cache, delta()'s synchronous lookup and the async prepare().
 // Never: parses PDFs synchronously, reads more than 64 KB here, transcribes itself or caches unbounded.
 
@@ -126,7 +126,7 @@ export class AttachmentTexts {
     await Promise.all(wanted.map(async (file) => {
       try { if (!existsSync(s.files.path(file.fileId))) await needBlob(s, file.fileId); } catch { /* the read below finds what is missing */ }
     }));
-    // Rule 3 (owner 20.12.2026): a reader that cannot hear gets a recording heard again with the tags (voice/retake.ts).
+    // Rule 3 (owner 20.12.2026): a reader that cannot hear gets a recording heard again, with notes (voice/retake.ts).
     const retake = reader?.model ? retakeFor(s, reader.model) : undefined;
     const again: Promise<boolean>[] = [];
     for (const file of wanted) {
@@ -147,7 +147,7 @@ export class AttachmentTexts {
     const s = this.services();
     if (dictated(s.db, file.fileId)) return { pending: false, note: DICTATED }; // B-078: its words are the message's own text
     // The text stored with the file – by the hearing on arrival, media.transcribe, an earlier turn or the tagged hearing-again
-    // (voice/hear-file.ts, voice/retake.ts): its marks inline, MARKS_LEGEND explains them (context/render.ts).
+    // (voice/hear-file.ts, voice/retake.ts): its notes under the words, MARKS_LEGEND explains them (context/render.ts).
     const stored = storedMarked(s.db, file.fileId);
     if (stored) return { text: clip(stored, TRANSCRIPT_MORE), pending: false };
     if (speakerTrack(s.db, file.fileId)) return { pending: false, note: OWN_TRACK };

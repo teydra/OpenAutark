@@ -4,7 +4,7 @@
 // attaching (stored again when the answer was lost with the connection), keep() only uploads, and while this
 // PC's first speech model downloads with nothing else to hear, the mic says "Speech model downloading NN %".
 // B-082: a long take is cut into pieces while recording, each heard at once with the earlier text as `before`; the
-// texts are joined (marks moved), a failed piece is kept while the others' text comes back, and with the link down
+// texts are joined, a failed piece is kept while the others' text comes back, and with the link down
 // a piece is held in the page (and dropped when the take is discarded). F27: a take another way heard after the plan
 // gave no text brings one notice. Einfach-Runde 29.11.2026: every piece is a 16 kHz WAV (no Ogg switch), a piece without voice is asked once (voiced.ts) and never uploaded.
 // Owns: these assertions only. Never: a real microphone or runtime.
@@ -159,8 +159,8 @@ test('keep() uploads the take without transcribing it', async () => {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('a long take is heard piece by piece while recording, with the earlier text as context; the texts are joined with their marks', async () => {
-  const t = setup({ heard: (call) => (call === 1 ? { text: 'Hello world', marks: [{ start: 6, end: 11, pct: 40, alts: [] }] } : { text: ' again', marks: [{ start: 1, end: 6, pct: 50, alts: [] }] }) });
+test('a long take is heard piece by piece while recording, with the earlier text as context; the texts are joined', async () => {
+  const t = setup({ heard: (call) => ({ text: call === 1 ? 'Hello world' : ' again' }) });
   await t.dictation.start(undefined, { language: 'de', chatId: 'chat-1' });
   t.say(26_000);
   t.say(700, 0);
@@ -170,22 +170,9 @@ test('a long take is heard piece by piece while recording, with the earlier text
   t.say(2_000);
   const result = await t.dictation.finish();
   assert.equal(result.text, 'Hello world again');
-  assert.deepEqual(result.marks?.uncertain?.map((mark) => result.text.slice(mark.start, mark.end)), ['world', 'again']);
   assert.deepEqual(t.befores, [undefined, 'Hello world']);
   assert.match(t.uploads[1].name, / \(2\)\.wav$/);
   assert.equal(result.kept, undefined);
-});
-
-test('C30: a finished take carries its pauses and what the hearing model stamped, beside a text that shows neither', async () => {
-  const text = 'Ich nehme den ersten Entwurf. Nein, doch lieber den zweiten.';
-  const t = setup({ heard: () => ({ text, stamps: [{ at: 0, say: 'sighs' }] }) });
-  await t.dictation.start();
-  t.say(4_000);
-  t.say(5_000, 0);
-  t.say(4_000);
-  const result = await t.dictation.finish('de');
-  assert.equal(result.text, text);
-  assert.deepEqual(result.marks?.stamps, [{ at: 0, say: 'sighs' }, { at: text.indexOf('Nein'), say: 'pause 5 s' }]);
 });
 
 test("a failed piece is kept (with why) while the other pieces' text comes back", async () => {
@@ -558,10 +545,9 @@ test('a stopped take keeps the window awake until its words are there (source le
   assert.match(boot, /follow\(computed\(\(\) => voice\.live\.value \|\| transcribing\.value\.size > 0\), \(on\) => desktop\.voiceLive\?\.\(on\)\);/);
 });
 test('hear() transcribes a stored file again (Transcribe again)', async () => {
-  const t = setup({ heard: () => ({ text: 'once more', marks: [{ start: 5, end: 9, pct: 60, alts: [] }] }) });
+  const t = setup({ heard: () => ({ text: 'once more' }) });
   const heard = await t.dictation.hear(ID, { language: 'en-US' });
   assert.equal(heard.text, 'once more');
-  assert.equal(heard.marks?.uncertain?.[0].start, 5);
   assert.deepEqual(t.log, ['transcribe true en-US']);
 });
 

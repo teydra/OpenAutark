@@ -3,7 +3,7 @@ description: "I open this when I show meetings – our own meeting rooms, guests
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.78-beta.1
 -->
 
 # Meetings
@@ -43,8 +43,8 @@ a written record afterwards. They live on the Meetings page.
 
 ## Worth a mention
 
-- **Guests without Autark** join from a browser through a link, with camera, screen and chat. "Invite guests" makes the
-  link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
+- **Guests without Autark** join from a browser through a link, with camera, screen and chat, and pick their microphone, speaker and camera there. "Invite guests" makes the
+  link; they send it themselves. It stays the meeting's link until they end it there. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
   invite-only meeting lets nobody in without asking. Without a live voice, the guest’s browser can read my
   spoken replies in its own voice. Try it with an admitted guest: a quiet note stays silent.
 - **A separate guest chat** beside the team chat, gone when the call ends.
@@ -60,10 +60,11 @@ a written record afterwards. They live on the Meetings page.
   leaves the tab audible; "Stop sharing" ends both picture and sound. Each new share starts silent.
 - **Sharing their own screen or camera** with "Share" and "Camera"; "Stop sharing" ends it. On Android the phone's
   screen too.
-- **Their camera picture:** turn it, mirror it, zoom in and drag the section. It opens from the small arrow on the
+- **Their camera picture:** turn it, mirror it, zoom in and drag the section, and pick which camera (in calls). It opens from the small arrow on the
   Camera button of a meeting, also before the camera is on, and from "Adjust" in a call or before a video recording.
   The others, I and the recording get it that way; "Reset" brings the plain picture back.
-- **Several of their devices in one call:** the sound stays on one; "Join" moves it.
+- **Several of their devices in one call:** the sound stays on one; "Join" moves it. In a meeting every device stays in: a
+  second one joins without sound and microphone, and "Sound here" moves them to it.
 - **Microphone and speaker** are picked in the call.
 - **When a network blocks a direct link,** the call keeps trying. Switch one device to another network and check the sound again.
 - **Transcripts stay searchable:** "What did Friday's meeting say about the price?"
