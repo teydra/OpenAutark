@@ -96,11 +96,14 @@ export function createRings(options: RingsOptions): Rings {
       request.on('response', (headers) => { status = Number(headers[':status']); });
       request.on('data', (chunk: string) => { if (text.length < 1000) text += chunk; });
       request.on('error', () => undefined);
-      request.on('close', () => {
+      const settle = () => {
+        clearTimeout(timer);
         if (!status) session.destroy();
         resolve(status ? { status, reason: reasonOf(text) } : undefined);
-      });
-      request.setTimeout(options.answerMs ?? ANSWER_MS, () => request.close(constants.NGHTTP2_CANCEL));
+      };
+      request.on('close', settle);
+      // A clock of its own: a request still waiting for its connection never closes, so the stream's timeout would not end it.
+      const timer = setTimeout(() => { request.close(constants.NGHTTP2_CANCEL); settle(); }, options.answerMs ?? ANSWER_MS);
       request.end(RING_BODY);
     });
   }

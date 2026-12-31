@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders } from 'node:http2';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { createRings, ringsFromEnv } from '../src/apns.ts';
 import { createRelay } from '../src/relay.ts';
 import { connect } from './clients.ts';
@@ -82,6 +82,20 @@ test('an iPhone gets only so many rings a minute, whoever asks; a server without
   assert.equal(fake.seen.length, 1);
 });
 
+test('a connection to Apple that never comes up ends the ring in its time and is not kept for the next one', async (t) => {
+  const open = new Set<Socket>();
+  let connections = 0;
+  const dead = createTcpServer((socket) => { connections++; open.add(socket); socket.on('error', () => undefined); socket.on('close', () => open.delete(socket)); socket.resume(); });
+  await new Promise<void>((done) => dead.listen(0, '127.0.0.1', done));
+  const url = `https://127.0.0.1:${(dead.address() as AddressInfo).port}`; // TLS is never answered
+  const rings = createRings({ key: privateKey, keyId: 'KEYID12345', teamId: 'TEAMID6789', hosts: { production: url, sandbox: url }, answerMs: 100 });
+  t.after(() => { rings.close(); for (const socket of open) socket.destroy(); dead.close(); });
+  const late = new Promise<string>((done) => { setTimeout(() => done('still open'), 3000).unref(); });
+  assert.equal(await Promise.race([rings.send(TOKEN, 'production'), late]), 'failed');
+  assert.equal(connections, 2, 'the second try takes a new connection');
+  for (let i = 0; i < 50 && open.size; i++) await new Promise((done) => setTimeout(done, 20));
+  assert.equal(open.size, 0, 'no dead connection stays open');
+});
 test('the key comes from the environment whole or not at all, and is never in the log', () => {
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
   const ids = { RELAY_APNS_KEY_ID: 'KEYID12345', RELAY_APNS_TEAM_ID: 'TEAMID6789' };
