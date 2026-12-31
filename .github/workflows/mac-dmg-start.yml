@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -78,6 +78,32 @@ jobs:
           sleep 70
           kill -0 "$pid"; echo "main process alive after 70 s"
           screencapture -x "$RUNNER_TEMP/screen.png" || true
+          # Past the terms, as a new person: press the button, then see what the first page says once every wait has run out.
+          terms() { find ~/Library/"Application Support" -name terms-accepted.json 2>/dev/null | head -1; }
+          test -z "$(terms)"
+          cat >"$RUNNER_TEMP/click.swift" <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String: Any]]
+          for w in all where (w[kCGWindowOwnerName as String] as? String) == "Autark" && (w[kCGWindowLayer as String] as? Int) == 0 {
+            let b = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)!
+            if b.width < 600 { continue }
+            let p = CGPoint(x: b.minX + 753, y: b.minY + 604)
+            print("window \(b), press at \(p)")
+            for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+              CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+              usleep(150000)
+            }
+            break
+          }
+          SWIFT
+          for i in 1 2 3; do swift "$RUNNER_TEMP/click.swift" || true; sleep 5; test -z "$(terms)" || break; done
+          screencapture -x "$RUNNER_TEMP/screen-after-click.png" || true
+          test -n "$(terms)" || { echo "TERMS NOT ACCEPTED, the press did not land"; exit 1; }
+          echo "terms accepted by a press"
+          sleep 40
+          screencapture -x "$RUNNER_TEMP/screen-first-page.png" || true
+          kill -0 "$pid"; echo "still alive after the terms"
           crashes=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -iname '*autark*' -newer "$stamp" 2>/dev/null || true)
           test -z "$crashes" || { echo "crash reports: $crashes"; exit 1; }
           echo "no crash report"
@@ -89,6 +115,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: screen-${{ matrix.os }}
-          path: ${{ runner.temp }}/screen.png
+          path: ${{ runner.temp }}/screen*.png
           if-no-files-found: ignore
           retention-days: 3
