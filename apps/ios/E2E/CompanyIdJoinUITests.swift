@@ -16,6 +16,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         var name: String      // the name to join with
         var chat: String      // words of the chat row to open
         var join: String?     // live: "already" (nil too) or "plain", the Join button for someone who is a member already
+        var until: String?    // live: "chat" ends with the chat open and writes nothing; "declined": the company must turn the join down and say why; nil: the answer
         var link: String?     // the QR code's text: its picture lies in the photos, and the test chooses it there; nil: the digits are typed
         var relay: String?    // the runner's own meeting server; nil: the app's own
         var out: String?      // the PC's folder (typed-code)
@@ -97,6 +98,14 @@ final class CompanyIdJoinUITests: XCTestCase {
             try Data(digits(shown.label).utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
         }
         let page = app.webViews.firstMatch
+        if setup.until == "declined" {
+            let message = app.staticTexts["message"].firstMatch
+            _ = wait(90) { (message.exists && !message.label.isEmpty) || page.exists }
+            guard step("not let in", !page.exists) else { return }
+            guard step("declined, the screen says to scan the QR code", message.exists && message.label.contains("scan the QR code")) else { return }
+            say("done live")
+            return
+        }
         let terms = page.buttons["Accept and continue"]
         let chats = page.buttons.matching(NSPredicate(format: "label MATCHES %@", "([0-9]+[+]? ?)?Chats")).firstMatch
         let composer = page.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message ")).firstMatch
@@ -115,6 +124,7 @@ final class CompanyIdJoinUITests: XCTestCase {
             row.tap()
         }
         guard step("chat open", wait(40) { composer.exists && composer.isHittable }) else { return }
+        if setup.until == "chat" { say("done live"); return }
         Thread.sleep(forTimeInterval: 3) // its earlier messages are drawn
 
         // 6. a question whose answer stands nowhere on the screen yet
@@ -199,7 +209,7 @@ final class CompanyIdJoinUITests: XCTestCase {
         let words = ["Pairing failed", "nine digits", "digits", "not found", "No company", "offline", "did not answer", "No answer", "Declined", "declined",
                      "network", "internet", "too old", "update", "expired", "try again", "Try again", "reach", "in time", "connection",
                      "with this code is online", "Several companies", "Someone called", "meeting server", "Update Autark", "Too many requests", "did not accept", "prove its identity", "Cancelled",
-                     "not an Autark pairing code", "not complete"]
+                     "not an Autark pairing code", "not complete", "scan the QR code", "needs a person", "person declined"]
         for id in ["message", "who-note"] {
             let text = app.staticTexts[id].firstMatch
             if text.exists, !text.label.isEmpty {
