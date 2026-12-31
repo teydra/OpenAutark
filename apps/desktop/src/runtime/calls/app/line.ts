@@ -5,7 +5,7 @@
 // It knows nothing of who listens or speaks: talk.ts connects the meeting's AI voice to it, and another consumer can take its place.
 // Owns: the command, the start, the bytes. Never: a decision about a call.
 
-import type { Lease } from '../../system/supervisor.ts';
+import type { CommandPipe } from '../../phone/adb-pipe.ts';
 
 export interface CallAudio {
   /** The call's sound, in whole samples. */
@@ -22,8 +22,8 @@ export interface CallAudio {
 }
 
 /** What the helper of an ordinary phone call told so far. `build`: the phone's Android. `gone`: it was sent to answer. `last`: its last act; a killed helper has none. `deaf`: this
- *  phone lets no sound of its calls through. */
-export interface Told { build?: string; gone?: true; on?: true; last?: 'hung up' | 'left'; error?: string; deaf?: true }
+ *  phone lets no sound of its calls through. `quiet`: closed from here, since no byte came any more. */
+export interface Told { build?: string; gone?: true; on?: true; last?: 'hung up' | 'left'; error?: string; deaf?: true; quiet?: true }
 
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 const START_MS = 20_000;
@@ -56,13 +56,13 @@ const helper = (run: string): string => 'for p in com.teydralab.autark.android c
   + `CLASSPATH=\${a#package:} exec app_process / com.teydralab.autark.android.shell.${run}`;
 
 /** Closing its stdin ends the helper; one that does not leave is killed after a moment. `keep`: half a sample at the end. */
-export function endHelper(lease: Lease, keep = false, graceMs = LEAVE_MS): void {
+export function endHelper(lease: CommandPipe, keep = false, graceMs = LEAVE_MS): void {
   try { if (keep) lease.child.stdin?.end(Buffer.alloc(1)); else lease.child.stdin?.end(); } catch { /* gone */ }
   void lease.releaseAfter(graceMs);
 }
 
 /** The running helper as a pipe, once it says `ready`; its `error: …` (or its silence) rejects and ends it. */
-export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS, told: Told = {}): Promise<CallAudio> {
+export function callAudio(lease: CommandPipe, startMs = START_MS, quietMs = QUIET_MS, told: Told = {}): Promise<CallAudio> {
   const { stdin, stdout, stderr } = lease.child;
   let closed = false;
   let ready = false;
@@ -82,7 +82,7 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS, 
   const listen = () => {
     clearTimeout(quiet);
     if (closed || !ready) return;
-    quiet = setTimeout(() => close(), quietMs); // `over` follows, and whoever uses the pipe hears it
+    quiet = setTimeout(() => { told.quiet = true; close(); }, quietMs); // `over` follows, and whoever uses the pipe hears it
     quiet.unref?.();
   };
   const over = lease.exited.then((code) => code, () => null).then(async (code) => {
@@ -101,7 +101,7 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS, 
     const data = half ? Buffer.concat([half, chunk]) : chunk;
     const whole = data.length - (data.length % 2);
     half = whole < data.length ? data.subarray(whole) : undefined;
-    if (whole && !closed) { lease.touch(); listener?.(new Uint8Array(data.subarray(0, whole))); }
+    if (whole && !closed) listener?.(new Uint8Array(data.subarray(0, whole)));
   });
   const audio: CallAudio = {
     onAudio: (next) => { listener = next; },

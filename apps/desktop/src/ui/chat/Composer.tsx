@@ -15,9 +15,7 @@
 // ChatSecretBar above the text: each row becomes a chip).
 // A reply shows its quote chip above the field (X or Esc cancels it) and goes out as `replyTo`.
 // A one-shot fill ("/task ") goes only into an empty composer – it never overwrites the person's draft.
-// B-082: unsure places of dictated text are highlighted behind the field (composer/MarkLayer.tsx); a click or tap with
-// the caret in one opens its menu (composer/MarkMenu.tsx). The text itself stays plain. A kept take's chip has
-// "Transcribe again" (composer/voice.ts retryTake: the words go in at the caret).
+// A kept take's chip has "Transcribe again" (composer/voice.ts retryTake: the words go in at the caret).
 // F23: Plus › Record audio / Record video open composer/RecordBar.tsx in the same slot above the text (the take goes in
 // as a chip; Send waits while a take records, attaches or
 // waits there); Photos & videos takes both; on a phone Take photo and Record video are the camera app's.
@@ -50,7 +48,7 @@ import { isTaskRoom } from './threads.ts';
 import { draftFor, draftScope, draftTarget, flushDraft, isBlank, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, isTranscribing, removePending } from './pending-sends.ts';
-import { joinPieces } from '../lib/take-pieces.ts';
+import { joinPieces } from '../../shared/voice/pieces.ts';
 import { dictation } from '../lib/dictation.ts';
 import { newId } from '../../shared/ids.ts';
 import { createTaskFromText, parseSlash, runSlash, sendMenuItems } from './composer/slash.ts';
@@ -67,10 +65,6 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
 import { mentionsIn } from './composer/target.ts';
-import type { SpanMark } from '../../shared/voice/marks.ts';
-import { markAt } from './composer/draft-marks.ts';
-import { MarkLayer } from './composer/MarkLayer.tsx';
-import { MarkMenu } from './composer/MarkMenu.tsx';
 import { requestClipPicture } from '../pwa/clip-picture.ts';
 
 /** Preview only this take: another chat can start recording before the last piece comes back. */
@@ -81,7 +75,7 @@ function dictationPreview(chatId: string): (() => string) | undefined {
   const preview = () => {
     const pieces = dictation.heardPieces.value;
     if (source.chatRef !== draftTarget(chatId)?.chatRef || source.author !== draftScope()) return '';
-    if (source === dictation.heardSource) words = joinPieces(pieces.flatMap((piece) => piece.text ? [{ text: piece.text }] : [])).text;
+    if (source === dictation.heardSource) words = joinPieces(pieces.map((piece) => piece.text ?? ''));
     return words;
   };
   preview();
@@ -107,10 +101,8 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
   const sameField = (id: string) => !!key && !!target && target.chatRef === chat.chatRef && owner === pickedScope()
     && recordKey(id) === key && draftFor(id) === draft;
   const sameAuthor = () => sameField(chat.id);
-  const { text, attachments, level, replyTo, secrets = [], marks, notSent } = draft.value;
+  const { text, attachments, level, replyTo, secrets = [], notSent } = draft.value;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const layerRef = useRef<HTMLDivElement>(null);
-  const [openMark, setOpenMark] = useState<SpanMark | null>(null);
   const [caret, setCaret] = useState(0);
   const [sending, setSending] = useState(false);
   const preparingSend = useRef(false);
@@ -302,7 +294,6 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!sameAuthor()) return;
-    if (openMark) { setOpenMark(null); if (event.key === 'Escape') { event.preventDefault(); return; } } // typing closes the mark menu
     if (suggest.onKeyDown(event, visibleItems, accept)) { event.preventDefault(); return; }
     if (event.key === 'Escape' && draft.peek().replyTo) { event.preventDefault(); setReply(chat.id, null); return; }
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -363,28 +354,19 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
             dropRetry(chat.id, fileId);
             updateDraft(chat.id, { attachments: draft.value.attachments.filter((entry) => entry.fileId !== fileId) });
           }} />
-        <div class="composer-field">
-          {marks?.uncertain?.length ? <MarkLayer field={fieldRef} layer={layerRef} text={text} marks={marks.uncertain} /> : null}
-          <textarea
-            ref={fieldRef}
-            class="composer-input"
-            rows={1}
-            value={text}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            onInput={(event) => { const field = event.target as HTMLTextAreaElement; setText(field.value); setCaret(field.selectionStart); suggest.dismiss(null); setOpenMark(null); }}
-            onKeyDown={onKeyDown}
-            onKeyUp={(event) => setCaret((event.target as HTMLTextAreaElement).selectionStart)}
-            onClick={(event) => {
-              const field = event.target as HTMLTextAreaElement;
-              setCaret(field.selectionStart);
-              const index = field.selectionStart === field.selectionEnd ? markAt(draft.peek().marks, field.selectionStart) : -1;
-              setOpenMark(index < 0 ? null : draft.peek().marks?.uncertain?.[index] ?? null);
-            }}
-            onPaste={onPaste}
-          />
-          {openMark && <MarkMenu key={`${openMark.start}:${openMark.end}`} conversationId={chat.id} field={fieldRef} layer={layerRef} mark={openMark} onClose={() => setOpenMark(null)} onCaret={setCaret} />}
-        </div>
+        <textarea
+          ref={fieldRef}
+          class="composer-input"
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          onInput={(event) => { const field = event.target as HTMLTextAreaElement; setText(field.value); setCaret(field.selectionStart); suggest.dismiss(null); }}
+          onKeyDown={onKeyDown}
+          onKeyUp={(event) => setCaret((event.target as HTMLTextAreaElement).selectionStart)}
+          onClick={(event) => setCaret((event.target as HTMLTextAreaElement).selectionStart)}
+          onPaste={onPaste}
+        />
         <div class="composer-actions">
           <PlusMenu chat={chat} actions={{
             pickFiles: () => void pickAttachments(false),

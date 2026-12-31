@@ -126,25 +126,19 @@ export function nearNames(said: readonly string[], targets: readonly CallTarget[
   return targets.filter((one) => !one.room && words.some((word) => nearSound(word, plain(one.name)[0] ?? '')));
 }
 
-/** Turns down who is named behind it. */
-const TURNS_DOWN = /^(not|nich?t?|don|dont|wasn|wasnt|isn|isnt|never|nie|pas|kein\w{0,2}|niet|nunca|jamais|nao)$/;
-/** With a "not" these leave open what is meant: "Why not the first one?", "Not sure, maybe the first one." */
-const OPEN = /^(why|warum|wieso|pourquoi|sure|sicher|know|weiss|maybe|vielleicht)$/;
+/** What stands before a name or a place that is not meant: "not the first one", "nicht die erste", "no a la primera", "Non Thomas." */
+const TURNED_DOWN = /(^| )((not|nich?t?|never|nie|pas|niet|nunca|jamais|nao|non)( (the|die|der|das|den|la|le|el|il|de|a|o))*|no( (la|le|el|il|a|al|o))+)$/;
 
-/** With several on offer the words themselves must show which, however sure the model is ("Ein klar." went to one of two, 0.99 sure, 28.12.2026): her name or her place in the question, and no other ("two" may be the "to" of "To Clara."), a "not" for every other one, or what may be left of her name. */
-export function shows(said: readonly string[], target: CallTarget, among: readonly CallTarget[]): boolean {
+/** Beside one of these a word stands alone: "Two clear.", "Un segundo.", "Ja, Prima." */
+const BESIDE = /^(to|two|for|an|fur|zu|de|l[ae]|el|il|a|ein|un[ae]?|one|ja|yes|si|oui)$/;
+
+/** With several on offer an answer of one word must show which, however sure the model is: "To Clara." was heard as "Ein klar." and went to one of the two, 0.99 sure (28.12.2026). It shows her by her name, by her place in the question, or by what may be left of her name. While more may come, only the bare name or place counts: "It wasn't the first one" has a "not" in every language. A longer answer says whom it means and the model reads that, once it is `settled`: said to the end and read very surely. `yes`: it begins with one, and names nobody by that. */
+export function shows(said: readonly string[], target: CallTarget, among: readonly CallTarget[], { settled, yes }: { settled: boolean; yes: boolean }): boolean {
   if (among.length < 2 || !among.includes(target)) return true;
-  const hits = heardNames(said, among), meant = new Set<CallTarget>(), down = new Set<CallTarget>();
-  let not = false, any = false;
-  for (const [n, word] of said.entries()) {
-    if (TURNS_DOWN.test(word) || (/^non?$/.test(word) && /^(la|el|il|al|a|o)$/.test(said[n + 1] ?? ''))) not = any = true; // "No la primera."
-    const here = among.filter((one, at) => hits.some((hit) => hit.target === one && hit.from === n) || placeAt(said, n, ORDINALS[at]));
-    for (const one of here) (not ? down : meant).add(one);
-    if (here.length) not = false;
-  }
-  if ((any && said.some((word) => OPEN.test(word))) || down.has(target)) return false;
-  if (meant.size) return meant.size === 1 && meant.has(target);
-  if (down.size) return down.size === among.length - 1;
+  const own = [...heardNames(said, among).filter((hit) => hit.target === target), ...said.flatMap((_, from) => (placeAt(said, from, ORDINALS[among.indexOf(target)]) ? [{ from, count: 1 }] : []))];
+  if (own.some(({ from }) => TURNED_DOWN.test(said.slice(0, from).join(' ')))) return false;
+  if (own.length) return settled || said.every((word, n) => FILLER.has(word) || BESIDE.test(word) || own.some(({ from, count }) => n >= from && n < from + count));
+  if (said.length > 3 || said.filter((word) => !FILLER.has(word) && !BESIDE.test(word) && !AGREED.test(word)).length > 1) return settled && !yes;
   const near = nearNames(said, among);
-  return !any && near.length === 1 && near[0] === target;
+  return near.length === 1 && near[0] === target;
 }

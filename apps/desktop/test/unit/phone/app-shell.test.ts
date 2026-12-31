@@ -80,6 +80,28 @@ test('an app without this way, a phone where it is off and one that is not used 
   assert.equal(h.phone.asked.length, before, 'the phone was not asked');
 });
 
+test('what a call still needs is what the phone says now, not what it said before', async (t) => {
+  const h = rig(t);
+  const says = (answer: ReturnType<typeof h.phone.answer>) => { h.phone.answer = () => answer; return h.shell.missing(PHONE); };
+  assert.equal(await says({ result: { state: 'off' } }), 'off');
+  h.at.direct = false;
+  assert.equal(await says({ result: { state: 'on', sdk: 34 } }), undefined, 'switched on since; the network is no condition');
+  assert.equal(await says({ result: { state: 'on' } }), undefined, 'an app that does not name its Android');
+  assert.equal(await says({ result: { state: 'on', sdk: 32 } }), 'android');
+  assert.equal(await says({ result: { state: 'waiting', why: 'It starts again.' } }), 'waiting');
+  assert.equal(await says({ result: { state: 'none' } }), 'none');
+  assert.equal(await says({ error: { code: 'bad_request', message: 'Unknown step shell.' } }), 'old');
+  assert.equal(await says({ error: { code: 'off', message: 'The person does not let agents work on this phone.' } }), 'agents');
+  assert.equal(await says({ error: { code: 'unavailable', message: 'gone' } }), 'away');
+  const before = h.phone.asked.length;
+  h.adb.here = false; assert.equal(await h.shell.missing(PHONE), 'adb');
+  h.at.use = 'off'; assert.equal(await h.shell.missing(PHONE), 'screen');
+  h.at.agentsOff = true; assert.equal(await h.shell.missing(PHONE), 'agents');
+  h.at.use = undefined; assert.equal(await h.shell.missing(PHONE), 'away');
+  assert.equal(h.phone.asked.length, before, 'the phone was not asked');
+  assert.equal(h.count('open'), 0, 'asking opens nothing');
+});
+
 test('on a phone without a PC adb is fetched once Full access is on, and it comes to a file, not to a port', async (t) => {
   // Every app on a phone reaches 127.0.0.1. Windows has no file for a socket: there a pipe stands in for it.
   const file = process.platform === 'win32' ? `\\\\.\\pipe\\adb-${randomBytes(4).toString('hex')}` : path.join(tmpdir(), `adb-${randomBytes(4).toString('hex')}`);

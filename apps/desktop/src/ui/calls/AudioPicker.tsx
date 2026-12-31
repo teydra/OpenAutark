@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §5.9, owner: "the call service must be easy to connect to anything – the PC's audio
 // output and a virtual microphone"): the call's microphone and speaker on this device, remembered here
-// (the one choice in ui/chat/call/audio-devices.ts – chosenAudio, canPickOutput, devices – that the media leg applies: getUserMedia's
+// (the one choice in ui/chat/call/audio-devices.ts – chosenAudio, canPickOutput, devices and the rows (device-list.ts) – that the media leg applies: getUserMedia's
 // deviceId and setSinkId; a pick goes through media-leg.ts setInput / setOutput, so a running call switches at once and a call that
 // is not running remembers it for the next). Picking "CABLE Input" as the speaker and "CABLE Output" as another
 // app's microphone connects the call to that app with no code. Where a page cannot pick its speaker (phones) only the
@@ -14,8 +14,9 @@ import { Menu, type MenuSection } from '../lib/popover.tsx';
 import { toastError } from '../lib/toasts.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
-import { canPickOutput, choiceNow, chosenAudio, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
+import { canPickOutput, choiceNow, chosenAudio, devices as listDevices } from '../chat/call/audio-devices.ts';
 import { callShares, canShare, shareReady, toggleShare } from '../chat/call/call-view.ts';
+import { deviceSection, type DeviceKind } from '../chat/call/device-list.ts';
 import { setInput, setOutput } from '../chat/call/media-leg.ts';
 import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
 
@@ -27,22 +28,17 @@ const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id
 export function AudioPicker(props: { compact?: boolean; share?: string; icon?: IconName }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
+  const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [], cameras: [] });
   const choice = chosenAudio.value; // the one this window goes by, not a copy
   const output = canPickOutput();
   // one door: media-leg's setInput / setOutput remember the choice (audio-devices.ts) and switch a running call at once
-  const pick = (key: keyof AudioChoice, id: string) => {
+  const pick = (key: DeviceKind, id: string) => {
     setOpen(false);
     void (key === 'input' ? setInput(id || undefined) : setOutput(id || undefined))
       .catch((error: unknown) => toastError(error, key === 'input' ? 'Microphone not changed' : 'Speaker not changed'));
   };
   const toggle = () => { if (!open) { void listDevices().then(setDevices); choiceNow(); askPhoneRoutes(); } setOpen(!open); };
   const routes = phoneRoutes.value;
-  const section = (title: string, key: keyof AudioChoice): MenuSection => ({
-    title,
-    items: [{ id: '', label: 'Default' }, ...(key === 'input' ? devices.inputs : devices.outputs).map((device) => ({ id: device.deviceId, label: device.label || 'Unnamed device' }))]
-      .map((device) => ({ label: device.label, checked: (choice[key] ?? '') === device.id, onSelect: () => pick(key, device.id) })),
-  });
   // the Android app routes the call's sound itself: its routes stand in for the speaker list the web view cannot pick
   // (also in the in-call screen's compact menu since 20.12.2026, 6S3: its separate sound button went – the call starts on the loudspeaker)
   const routeSection: MenuSection | undefined = routes?.routes.length ? {
@@ -58,8 +54,8 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
   })) : [];
   const sections: MenuSection[] = [
     ...(showItems.length ? [{ title: waiting ? 'Waiting for connection…' : 'Show in the call', items: showItems }] : []),
-    ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [section('Speaker', 'output')] : []),
-    section('Microphone', 'input'),
+    ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [deviceSection(devices, choice, 'output', pick)] : []),
+    deviceSection(devices, choice, 'input', pick),
   ];
   const sound = routes?.current ? `Sound: ${routeLabel(routes.current)} · ` : '';
   const label = `${sound}${!sound && output ? `Speaker: ${nameOf(devices.outputs, choice.output)} · ` : ''}Mic: ${nameOf(devices.inputs, choice.input)}`;

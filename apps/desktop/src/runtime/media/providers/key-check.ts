@@ -7,6 +7,7 @@
 // - fal.ai: GET https://api.fal.ai/v1/models/pricing?endpoint_id=… with `Authorization: Key …` (platform-apis
 //   authentication + v1/models/pricing: "Authentication: Required", "Required permissions: none"; no charge). Only for
 //   the official queue host – a custom base URL is someone else's proxy and gets no request.
+// - Deepgram: GET {base}/auth/token with `Authorization: Token …`, 401 for a wrong key (seen 30.12.2026).
 // 200 → 'ok', 401 → 'needs_login'; anything else (offline, timeout, 429, 5xx, a redirect) is unknown: a key the last
 // check rejected stays rejected, any other stays usable ('ok' – the F0 behaviour before this check). A key read that
 // the vault refuses as card data (keyRefused, accounts/connect.ts) is 'key_refused', never unknown.
@@ -30,6 +31,7 @@ export function keyProbe(account: Pick<Account, 'provider' | 'baseUrl'>, key: st
   let base: string;
   try { base = endpointFor(account); } catch { return undefined; }
   if (account.provider === 'elevenlabs') return { url: `${base}/user`, headers: { 'xi-api-key': key } };
+  if (account.provider === 'deepgram') return { url: `/auth/token`, headers: { authorization: `Token ` } };
   if (account.provider === 'fal' && base === DEFAULT_BASE.fal) {
     return { url: `${falPlatform}/models/pricing?endpoint_id=${encodeURIComponent(FAL_PROBE_MODEL)}`, headers: { authorization: `Key ${key}` } };
   }

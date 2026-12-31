@@ -32,13 +32,20 @@ function route(out: Out): Promise<void> | undefined {
 export class Players {
   private readonly all = new Map<string, Out>();
   private readonly off: () => void;
+  private silent = false;
 
   constructor() {
     this.off = effect(() => { void chosenAudio.value; for (const out of this.all.values()) void route(out); });
   }
 
+  /** Nothing of it is heard here while `on` (quiet-here.ts); the streams stay, for who speaks and for a recording. */
+  silence(on: boolean): void {
+    this.silent = on;
+    for (const { player } of this.all.values()) player.muted = on;
+  }
+
   /** Plays `stream` as `id` from now (null: no longer). */
-  play(id: string, stream: MediaStream | null): void {
+  play(id: string, stream: MediaStream | null): HTMLAudioElement | undefined {
     const had = this.all.get(id);
     if (!stream) {
       if (had) had.player.srcObject = null;
@@ -47,6 +54,7 @@ export class Players {
     }
     const out: Out = had ?? { player: new Audio(), stream, on: '' };
     out.player.autoplay = true;
+    out.player.muted = this.silent;
     out.stream = stream;
     this.all.set(id, out);
     const start = () => {
@@ -56,6 +64,7 @@ export class Players {
     };
     const moving = route(out);
     if (moving) void moving.then(start); else start();
+    return out.player;
   }
 
   stop(): void {

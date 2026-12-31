@@ -1,18 +1,17 @@
 // How the page of a guest link and the meeting's window get one direct channel to each other, over public relays (29.12.2026).
-//   const door = await guestDoor(rpc, hooks);        // the window: its runtime listens for the link (shared/model/guest-door.ts)
+//   const door = await guestDoor(rpc, {door, make}, hooks);  // the window: its runtime has the link and listens (shared/model/guest-door.ts)
 //   const look = await findHost(finder, link, hooks);  // the page: looks until the host is found, says what is in the way
 // The relays pass on sealed introductions only. On the channel the host's word comes first, `{pub, box, boxSig}`: the link names
 // this key, so nobody who merely knows the link can stand in for the host. Then the guest proves the link, sealed to that box.
 // Where the direct try fails, the host's runtime invites the page once more, with a login at a PC of the company that passes on.
-// Owns: the link's keys, one GuestWire per try, when to say that nobody answers or the network blocks. Never: who is let in.
-import { b64url, fromB64url, random, same, utf8 } from '../../shared/bytes.ts';
-import { newDeviceKey, sign } from '../../shared/link/crypto.ts';
+// Owns: the window's box, one GuestWire per try, when to say that nobody answers or the network blocks. Never: who is let in, the link's key.
+import { fromB64url, same } from '../../shared/bytes.ts';
 import type { Finder } from '../../shared/link/find/finder.ts';
 import { Knock } from '../../shared/link/find/knock.ts';
-import { hostOf, linkText, type GuestLink } from '../../shared/link/find/links.ts';
+import { hostOf, type GuestLink } from '../../shared/link/find/links.ts';
 import { linkRoot } from '../../shared/link/find/roots.ts';
 import { Tries } from '../../shared/link/find/tries.ts';
-import { boxSigned, boxText, newBox, type Box } from '../../shared/link/seal.ts';
+import { boxSigned, newBox, type Box } from '../../shared/link/seal.ts';
 import { GUEST_DOOR_AGAIN, type GuestOffer } from '../../shared/model/guest-door.ts';
 import type { rpc } from '../lib/rpc.ts';
 import { GuestWire } from './guest-direct.ts';
@@ -26,33 +25,31 @@ export type GuestRpc = Pick<typeof rpc, 'call' | 'on'>;
 // ------------------------------------------------------------------ the host
 
 export interface DoorHooks {
-  /** The link's 33 characters: guests can find it now. */
-  ready(text: string): void;
+  /** The link's 33 characters, and whether guests can find this PC now. */
+  state(text: string, on: boolean): void;
+  /** Told with every word to the runtime: is this window in the call, and who waits to be let in. */
+  now(): { inCall: boolean; asking: string[] };
   allow(from: string): boolean;
   /** A guest's first word on their channel. False: turned away. `from`: the number of their page. */
   proof(from: string, wire: GuestWire, said: Json, box: Box): Promise<boolean>;
   left(from: string, wire: GuestWire): void;
-  /** No guest can find this PC (once, and only before `ready`). */
+  /** There is no link any more, or it could not be made. The caller closes. */
   down(): void;
 }
 
-/** Fresh keys and a fresh link for one session. A lost relay or runtime costs nobody who is in their channel. */
-export async function guestDoor({ call, on: hear }: GuestRpc, on: DoorHooks) {
-  const device = await newDeviceKey();
+/** Hears the guests of a meeting's link (`door`: its chat). A lost relay or runtime costs nobody who is in their channel. */
+export async function guestDoor({ call, on: hear }: GuestRpc, { door, make }: { door: string; make: boolean }, on: DoorHooks) {
   const box = await newBox();
-  const word = { pub: b64url(device.pub), box: box.pub, boxSig: b64url(await sign(device.privateKey, utf8(boxText(box.pub)))) };
-  const host = await hostOf(device.pub);
-  const text = linkText(host, random(16));
-  const meeting = await linkRoot(text, host);
-  const door = b64url(random(16));
-  const listens = { door, root: b64url(meeting.root), place: b64url(meeting.place) };
   const wires = new Set<GuestWire>();
-  let open = false;
+  let word: { pub: string; box: string; boxSig: string } | undefined; // shows a guest that this window speaks for the link
+  let text = '';
+  let making = make;
+  let turn = 0;
   let closed = false;
 
   async function meet({ id, f, sdp, pass }: GuestOffer): Promise<void> {
     const answer = (mine?: string) => call('guests.answer', { door, id, ...(mine ? { sdp: mine } : {}) }).catch(() => undefined);
-    if (wires.size >= MOST_WIRES || !on.allow(f)) return void answer();
+    if (!word || wires.size >= MOST_WIRES || !on.allow(f)) return void answer();
     let met = false;
     const wire = new GuestWire(() => {
       wires.delete(wire);
@@ -74,27 +71,41 @@ export async function guestDoor({ call, on: hear }: GuestRpc, on: DoorHooks) {
     }
   }
 
+  /** Again and again until closed: a start that failed, a PC that was offline and a call nobody answers are tried again. */
   async function listen(): Promise<void> {
-    const found = await call('guests.listen', listens).then((answer) => answer.on, () => false);
     if (closed) return;
-    if (!open && !found) { close(); return on.down(); }
-    timer = setTimeout(listen, GUEST_DOOR_AGAIN);
-    if (open) return;
-    open = true;
-    on.ready(text);
-  }
-  function close(): void {
-    if (closed) return;
-    closed = true;
     clearTimeout(timer);
-    off();
-    for (const wire of [...wires]) wire.close();
-    void call('guests.close', { door }).catch(() => undefined);
+    timer = setTimeout(listen, GUEST_DOOR_AGAIN);
+    const mine = ++turn;
+    const got = await call('guests.listen', { door, box: box.pub, ...on.now(), ...(making ? { make: true } : {}) }).catch(() => undefined);
+    if (closed || mine !== turn) return;
+    if (got?.ended || (!got && making)) return on.down();
+    if (!got) { if (text) on.state(text, false); return; }
+    making = false;
+    // With another link, or where another window hears the guests, theirs here are over: their pages knock again.
+    if ((text && got.link !== text) || !got.holds) drop();
+    text = got.link;
+    word = { pub: got.pub, box: box.pub, boxSig: got.boxSig };
+    on.state(text, got.on);
   }
+  const drop = () => { for (const wire of [...wires]) wire.close(); };
 
-  const off = hear('guests.offer', (offer) => { if (offer.door === door && !closed) void meet(offer); });
+  const off = hear('guests.offer', (offer) => {
+    if (offer.door === door && !closed) void ('look' in offer ? listen() : meet(offer));
+  });
   let timer = setTimeout(listen); // after the caller has what this returns
-  return { close };
+  return {
+    /** Something changed that `now` tells. */
+    look(): void { void listen(); },
+    /** `end`: the link lets nobody in any more. False: the runtime did not hear it. */
+    close(end = false): Promise<boolean> {
+      closed = true;
+      clearTimeout(timer);
+      off();
+      drop();
+      return call('guests.close', { door, ...(end ? { end: true } : {}) }).then(() => true, () => false);
+    },
+  };
 }
 
 // ------------------------------------------------------------------ the guest

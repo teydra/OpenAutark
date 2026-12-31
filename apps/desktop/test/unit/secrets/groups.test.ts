@@ -297,6 +297,9 @@ test('rpc: secure permissions devices manage groups without returned values; LAN
   const field = saved.fields[0];
   await f.server.call('secrets.saveGroup', { id: saved.group.id, label: 'Renamed', fields: [{ id: field.id, field: field.field, kind: 'text', value: 'changed' }] }, device());
   await f.server.call('secrets.saveGroup', { id: saved.group.id, remove: [field.id] }, device());
+  await f.server.call('secrets.saveGroup', { id: saved.group.id, source: 'https://shop.example.com/login' }, device());
+  assert.equal(f.vault.groups()[0].source, 'shop.example.com', 'the website changes alone, as a host');
+  await assert.rejects(f.server.call('secrets.saveGroup', { id: saved.group.id, source: 'no address' }, device()), /website is an address/);
   const results = JSON.stringify([saved, await f.server.call('secrets.groups', undefined, device()), await f.server.call('secrets.list', undefined, OWNER)]);
   assert.deepEqual(leaks(results), []);
   assert.deepEqual(await f.server.call('secrets.deleteGroup', { id: saved.group.id }, device()), { ok: true });

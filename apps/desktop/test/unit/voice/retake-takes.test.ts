@@ -11,7 +11,7 @@ import type { TextMarks } from '../../../src/shared/voice/marks.ts';
 import { putSpan } from '../../../src/shared/voice/span-text.ts';
 import { dictated } from '../../../src/runtime/media/dictation.ts';
 import { retakePrompt } from '../../../src/shared/voice/retake-prompt.ts';
-import { LOCAL, setup, tick, VOICE } from './retake-harness.ts';
+import { LOCAL, said, setup, tick, VOICE } from './retake-harness.ts';
 
 const ONE = 'a'.repeat(64);
 const TWO = 'b'.repeat(64);
@@ -26,7 +26,7 @@ const mixed = (h: ReturnType<typeof setup>, dictatedSpans = [at('schreib dem Tho
 } as never);
 
 test('a line of typed and spoken pieces: each take is heard, its words stand in its place, the typed ones stay', async () => {
-  const h = setup({ accounts: [LOCAL], answer: (input) => (h.heard.indexOf(input) === 0 ? 'Schreib dem ⟦?Tomasz|70%|Thomas 30%|⟧.' : 'Und sag ihm Bescheid.') });
+  const h = setup({ accounts: [LOCAL], answer: (input) => (h.heard.indexOf(input) === 0 ? said('Schreib dem Tomasz.', '"Tomasz" 70 %, maybe "Thomas"') : said('Und sag ihm Bescheid.')) });
   const message = mixed(h);
   assert.deepEqual(h.woken(), [], 'held while the takes are heard');
   await tick();
@@ -38,14 +38,14 @@ test('a line of typed and spoken pieces: each take is heard, its words stand in 
   assert.equal(stored.body, 'schreib dem Tomasz. Freilassing, Hauptstraße Und sag ihm Bescheid.'.replace('schreib', 'Schreib'));
   const marks = stored.meta!.marks as TextMarks;
   assert.deepEqual(marks.dictated!.map((one) => [stored.body.slice(one.start, one.end), one.file]), [['Schreib dem Tomasz.', ONE], ['Und sag ihm Bescheid.', TWO]]);
-  assert.equal(stored.body.slice(marks.uncertain![0].start, marks.uncertain![0].end), 'Tomasz');
+  assert.deepEqual(marks.dictated!.map((one) => one.notes), [['"Tomasz" 70 %, maybe "Thomas"'], undefined], 'each take keeps its own notes');
   assert.deepEqual(h.woken(), ['ag_tom'], 'delivered once, with the better words');
   assert.equal(dictated(h.db, ONE), true, 'a take\'s sound is not listed as a file of its own beside the words');
   assert.deepEqual(h.untaken(), []);
 });
 
 test('one take of the line fails: the other\'s words are written, the failed one keeps the plain text and says why once', async () => {
-  const h = setup({ answer: (input) => (h.heard.indexOf(input) === 0 ? new Error('no network') : 'und sag ihm Bescheid, Danke') });
+  const h = setup({ answer: (input) => (h.heard.indexOf(input) === 0 ? new Error('no network') : said('und sag ihm Bescheid, Danke')) });
   const message = mixed(h);
   await tick();
   await h.settle();
@@ -55,7 +55,7 @@ test('one take of the line fails: the other\'s words are written, the failed one
 });
 
 test('a take in a draft: heard once with the typed words beside it; the sent line that holds those words is not heard again', async () => {
-  const h = setup({ answer: 'Schreib dem ⟦?Tomasz|70%|Thomas 30%|⟧' });
+  const h = setup({ answer: said('Schreib dem Tomasz', '"Tomasz" 70 %, maybe "Thomas"') });
   const first = h.retake.best(ONE, { fast: 'schreib dem Thomas', conversationId: h.chat.id, typed: 'Freilassing' });
   await tick();
   assert.equal(h.heard.length, 1);
@@ -64,18 +64,19 @@ test('a take in a draft: heard once with the typed words beside it; the sent lin
   await h.settle();
   const best = (await first).better;
   assert.equal(best?.text, 'Schreib dem Tomasz');
-  assert.equal(best?.marks?.uncertain?.length, 1);
+  assert.deepEqual(best?.marks?.dictated?.[0].notes, ['"Tomasz" 70 %, maybe "Thomas"']);
   const body = 'schreib dem Tomasz, Freilassing';
   const sent = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body, attachments: attached(ONE), speech: { source: 'endpoint' }, marks: { ...best!.marks, dictated: [{ start: 0, end: 18, file: ONE }] } } as never);
   await h.settle();
   assert.equal(h.heard.length, 1, 'never twice');
   assert.deepEqual(h.woken(), ['ag_tom'], 'delivered at once');
   assert.equal(h.row(sent.id).body, body);
+  assert.deepEqual((h.row(sent.id).meta!.marks as TextMarks).dictated?.[0].notes, ['"Tomasz" 70 %, maybe "Thomas"'], 'the notes come to the line, its own letters stay');
   assert.deepEqual(h.untaken(), [], 'its words are the hearing model\'s: nothing to explain');
 });
 
 test('sent while the draft\'s take is still being heard: the line waits for that one hearing and gets its words', async () => {
-  const h = setup({ answer: 'und sag ihm Bescheid, Tomasz' });
+  const h = setup({ answer: said('und sag ihm Bescheid, Tomasz') });
   const draft = h.retake.best(TWO, { fast: 'und sag ihm Bescheid', conversationId: h.chat.id });
   await tick();
   const message = mixed(h, [at('und sag ihm Bescheid', TWO)]);
@@ -91,7 +92,7 @@ test('a draft\'s hearing that broke off gets its second try with the sent line; 
   const h = setup({ answer: new Error('no network') });
   await h.settle();
   assert.deepEqual(await h.retake.best(TWO, { fast: 'und sag ihm Bescheid' }), { missed: true }, 'the plain words stay in the field; the phone may ask by itself');
-  h.setAnswer('und sag ihm Bescheid, Tomasz');
+  h.setAnswer(said('und sag ihm Bescheid, Tomasz'));
   const message = mixed(h, [at('und sag ihm Bescheid', TWO)]);
   await tick();
   await h.settle();
@@ -112,13 +113,12 @@ test('a dictated span without its recording, or one that names a file the line d
   assert.equal((h.row(message.id).meta!.marks as TextMarks).dictated!.some((one) => one.file), false, 'a foreign recording is not kept');
 });
 
-test('putSpan: marks outside move along, those inside go, the draft\'s capital and the open sentence stay', () => {
+test('putSpan: the takes beside it move along, its own notes are the new ones, the draft\'s capital and the open sentence stay', () => {
   const text = 'Hallo. Kauf Brot morgen in Wien';
-  const next = putSpan(text, { uncertain: [{ start: 12, end: 16, pct: 60, alts: [] }, { start: 27, end: 31, pct: 50, alts: [] }], dictated: [{ start: 7, end: 16, file: ONE }] },
-    { start: 7, end: 16, file: ONE }, { text: 'kauf zwei Brote.', marks: { uncertain: [{ start: 10, end: 15, pct: 80, alts: [] }] } });
+  const next = putSpan(text, { dictated: [{ start: 7, end: 16, file: ONE, notes: ['"Brot" 60 %'] }, { start: 24, end: 31, file: TWO, notes: ['"Wien" 50 %'] }] },
+    { start: 7, end: 16, file: ONE }, { text: 'kauf zwei Brote.', marks: { dictated: [{ start: 0, end: 16, notes: ['"Brote" 80 %'] }] } });
   assert.equal(next.text, 'Hallo. Kauf zwei Brote morgen in Wien');
-  assert.deepEqual(next.marks!.uncertain!.map((one) => [next.text.slice(one.start, one.end), one.pct]), [['Brote', 80], ['Wien', 50]]);
-  assert.deepEqual(next.marks!.dictated, [{ start: 7, end: 22, file: ONE }]);
+  assert.deepEqual(next.marks!.dictated, [{ start: 7, end: 22, file: ONE, notes: ['"Brote" 80 %'] }, { start: 30, end: 37, file: TWO, notes: ['"Wien" 50 %'] }]);
 });
 
 test('the prompt names what he typed beside the take only when there is any', () => {

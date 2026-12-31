@@ -5,7 +5,7 @@
 // Owns: that order, and one upload per take. Never: a text field, or a word about a hearing that failed – the first words stand.
 
 import type { Attachment } from '../../shared/model/chat.ts';
-import type { MarkedText } from '../../shared/voice/marks.ts';
+import { cleanMarks, type MarkedText } from '../../shared/voice/marks.ts';
 import type { AskBest } from './dictation-direct.ts';
 import { bestHere, type HeardTake } from './best-direct.ts';
 import { toAttachment, uploadRef } from './files.ts';
@@ -40,7 +40,8 @@ export async function bestWords(take: TakeSound, now: () => HeardTake | undefine
       takeUpload(take.author, take.chatRef);
       const best = await rpc.call('voice.best', { fileId: file.fileId, text: fast, ...around });
       if (!allowed()) return undefined;
-      if (best.text) return { text: best.text, ...(best.marks ? { marks: best.marks } : {}) };
+      const marks = best.text && cleanMarks(best.text, best.marks); // checked: a PC from before 0.3.78 answers with the old marks
+      if (best.text) return { text: best.text, ...(marks ? { marks } : {}) };
       missed = best.missed === true;
     } catch { missed = true; }
   }

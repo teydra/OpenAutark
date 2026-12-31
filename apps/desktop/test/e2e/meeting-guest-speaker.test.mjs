@@ -63,7 +63,7 @@ test('a guest can turn off incoming sound before admission and adjust it during 
   const url = await host.evaluate(async () => {
     const { hostGuests } = await import('./ui/meeting/guest-link.js');
     const link = Promise.withResolvers();
-    window.host = await hostGuests({ ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended: link.reject }, window.guestRpc);
+    window.host = await hostGuests({ ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended: link.reject }, window.guestRpc, { door: 'meeting', make: true });
     return link.promise;
   });
   const guest = (options) => openGuest(browser, relays.side(), url, options, seen, [watch]);

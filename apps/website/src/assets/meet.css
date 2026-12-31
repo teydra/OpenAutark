@@ -18,6 +18,11 @@
 .guest-card .input { height: 48px; border-radius: 12px; font-size: 16px; } /* under 16 px an iPhone zooms the page in */
 .guest-card > .button { align-self: flex-start; min-height: 44px; border-radius: 22px; padding: 0 20px; }
 .guest-card > .guest-problem { color: var(--call-held); }
+.guest-autark { margin: 0; font-size: calc(13px * var(--ui-text, 1)); color: var(--secondary); }
+.guest-autark > a:not(.button) { color: inherit; }
+div.guest-autark { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 28px; font-size: calc(15px * var(--ui-text, 1)); }
+.guest-autark > p { margin: 0; }
+.guest-autark > .button { min-height: 44px; border-radius: 22px; padding: 0 20px; text-decoration: none; }
 
 .guest-volume {
   display: flex; flex: none; align-self: center; align-items: center; gap: 10px; width: min(100%, 288px);

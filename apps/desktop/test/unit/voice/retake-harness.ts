@@ -51,6 +51,11 @@ export const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 type Answer = string | Error | ((input: ListenInput) => string | Error);
 
+/** A hearing model's answer in the form it is asked for (shared/voice/heard.ts). */
+export const said = (text: string, ...notes: string[]) => `<words>${text}</words><notes>${notes.join('\n')}</notes>`;
+export const NOTE = '"Zug" 70 %, maybe "Flug"; undeutlich';
+const TWO_VOICES = `<words by="Stan">Bitte buche den Zug für Montag.</words><words by="Anna">Und ein Hotel.</words><notes>${NOTE}</notes>`;
+
 export function setup(options: { accounts?: Account[]; voice?: Record<string, unknown>; pin?: string; answer?: Answer; waitMs?: number } = {}) {
   const h = harness();
   h.org.add(agent('ag_tom', 'Tom', options.pin ? { modelPolicy: { pin: options.pin } as never } : {}));
@@ -67,7 +72,7 @@ export function setup(options: { accounts?: Account[]; voice?: Record<string, un
   } as unknown as RuntimeServices['files'];
   const heard: ListenInput[] = [];
   /** What the listener answers; a function answers per hearing. */
-  let answer: Answer = options.answer ?? '⟦@Stan⟧Bitte buche den ⟦?Zug|70%|Flug 20%|undeutlich⟧ für Montag. ⟦@Anna⟧Und ein Hotel.';
+  let answer: Answer = options.answer ?? TWO_VOICES;
   let gate: () => void = () => undefined;
   const opened = new Promise<void>((resolve) => { gate = resolve; });
   const retake = new VoiceRetake(() => services, async (input) => {

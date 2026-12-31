@@ -60,6 +60,18 @@ export function followLook(stream: MediaStream): MediaStream {
   return stream;
 }
 
+/** The camera of `next` takes the place of `stream`'s: the stream stays, so a share goes on with it and nobody sees a break. */
+export function changeCamera(stream: MediaStream, next: MediaStream): void {
+  const [raw] = next.getVideoTracks();
+  if (!raw) return;
+  freeCamera(stream);
+  const before = stream.getVideoTracks();
+  stream.addTrack(raw);
+  for (const track of before) { stream.removeTrack(track); track.stop(); }
+  followLook(stream);
+  pictureTurns.value = pictureTurns.peek() + 1;
+}
+
 /** A recording runs on `stream`: its picture stays as it is now, since a recorder ends when its track is another one. */
 export function holdLook(stream: MediaStream): void {
   const camera = cameras.get(stream);

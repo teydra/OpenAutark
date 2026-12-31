@@ -67,5 +67,7 @@ test('Groq runs on the compatible engine at its OpenAI endpoint; ElevenLabs and 
   assert.equal(envKeyProvider('GROQ_API_KEY'), 'groq');
   assert.equal(envKeyProvider('ELEVENLABS_API_KEY'), 'elevenlabs');
   assert.equal(envKeyProvider('FAL_KEY'), 'fal');
+  assert.equal(envKeyProvider('DEEPGRAM_API_KEY'), 'deepgram');
+  assert.equal(adapterFor('deepgram'), undefined, 'it hears, it makes no media');
   assert.ok(MODEL_FUNCTIONS.includes('sound'));
 });

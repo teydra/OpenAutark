@@ -1,9 +1,9 @@
 // RPC contract part: incoming phone and app calls in Meetings. appCalls.report and .here only from the person's linked phone
-// app; list, choose, set, helper and act only from the person's own window or device. Handlers: runtime/rpc/handlers/app-calls.ts.
+// app; list, missing, choose, set, helper and act only from the person's own window or device. Handlers: runtime/rpc/handlers/app-calls.ts.
 // Merged into Methods by module augmentation.
 // Owns: these method shapes. Never: behaviour.
 
-import type { AppCallAction, AppCallChoice, AppCallMode, AppCallReport, AppCallResult, AppCallRule, AppCallTalkAction } from '../model/app-calls.ts';
+import type { AppCallAction, AppCallChoice, AppCallMissing, AppCallMode, AppCallReport, AppCallResult, AppCallRule, AppCallTalkAction } from '../model/app-calls.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -21,6 +21,8 @@ declare module '../api/methods.ts' {
         others: AppCallChoice;
       };
     };
+    /** Asks the person's phone what an agent still needs to talk on its calls; may take as long as the phone needs to start Full access again. */
+    'appCalls.missing': { params: void; result: { missing?: AppCallMissing } };
     /** The one choice for incoming calls; an agent only by the owner's secure window or device. */
     'appCalls.choose': { params: { choice: AppCallChoice; /** only for apps without a choice of their own */ others?: boolean }; result: void };
     /** The owner's own secure window or device. An empty agentId withdraws permission. */

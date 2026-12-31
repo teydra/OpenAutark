@@ -10,7 +10,7 @@
 // cut (shared/voice/voiced.ts), before anything is uploaded or heard.
 // B-082: a long take is cut at pauses while it is recorded (take-pieces.ts); each piece is uploaded at once and heard
 // right away, one after the other, with the text heard before as context – after Stop only the last piece is left.
-// finish() joins the pieces' texts (marks moved along). Nothing is lost: a piece whose hearing failed comes back in
+// finish() joins the pieces' texts. Nothing is lost: a piece whose hearing failed comes back in
 // `kept` with its upload (from KEEP_TAKE_MS on), a piece whose upload failed waits in this page (take-store.ts) and
 // uploads itself once the link is back; a take that gave no text at all throws TakeNotTranscribed with its kept
 // pieces. An answer lost with the connection may still have been heard (and the file released), so that piece is
@@ -18,7 +18,7 @@
 // One take at a time: a newer start tells the older caller its take ended, a start overtaken while the
 // microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
 // dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
-// so once per take in the status line (fallbackNote) – marked words then come from that way. The same line says when only
+// so once per take in the status line (fallbackNote). The same line says when only
 // the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE), and when a take is too long to go along
 // as a voice message (TOO_LONG_NOTE). F23: `heardPieces` gives the
 // latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
@@ -34,7 +34,7 @@
 import { signal, untracked } from '@preact/signals';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
-import type { MarkedText } from '../../shared/voice/marks.ts';
+import { joinPieces } from '../../shared/voice/pieces.ts';
 import { androidVoiceSpan, pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, pcm16WavHead, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { AndroidPieces } from './android-pieces.ts';
@@ -57,10 +57,9 @@ import { accounts } from './store.ts';
 import { CompactTake } from './ogg-opus.ts';
 import { takeHere, takeUpload } from './take-chat.ts';
 import { takeName } from './take-name.ts';
-import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
+import { PieceCutter, type Piece } from './take-pieces.ts';
 import { takeStore } from './take-store.ts';
 import { readLocalModels } from '../settings/speech-models.ts';
-import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
 
 export { dictationNote, fallbackNote, recordingProblem, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
@@ -153,10 +152,10 @@ export class Dictation {
     for (const piece of take.pieces) this.queue(take, piece);
     await take.chain;
     if (take.cancelled) return { text: '' }; // left meanwhile (leave): its pieces are held, its words go nowhere
-    const joined = joinPieces(stamped(take.pieces));
+    const text = joinPieces(take.pieces.map((piece) => piece.heard?.text ?? ''));
     const missedBy = take.pieces.find((piece) => piece.heard && piece.missedBy)?.missedBy;
     const small = take.pieces.some((piece) => piece.heard && piece.fallback);
-    if (joined.text && (missedBy || small)) this.deps.notice?.(missedBy ? fallbackNote(missedBy) : SMALL_MODEL_NOTE); // once per take, only with words to show
+    if (text && (missedBy || small)) this.deps.notice?.(missedBy ? fallbackNote(missedBy) : SMALL_MODEL_NOTE); // once per take, only with words to show
     const kept: KeptPiece[] = [];
     let failure: unknown;
     let lost = 0; // voiced and long enough to keep, yet neither uploaded nor held: not silence, a loss
@@ -169,10 +168,10 @@ export class Dictation {
       const entry = keptOf(stored, piece);
       if (entry) kept.push(entry); else lost += 1;
     }
-    if (!joined.text && failure !== undefined) { take.options.live?.missed(kept.length > 0); throw new TakeNotTranscribed(failure, kept, lost); }
-    const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take, sound === 'quiet') : undefined;
+    if (!text && failure !== undefined) { take.options.live?.missed(kept.length > 0); throw new TakeNotTranscribed(failure, kept, lost); }
+    const whole = sound && text && !kept.length && !lost ? await this.soundOf(take, sound === 'quiet') : undefined;
     if (take.cancelled) return { text: '' };
-    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
+    return { text, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
   }
 
   /** Runs a stopped take to its answer; until then, and by that answer afterwards, leave() finds it. */
@@ -250,10 +249,10 @@ export class Dictation {
   }
 
   /** Hears one stored file again ("Transcribe again" on a kept piece); `author`: whose recording it is. */
-  async hear(fileId: string, options: Pick<HearOptions, 'language' | 'chatId' | 'chatRef' | 'author'> = {}): Promise<MarkedText> {
+  async hear(fileId: string, options: Pick<HearOptions, 'language' | 'chatId' | 'chatRef' | 'author'> = {}): Promise<{ text: string }> {
     const language = languageHint(options.language);
     const heard = await this.deps.transcribe({ fileId, ...this.windowParams(options.author), ...(language ? { language } : {}) }, options.author, options.chatRef);
-    return markedOf(heard);
+    return { text: heard?.text ?? '' };
   }
 
   /** Discards the take (its held pieces too); a start still opening the microphone gives up, too. */
@@ -301,13 +300,13 @@ export class Dictation {
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
     // The one silence check of a piece (voiced.ts), before anything is uploaded or heard. The app's native pieces
-    // (AndroidPieces) go up trimmed to their voice like the Bubble's, unless word stamps need the piece's own timeline.
+    // (AndroidPieces) go up trimmed to their voice like the Bubble's, unless they are only stored.
     const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
     const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
     const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
     // Keep the full WAV for recovery. The PC derives the same window from that WAV.
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, author: take.options.author, chatRef: take.options.chatRef, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
+    const entry: TakePiece = { file, lengthMs: piece.ms, owner: take.options.owner, author: take.options.author, chatRef: take.options.chatRef, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
     if (span && span.length < piece.pcm[0].length) {
       entry.recognition = span;
     }
@@ -372,12 +371,10 @@ export class Dictation {
       this.tell(take, { ms: piece.lengthMs, error: errorText(piece.error) });
       return;
     }
-    const earlier = take.pieces.slice(0, take.pieces.indexOf(piece)).flatMap((other) => other.heard ? [other.heard] : []);
-    const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
+    const before = joinPieces(take.pieces.slice(0, take.pieces.indexOf(piece)).map((other) => other.heard?.text ?? '')).slice(-BEFORE_CHARS);
     try {
       const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? this.windowParams(piece.author) : {}), ...(language ? { language } : {}), ...(before ? { before } : {}) }, piece.author, piece.chatRef);
-      piece.heard = markedOf(heard);
-      if (heard?.words?.length) piece.words = heard.words;
+      piece.heard = { text: heard?.text ?? '' };
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
       if (heard?.fallback) piece.fallback = true;
       this.tell(take, { ms: piece.lengthMs, text: piece.heard.text });

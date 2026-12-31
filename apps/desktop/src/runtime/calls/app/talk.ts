@@ -3,10 +3,11 @@
 // comes first, so the owner goes on talking until the AI is really there. A call the AI answers itself is
 // answered only once both stand: an app's fast audio (AAudio) passes the line by when the app opened it before the line. One at a time.
 // An ordinary phone call (sim) is answered by its helper itself, which comes first there: it knows at once where a phone cannot do it.
+// How each of the two ended, and on whose side, stands in the log.
 // Owns: the pair of connections and their end. Never: whether the AI may talk, or the meeting's lines (meetings.ts).
 
-import type { Lease } from '../../system/supervisor.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import type { CommandPipe } from '../../phone/adb-pipe.ts';
 import { portLink, type AudioPortDeps, type PortSocket } from '../audio-port/server.ts';
 import { TRANSPORT } from '../voice/engine-choice.ts';
 import { ownerName } from '../voice/outside-leg.ts';
@@ -43,7 +44,7 @@ const UNHEARD_MS = 20_000;
 const CANNOT = 'Your AI cannot talk on this call';
 const NO_VOICE = `${CANNOT}: it needs ChatGPT Live or GPT-Live, and neither is free now.`;
 const DEAF = `${CANNOT}: this phone kept the sound of an ordinary call to itself. To let it try again, choose the agent for them again in the settings, under Calls from your phone.`;
-const NO_ACCESS = `${CANNOT}: switch on Full access for this phone (Settings, Devices).`;
+const NO_ACCESS = `${CANNOT}: turn on Full access in Autark on the phone (Settings, Meetings).`;
 
 /** The client end of a link that lives in this process. */
 class Loop implements PortSocket {
@@ -64,7 +65,8 @@ class Loop implements PortSocket {
   hear(pcm: Uint8Array): void { for (const listener of this.listeners) listener(Buffer.from(pcm), true); }
 }
 
-interface Run { meetingId: string; over: boolean; end: (keep?: boolean) => void }
+/** `why`: for the log. */
+interface Run { meetingId: string; over: boolean; end: (why: string, keep?: boolean) => void }
 
 export class AppCallTalk {
   private readonly deps: TalkDeps;
@@ -90,13 +92,12 @@ export class AppCallTalk {
     if (!voice || !voice.candidates().some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')) return { why: NO_VOICE };
     const pipe = s.phones?.fullAccessPipe;
     if (!pipe) return { why: NO_ACCESS };
-    // ADB through the relay is capped per day (phone/app-shell.ts): a call's sound would soon run into it
-    if (s.phones?.relayed?.(target.deviceId)) return { why: `${CANNOT}: your phone needs to be on the same network as this PC.` };
 
     const { sim } = target;
     const told: Told = {};
     if (sim) this.line = { meetingId: target.meetingId, told };
-    let lease: Lease | undefined;
+    const since = s.clock.now();
+    let lease: CommandPipe | undefined;
     let early: string | undefined;
     let audio: CallAudio | undefined;
     let callId: string | undefined;
@@ -105,10 +106,10 @@ export class AppCallTalk {
     let settle: (why: string | undefined) => void = () => undefined;
     const attached = new Promise<string | undefined>((resolve) => { settle = resolve; });
     const run: Run = { meetingId: target.meetingId, over: false, end: () => undefined };
-    const unexpected = (why = 'the voice closed', left?: true) => {
+    const unexpected = (why: string, detail?: string, left?: true) => {
       if (run.over) return;
       if (!live) early = `${CANNOT}: ${why}.`; // nobody stopped it: the meeting says why
-      run.end();
+      run.end(detail ? `${why}: ${detail}` : why);
       if (live) lost(left);
     };
     /** Over before it was 'talking': by stop(), or by itself. */
@@ -116,11 +117,14 @@ export class AppCallTalk {
     const loop = new Loop((frame) => {
       if (frame.t === 'attached') { callId = frame.callId; settle(undefined); }
       else if (frame.t === 'error') settle(frame.message ?? 'the voice did not start');
-      else if (frame.t === 'ended') { settle(frame.reason ?? 'the voice closed'); unexpected(); }
+      else if (frame.t === 'ended') { settle(frame.reason ?? 'the voice closed'); unexpected('the voice closed', frame.reason); }
     });
-    const link = portLink(loop, { ...this.deps, phoneAudio: true }, () => undefined);
-    run.end = (keep) => {
+    // the meeting's title is the caller's name, or "WhatsApp call" where the phone knew none
+    const name = s.chats.get(target.meetingId)?.title.replace(/ call$/i, '') || target.label;
+    const link = portLink(loop, { ...this.deps, phoneAudio: { name } }, () => undefined);
+    run.end = (why, keep) => {
       run.over = true;
+      s.log.info('app call: the voice left', { meetingId: target.meetingId, callId, app: target.app, why, talked: live, seconds: Math.round((s.clock.now() - since) / 1000) });
       clearTimeout(unheard);
       if (this.run === run) this.run = undefined;
       settle(undefined); // first: the link's own 'ended' below is no refusal
@@ -133,7 +137,7 @@ export class AppCallTalk {
     this.run = run;
     const fail = (why: string): TalkStart => {
       if (run.over) return gone();
-      run.end();
+      run.end(why);
       return { why };
     };
 
@@ -151,13 +155,17 @@ export class AppCallTalk {
       if (run.over) { if (opened.lease) endHelper(opened.lease); return gone(); }
       if (!opened.lease) return fail(opened.why ? `${CANNOT}: ${opened.why}` : NO_ACCESS);
       lease = opened.lease;
+      void lease.exited.then((code) => {
+        const by = told.quiet ? 'this PC, as no sound came any more' : run.over ? 'this PC' : code === null ? 'the connection' : 'the phone';
+        s.log.info('app call: the helper on the phone ended', { meetingId: target.meetingId, app: target.app, by, code, error: told.error });
+      });
       const started = await callAudio(lease, undefined, this.deps.quietMs, told);
       if (run.over) { started.close(); return gone(); }
       audio = started;
       void audio.over.then(async () => {
         const left = told.last === 'left' || undefined;
         if (told.gone && !told.last) await this.afterKill(pipe, target.deviceId, told);
-        unexpected(sim ? told.error ?? 'the helper on the phone stopped' : undefined, left);
+        unexpected(told.error ?? 'the helper on the phone stopped', told.last, left);
       });
       return sim?.deaf && told.build === sim.deaf ? fail(DEAF) : undefined;
     };
@@ -220,7 +228,7 @@ export class AppCallTalk {
   stop(meetingId?: string, keep?: boolean): void {
     const run = this.run;
     if (!run || (meetingId !== undefined && run.meetingId !== meetingId)) return;
-    run.end(keep);
+    run.end('stopped by Autark or the person', keep);
     this.line = undefined; // whoever stops it has decided: what the phone reports from here on counts again
   }
 }

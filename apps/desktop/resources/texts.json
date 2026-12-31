@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 11,
-   "sha256": "0240abede76d60c76bd7062a0c534e2377e4f48a6d4865177bb757d30ccbf28f",
+   "v": 12,
+   "sha256": "b87c0971d17cda8574c6e7983c2146ae9ae7386de6410a205ba25b81281baba1",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
@@ -97,8 +97,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 7,
-   "sha256": "b30d11f9126c8049326dd20dccc4a3cfafddd3fe302415ec4f02701c1e4f73a2",
+   "v": 8,
+   "sha256": "18923e94173dda0c8d66f8875950a6380c6fbf57ed1842aa9fcc65bb21dc10ba",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
@@ -623,8 +623,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 7,
-   "sha256": "ce3ad065c21349544da138f9dd6a5161d522470804cd6a6590fc8cec09cf7fcd",
+   "v": 8,
+   "sha256": "6f451a902ee8af534f806ea312afcd11e3ba2a3aa546e631cbd5b4d76d51d5eb",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
@@ -1173,9 +1173,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 14,
-   "sha256": "90296eed53d77b793226daeacd5b91a8f2fed25f3a9d5cfa5ab14a5127b854ab",
-   "minApp": "0.3.77-beta.6",
+   "v": 17,
+   "sha256": "289e2a5eee09600f6cdf5bb48ec9580eeeb2039b5b908b14559080875c013e7f",
+   "minApp": "0.3.78-beta.1",
    "uses": [
     "call.invite",
     "call.leave",

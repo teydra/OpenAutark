@@ -1,17 +1,32 @@
 // Settings › Meetings › Calls from your phone: per calling app on the person's linked Android phone one choice – off, ask them,
 // or an agent answers – and whether its calls are theirs or the company's; one row for all other apps; in the Android app, its
-// notification access. What differs per caller is said to the person's agent and only listed here.
+// notification access and Full access, which an agent needs to talk on a call. What differs per caller is said to the person's agent and only listed here.
 // Owns: these rows. Never: notices a call or decides what becomes of it (runtime/calls/app/).
 
-import type { AppCallRule } from '../../shared/model/app-calls.ts';
+import { useEffect } from 'preact/hooks';
+import type { AppCallMissing, AppCallRule } from '../../shared/model/app-calls.ts';
 import { openCallAccess, useCallWatch } from '../lib/call-watch.ts';
 import { can } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 
 const HINT = 'Choose per app what happens when it rings on your linked Android phone. “Ask me” shows the call in Meetings and on your other devices. An agent you choose answers and talks as your AI; you can take the call back at any moment. Autark needs “notification access” on the phone to notice calls.';
-const ANSWERS = 'Answers and talks. Needs Full access, Android 13 or newer and the phone on this PC’s network; if anything is missing, the call rings for you.';
+const ANSWERS = 'Answers and talks.';
+/** The one thing that is missing, and what to do about it. */
+const MISSING: Record<AppCallMissing, string> = {
+  away: 'Your phone is not connected to this PC right now. Until it is, the agent cannot answer.',
+  agents: 'Calls ring for you: agents are not allowed on your phone. Allow them in Autark on the phone, under Settings, Devices.',
+  screen: 'Calls ring for you: turn on “Use its screen and apps” in Autark on the phone, under Settings, Devices.',
+  adb: 'Calls ring for you: this PC does not have adb, Google’s program for Android phones. Your agent can install it.',
+  off: 'Calls ring for you: turn on Full access in Autark on the phone, under Settings, Meetings.',
+  waiting: 'Calls ring for you: Full access has stopped on the phone, for example after a restart. Connect the phone to Wi-Fi, then open Full access in Autark there, under Settings, Meetings.',
+  old: 'Calls ring for you: update Autark on the phone.',
+  none: 'Calls ring for you: this phone cannot have Full access. It takes Android 13 or newer, the phone’s main user and Autark from our website, not from Google Play.',
+  android: 'Calls ring for you: an agent can talk only on Android 13 or newer.',
+};
 const UNHEARD = 'Autark gets no sound from this app on your phone, so its calls ring for you. Choose the agent again to retry.';
+/** The full Android app: Full access can be set up on this device. */
+const FULL_APP = /\bAutarkFullAccess\/1\b/.test(navigator.userAgent);
 const DECIDES = 'decides';
 
 export function PhoneCalls() {
@@ -22,6 +37,17 @@ function PhoneCallRows() {
   const list = useAsync(() => rpc.call('appCalls.list'), []);
   const access = useCallWatch();
   const { apps = [], others = 'off', exceptions = [], helpers = [], helperUnavailable } = list.data ?? {};
+  const answers = apps.some((rule) => rule.mode === 'agent' && rule.agentId);
+  const phone = useAsync(async () => ((answers || FULL_APP) && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
+  useEffect(() => { // back from the app's own page of Full access
+    const again = () => { if (document.visibilityState === 'visible') void phone.reload(); };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, [answers]);
+  const missing = phone.data?.missing;
+  // Shown where an agent needs it, and while it is on, so that it can be turned off.
+  const fullAccess = FULL_APP && (answers || (phone.data && (!missing || missing === 'waiting' || missing === 'android')));
+  const ready = phone.data && (phone.data.missing ? MISSING[phone.data.missing] : ANSWERS);
   const save = async (change: () => Promise<unknown>) => {
     await act(change, 'Could not save');
     await list.reload();
@@ -32,7 +58,7 @@ function PhoneCallRows() {
   const more = exceptions.filter((line) => line !== 'Other apps: off' && !apps.some(({ label }) => line.startsWith(`${label}: `)));
   return (
     <Group title="Calls from your phone" hint={HINT}>
-      {can('appCalls.set') && apps.map((rule) => <AppRow key={rule.app} rule={rule} helpers={helpers} name={name} save={save} />)}
+      {can('appCalls.set') && apps.map((rule) => <AppRow key={rule.app} rule={rule} ready={ready} helpers={helpers} name={name} save={save} />)}
       {list.data && can('appCalls.choose') && (
         <Row label="Other apps" hint={othersAgent ? (helperUnavailable ? 'This agent is not available now.' : 'Sees the call and does not answer by itself.') : undefined}>
           <Select label="Other apps" value={others} options={[
@@ -47,6 +73,11 @@ function PhoneCallRows() {
           <button type="button" class="button secondary small" onClick={openCallAccess}>Open Android settings</button>
         </Row>
       )}
+      {fullAccess && (
+        <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls">
+          <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>
+        </Row>
+      )}
       {list.error && <Note tone="error">{list.error}</Note>}
       {more.length > 0 && <Note>Also set: {more.join(' · ')}</Note>}
       {helpers.length > 0 && <Note>For one caller, tell your agent, for example “show Mum’s calls to the company”.</Note>}
@@ -54,8 +85,8 @@ function PhoneCallRows() {
   );
 }
 
-function AppRow({ rule, helpers, name, save }: {
-  rule: AppCallRule; helpers: ReadonlyArray<{ id: string; name: string }>; name: (id: string) => string | undefined; save: (change: () => Promise<unknown>) => Promise<void>;
+function AppRow({ rule, ready, helpers, name, save }: {
+  rule: AppCallRule; /** How it stands on the phone; absent until the phone said. */ ready: string | undefined; helpers: ReadonlyArray<{ id: string; name: string }>; name: (id: string) => string | undefined; save: (change: () => Promise<unknown>) => Promise<void>;
 }) {
   const { app, label, mode, agentId } = rule;
   const company = mode === 'company' || (mode === 'agent' && !!rule.company);
@@ -64,7 +95,7 @@ function AppRow({ rule, helpers, name, save }: {
     app, ...(next === 'off' ? { mode: 'off' } : next === 'me' ? { mode: shared ? 'company' : 'private' } : { mode: 'agent', agentId: next, company: shared }),
   }));
   const hint = rule.phone ? 'Android’s own call service: an agent cannot answer here.' : !agentId || mode !== 'agent' ? undefined
-    : !name(agentId) ? 'This agent is not available now: the calls ring for you.' : rule.unheard ? UNHEARD : ANSWERS;
+    : !name(agentId) ? 'This agent is not available now: the calls ring for you.' : rule.unheard ? UNHEARD : ready;
   return (
     <Row label={label} hint={hint}>
       <Select label={`${label}: who answers`} value={who} options={[
