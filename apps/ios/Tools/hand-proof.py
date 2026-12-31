@@ -183,13 +183,14 @@ def safari(app, port):
     assert int(drawn["points"]) >= 25 and all(abs(a - b) <= 6 for a, b in zip(got, want)), "the star is another one"
     screen = app.ask("ui_tree")["screen"]
     w, h = screen["width"], screen["height"]
+    one = h / scale  # the page counts its scrolling in points, the hand its screen in pixels
     for _ in range(5):  # further than one screen: the box around the whole page is then above the screen, what is in it is not
         was = int(until(lambda: page(app), "the page while it scrolls", tries=10)["scrolled"])
-        if was > h:
+        if was > one:
             break
         app.ask("swipe", {"x1": w / 2, "y1": h * 0.8, "x2": w / 2, "y2": h * 0.3, "durationMs": 300}, note="scroll")
         until(lambda: int((page(app) or {}).get("scrolled", "0")) > was + 100, "a scrolled page")
-    assert int(until(lambda: page(app), "the page, one screen further", tries=10)["scrolled"]) > h, "never one screen further"
+    assert int(until(lambda: page(app), "the page, one screen further", tries=10)["scrolled"]) > one, "never one screen further"
     app.picture("safari-scrolled")
 
 
