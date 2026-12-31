@@ -139,7 +139,7 @@ test('a step held in a chat turn: its card stands in the chat above the work vie
   const [second] = await rpc.call('security.requests');
   await until(async () => (await toast.count()) === 1, 'the notice shows while another chat is open');
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const row = page.locator(`[data-task-id="${second.todoId}"] .ask-card`);
+  const row = page.locator(`.tasks-list .todo-row[data-task-id="${second.todoId}"]`);
   await row.waitFor({ timeout: 15_000 });
   await row.getByRole('radio', { name: 'Allow once' }).click();
   await until(inChat, 'Allow once under Tasks opens the chat that asked');

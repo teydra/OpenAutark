@@ -2,6 +2,8 @@
 // Never: keeps time or polls (waits/engine.ts), acts on the phone or returns a screen snapshot.
 import { WorkforceError } from '../../shared/errors.ts';
 import { waitUntil, type Probe, type WaitClock } from '../waits/engine.ts';
+import { changedProbe } from '../waits/probes.ts';
+import { createHash } from 'node:crypto';
 import type { PhoneDriver, PhoneState, PhoneStepOptions } from './driver.ts';
 
 export const WAIT_CONDITIONS = ['unlocked', 'app', 'text', 'gone'] as const;
@@ -61,4 +63,17 @@ export async function waitForPhone(driver: Reader, serial: string | undefined, w
   const { met, afterMs } = await waitUntil(probe, { timeoutMs: 1000 * (wait.timeoutS ?? 60), signal: step.signal, clock });
   if (met && last?.wrote) return { met: false, afterMs, state: last, wrote: true };
   return { met, afterMs, state: last };
+}
+
+/** `waitFor.changed` on a phone: the elements and their words; where the app in front names none (a game), its picture. */
+export function phoneChanged(driver: Reader & Pick<PhoneDriver, 'screenshot'>, serial: string | undefined, step: PhoneStepOptions = {}): Probe {
+  return changedProbe(async (signal) => {
+    const sample = await driver.state(serial, { ...step, signal });
+    serial = sample.serial;
+    if (lockLine(sample)) return undefined;
+    const tree = await driver.uiTree(serial, { ...step, signal, passive: true });
+    if (tree.nodes.some((node) => node.pkg === sample.front?.pkg && (node.text || node.desc))) return tree.text;
+    const shot = await driver.screenshot(serial, { ...step, signal, passive: true });
+    return createHash('sha1').update(shot.data).digest('hex');
+  }, 700);
 }

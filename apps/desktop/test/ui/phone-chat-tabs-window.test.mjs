@@ -1,11 +1,10 @@
-// Electron window check of a chat with an open browser tab in the phone layout, 412 × 892 (1.10.5: the tab took the whole
-// chat body, so no message of that chat could be read while it was open). With the fake engine, a temp profile and a
-// local page:
-//   * the tab opens above the messages: the newest line is in view, the list scrolls, the composer stays where it was and
-//     sends; a message there still answers to the reply swipe, and the tab stays open;
-//   * the tab menu's Full view gives the tab the chat body and Exit full view brings the messages back;
-//   * with little height (a keyboard up) messages and composer are still there; closing gives the messages all their room;
-//   * the desktop layout keeps its own share.
+// Electron window check of a chat with an open browser tab in the phone layout, 412 × 892. With the fake engine, a temp
+// profile and a local page:
+//   * the tab takes the messages' place (the owner, 30.12.2026: "so it is the whole chat"), the composer stays where it
+//     was and sends; Full view is not in its menu, as it always is;
+//   * with little height (a keyboard up) the composer is whole; Back brings the messages back with all their room;
+//   * a chat opens on its messages, also when its tab was open when the person left;
+//   * on a computer the tab stands beside the messages; where the chat's column is too narrow for both it covers them, with Back.
 // Run: npm run build && node --test test/ui/phone-chat-tabs-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 // Owns: that path. Never: the person's profile or external websites.
 
@@ -23,7 +22,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('phone: with a browser tab open the messages of the chat stay readable and scrollable, and the composer works', { timeout: 300_000 }, async (t) => {
+test('phone: the browser tab of a chat is the whole chat, the composer works beside it and Back brings the messages back', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-phone-tabs-'));
   const out = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(out, { recursive: true });
@@ -80,7 +79,7 @@ test('phone: with a browser tab open the messages of the chat stay readable and 
   const listAlone = await list.boundingBox();
   const composerAlone = await composer.boundingBox();
 
-  // ---- the tab opens: the messages stay
+  // ---- the tab opens in the messages' place
   await page.locator('.mobile-shell [data-cell="workspace"] button').click();
   const area = page.locator('.mobile-shell .chat-area');
   await area.waitFor();
@@ -95,99 +94,71 @@ test('phone: with a browser tab open the messages of the chat stay readable and 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('02-tab-open-412x892-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  assert.ok(await list.isVisible(), 'the messages show while a tab is open');
-  const listBox = await list.boundingBox();
+  await list.waitFor({ state: 'hidden' });
+  const bodyBox = await page.locator('.mobile-shell .chat-column').boundingBox();
   const areaBox = await area.boundingBox();
   const composerBox = await composer.boundingBox();
-  t.diagnostic(`412x892: tab ${Math.round(areaBox.height)} px, messages ${Math.round(listBox.height)} px (alone ${Math.round(listAlone.height)} px)`);
-  assert.ok(listBox.height >= 300, `room to read (${listBox.height} px)`);
-  assert.ok(areaBox.height >= 250, `room for the page too (${areaBox.height} px)`);
-  assert.ok(areaBox.y + areaBox.height <= listBox.y + 1 && listBox.y + listBox.height <= composerBox.y + 1, 'tab, messages, composer – one under the other');
+  t.diagnostic(`412x892: tab ${Math.round(areaBox.height)} px (the messages alone ${Math.round(listAlone.height)} px)`);
+  assert.ok(Math.abs(areaBox.y - bodyBox.y) <= 1 && areaBox.height >= listAlone.height - 1, `the tab has all the messages' room (${areaBox.height} px)`);
   assert.ok(Math.abs(composerBox.y - composerAlone.y) <= 1 && Math.abs(composerBox.height - composerAlone.height) <= 1, 'the composer stays where it was');
-  const inView = await newest.boundingBox();
-  assert.ok(inView.y + inView.height > listBox.y && inView.y + inView.height <= listBox.y + listBox.height + 1, 'the newest line is in view');
-
-  // ---- it scrolls, up to the first line and back
-  const top = () => list.evaluate((el) => el.scrollTop);
-  const atEnd = await top();
-  await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + listBox.height / 2);
-  await page.mouse.wheel(0, -200);
-  await page.waitForFunction((from) => document.querySelector('.message-scroller').scrollTop < from - 50, atEnd);
-  await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await page.waitForTimeout(300);
-
-  // ---- the reply swipe on a visible message replies; the tab stays open
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  const touch = async (type, x, y) => {
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-    await page.waitForTimeout(50);
-  };
-  const words = await newest.locator('.message-content').boundingBox();
-  const y = Math.round(words.y + words.height - Math.min(words.height / 2, 12));
-  await touch('touchStart', 80, y);
-  for (const x of [90, 120, 150, 170]) await touch('touchMove', x, y);
-  assert.equal(await newest.getAttribute('data-reply-pull'), 'armed', 'the message follows the finger');
-  await touch('touchEnd');
-  const quote = page.locator('.composer .reply-quote.in-composer');
-  await quote.waitFor();
-  assert.equal(await area.count(), 1, 'the tab stays open');
-  await page.locator('.composer-input').press('Escape');
-  await quote.waitFor({ state: 'detached' });
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-
-  // ---- the composer sends, and the line shows under the tab
-  await page.locator('.composer-input').fill('Is the door open at nine?');
-  await composer.getByRole('button', { name: 'Send', exact: true }).click();
-  const mine = page.locator('article.message', { hasText: 'Is the door open at nine?' }).first();
-  await mine.waitFor();
-  await page.waitForTimeout(500);
-  const listNow = await list.boundingBox();
-  const mineBox = await mine.boundingBox();
-  assert.ok(mineBox.y + mineBox.height > listNow.y && mineBox.y < listNow.y + listNow.height, 'the sent line is in view');
-  await shot('03-sent-under-the-tab');
-
-  // ---- full view on request, and back
   await area.getByRole('button', { name: 'Browser menu' }).click();
-  await page.getByRole('menuitem', { name: 'Full view', exact: true }).click();
-  await page.waitForSelector('.chat-column.area-full');
-  await list.waitFor({ state: 'hidden' });
-  assert.ok((await area.boundingBox()).height > areaBox.height + 200, 'the tab has the chat body');
-  assert.ok(await composer.isVisible(), 'the composer stays');
-  await shot('04-full-view');
-  await area.getByRole('button', { name: 'Browser menu' }).click();
-  await page.getByRole('menuitem', { name: 'Exit full view' }).click();
-  await list.waitFor();
-  assert.ok(Math.abs((await area.boundingBox()).height - areaBox.height) <= 1, 'the tab takes its share again');
+  await page.getByRole('menu', { name: 'Browser menu' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'All tabs' }).count(), (await area.locator('.browser-strip-tab').count()) > 1 ? 1 : 0, 'All tabs from two tabs on');
+  assert.equal(await page.getByRole('menuitem', { name: /full view/i }).count(), 0, 'nothing to switch');
+  await page.keyboard.press('Escape');
 
   // ---- little height, as with a keyboard up
   await size(412, 480);
-  await shot('05-little-height-412x480');
-  const low = { area: await area.boundingBox(), list: await list.boundingBox(), composer: await composer.boundingBox() };
-  assert.ok(low.list.height >= 80, `messages still show (${low.list.height} px)`);
-  assert.ok(low.area.height >= 100, `the tab too (${low.area.height} px)`);
+  await shot('03-little-height-412x480');
+  const low = { area: await area.boundingBox(), composer: await composer.boundingBox() };
+  assert.ok(low.area.height >= 200, `the page still shows (${low.area.height} px)`);
   assert.ok(low.composer.y + low.composer.height <= 480, 'the composer is whole');
-
-  // ---- closing gives the messages all their room
   await size(412, 892);
-  await page.locator('.mobile-shell [data-cell="workspace"] button').click();
-  await area.waitFor({ state: 'detached' });
-  assert.ok(Math.abs((await list.boundingBox()).height - listAlone.height) <= 1, 'the messages have their room back');
-  await shot('06-tab-closed');
 
-  // ---- the desktop layout keeps its own share of the column
+  // ---- the composer sends beside the page; Back shows the line among the messages
+  await page.locator('.composer-input').fill('Is the door open at nine?');
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('.composer-input').value);
+  assert.equal(await area.count(), 1, 'the page stays');
+  assert.equal(await page.evaluate(() => window.autarkBack()), true, 'Back');
+  await area.waitFor({ state: 'detached' });
+  await list.waitFor();
+  await page.locator('article.message', { hasText: 'Is the door open at nine?' }).first().waitFor();
+  assert.ok(Math.abs((await list.boundingBox()).height - listAlone.height) <= 1, 'the messages have their room back');
+  await shot('04-back-to-the-messages');
+
+  // ---- left with the tab open, the chat opens on its messages
   await page.locator('.mobile-shell [data-cell="workspace"] button').click();
   await area.waitFor();
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  await area.waitFor({ state: 'detached' });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  await list.waitFor();
+  assert.equal(await area.count(), 0, 'the messages first');
+
+  // ---- on a computer: beside the messages; a narrow window puts it over them, and Back takes it away
   await size(1280, 800);
-  await page.waitForSelector('.shell .chat-column > .chat-area');
+  await page.waitForSelector('.shell .chat-header');
+  const paneCell = page.locator('.frame-workspace-cell button');
+  if ((await paneCell.getAttribute('aria-expanded')) === 'true') await paneCell.click();
+  await page.locator('.shell .chat-header [data-cell="browser"] button').click();
+  await page.waitForSelector('.shell .chat-column.area-beside > .chat-area');
   await page.waitForTimeout(400);
   const wide = await page.evaluate(() => {
-    const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
-    return { column: height('.chat-column'), area: height('.chat-column > .chat-area'), list: height('.chat-column > .message-scroller') };
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+    return { column: box('.chat-column'), area: box('.chat-column > .chat-area'), list: box('.chat-column > .message-scroller') };
   });
-  assert.ok(Math.abs(wide.area - Math.max(220, Math.min(wide.column * 0.48, wide.column - 240))) <= 1, `48 % of the column (${wide.area} of ${wide.column} px)`);
-  assert.ok(wide.list >= 100, `the messages under it (${wide.list} px)`);
+  assert.ok(Math.abs(wide.area.height - wide.column.height) <= 1, `the column's whole height (${wide.area.height} of ${wide.column.height} px)`);
+  assert.ok(wide.area.width >= 480 && wide.list.width >= 370, `both have a readable width (${wide.area.width} and ${wide.list.width} px)`);
+  assert.ok(wide.list.right <= wide.area.left + 1, 'side by side');
   await shot('07-desktop-1280x800');
+  await size(1000, 800);
+  await page.waitForSelector('.shell .chat-column.area-full > .chat-area');
+  assert.equal(await page.locator('.shell .message-scroller').isVisible(), false, 'over the messages');
+  await shot('08-desktop-1000x800');
+  await page.locator('.shell .chat-header').getByRole('button', { name: 'Back', exact: true }).click();
+  await page.locator('.chat-area').waitFor({ state: 'detached' });
+  await page.locator('.shell .message-scroller').waitFor();
   assert.deepEqual(errors, [], 'no renderer errors');
   t.diagnostic(`screenshots: ${out}`);
 });

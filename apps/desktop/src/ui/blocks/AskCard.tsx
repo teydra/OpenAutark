@@ -1,11 +1,9 @@
-// One ask wherever it stands away from its message: a list row (tasks/TodoRow.tsx) and a held step in a chat
-// (chat/HeldStep.tsx). It says who asks, about which task (a click opens it – tasks/jump.ts openTask), the whole
-// question (never cut), the context (Markdown, three lines, then "Show all") and the ask's own block. A list row shows the asker's
-// overview in place of that context (22.12.2026, tasks/overview.ts): the rest stands in the task's chat, one tap away. After the answer it
-// is its receipt in the same place. In the room the asker's message itself is the drawing (chat/MessageBody.tsx).
+// A step held for the person's answer, as a card in the chat it holds up (chat/HeldStep.tsx). It says who asks, about which
+// task (a click opens it – tasks/jump.ts openTask), the whole question (never cut), the context (Markdown, three lines, then
+// "Show all") and the ask's own block; after the answer, its receipt in the same place. In the Tasks list a question is a row
+// like every other (tasks/TodoRow.tsx), in the room the asker's message itself (chat/MessageBody.tsx).
 // Owns: the card's markup and the context fold. Never: answers by itself (AskBlock) or cuts the question.
 
-import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AskView } from '../../shared/model/ask-view.ts';
 import { AgentAvatar } from '../lib/avatar.tsx';
@@ -34,29 +32,11 @@ function Context(props: { text: string }) {
   );
 }
 
-export interface AskCardProps {
-  view: AskView;
-  now: number;
-  /** A list row: these words stand under the question instead of the whole context ('': none). */
-  overview?: string;
-  /** The row's answer in place of the block (an "Open" button when the block needs its room). */
-  controls?: ComponentChildren;
-  /** A click on the question (opens the task at its line). */
-  onOpen?: () => void;
-  onAnswered?: (summary: string) => void;
-}
-
-export function AskCard(props: AskCardProps) {
+export function AskCard(props: { view: AskView; now: number }) {
   const { view } = props;
   const target: AskTarget = { kind: 'task', taskId: view.taskId };
   const receipt = useAnswered(target);
-  const about = view.about;
-  const context = props.overview ?? view.context;
-  const body = receipt !== undefined
-    ? <div class="ask-receipt" role="status"><Icon name="check-circle" size={16} /><span>{youAnswered(receipt)}</span></div>
-    : props.controls !== undefined
-      ? props.controls
-      : view.block && <AskBlock block={shownBlock(view.block, { question: view.question, context })} target={target} authorId={view.fromId} onAnswered={props.onAnswered} />;
+  const { about, context } = view;
   return (
     <div class="ask-card" data-ask={view.taskId}>
       <div class="ask-card-by">
@@ -65,11 +45,11 @@ export function AskCard(props: AskCardProps) {
         {about && <button type="button" class="ask-card-about" title="Open the task" onClick={() => openTask(about.id)}>{about.title || 'Its task'}</button>}
         <span>{momentText(view.since, props.now, dayZone.value)}</span>
       </div>
-      {props.onOpen
-        ? <button type="button" class="ask-card-q" title="Open the task" onClick={props.onOpen}>{view.question}<Icon name="caret-right" size={14} /></button>
-        : <p class="ask-card-q">{view.question}</p>}
-      {context && (props.overview === undefined ? <Context text={context} /> : <p class="ask-card-context">{context}</p>)}
-      {body}
+      <p class="ask-card-q">{view.question}</p>
+      {context && <Context text={context} />}
+      {receipt !== undefined
+        ? <div class="ask-receipt" role="status"><Icon name="check-circle" size={16} /><span>{youAnswered(receipt)}</span></div>
+        : view.block && <AskBlock block={shownBlock(view.block, view)} target={target} authorId={view.fromId} />}
     </div>
   );
 }

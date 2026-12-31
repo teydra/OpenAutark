@@ -31,7 +31,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'Calendar', 'Meetings', 'Team', 'Models', 'Moonwalk', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'About'];
+const PAGES = ['General', 'Security', 'Devices', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'About'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -76,9 +76,6 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await nav.nth(index).click();
     await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
-    if (title === 'Moonwalk') {
-      assert.deepEqual(await page.locator('#settings-moonwalk .set-row-label').allTextContents(), ['Model', 'Fast presses', 'Time limit per job', 'Speed', 'Mouse pointer', 'Panel opens']);
-    }
     if (title === 'General') {
       // CEO 14.12.2026: English only – no team-language row.
       assert.equal(await page.locator('[role="radiogroup"][aria-label="Team language"]').count(), 0, 'no language choice');

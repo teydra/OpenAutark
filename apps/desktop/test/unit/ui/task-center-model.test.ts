@@ -11,9 +11,9 @@ const source = (file: string) => readFileSync(new URL('../../../src/ui/tasks/' +
 test('ordinary rows and questions open without a task menu on mobile or desktop', () => {
   const row = source('TodoRow.tsx');
   assert.doesNotMatch(row, /menuOfTask|[Cc]ontextMenu|aria-haspopup|MoreButton/);
-  assert.match(row, /onOpen=\{open\}/);
   assert.match(row, /onClick=\{open\}/);
   assert.match(row, /tick\(task\)/);
+  assert.doesNotMatch(row, /todo-check/, 'one button "Done", no circle (Stanislaus, 30.12.2026)');
 });
 
 test('the chat still offers personal actions, never a roster for assigning work', () => {

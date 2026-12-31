@@ -14,14 +14,14 @@
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
 
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { chatsLoading, conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messages, messagesFor, readWhileLoading } from '../lib/store.ts';
+import { chatsLoading, conversationMap, ensureConversation, isMobile, listIsLive, loadMessages, markRead, messages, messagesFor, readWhileLoading } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { readsLocal, storeRead } from '../lib/local-store.ts';
 import { session, sessionConfirmed } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
-import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
+import { areaCovers, chatAreaOpen, chatPanel, setChatNarrow, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, type HeaderCell } from '../lib/header.tsx';
@@ -41,6 +41,9 @@ import { MeetingBar } from '../meeting/MeetingBar.tsx';
 import { down } from '../shell/connection-line.ts';
 import { captureStart, unreadHere, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
+
+/** Under this width (px) the chat's column has no room for a page beside readable messages (chat-area.css: 480 + 380). */
+const BESIDE_MIN = 860;
 
 /** The chat's frame without a chat: its header's lead (Back) and, in the column, a spinner or why it is not there. */
 export function ChatPlaceholder(props: { lead?: HeaderCell; children: ComponentChildren }) {
@@ -78,6 +81,19 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
   const start = useSignal<CatchUpStart | null | undefined>(undefined);
   const panel = embedded ? null : chatPanel.value;
   const area = !embedded && chatAreaOpen.value;
+  const covers = areaCovers.value || fullView.value === chatSpace(conversationId);
+  const column = useRef<HTMLElement>(null);
+  const measured = !embedded && !isMobile.value && !!chat;
+
+  useLayoutEffect(() => {
+    const el = column.current;
+    if (!measured || !el) return;
+    const measure = (resized: boolean) => { if (el.offsetWidth) setChatNarrow(conversationId, el.offsetWidth < BESIDE_MIN, resized); };
+    measure(false);
+    const observer = new ResizeObserver(() => measure(true));
+    observer.observe(el, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [conversationId, measured]);
 
   useEffect(() => {
     if (!chat && !readsLocal()) return; // a hidden chat needs its parent before its first page
@@ -132,7 +148,7 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>
       {!embedded && <ChatHeader chat={chat} />}
       <div class="chat-body">
-        <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
+        <section ref={column} class={`chat-column${area ? covers ? ' area-full' : ' area-beside' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <AppCallBar chat={chat} />

@@ -26,7 +26,7 @@ export const ROOT_MODES = 'modes';
 export const ROOT_SECRETS = 'secrets';
 /** <mode>/<topic>.md: the security mode's texts for the team (runtime/security/topics.ts, owner 19.11.2026). */
 export const ROOT_SECURITY = SECURITY_DIR;
-/** The tabs of the global pane and of each chat's area above its messages, websites and panels (main/workspace-tabs.ts owns the file). */
+/** The tabs of the global pane and of each chat's area beside its messages, websites and panels (main/workspace-tabs.ts owns the file). */
 export const ROOT_SIDE_TABS = 'side-tabs.json';
 /** The person's browsing history (main/workspace-history.ts owns the file). */
 export const ROOT_BROWSER_HISTORY = 'browser-history.json';

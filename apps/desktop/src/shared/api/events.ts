@@ -58,7 +58,7 @@ export interface EventMap {
   /** The unsent task line left from when page and bubble shared one was emptied (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
   'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string; route?: string; tag?: string; silent?: boolean };
+  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string; route?: string; tag?: string; silent?: boolean; clear?: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */

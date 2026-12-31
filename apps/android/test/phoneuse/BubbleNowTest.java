@@ -216,19 +216,19 @@ public final class BubbleNowTest {
         // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
         String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
         check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? pc.origin() : openPlace;") && tap.contains("sendLink = pc;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
-                && tap.contains("submit(pc, text, picture, to, toPlace, marks, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
+                && tap.contains("submit(pc, text, picture, to, toPlace, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
         check(heard.contains("UseLink pc = sendLink;") && heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("String toPlace = sendPlace;")
                 && heard.contains("sendLink = null;") && heard.contains("sendRow = null;") && heard.contains("sendPlace = null;")
-                && heard.contains("submit(pc, words, picture, to, toPlace, marks, 0);") && !heard.contains("openRow"), "dictated words go where the tap said");
+                && heard.contains("submit(pc, words, picture, to, toPlace, 0);") && !heard.contains("openRow"), "dictated words go where the tap said");
         String dropped = method(button, "private void dropSend()");
         check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendLink = null;") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
-        String handed = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
+        String handed = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, long at) {");
         int guard = handed.indexOf("if (pc == null || pc != UseLink.linked() || to != null && !pc.origin().equals(toPlace) || !home.maySubmit(pc.origin()))");
         check(guard >= 0 && handed.indexOf("return;", guard) > guard
-                && handed.indexOf("submit(pc, text, picture, to, tapped, at, ") > handed.indexOf("return;", guard)
+                && handed.indexOf("submit(pc, text, picture, to, at, ") > handed.indexOf("return;", guard)
                 && !handed.contains("openRow"), "reject a switched link or a foreign row or draft before forwarding the tap");
-        String submit = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, List<String> tapped, long at, Map<String, Object> state, boolean same) {");
+        String submit = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, long at, Map<String, Object> state, boolean same) {");
         check(submit.contains("String company = pc.origin();") && submit.contains("entry = put(company, text, post, page, ")
                 && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");
@@ -255,7 +255,7 @@ public final class BubbleNowTest {
         check(method(button, "private void markSeen(").contains("\"chats.markRead\""), "read here is read everywhere");
         // sent: the panel stays for the next line; refused: the words come back and say where they were going
         String ended = method(button, "private void roundEnded(");
-        check(ended.contains("if (\"chat\".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }") && ended.contains("\"Not sent to “\""), "a line's end");
+        check(ended.contains("if (\"chat\".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }") && method(button, "private void giveBack(").contains("\"Not sent\" + (name == null ? \". \" : \" to “\""), "a line's end");
         String sent = method(button, "private void lineSent(");
         check(sent.contains("loadLines();") && !sent.contains("fold()") && sent.contains("if (!here || look != Look.PANEL || openRow == null) {"), "it stands in the row at once, the panel stays");
         // the list: its own scroll box of limited height that keeps its place

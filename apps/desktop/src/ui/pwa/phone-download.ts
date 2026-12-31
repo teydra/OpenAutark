@@ -8,6 +8,7 @@
 // holds the whole file; the app fetches nothing of its own.
 // 18.12.2026 (a saved file had no way to open it): a stored file's chunks carry its id as `file`; an app that can open what
 // it saved says it back in 'saved' {name, file}, and `open {file}` is answered `opened {file}` or `{file, error, gone?}`.
+// `open {file, share: true}` opens the share sheet with it, where 'status' says share:true.
 // An older app names no `file`: nothing offers Open (openable stays empty).
 // Owns: the message and the chunking, and which files the app can open. Never: decides where the file lands (the app does), downloads anything outside the app.
 
@@ -55,10 +56,25 @@ const setOpenable = (file: string, on: boolean): void => {
 /** How long the app may take to say whether the file opened; no answer is no error (the other app may be in front by then). */
 const OPEN_WAIT_MS = 10_000;
 
-/** Opens a saved file in an app of the phone; throws the app's plain reason. A file no longer in Downloads can be saved again. */
-export async function openSaved(file: string): Promise<void> {
+/** How long the app may take to write a file it has all bytes of. */
+const SAVE_WAIT_MS = 60_000;
+
+/** `done` once the app wrote the stored file `file`; it fails when the app says nothing for a minute. */
+export function onSavedFile(file: string): { done: Promise<void>; stop: () => void } {
+  let stop = () => undefined as void;
+  const done = new Promise<void>((resolve, reject) => {
+    const off = openable.subscribe((now) => { if (now.has(file)) resolve(); });
+    const timer = setTimeout(() => reject(new Error('The file was not saved to your phone.')), SAVE_WAIT_MS);
+    stop = () => { off(); clearTimeout(timer); };
+  });
+  done.catch(() => undefined); // the caller may have failed before it waits
+  return { done, stop: () => stop() };
+}
+
+/** Opens a saved file in an app of the phone, or with `share` its share sheet; throws the app's plain reason. A file no longer in Downloads can be saved again. */
+export async function openSaved(file: string, share = false): Promise<void> {
   if (!hasNativePort()) throw new Error('Open it from Downloads on your phone.');
-  const failed = await askNative<{ error: string; gone: boolean } | null>('opened', { t: 'open', file }, OPEN_WAIT_MS, null, (msg) =>
+  const failed = await askNative<{ error: string; gone: boolean } | null>('opened', { t: 'open', file, ...(share ? { share } : {}) }, OPEN_WAIT_MS, null, (msg) =>
     msg.file !== file ? undefined : typeof msg.error === 'string' ? { error: msg.error, gone: msg.gone === true } : null);
   if (!failed) return;
   if (failed.gone) setOpenable(file, false);

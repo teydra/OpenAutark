@@ -1,59 +1,45 @@
-// One row of the person's Tasks page: the round check (one tick finishes a plain to-do, a confirmation, a reminder or a
-// checklist – todo-actions.ts; a to-do that needs its tool opens it), the title, its overview (overview.ts) and one meta line
-// (who asks, its time, "Only me"). A click opens the task (its chat), without a menu.
-// An open ask someone made of the person is its card instead (blocks/AskCard.tsx: the whole question, answered in place
-// when a few buttons can). Work of an agent that waits for the person is a row that says what it waits for.
+// One row of the person's Tasks list, the same for every task (Stanislaus, 30.12.2026: "as simple as possible"; no circle):
+// title, a line or two of text (overview.ts), who and when; a click on it opens its chat. Under it stands how it is answered:
+// the question's own buttons or field (blocks/AskBlock.tsx), "Done" for a task without a question (todo-actions.ts), or "Open"
+// where the answer needs more room. The row whose chat is open leaves the answer to the chat, so nothing stands twice.
 // Owns: the row's markup. Never: assigns the work or opens a menu.
 
 import type { Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { askView } from '../../shared/model/ask-view.ts';
-import { AskCard } from '../blocks/AskCard.tsx';
-import { answersInPlace, isAskTask, youAnswered } from '../blocks/ask.ts';
+import type { UiBlock } from '../../shared/blocks/catalog.ts';
+import { fullQuestion } from '../../shared/model/ask-view.ts';
+import { isMine } from '../../shared/model/person-lists.ts';
+import { AskBlock } from '../blocks/AskBlock.tsx';
+import { answersInPlace, isAskTask, shownBlock, youAnswered } from '../blocks/ask.ts';
 import { hasThreadNews } from '../chat/threads.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
-import { taskViews } from '../lib/task-map.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Button, Icon } from '../lib/ui.tsx';
 import { openAskedIn, openTask } from './jump.ts';
 import { overviewOf } from './overview.ts';
 import { tick } from './page-actions.ts';
-import { isMine } from '../../shared/model/person-lists.ts';
 import { checkAnswer } from './todo-actions.ts';
 import { doneText, whenOf } from './when-text.ts';
 
-export function TodoRow(props: { task: Task; now: number }) {
+export function TodoRow(props: { task: Task; now: number; open?: boolean }) {
   const { task, now } = props;
   const zone = dayZone.value;
-  const open = () => openTask(task.id);
-  if (isMine(task) && isAskTask(task)) {
-    const view = askView(task, { nameOf: agentName, titleOf: (id) => taskViews.peek().get(id)?.title });
-    return (
-      <li class="wcard ask-row" data-task-id={task.id}>
-        <AskCard view={view} now={now} overview={overviewOf(task)} onOpen={open}
-          controls={answersInPlace(view.block) ? undefined : <div class="wcard-actions"><button type="button" class="wcard-btn primary" onClick={open}>Open</button></div>}
-          onAnswered={(summary) => { pushToast({ title: youAnswered(summary), body: view.question, taskId: task.id, tone: 'info' }, 4000); openAskedIn(task.id); }} />
-      </li>
-    );
-  }
   const finished = task.status === 'done' || task.status === 'dropped';
   const theirs = !isMine(task); // an agent's work that waits for the person's answer
-  const checkable = !finished && !theirs && Boolean(checkAnswer(task));
+  const ask = !theirs && isAskTask(task);
+  const title = ask && task.title.endsWith('…') ? fullQuestion(task) : task.title; // a chat question's title may be its cut form
+  const overview = finished || theirs ? '' : overviewOf(task);
   const asker = theirs ? task.assigneeId : task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
   const when = finished || theirs ? undefined : whenOf(task, now, zone);
-  const overview = finished || theirs ? '' : overviewOf(task);
+  const open = () => openTask(task.id);
+  const block = ask ? task.widget as UiBlock : undefined;
   return (
-    <li class={`todo-row${finished ? ' done' : ''}`} data-task-id={task.id}>
-      <button type="button" class="todo-check" aria-label={checkable ? `Done: ${task.title}` : finished ? 'Done' : `Open: ${task.title}`}
-        title={checkable ? 'Done' : finished ? undefined : 'Open it to answer'} disabled={finished}
-        onClick={() => { if (checkable) void tick(task); else open(); }}>
-        <Icon name={theirs ? 'chat-circle-dots' : 'check'} size={12} />
-      </button>
+    <li class={`todo-row${finished ? ' done' : ''}${ask ? ' ask' : ''}${props.open ? ' on' : ''}`} data-task-id={task.id} aria-current={props.open || undefined}>
       <button type="button" class="todo-open" onClick={open}>
         <span class="todo-title">
           {hasThreadNews(task.parentId ?? task.id) && <span class="todo-news" title="New messages" />}
-          {task.title}
+          {title}
         </span>
         {overview && <span class="todo-overview">{overview}</span>}
         <span class="todo-meta">
@@ -63,6 +49,13 @@ export function TodoRow(props: { task: Task; now: number }) {
           {finished && task.completedAt && <span>{doneText(task.completedAt, now, zone)}</span>}
         </span>
       </button>
+      {finished || props.open ? null
+        : block && answersInPlace(block)
+          ? <AskBlock block={shownBlock(block, { question: title, context: overview })} target={{ kind: 'task', taskId: task.id }} authorId={task.createdBy}
+              onAnswered={(summary) => { pushToast({ title: youAnswered(summary), body: title, taskId: task.id, tone: 'info' }, 4000); openAskedIn(task.id); }} />
+          : !ask && !theirs && checkAnswer(task)
+            ? <Button aria-label={`Done: ${title}`} onClick={() => void tick(task)}>Done</Button>
+            : <Button aria-label={`Open: ${title}`} onClick={open}>Open</Button>}
     </li>
   );
 }

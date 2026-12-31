@@ -155,6 +155,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
     await writeFile(voice, beeps(GUEST, 20));
     const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${voice}`] });
     t.after(() => browser.close());
+    await page.locator('.meeting-controls').getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Invite guests' }).click();
     const field = page.getByLabel('Guest link', { exact: true });
     const address = await until('the guest link', () => field.inputValue(), (value) => value.startsWith('https://'));

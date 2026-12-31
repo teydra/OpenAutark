@@ -18,6 +18,7 @@ import { keepWakeFile } from './wake-keeper.ts';
 import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { AppFinder, type Finding } from './finding.ts';
+import { GuestAsks } from './guest-asks.ts';
 import { GuestDoors } from './guest-doors.ts';
 import { GuestLinks } from './guest-links.ts';
 import { openFinder, testRelays } from './lines.ts';
@@ -67,7 +68,8 @@ import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
 import { appShell, shellDoors } from '../phone/app-shell.ts';
 import { promptOverAdb } from '../phone/prompt-over-adb.ts';
-import { companySign, secondScreens } from '../phone/second-screen.ts';
+import { secondScreens } from '../phone/second-screen.ts';
+import { companySign } from '../phone/second-screen-words.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
@@ -230,7 +232,8 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   const finding = new AppFinder({ log: s.log, on: () => !!testRelays() || (Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing)), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const pairing = new Pairing({ finding, timers: realTimers, now: () => s.clock.now() });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
-  const guests = new GuestLinks(s, new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) }));
+  const doors = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) });
+  const guests = new GuestLinks(s, doors, new GuestAsks(s, { mesh, mine, answer: (chat, guest, accept) => doors.say(chat, guest, accept) }));
   const remote = new RemoteService({
     db: s.db, finding, pairing, seal: s.host, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
     forLoad: () => ({ connected: peerMode() !== 'off', setup: isSetUp(s), gone: !!removedHere(s.db) }),

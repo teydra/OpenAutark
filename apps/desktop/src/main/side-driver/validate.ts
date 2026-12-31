@@ -12,7 +12,7 @@ import { checkMoon } from './moon-check.ts';
 const REF = /^s\d{1,12}$/;
 const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'describe', 'screenshot', 'text', 'console', 'network', 'eval', 'wait', 'moon'];
 const STEPS: readonly SideStepAction[] = ['click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck',
-  'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag'];
+  'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag', 'draw'];
 const POINT = ['click', 'double_click', 'right_click', 'hover', 'drag'];
 const NEEDS_REF = ['fill', 'select', 'check', 'uncheck', 'scroll_into_view'];
 const COORD_MAX = 100_000;
@@ -21,6 +21,19 @@ function refOf(value: unknown, at: string, name: string): string | undefined {
   const ref = text(value, `${at} ${name}`, 14);
   if (ref !== undefined && !REF.test(ref)) fail(`${at}: ${name} ${JSON.stringify(ref)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
   return ref;
+}
+
+/** A draw step's strokes (the limits of one drawing, runtime tools/draw.ts). */
+function strokesOf(value: unknown, at: string): SideActStep['strokes'] {
+  if (value === undefined) return undefined;
+  const wrong = () => fail(`${at}: draw holds 1 to 64 strokes, each {t, d, points} with 1 to 400 points.`);
+  if (!Array.isArray(value) || !value.length || value.length > 64) return wrong();
+  const need = (n: unknown, name: string, max: number): number => num(n, `${at} ${name}`, 0, max) ?? wrong();
+  return value.map((stroke: unknown) => {
+    if (!isObject(stroke) || !Array.isArray(stroke.points) || !stroke.points.length || stroke.points.length > 400) return wrong();
+    const points = stroke.points.map((point: unknown) => (isObject(point) ? { x: need(point.x, 'x', COORD_MAX), y: need(point.y, 'y', COORD_MAX) } : wrong()));
+    return { t: need(stroke.t, 't', 15_000), d: need(stroke.d, 'd', 15_000), points };
+  });
 }
 
 function step(value: unknown, index: number): SideActStep {
@@ -46,13 +59,15 @@ function step(value: unknown, index: number): SideActStep {
   const dx = num(value.dx, `${at} dx`, -COORD_MAX, COORD_MAX);
   const dy = num(value.dy, `${at} dy`, -COORD_MAX, COORD_MAX);
   const expect = expected(value.expect, at);
+  const strokes = strokesOf(value.strokes, at);
+  if ((action === 'draw') !== Boolean(strokes)) fail(`${at}: strokes belong to draw, and draw needs them.`);
   if (POINT.includes(action) && !ref && x === undefined) fail(`${at}: ${action} needs a ref or x and y.`);
   if (NEEDS_REF.includes(action) && !ref) fail(`${at}: ${action} needs a ref.`);
   if (action === 'fill' && val === undefined) fail(`${at}: fill needs a value ('' empties the field).`);
   if (action === 'type' && !val) fail(`${at}: type needs a value.`);
   if (action === 'press' && !key) fail(`${at}: press needs a key (for example Enter, Tab, Escape, ArrowDown, Control+A).`);
   if (action === 'select' && val === undefined && !values?.length) fail(`${at}: select needs a value or values.`);
-  return given({ action, ref, x, y, toRef, toX, toY, value: val, secret: bool(value.secret, `${at} secret`), values, key, dx, dy, expect });
+  return given({ action, ref, x, y, toRef, toX, toY, value: val, secret: bool(value.secret, `${at} secret`), values, key, dx, dy, strokes, expect });
 }
 
 /** The call checked field by field, or the sentence why not. */

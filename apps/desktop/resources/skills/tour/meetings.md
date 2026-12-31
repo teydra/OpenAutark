@@ -3,7 +3,7 @@ description: "I open this when I show meetings – our own meeting rooms, guests
 ---
 
 <!--
-minApp: 0.3.78-beta.1
+minApp: 0.3.78-beta.2
 -->
 
 # Meetings
@@ -37,7 +37,7 @@ a written record afterwards. They live on the Meetings page.
 - **I join their Teams or Google Meet myself.** As a guest under my own name, I speak and hear there and can share a
   screen or window. Not Zoom: there I come along only inside a call of ours. It happens in a browser window nobody sees. I: `call.outside`. It goes to a meeting they name,
   because others there see and hear me. Needs: a PC with a screen.
-- **Recorded, with a summary.** Their Record button saves the sound and who said what, with a transcript and a summary
+- **Recorded, with a summary.** More → Record this meeting saves the sound and who said what, with a transcript and a summary
   in the meeting's chat; they can say what it should focus on. Everyone sees the sign, so nobody is recorded secretly.
   Try in a test meeting: record one minute, then "What did we decide?" On Android too; a PC of theirs keeps the file.
 
@@ -58,8 +58,9 @@ a written record afterwards. They live on the Meetings page.
 - **Sharing tab sound.** Show a guest in desktop Chrome how to tick "Include tab sound" before "Share screen",
   choose a different browser tab and allow its audio. "Sharing tab sound" confirms it. Muting the microphone
   leaves the tab audible; "Stop sharing" ends both picture and sound. Each new share starts silent.
-- **Sharing their own screen or camera** with "Share" and "Camera"; "Stop sharing" ends it. On Android the phone's
+- **Sharing their own screen or camera** with "Share" (under More on phones) and "Camera"; "Stop sharing" ends it. On Android the phone's
   screen too.
+- **Moving their picture.** Ask them to drag the picture named "You" to another corner or use the arrow keys. A phone remembers the corner. On a computer, double-click or press Enter to return to the grid. Once joined, find invites and settings under More.
 - **Their camera picture:** turn it, mirror it, zoom in and drag the section, and pick which camera (in calls). It opens from the small arrow on the
   Camera button of a meeting, also before the camera is on, and from "Adjust" in a call or before a video recording.
   The others, I and the recording get it that way; "Reset" brings the plain picture back.

@@ -1,8 +1,8 @@
 // The one menu cell at the end of a surface's address row (and of an agent browser's toolbar): for a website Find in page,
 // the zoom (kept per site), Mute, Mark a region, DevTools, Copy address, and Open in system browser;
 // on the Screen tab Mark a region; Keep tab on an agent's preview tab; All tabs (the list of the surface's tabs, a popover
-// at this cell – TabsMenu.tsx); in the desktop app History (Ctrl+H, a popover at this cell too) and Reopen closed tab;
-// Full view (on the phone only over a chat's messages: its global tabs fill the screen anyway). 21.11.2026: on every tab "Open on ›" (a PC of any person) and, on a tab with a share key,
+// at this cell – TabsMenu.tsx) once it lists more than the shown tab; in the desktop app History (Ctrl+H, a popover at this cell too) and Reopen closed tab;
+// Full view (not where the surface already covers what lies under it: the phone, a narrow chat). 21.11.2026: on every tab "Open on ›" (a PC of any person) and, on a tab with a share key,
 // "Share with ›" (other people) – each opens its own menu at this cell in the first one's place (share-tab.ts builds both
 // from pane-targets.ts); on a website "Share in chat". A fixed cell; the menu is text only, and over a page the native
 // view hides while it is open (native-surface.ts).
@@ -10,19 +10,21 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { modKey, openExternal } from '../lib/platform.ts';
+import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { can } from '../lib/session.ts';
+import { areaCovers } from '../lib/shell-state.ts';
 import { conversations, isMobile } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { IconButton, Menu, type MenuSection } from '../lib/ui.tsx';
 import { fullView, toggleFullView } from './full-view.ts';
 import { HistoryPopover } from './HistoryPopover.tsx';
 import { paneTargets, paneTargetsLoad } from './pane-targets.ts';
-import { browserPages, command, goTo, hasPersonalBrowser, historyAsk, openFind, openWebsite, reopenTab, shownEntry, tabsOf } from './pages.ts';
+import { browserPages, command, goTo, hasPersonalBrowser, historyAsk, openFind, openWebsite, otherSpaces, reopenTab, shownEntry, tabsOf } from './pages.ts';
 import { markPage, markScreen } from './RegionDialog.tsx';
 import { sendPageToChat } from './send-page.ts';
 import { chatSections, openOnSections, paneEntry, readShares, shareWithSection } from './share-tab.ts';
 import { useSpace } from './space.ts';
-import { tabInfosOf } from './tab-list.ts';
+import { tabInfosOf, websitesElsewhere } from './tab-list.ts';
 import { AllTabs, copyAddress, keepTab } from './TabsMenu.tsx';
 
 /** The last history request this window acted on (one made while no menu cell was drawn still counts once). */
@@ -53,6 +55,7 @@ export function PaneMenu(props: { id: string | undefined }) {
   }, [asked]);
   paneTargetsLoad.use(); // the people and PCs are known before the menu opens, so it never grows while open
   const tabs = tabInfosOf(space);
+  const more = tabs.length > 1 || (space === GLOBAL_SPACE && websitesElsewhere(otherSpaces()).length > 0);
   const shownTab = tabs.find((tab) => tab.id === id);
   const kind = shownTab?.kind;
   const shownEntryHere = tabsOf(space).find((entry) => entry.id === id);
@@ -92,19 +95,19 @@ export function PaneMenu(props: { id: string | undefined }) {
     ...(kind === 'screen' && can('computer.preview') ? [{ items: [{ label: 'Mark a region', onSelect: () => void markScreen() }] }] : []),
     { items: [
       ...(shownTab?.transient ? [{ label: 'Keep tab', onSelect: () => keepTab(shownTab) }] : []),
-      { label: 'All tabs', hint: String(tabs.length), onSelect: () => setListAt(atCell()) },
+      ...(more ? [{ label: 'All tabs', hint: String(tabs.length), onSelect: () => setListAt(atCell()) }] : []),
       ...(hasPersonalBrowser() ? [
         { label: 'History', hint: `${modKey}H`, onSelect: showHistory },
         { label: 'Reopen closed tab', hint: `${modKey}Shift+T`, onSelect: () => void reopenTab(space) },
       ] : []),
     ] },
-    ...(!isMobile.value || space.startsWith('chat:') ? [{ items: [{ label: full ? 'Exit full view' : 'Full view', onSelect: () => toggleFullView(space) }] }] : []),
-  ];
+    ...(!isMobile.value && (space === GLOBAL_SPACE || !areaCovers.value) ? [{ items: [{ label: full ? 'Exit full view' : 'Full view', onSelect: () => toggleFullView(space) }] }] : []),
+  ].filter((section) => section.items.length > 0);
   return (
     <>
       <span ref={cell} class="browser-menu-cell">
-        <IconButton icon="dots-three-vertical" label="Browser menu" title="Menu" size="small" aria-haspopup="menu" aria-expanded={anchor !== null}
-          onClick={(event) => setAnchor(anchor ? null : event.currentTarget as HTMLElement)} />
+        {sections.length > 0 && <IconButton icon="dots-three-vertical" label="Browser menu" title="Menu" size="small" aria-haspopup="menu" aria-expanded={anchor !== null}
+          onClick={(event) => setAnchor(anchor ? null : event.currentTarget as HTMLElement)} />}
       </span>
       <Menu anchor={anchor} open={anchor !== null} onClose={() => setAnchor(null)} placement="bottom-end" label="Browser menu" sections={sections} />
       <Menu anchor={sub?.at ?? null} open={sub !== null} onClose={() => setSub(null)} placement="bottom-end" label={sub?.which === 'open' ? 'Open on' : sub?.which === 'chat' ? 'Share in chat' : 'Share with'} sections={sub?.which === 'open' ? openOn : sub?.which === 'chat' ? shareInChat : shareWith} />

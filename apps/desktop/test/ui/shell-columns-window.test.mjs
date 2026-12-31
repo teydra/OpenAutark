@@ -258,13 +258,10 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();
   // Closing the last website tab releases its renderer.
   for (let i = 0; i < 5 && (await nativeState()); i += 1) {
-    await page.locator('.global-pane .browser-bar').getByRole('button', { name: 'Browser menu' }).click();
-    await page.getByRole('menuitem', { name: 'All tabs' }).click();
-    await tabsMenu.waitFor();
-    const close = tabsMenu.getByRole('button', { name: /^Close / }).first();
-    if (!(await close.count())) { await page.keyboard.press('Escape'); break; }
-    await close.click();
-    await page.keyboard.press('Escape').catch(() => undefined);
+    const tab = strip.locator('.browser-strip-tab').first();
+    if (!(await tab.count())) break;
+    await tab.hover();
+    await tab.locator('.browser-strip-close').click();
     await page.waitForTimeout(300);
   }
   assert.equal(await nativeState(), null, 'closing the tabs releases their renderers');
@@ -313,15 +310,15 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   await captionClear('chat with details');
   await shot('13-chat-details-light');
 
-  // The chat's area: the first part of the chat column right under the header row, beside the details panel, in the
-  // chat's colour (the global pane keeps its chrome-coloured strip); the row's cells, the panel and the composer stay.
+  // The chat's area with the pane and the details open: no room beside the messages, so it takes their place right
+  // under the header row, beside the details panel, Back in the avatar's place, in the chat's colour (the global pane keeps its chrome-coloured strip); the row's cells, the panel and the composer stay.
   // The steps above widened the pane until the details float over the chat (a chat view under 620 px, chat.css);
   // a double-click on its divider gives it back its default width, room for the column and the panel side by side.
   await workspace.dblclick();
   await wait(async () => Number(await workspace.getAttribute('aria-valuenow')) === 400, 'the pane back at its default width');
   await expectStable(page, ['.chat-header [data-cell="call"]', '.chat-header [data-cell="browser"]', '.chat-header .chat-title-button', '.frame-workspace-cell', '.chat-panel', '.composer'], async () => {
     await page.locator('.chat-header [data-cell="browser"] button').click();
-    await page.locator('.chat-area .browser-strip').waitFor();
+    await page.locator('.chat-column.area-full .chat-area .browser-strip').waitFor();
   });
   const area = await page.evaluate(() => {
     const box = document.querySelector('.chat-area').getBoundingClientRect();
@@ -334,7 +331,7 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   if (area.pane) assert.notEqual(area.pane, area.strip, 'the global pane looks like the frame, not like the chat');
   await captionClear('chat with its area');
   await shot('14-chat-area-light');
-  await page.locator('.chat-header [data-cell="browser"] button').click();
+  await page.locator('.chat-header .chat-head-avatar').getByRole('button', { name: 'Back', exact: true }).click();
   await page.locator('.chat-area').waitFor({ state: 'detached' });
   assert.deepEqual(errors, [], 'no renderer exceptions');
   t.diagnostic(`screenshots: ${out}`);

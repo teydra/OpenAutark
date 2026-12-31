@@ -17,6 +17,7 @@ import { Boundary } from './blocks/Boundary.tsx';
 import { platform } from './lib/platform.ts';
 import { rpc } from './lib/rpc.ts';
 import { loaded } from './lib/store.ts';
+import { ViewerHost } from './workspace/Viewer.tsx';
 import { ContextMenuHost } from './lib/context-menu.tsx';
 import { Button } from './lib/ui.tsx';
 import { forgetThisPhone, isAndroidApp, isPhoneApp, pairAgain, reportRefusals } from './pwa/native.ts';
@@ -107,6 +108,7 @@ export function App() {
       </div>
     )}>
       <Root />
+      <ViewerHost />
       <ContextMenuHost />
     </Boundary>
   );

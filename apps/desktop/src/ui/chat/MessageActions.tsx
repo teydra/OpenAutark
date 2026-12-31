@@ -1,5 +1,4 @@
-// Message actions: the message's right-click (long-press) menu – B-080: first, for each attachment, "Open <name>" and
-// (desktop) "Show <name> in folder"; then Copy selection, Edit, Delete,
+// Message actions: the message's right-click (long-press) menu: Copy selection, Edit, Delete,
 // each only where it applies – and the inline editor. Replying is the meta row's button (and the swipe), not a menu entry
 // (F2, owner 09.12.2026). Edit and Delete are offered for the caller's own text messages only, where this connection
 // may call them. Edit opens the inline editor in place (Esc cancels, Ctrl+Enter or Save saves; the message
@@ -20,11 +19,10 @@ import { personalText } from '../../shared/model/message-changes.ts';
 import { confirm, IconButton, type MenuItem, type MenuSection } from '../lib/ui.tsx';
 import { openContextMenu, type MenuOpen } from '../lib/context-menu.tsx';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
-import { modKey, platform } from '../lib/platform.ts';
+import { modKey } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { openAttachment, showAttachment } from './Attachments.tsx';
 import { canReply, copyable, fingerDevice, menuSelection, reply } from './message-tools.ts';
 import { markedSecret, saveAsSecret } from './message-keys.ts';
 
@@ -46,21 +44,11 @@ async function copy(text: string): Promise<void> {
   try { await navigator.clipboard.writeText(text); pushToast({ title: 'Copied', tone: 'info' }, 1500); } catch (error) { toastError(error, 'Copy failed'); }
 }
 
-/** B-080: a message's files as menu entries – Open <name>, and on the desktop Show <name> in folder. */
-function fileItems(message: Message): MenuItem[] {
-  const reveal = platform === 'desktop' && can('files.open');
-  return (message.attachments ?? []).flatMap((attachment) => [
-    { label: `Open ${attachment.name}`, onSelect: () => openAttachment(attachment, message.conversationId) },
-    ...(reveal ? [{ label: `Show ${attachment.name} in folder`, onSelect: () => showAttachment(attachment) }] : []),
-  ]);
-}
-
 /**
- * The message's menu: files first, then Copy selection, Save as secret,
+ * The message's menu, about the message alone (a file's own actions stand where it opens): Copy selection, Save as secret,
  * Edit, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
  */
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
-  const files = fileItems(message);
   const items: MenuItem[] = [];
   const selected = menuSelection(open); // read now: the menu's own clicks may move the selection
   if (selected && !fingerDevice() && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });
@@ -68,7 +56,7 @@ export function messageMenu(message: Message, open: MenuOpen, actions: { edit: (
   if (secret) items.push({ label: 'Save as secret', onSelect: () => void saveAsSecret(message, secret) });
   if (canEdit(message)) items.push({ label: 'Edit', onSelect: actions.edit });
   if (canDelete(message)) items.push({ label: 'Delete', danger: true, onSelect: () => void remove(message) });
-  return files.length ? [{ items: files }, { items }] : [{ items }];
+  return [{ items }];
 }
 
 /**

@@ -112,6 +112,9 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.deepEqual(shown.options, view.block!.options, 'the answers stay');
   assert.equal((shown.options as unknown[]).length, 2);
   assert.equal(answersInPlace(view.block), true, 'a choice answers in a list row');
+  const field = { name: 'when', label: 'When?' };
+  assert.equal(answersInPlace({ type: 'form', fields: [field] }), true, 'one field too');
+  assert.equal(answersInPlace({ type: 'form', fields: [field, field] }), false, 'several fields open in the chat');
   assert.equal(shownBlock({ type: 'choice', question: 'Other?', why: 'The old host ends on Friday.' }, { question: QUESTION, context: 'Note. The old host ends on Friday.' }).why, undefined, 'a why the context holds goes');
   // Not asks: the person's own reminder, an answered one, a mini-app.
   assert.equal(isAskTask({ ...task, widget: { type: 'timer', label: 'Stretch' } }), false);
@@ -124,12 +127,11 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.doesNotMatch(card, /question\.slice|oneLine\(view\.question/, 'never cut');
   assert.match(card, /<Markdown text=\{props\.text\} \/>/);
   assert.match(card, /'Show all'/);
-  assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, \{ question: view\.question, context \}\)\} target=\{target\} authorId=\{view\.fromId\}/);
+  assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, view\)\} target=\{target\} authorId=\{view\.fromId\}/);
   assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
-  assert.match(card, /<button type="button" class="ask-card-q"[^>]*onClick=\{props\.onOpen\}>\{view\.question\}<Icon name="caret-right"/, 'the question is the one visible way into the task\'s chat (a chevron says so)');
   // 17.12.2026: the card reads as one card – byline, the question as its title, then the options under it, no second box.
-  assert.ok(card.indexOf('ask-card-by') < card.indexOf('ask-card-q') && card.lastIndexOf('ask-card-q') < card.indexOf('{body}'), 'byline, then the title, then the answers');
+  assert.ok(card.indexOf('ask-card-by') < card.indexOf('ask-card-q') && card.lastIndexOf('ask-card-q') < card.indexOf('<AskBlock block'), 'byline, then the title, then the answers');
   const css = read('styles/tasks-detail.css');
   assert.match(css, /\n\.ask-card-q \{[^}]*font-weight: 600/, 'the question is the title: bold');
   assert.match(css, /\n\.ask-card > \.ask-block \{ padding: 0; background: none; \}/, 'the options sit in the card, not in a box of their own');

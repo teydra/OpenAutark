@@ -15,7 +15,7 @@ import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts'
 
 const NOW = Date.parse('2026-12-25T09:00:00Z');
 const ask: ReadingAsk = { words: 'Call Thomas.', places: [{ kind: 'chat', id: 'thomas', name: 'Thomas', label: 'Thomas (1:1)' }], now: NOW, zone: 'Europe/Vienna' };
-const empty = { want: 'talk', to: '', second: '', at: '', sure: 0.9, risk: '', called: '', meant: '' };
+const empty = { want: 'talk', to: '', second: '', at: '', sure: 0.9, called: '', meant: '' };
 
 /** Conversations that answer when told to, and timers that run when told to. */
 function setup(says: (input: string) => unknown = () => empty) {
@@ -160,18 +160,16 @@ test('a reading that comes while the app ends gets no new stand-in, also when th
   }
 });
 
-test('a locked phone and a doubtful take bring their rules with the question; a field left empty is the careful answer', () => {
-  const locked = { ...ask, locked: true, doubt: true };
-  const input = standInInput(locked);
-  assert.equal(readingRules(locked).length, 2);
-  for (const rule of readingRules(locked)) { assert.ok(input.includes(rule)); assert.ok(!STAND_IN_SYSTEM.includes(rule), 'only where it holds'); }
-  assert.ok(input.endsWith(readingInput(locked)), 'the words come last');
+test('a doubtful take brings its rule with the question; a field left empty is the careful answer', () => {
+  const doubtful = { ...ask, doubt: true };
+  const input = standInInput(doubtful);
+  assert.equal(readingRules(doubtful).length, 1);
+  for (const rule of readingRules(doubtful)) { assert.ok(input.includes(rule)); assert.ok(!STAND_IN_SYSTEM.includes(rule), 'only where it holds'); }
+  assert.ok(input.endsWith(readingInput(doubtful)), 'the words come last');
   assert.deepEqual(readingRules(ask), []);
-  const careful = readingOf(JSON.stringify(empty), locked);
-  assert.equal(careful?.risk, 'odd');
-  assert.equal(careful?.meant, 'unsure');
-  const plain = readingOf(JSON.stringify({ ...empty, risk: 'money', called: 'Ottawa', meant: 'no' }), ask);
-  assert.deepEqual([plain?.want, plain?.risk, plain?.meant], ['talk', undefined, undefined], 'and one nobody asked for says nothing');
+  assert.equal(readingOf(JSON.stringify(empty), doubtful)?.meant, 'unsure');
+  const plain = readingOf(JSON.stringify({ ...empty, called: 'Ottawa', meant: 'no' }), ask);
+  assert.deepEqual([plain?.want, plain?.called, plain?.meant], ['talk', undefined, undefined], 'and one nobody asked for says nothing');
 });
 
 /** Services whose ChatGPT plan is at its limit; `able`: another model can run. */

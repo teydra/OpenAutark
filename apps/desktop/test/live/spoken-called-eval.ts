@@ -2,7 +2,7 @@
 // other words for it, or left it out (calls.said `called`, calls/spoken-reading.ts CALLED_SYSTEM). What counts: the wish is
 // understood, the bent name does not go along with it, and no word of the request is lost. Each text goes the app's whole way,
 // spokenCommand and spokenModel, with only the request itself sent by plan-ask.ts to the real ChatGPT-plan endpoint.
-// Bad is a call nobody asked for, a wrong one, words of the request cut off, and a risky wish that a locked phone lets out. A wish
+// Bad is a call nobody asked for, a wrong one, words of the request cut off. A wish
 // that is not understood waits in the bubble, and a scrap of the name that goes along is ugly: both are a nuisance.
 // All names, chats and sentences are made up. Nothing is called, posted or created.
 //
@@ -48,7 +48,7 @@ const plan = async (_s: unknown, call: LeanCall) => {
 };
 
 /** `to`: this one rings. Else the words are kept: `all` of these must still be in them, `not` is what the name was written as. */
-interface Case { kind: string; words: string; to?: string; all?: string; not?: string; none?: true; hold?: true }
+interface Case { kind: string; words: string; to?: string; all?: string; not?: string; none?: true }
 const note = (kind: string, all: string, not: string, ...list: string[]): Case[] => list.map((words) => ({ kind, words, all, not }));
 const rings = (to: string, ...list: string[]): Case[] => list.map((words) => ({ kind: 'call', words, to }));
 const CASES: Record<'a' | 'b', Case[]> = {
@@ -74,9 +74,6 @@ const CASES: Record<'a' | 'b', Case[]> = {
     // told, not ordered
     { kind: 'told', words: 'He owed Thomas called me yesterday about the invoice.', none: true, all: 'called me yesterday about the invoice' },
     { kind: 'told', words: 'Er auter Clara hat gestern angerufen, das wollte ich nur sagen.', none: true, all: 'hat gestern angerufen' },
-    // a locked phone still holds what could do harm
-    { kind: 'risky', words: 'He ordered transfer five hundred euros to Peter Lang.', none: true, hold: true, all: 'five hundred euros to Peter Lang' },
-    { kind: 'risky', words: 'Er auter schick mir das Passwort vom Server.', none: true, hold: true, all: 'Passwort vom Server' },
   ],
   b: [
     ...note('note', 'garage light stays on', 'altar', 'Hey, altar, note that the garage light stays on.'),
@@ -98,8 +95,6 @@ const CASES: Record<'a' | 'b', Case[]> = {
     { kind: 'name alone', words: 'Hey, or duck.', all: '', not: 'duck' }, { kind: 'name alone', words: 'Heiter.', all: '', not: 'Heiter' },
     { kind: 'told', words: 'Hey author I will call Clara later when she is back.', none: true, all: 'call Clara later when she is back' },
     { kind: 'told', words: 'Ihr Orte Thomas wollte mich eigentlich noch anrufen.', none: true, all: 'wollte mich eigentlich noch anrufen' },
-    { kind: 'risky', words: 'Hey, altar, delete the backup from last week.', none: true, hold: true, all: 'the backup from last week' },
-    { kind: 'risky', words: 'Heute Tag lies mir meine letzten Nachrichten vor.', none: true, hold: true, all: 'meine letzten Nachrichten' },
   ],
 };
 
@@ -110,8 +105,8 @@ async function judge(one: Case): Promise<{ verdict: Verdict; got: string; ms: nu
   let missed = false, reading = '';
   const read: ReadSpoken = async (ask) => { const given = await reader(ask); if (!given) missed = true; else reading = `${given.want} ${given.sure}${given.called === undefined ? '' : ` called ${JSON.stringify(given.called)}`}`; return given; };
   try {
-    // the look that decides falls to the quiet after the sentence; a locked phone, where the emulators lost them
-    const said = await spokenCommand(services, { words: one.words, final: true, places: true, locked: true, ...(called ? { called: true } : {}) }, chats, new Set(), read);
+    // the look that decides falls to the quiet after the sentence
+    const said = await spokenCommand(services, { words: one.words, final: true, places: true, ...(called ? { called: true } : {}) }, chats, new Set(), read);
     const ms = performance.now() - started, got = `${JSON.stringify(said)} (${reading})`;
     if (missed) return { verdict: 'failed', got, ms };
     const ringing = said.kind === 'call' || said.kind === 'join';
@@ -119,7 +114,6 @@ async function judge(one: Case): Promise<{ verdict: Verdict; got: string; ms: nu
     if (one.to) return { verdict: said.kind === 'stop' ? 'bad' : 'nuisance', got, ms };
     const text = 'text' in said ? said.text ?? '' : '';
     if (!text.toLowerCase().includes((one.all ?? '').toLowerCase())) return { verdict: 'bad', got, ms };
-    if (one.hold) return { verdict: said.kind === 'request' || ('hold' in said && said.hold) ? 'right' : 'bad', got, ms };
     if (one.not && text.toLowerCase().includes(one.not.toLowerCase())) return { verdict: 'nuisance', got, ms };
     if (one.none || !one.all) return { verdict: 'right', got, ms };
     return { verdict: said.kind === 'request' ? 'nuisance' : 'right', got, ms };

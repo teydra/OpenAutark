@@ -40,6 +40,7 @@ import { disablePush, enablePush, installAvailable, isStandalone, promptInstall,
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { BelongsTo } from './BelongsTo.tsx';
+import { ClipboardHere } from './clipboard-here.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { IncomingRow } from './connect-incoming.tsx';
 import { useConnectState } from './connect-rows.tsx';
@@ -279,6 +280,7 @@ export function DevicesGroup() {
   return (
     <>
       {platform !== 'desktop' && <PhoneAgentsGroup />}
+      {isAndroidApp() && <ClipboardHere />}
       {platform !== 'desktop' && <BrowserRows />}
       {asking && add}
       {can('devices.list') && (

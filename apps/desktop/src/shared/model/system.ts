@@ -272,6 +272,8 @@ export interface SystemInfo {
   deviceName: string;
   packaged: boolean;
   startedAt: number;
+  /** The company runs on a phone (HostApi.noScreen). */
+  onPhone?: true;
   /** This PC takes its name and logo from the company the person joined, rather than editing them here. */
   seat?: true;
   /** Whether linked PCs can reach this PC right now (Settings › Devices shows it). */

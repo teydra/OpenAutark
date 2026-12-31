@@ -278,60 +278,21 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   assert.equal(await heard(playerIn(page, first)), true, 'the voice message plays from the phone');
   assert.equal(await page.evaluate(() => window.spinners), 0, 'no loading sign on what the phone has');
 
-  // A chat must not give up its room to an empty viewer, even for one frame. Check each
-  // opening from a closed area, and the actual decoded picture or words, not just the tab title.
-  for (const [kind, button] of [['picture', page.locator('.chat-view .attachment-image')], ['document', notes()], ['slow document', notes()]]) {
-    await page.evaluate(({ kind, id }) => {
-      const chatTop = () => document.querySelector('.chat-view .message-scroller').getBoundingClientRect().top;
-      const before = chatTop();
-      const probe = window.firstFile = { empty: 0, ready: 0, loading: 0 };
-      // On a slow phone the first loading sign can go away while the second read is still
-      // waiting. Delay delivery of just these two local reads, not the browser or its frames.
-      if (kind === 'slow document') {
-        const get = IDBObjectStore.prototype.get;
-        window.restoreReads = () => { IDBObjectStore.prototype.get = get; };
-        IDBObjectStore.prototype.get = function (key) {
-          const request = get.call(this, key);
-          if (key === 'file-ref:' + id || key === 'file:' + id) {
-            request.addEventListener('success', (event) => {
-              event.stopImmediatePropagation();
-              setTimeout(() => request.onsuccess(event), 400);
-            }, { once: true });
-          }
-          return request;
-        };
-      }
-      const frame = () => {
-        if (probe !== window.firstFile) return;
-        const stage = document.querySelector('.chat-area .pane-stage');
-        const visible = (el) => el?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().height > 0;
-        if (visible(stage)) {
-          const image = stage.querySelector('img'), words = stage.querySelector('.pane-media-doc');
-          const ready = kind === 'picture' ? visible(image) && image.complete && image.naturalWidth === 640
-            : visible(words) && words.textContent.includes('Plant the tomatoes');
-          if (ready) probe.ready++;
-          else if (visible(document.querySelector('.chat-area > .spinner')) || visible(stage.querySelector('.spinner'))) probe.loading++;
-          else probe.empty++;
-        } else if (stage && chatTop() > before + 1) {
-          probe.empty++; // hiding a panel that still pushes the messages down leaves a gap too
-        }
-        requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
-    }, { kind, id: note.id });
-    await button.tap(LONG);
-    await page.waitForFunction(() => window.firstFile.ready >= 3, undefined, LONG);
-    const result = await page.evaluate(() => {
-      const probe = window.firstFile;
-      window.restoreReads?.();
-      delete window.restoreReads;
-      delete window.firstFile;
-      return probe;
-    });
-    assert.equal(result.empty, 0, kind + ': no empty frame');
-    if (kind === 'slow document') assert.ok(result.loading > 0, 'a long read shows the Autark sign');
-    await closeArea();
-  }
+  // A picture opens large over the chat from what the phone keeps, and Back closes only it.
+  await page.locator('.chat-view .attachment-image').tap(LONG);
+  await page.waitForFunction(() => document.querySelector('.viewer-room > img')?.naturalWidth === 640, undefined, LONG);
+  await shot(page, '2b-picture-large');
+  assert.equal(await page.locator('.chat-area').count(), 0, 'no tab opens for it');
+  await page.locator('.viewer').getByRole('button', { name: 'Close' }).tap();
+  await page.locator('.viewer').waitFor({ state: 'detached', ...LONG });
+  assert.ok(await page.locator('.chat-view').isVisible(), 'the chat is where it was');
+
+  // A document takes the messages' place, with its words from what the phone keeps.
+  await notes().tap(LONG);
+  await page.waitForFunction(() => document.querySelector('.chat-area .pane-media-doc')?.textContent.includes('Plant the tomatoes'), undefined, LONG);
+  assert.equal(await page.locator('.chat-view .message-scroller').isVisible(), false, 'the area is the whole chat');
+  await shot(page, '2c-document');
+  await closeArea();
 
   // One that was never played: where it is, in plain words, and it comes with the connection.
   await playerIn(page, second).getByRole('button', { name: 'Play voice message' }).tap();

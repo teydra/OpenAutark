@@ -8,7 +8,7 @@ import type { ExpectedTarget, TargetRead } from './commit-target.ts';
 
 /** One command for the hands (runtime/moonwalk/types.ts MoonCommand), with the path of a file that was handed over. */
 export interface MoonStep {
-  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'home' | 'address';
+  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'touch' | 'upload' | 'back' | 'home' | 'address';
   n?: number;
   text?: string;
   old?: string;
@@ -17,17 +17,28 @@ export interface MoonStep {
   to?: number;
   side?: 'before' | 'after';
   up?: boolean;
-  points?: [number, number][];
   host?: string;
   open?: boolean;
   whole?: string;
   /** upload: the path behind the name in `text`. */
   file?: string;
+  /** touch: the fingers, in the picture's pixels. */
+  strokes?: MoonStroke[];
 }
 
+/** A browser's picture is at most this wide; the places the model names are its pixels. */
+export const PICTURE_WIDTH = 1280;
+
+/** One finger: when it goes down, how long it stays, and the way it takes. */
+/** `expect`: what a person agreed to where it goes down. */
+export interface MoonStroke { t: number; d: number; points: { x: number; y: number }[]; expect?: ExpectedTarget }
+
 export const MOON_STEPS: readonly MoonStep['do'][] = [
-  'press', 'double', 'right', 'hover', 'type', 'add', 'change', 'secret', 'write', 'key', 'scroll', 'drag', 'path', 'upload', 'back', 'home', 'address',
+  'press', 'double', 'right', 'hover', 'type', 'add', 'change', 'secret', 'write', 'key', 'scroll', 'drag', 'touch', 'upload', 'back', 'home', 'address',
 ];
+
+/** The screen as a picture, base64. Its pixels are the unit of every place the model names. */
+export interface MoonPicture { data: string; mime: string; width: number; height: number }
 
 export type MoonCall =
   /** A job starts on the tab. `human`: the pointer travels in curves and typing takes a person's time. */
@@ -37,15 +48,19 @@ export type MoonCall =
   | { op: 'settle' }
   /** `seen`: the look the numbers come from. `expect`: what a person agreed to press; anything else there stops the step. */
   | { op: 'do'; step: MoonStep; seen: number; expect?: ExpectedTarget }
-  /** What the step would press: thing n, or whatever has the focus. For the app's own check (runtime/browser/commit-gate.ts). */
-  | { op: 'aim'; n?: number; seen: number }
+  /** What the step would press: thing n, what is `at` a place of the picture, or whatever has the focus. For the app's own check (runtime/browser/commit-gate.ts). */
+  | { op: 'aim'; n?: number; at?: { x: number; y: number }; seen: number }
   /** `passed`: the app's gate has checked this address, so its site is let through for this one opening. */
   | { op: 'go'; url: string; passed?: boolean }
   | { op: 'find'; text: string }
-  | { op: 'size'; n: number }
+  /** Where thing n is, for a drawing that names it. */
+  | { op: 'place'; n: number }
+  /** The screen as a picture, and the list with everything that has a place, also what has no name. */
+  | { op: 'picture' }
+  | { op: 'full' }
   | { op: 'end' };
 
-export const MOON_OPS: readonly MoonCall['op'][] = ['begin', 'look', 'settle', 'do', 'aim', 'go', 'find', 'size', 'end'];
+export const MOON_OPS: readonly MoonCall['op'][] = ['begin', 'look', 'settle', 'do', 'aim', 'go', 'find', 'place', 'picture', 'full', 'end'];
 
 /** One thing of a look: its number, its place in the page's list, and what stands about it. */
 export interface MoonThing {
@@ -79,8 +94,14 @@ export interface MoonAnswer {
   view?: MoonView;
   /** aim; null: that thing is not there any more. */
   target?: TargetRead | null;
+  /** aim at a place: where the link there leads. */
+  to?: string;
   found?: unknown;
-  size?: { w: number; h: number };
+  place?: { x: number; y: number };
+  /** picture; without one, `why` says why. */
+  picture?: MoonPicture;
+  /** full. */
+  lines?: string[];
 }
 
 /** Whichever side the tab is worked on answers this one function. */

@@ -87,6 +87,8 @@ export class ScriptPage implements PageLike {
   mouse = {
     wheel: async (_x: number, y: number) => { this.actions.push({ selector: 'mouse', name: 'wheel', value: y }); },
     move: async (x: number, y: number) => { this.moves.push({ x, y }); },
+    down: async () => { await this.onAction('mouse', 'down'); },
+    up: async () => { await this.onAction('mouse', 'up'); },
   };
   on(event: string, listener: Listener) { (this.listeners.get(event) ?? this.listeners.set(event, []).get(event)!).push(listener); }
   emit(event: string, payload: unknown) { for (const listener of this.listeners.get(event) ?? []) listener(payload as never); }

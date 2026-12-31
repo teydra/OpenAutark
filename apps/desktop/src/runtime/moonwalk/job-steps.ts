@@ -41,7 +41,7 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
     case 'secret': return `filling in the stored login at ${named(name, 'a field')}`;
     case 'upload': return `adding a file to ${named(name, 'the page')}`;
     case 'drag': return `dragging ${named(name, 'something')}${onto.trim() ? ` to ${named(onto, '')}` : ''}`;
-    case 'path': return `drawing in ${named(name, 'the page')}`;
+    case 'touch': return 'drawing';
     case 'scroll': return 'scrolling';
     case 'address': return openingStep(c.whole ?? c.text ?? '');
     case 'back': return 'going back';
@@ -86,6 +86,7 @@ export function phoneStepOf(c: MoonLine, name: string, kind = ''): string {
     case 'change':
     case 'write': return 'typing into a field';
     case 'drag': return 'dragging';
+    case 'touch': return 'drawing';
     case 'scroll': return 'scrolling';
     case 'address': return 'opening an app';
     case 'back': return 'going back';

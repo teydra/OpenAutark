@@ -1,6 +1,6 @@
 // The person's browser: native website tabs (WebContentsView) in one separate persistent session, sandboxed renderers,
 // a preload that only holds back passkey windows nobody clicked for (preload/site.ts), no Node, non-web navigation refused. Tabs live in spaces – global (the person's pane), one per chat (its
-// area above the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
+// area beside the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
 // space shows one tab on its slot (workspace-shown.ts): the pane and a chat's area show pages at the same time.
 // <data>/side-tabs.json keeps the spaces; main owns it and re-reads it when an AI or an editor changes it (workspace-tabs.ts).
 // Memory (workspace-discard.ts): a page hidden 20 min goes, at most MAX_LIVE stay loaded, memory relief takes those out of sight; a tab not loaded loads when

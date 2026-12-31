@@ -207,7 +207,7 @@ final class DraftHome {
             if (!(row == null ? "" : row.id).equals(chat) || task != (row != null && row.task)) continue;
             File file = outbox.picked(Json.str(pick, "file"), Json.num(pick, "size", -1));
             it.remove();
-            if (file == null || name == null || !(TodoPost.Item.FILE.equals(kind) || TodoPost.Item.PHOTO.equals(kind))) continue;
+            if (file == null || name == null || !(TodoPost.Item.FILE.equals(kind) || TodoPost.Item.PHOTO.equals(kind) || TodoPost.Item.AUDIO.equals(kind))) continue;
             TodoPost.Item item = new TodoPost.Item(kind, file.getPath(), name, Json.str(pick, "mime"), file.length(), 0,
                     chat, task, Json.str(pick, "title"), null, ref, published);
             if (pick.get("pc") instanceof Map) item.pc = DraftHandover.object(pick.get("pc"));

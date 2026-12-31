@@ -35,7 +35,7 @@ import { Card, StatusLine } from './parts.tsx';
 export const PROVIDER_HEAD = 'Where your content goes:';
 export const PROVIDER_TEXT = 'Messages, files and web pages your agents read go to the AI you connect.';
 export const VOICE_HEAD = 'Dictation and calls:';
-export const VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings, even if you use Claude; otherwise this computer or a connected AI transcribes.';
+export const VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings, even if you use Claude; otherwise the device your company runs on or a connected AI transcribes.';
 
 export const PAID_KEY_QUESTION = 'This login is billed per use. Allow Autark to use it?';
 /** Why Continue is grey. */

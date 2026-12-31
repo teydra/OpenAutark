@@ -1,6 +1,6 @@
 /* The Tasks page (ui/tasks/TasksPage.tsx and its parts): the person's to-dos on the left, the calendar (or the form of
    the entry looked at) on the right. In a narrow place one column, switched at the top. Nothing moves when data arrives.
-   Owns: tasks-*, task-input-*, task-chip, todo-*, cal-*, event-*, facts-time. Never: colours outside tokens.css, a
+   Owns: tasks-*, task-input-* and answer-field (blocks/ui/AnswerField.tsx), task-chip, todo-*, cal-*, event-*, facts-time. Never: colours outside tokens.css, a
    task's facts and tool (tasks-detail.css). */
 
 .tasks-page { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); container-type: inline-size; }
@@ -14,12 +14,21 @@
 .tasks-switch button, .cal-modes button { padding: 3px 12px; border-radius: 7px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .tasks-switch button[aria-pressed=true], .cal-modes button[aria-pressed=true] { background-color: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
 
+/* A to-do is open: its chat stands in the calendar's place, its header in one row with the page's. */
+.tasks-page[data-view=task] { display: grid; grid-template: auto minmax(0, 1fr) / 360px minmax(0, 1fr); }
+.tasks-page[data-view=task] > .tasks-header { --caption-space: 0px; }
+.tasks-page[data-view=task] > .tasks-switch { display: none; }
+.tasks-page[data-view=task] > .tasks-cols { display: contents; }
+.tasks-page[data-view=task] .tasks-side { grid-area: 1 / 2 / 3 / 3; }
+
 @container (max-width: 760px) {
   .tasks-switch { display: flex; }
   .tasks-list { flex: 1 1 0; padding: 12px 14px 24px; }
   .tasks-side { border-left: 0; }
   .tasks-page[data-view=list] .tasks-side { display: none; }
   .tasks-page[data-view=calendar] .tasks-list { display: none; }
+  .tasks-page[data-view=task] :is(.tasks-header, .tasks-list) { display: none; } /* only the open to-do's chat */
+  .tasks-page[data-view=task] .tasks-side { grid-column: 1 / 3; }
 }
 /* The same for a phone's WebView before Chrome 105, which knows no container queries. */
 @supports not (container-type: inline-size) { @media (max-width: 760px) {
@@ -28,6 +37,8 @@
   .tasks-side { border-left: 0; }
   .tasks-page[data-view=list] .tasks-side { display: none; }
   .tasks-page[data-view=calendar] .tasks-list { display: none; }
+  .tasks-page[data-view=task] :is(.tasks-header, .tasks-list) { display: none; } /* only the open to-do's chat */
+  .tasks-page[data-view=task] .tasks-side { grid-column: 1 / 3; }
 } }
 
 /* ---------------------------------------------------------------- the input line */
@@ -70,12 +81,17 @@
 .tasks-sec.toggle { width: fit-content; }
 .tasks-empty { padding: 8px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); list-style: none; }
 .todo-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.todo-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: 8px; padding: 9px 8px; border-radius: 9px; }
+.todo-row { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 9px; }
 .todo-row:hover { background: var(--hover); }
-.todo-check { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; padding: 0; border: 1.6px solid var(--field); border-radius: 50%; color: transparent; }
-.todo-check:hover:not(:disabled) { border-color: var(--secondary); color: var(--muted); }
-.todo-check:disabled { opacity: 1; cursor: default; }
-.todo-row.done .todo-check { border-color: var(--success); background: var(--success); color: var(--badge-fg); }
+.todo-row.on { background: var(--selected); } /* its chat is open beside the list */
+.todo-row.waiting { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; } /* not sent yet (WaitingRows.tsx) */
+.todo-row.ask .todo-title { display: block; } /* a question is never cut */
+/* the answer, under the row's text: the question's own buttons or field without a box of their own, or Done / Open */
+.todo-row > .button { align-self: flex-start; min-height: 36px; color: var(--text); font-weight: 400; } /* as the answers of a question look (.w-option) */
+.todo-row > .ask-block, .todo-row > .ask-receipt { margin: 0; padding: 0; background: none; }
+.todo-row .w-options { flex-flow: row wrap; }
+.todo-row .w-option { width: auto; }
+.w-options + .answer-field { margin-top: 10px; }
 .todo-wait { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; color: var(--muted); }
 .todo-row.waiting:hover { background: none; } /* nothing to open or tick yet */
 .todo-entry {
@@ -156,7 +172,8 @@
 
 @media (pointer: coarse) {
   .todo-row { padding-block: 12px; }
-  .todo-check, .todo-wait { width: 24px; height: 24px; }
+  .todo-row > .button { min-height: 44px; }
+  .todo-wait { width: 24px; height: 24px; }
   .tasks-switch button, .cal-modes button { min-height: 40px; }
   .cal-today, .cal-chip { min-height: 36px; }
 }

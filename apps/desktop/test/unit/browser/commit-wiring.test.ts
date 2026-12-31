@@ -129,6 +129,18 @@ for (const place of ['own', 'side'] as const) {
     assert.equal(r.acts.length, 0, 'not even a call that clicks');
   });
 
+  test(`${where}: a drawing – every stroke that presses is asked like a click; declining the second leaves the first drawn and says so`, async () => {
+    const r = await rig(place, { switches: { message: 'ask' } });
+    const done = r.run([{ action: 'draw', value: '20,20\nz 100\n30,30' }]);
+    await r.answer('once');
+    await r.answer('decline');
+    const { text } = await done;
+    const pressed = place === 'own' ? 'down' : 'draw';
+    assert.equal(r.events.filter((event) => event === pressed).length, 1);
+    assert.ok(r.events.indexOf('answer') < r.events.indexOf(pressed), 'nothing pressed before the approval');
+    assert.match(text, /Stopped after 1 of 2 strokes \(those are drawn\)\. The next one: BLOCKED/);
+  });
+
   test(`${where}: type text, then Send – the text goes in, then the step is described, asked and clicked; a decline keeps the text in and names the step that did not run`, async () => {
     const r = await rig(place, { switches: { message: 'ask' } });
     const ok = r.run([{ action: 'type', ref: r.box, value: 'Hello' }, { action: 'click', ref: r.ref }, { action: 'click', ref: r.ref }]);

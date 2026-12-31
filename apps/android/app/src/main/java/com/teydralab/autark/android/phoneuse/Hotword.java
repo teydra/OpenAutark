@@ -7,15 +7,15 @@
 // (WakeWhen, Stanislaus 23.12.2026: put away, it must not listen; turned on, it brings the bubble back: flip) unless a take uses the
 // microphone, and WakeTalk does what is said after the words. It lives in the bubble, so the switch shows as on
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. On the
-// locked phone it listens unless the bubble's one choice for it is Off (BubbleLock, the owner, 23.12.2026; the switch of its own it had,
-// BubbleLock.OLD_EAR, only counts where somebody turned it off): where nobody is at the dark phone it rests after a while (WakeRest), and anybody near the phone can say the words – what they may
-// do there says BubbleLock. Its switch stands in the bubble's gear strip and nowhere else.
+// locked phone it listens too (the lock setting, BubbleLock, says what may be done there), except where somebody of an earlier app
+// said no to it (BubbleLock.OFF). Where nobody is at the dark phone it rests after a while (WakeRest), and anybody near the phone
+// can say the words. Its switch stands in the bubble's gear strip and nowhere else.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
 // BACK_MS before them go along, also when it was wrong: only the speech recognition can tell, and while a hit is looked at
 // first (WakeProof) the phone shows nothing of it), or listening while the
-// bubble is put away, on a locked phone or with the screen off in BubbleLock.OFF.
+// bubble is put away, or on a locked phone or with the screen off in BubbleLock.OFF.
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.Context;
@@ -107,7 +107,7 @@ public final class Hotword {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
         if (ear instanceof SoundGate) ear = new VoiceGate(ear, () -> new VoiceEar(net(context, R.raw.silero_vad)), (line) -> android.util.Log.i("autark", "Hey Autark: " + line)); // before anything vibrates
-        WakeProof proof = ear instanceof VoiceGate ? new WakeProof(() -> Dictation.looks(language, locked)) : null; // a hit it is not certain of
+        WakeProof proof = ear instanceof VoiceGate ? new WakeProof(() -> Dictation.looks(language)) : null; // a hit it is not certain of
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate, proof);
     }
 

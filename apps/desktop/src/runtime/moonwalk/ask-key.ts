@@ -59,7 +59,10 @@ function body(seat: MoonSeat, question: MoonQuestion): Record<string, unknown> {
     max_tokens: question.max ?? MAX_ANSWER,
     stream: true,
     system: [{ type: 'text', text: question.system, ...CACHE }],
-    messages: question.messages.map(({ role, content }, at) => ({ role, content: [{ type: 'text', text: content, ...(at === last ? CACHE : {}) }] })),
+    messages: question.messages.map(({ role, content, picture }, at) => ({ role, content: [
+      { type: 'text', text: content, ...(at === last ? CACHE : {}) },
+      ...(picture ? [{ type: 'image', source: { type: 'base64', media_type: picture.mime, data: picture.data } }] : []),
+    ] })),
     ...(seat.effort === 'none' ? { thinking: { type: 'disabled' } } : { output_config: { effort: seat.effort } }),
   };
 }

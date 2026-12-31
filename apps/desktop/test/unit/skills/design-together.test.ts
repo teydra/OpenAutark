@@ -116,7 +116,7 @@ test('web-dev-workflow offers design-together when a look is taste; chats/team-c
 test("decision 5: a chat's work goes in its area, global is the person's own across chats, logins made there hold in every area", () => {
   const guide = page('autark/guide').body;
   const model = page('autark/building-on-autark').body;
-  assert.match(guide, /each chat's area above its messages \(where I\s+put that chat's work – everyone in it finds it there, `where: 'chat'`\) and the global pane \(`where: 'global'`, the\s+person's own across chats\)/);
+  assert.match(guide, /each chat's area beside its messages \(where I\s+put that chat's work – everyone in it finds it there, `where: 'chat'`\) and the global pane \(`where: 'global'`, the\s+person's own across chats\)/);
   assert.match(guide, /a login the person makes once in any of them holds in all of them/);
   assert.match(model, /A tab for a chat's work – a page, file, folder or media – I put in that chat's space \(`chat:<id>`/);
   assert.match(model, /with the logins the person made in them \(one sign-in for every area\)/);

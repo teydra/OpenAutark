@@ -49,7 +49,7 @@ const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'soun
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.
-  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', ...PREFERENCE_WORDS] },
+  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', 'hey autark', 'floating bubble', ...PREFERENCE_WORDS] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
     'hey autark', 'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
@@ -90,9 +90,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
     'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
-  ] },
-  { id: 'moonwalk', icon: 'moon', requires: ['moonwalk.start'], keywords: [
-    'moonwalk', 'hey autark', 'longest job', 'time limit per job', 'keyboard shortcut', 'slow enough to follow', 'floating bubble', 'just talk', 'pointer speed',
+    'moonwalk', 'fast presses', 'api credit', // 30.12.2026: the Moonwalk page went, its model stands here
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',

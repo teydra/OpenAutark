@@ -86,6 +86,9 @@ async function main() {
   const pairing = (ms = 40_000) => until(async () => phone.words(await phone.onScreen()), (words) => typeof words === 'string' && words.includes(PAIRING), 'the pairing screen', ms, 1000);
   /** The phone's Back; an open keyboard takes the first one. */
   const back = async () => {
+    // A field that just got the cursor brings its keyboard a moment later, and Android gives that keyboard the first Back.
+    const writing = await Promise.resolve(phone.page?.eval('Boolean(document.activeElement?.matches("input, textarea"))')).catch(() => false);
+    if (writing) await until(() => look('dumpsys input_method | grep mInputShown'), (line) => /mInputShown=true/.test(line), 'the keyboard', 4000).catch(() => undefined);
     if (/mInputShown=true/.test(await look('dumpsys input_method | grep mInputShown'))) { await shell('input keyevent BACK'); await sleep(1500); }
     await shell('input keyevent BACK');
     await sleep(1500);
