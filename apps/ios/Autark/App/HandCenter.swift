@@ -1,6 +1,8 @@
 // Owns: the hand of this iPhone in the app – one HandDesk for every company on it (there is one control part), its port and secret in
 // the keychain, its start by the link autark-control://start while Autark is in front, and that the PCs hear when it is ready.
 // Never: decides about a step (HandDesk, RunnerHand, MoonOnHand), or opens the control part while the person has another app in front.
+// Not in the App Store build, which has no control part.
+#if !APP_STORE
 import UIKit
 import AutarkCore
 
@@ -72,3 +74,4 @@ final class HandCenter {
 
     private final class Answer: @unchecked Sendable { var opened = false }
 }
+#endif

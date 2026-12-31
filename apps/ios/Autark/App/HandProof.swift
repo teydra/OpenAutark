@@ -1,7 +1,7 @@
 // Simulator CI only (Tools/hand-proof.py): takes phone use steps from files instead of a PC's link and answers them into files, so a run
 // proves the way a PC's step takes from there on: PhoneUseResponder, HandDesk, the control part on 127.0.0.1, another app's screen.
 // Each answer says where Autark stood then (0 in front, 2 behind): it has to go on while another app is in front.
-#if AUTARK_SIM_E2E && targetEnvironment(simulator)
+#if AUTARK_SIM_E2E && targetEnvironment(simulator) && !APP_STORE
 import UIKit
 import AutarkCore
 

@@ -14,6 +14,15 @@
 // Never: blocks the caller's thread, acts on the screen, or answers one request two different ways.
 import Foundation
 
+/// Who takes the steps of phone use that see and touch the screen (PhoneUseResponder.hand).
+public protocol HandWork: AnyObject {
+    func takes(_ request: PhoneUseResponder.Request) -> Bool
+    /// Not waited for; `done` is called once, on any thread.
+    func work(_ request: PhoneUseResponder.Request, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void)
+    /// The run is over, or the person said Stop: nothing more is touched.
+    func rest()
+}
+
 public final class PhoneUseResponder {
     /// How long a question waits for a tap before it answers "none".
     public static let askMs = 60_000
@@ -218,9 +227,12 @@ public final class PhoneUseResponder {
         }
     }
 
+    /// Sets the hand up (HandDesk); every other op of the hand is a step.
+    static let setupOp = "runner"
+
     /// A step of the hand: answered when it is done (or after handMs). Setting the hand up belongs to no job.
     private func work(_ request: Request, _ hand: HandWork) {
-        let step = request.op != HandDesk.setupOp
+        let step = request.op != PhoneUseResponder.setupOp
         if step, let refused = rules.step(request.job) { reply(PhoneUseResponder.refusal(request.id, refused)); return }
         lock.lock()
         serial += 1

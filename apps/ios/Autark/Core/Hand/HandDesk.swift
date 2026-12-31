@@ -4,18 +4,9 @@
 // Never: shows anything, or keeps the secret anywhere but where `keep` puts it (the keychain, this device only).
 import Foundation
 
-/// Who takes the steps of phone use that see and touch the screen (PhoneUseResponder.hand).
-public protocol HandWork: AnyObject {
-    func takes(_ request: PhoneUseResponder.Request) -> Bool
-    /// Not waited for; `done` is called once, on any thread.
-    func work(_ request: PhoneUseResponder.Request, _ done: @escaping (Result<JSONObject, UseState.Refusal>) -> Void)
-    /// The run is over, or the person said Stop: nothing more is touched.
-    func rest()
-}
-
 public final class HandDesk: HandWork {
     /// The PC's setup step: {port, token} sets the control part up, {port: 0} forgets it, {start: true} starts it; the answer is {ready}.
-    public static let setupOp = "runner"
+    public static let setupOp = PhoneUseResponder.setupOp
     /// How long a started control part may take until it answers.
     static let startMs = 25_000
     /// A step that touches is not begun later than this after it came.

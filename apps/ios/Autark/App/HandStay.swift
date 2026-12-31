@@ -1,8 +1,9 @@
 // Owns: that Autark keeps running while the agent works in another app on this iPhone. iOS stops an app about 30 seconds after it went
 // behind; one that plays sound goes on. So a silent sound, mixed under whatever else plays, runs from the first step of a phone use to
-// its end, at most `quiet` seconds past the last step. Not in the App Store build (APP_STORE): its rules keep background sound for
-// apps a person listens to, so there the hand works until iOS stops Autark.
+// its end, at most `quiet` seconds past the last step. Not in the App Store build, like the whole hand; its rules also keep
+// background sound for apps a person listens to.
 // Never: plays anything that can be heard, or touches the sound of a recording or a call.
+#if !APP_STORE
 import AVFoundation
 import AutarkCore
 
@@ -12,10 +13,6 @@ final class HandStay {
     /// A task that stopped sending steps no longer costs battery.
     static let quiet: TimeInterval = 300
 
-    #if APP_STORE
-    func begin() {}
-    func end() {}
-    #else
     private var player: AVAudioPlayer?
     private var over: Timer?
 
@@ -55,5 +52,5 @@ final class HandStay {
         wav.append(Data(count: samples))
         return wav
     }()
-    #endif
 }
+#endif

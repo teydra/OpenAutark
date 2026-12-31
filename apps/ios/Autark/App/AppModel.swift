@@ -266,7 +266,7 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
-        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator) && !APP_STORE
         if let folder = argument("-AutarkHandProof") { screen = .start; return HandProof.start(folder) }
         #endif
         _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
@@ -409,7 +409,9 @@ final class AppModel: ObservableObject {
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
         answering.onShow = { state in onMain { LiveController.shared.show(state) } }
         QuickOpener.wire(answering)
+        #if !APP_STORE
         HandCenter.shared.wire(answering, use)
+        #endif
         use.onRequest = { [weak answering] request in answering?.handle(request) }
         // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
         use.onPcs = { [weak self, weak link] pcs in

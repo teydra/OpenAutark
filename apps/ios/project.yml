@@ -41,6 +41,10 @@ targets:
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        # The App Store build has nothing of the iPhone control part (Core/Runner, Core/Hand): Tools/verify-archive.sh proves it.
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: [Runner*.swift, Hand*.swift, Moon*.swift]
   Autark:
     type: application
     platform: iOS
