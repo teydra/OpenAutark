@@ -608,9 +608,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 19,
-   "sha256": "b6f26154ed0edc7f1125a724e1ed08d0c69318b5c843c0d6199441f338d1bab2",
-   "minApp": "0.3.77-beta.6",
+   "v": 20,
+   "sha256": "a43d11aeeca3789e86503de05369f8cd5064380fef0954b9c43a3762f15715f2",
+   "minApp": "0.3.78-beta.1",
    "uses": [
     "devices.add_mine",
     "devices.decide",
