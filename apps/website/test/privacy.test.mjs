@@ -27,6 +27,17 @@ test('meeting server section makes hosting conditional and discloses address sha
   assert.ok(!/Frankfurt|europe-west|EU region/i.test(section), 'no region statement until Render answers');
 });
 
+test('both notices say what goes to the AI providers, from which device, and how the iPhone asks first (the words of ConsentScreen in apps/ios, 31.12.2026)', () => {
+  for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
+    assert.match(html, /<a href="#ai-providers">/, 'listed in the table of contents');
+    const section = html.slice(html.indexOf('<h2 id="ai-providers">'), html.indexOf('<h2 id="meeting-server">'));
+    for (const term of ['Anthropic, OpenAI, Google or xAI', 'photos, files and voice recordings', 'Your name and earlier messages of a chat', 'Teydra Lab does not receive it', 'Settings › Devices › AI data use', 'Data already sent cannot be called back']) assert.ok(section.includes(term), term);
+    assert.match(section, /directly from the device you talk on to the voice provider/, 'a live call: the runtime only posts the offer, the sound goes device to provider (runtime/calls/voice/live-webrtc.ts)');
+    assert.match(section, /directly to the speech service you connected/, 'an Android phone dials the speech service itself (PlanHearing, FluxPass)');
+    assert.match(section, /iPhone app from the App Store contacts no AI provider itself/, 'its build refuses live calls (StoreVoicePolicy.swift)');
+  }
+});
+
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'direct connection with end-to-end encryption', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
