@@ -82,6 +82,20 @@ test('an iPhone gets only so many rings a minute, whoever asks; a server without
   assert.equal(fake.seen.length, 1);
 });
 
+test('who keeps naming dead tokens is stopped before Apple slows this server for everyone', async (t) => {
+  const fake = await apple([[400, 'BadDeviceToken'], [410, 'Unregistered']]);
+  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { ringsGonePerMinute: 2 }, rings: createRings({ key: privateKey, keyId: 'KEYID12345', teamId: 'TEAMID6789', hosts: fake.hosts }) });
+  t.after(async () => { await relay.close(); fake.close(); });
+  const [one, other] = [await connect(relay.port), await connect(relay.port)];
+  for (const pc of [one, other]) await pc.next('ready');
+  const ask = async (pc: typeof one, token: string) => { pc.send({ t: 'ring', ref: 1, token, env: 'production' }); return (await pc.next('ring')).code; };
+  assert.equal(await ask(one, 'b1'.repeat(32)), 'gone');
+  assert.equal(await ask(one, 'b2'.repeat(32)), 'gone');
+  assert.equal(await ask(one, 'b3'.repeat(32)), 'busy');
+  assert.equal(await ask(other, 'b4'.repeat(32)), 'busy', 'a new device key from the same address changes nothing');
+  assert.equal(fake.seen.length, 2);
+});
+
 test('a connection to Apple that never comes up ends the ring in its time and is not kept for the next one', async (t) => {
   const open = new Set<Socket>();
   let connections = 0;
@@ -96,6 +110,7 @@ test('a connection to Apple that never comes up ends the ring in its time and is
   for (let i = 0; i < 50 && open.size; i++) await new Promise((done) => setTimeout(done, 20));
   assert.equal(open.size, 0, 'no dead connection stays open');
 });
+
 test('the key comes from the environment whole or not at all, and is never in the log', () => {
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
   const ids = { RELAY_APNS_KEY_ID: 'KEYID12345', RELAY_APNS_TEAM_ID: 'TEAMID6789' };

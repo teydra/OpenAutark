@@ -122,6 +122,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const rings = options.rings;
   const ringsOut = new KeyedBuckets(limits.ringsPerMinute, now);
   const rung = new Recent(60_000, now); // under a keyed hash of the token, for a minute
+  const ringsGone = new Recent(60_000, now);
   const secret = randomBytes(32); // per process: tags cannot be linked across restarts
   const tagOf = (source: string) => createHmac('sha256', secret).update(source).digest('hex').slice(0, 16);
   /** Bucket keys of one connection: its device key and its client source. */
@@ -476,9 +477,12 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const { token, env } = frame;
     if (!isRingToken(token) || !isRingEnv(env)) return fail(conn, 'bad_request', ref);
     const tag = tagOf(token);
-    if (rung.wait(tag, limits.ringsPerTokenPerMinute) || !ringsOut.takeAll(keysOf(conn))) return answer('busy');
+    const keys = keysOf(conn);
+    if (rung.wait(tag, limits.ringsPerTokenPerMinute) || keys.some((key) => ringsGone.wait(key, limits.ringsGonePerMinute)) || !ringsOut.takeAll(keys)) return answer('busy');
     rung.add(tag);
-    answer(await rings.send(token, env));
+    const outcome = await rings.send(token, env);
+    if (outcome === 'gone') for (const key of keys) ringsGone.add(key);
+    answer(outcome);
   }
 
   function control(conn: Conn, data: Buffer): void {
@@ -602,6 +606,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     numbers?.sweep();
     sent.sweep();
     rung.sweep();
+    ringsGone.sweep();
     for (const conn of conns) {
       if (!conn.alive) { conn.ws.terminate(); drop(conn); continue; }
       conn.alive = false;

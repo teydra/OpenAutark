@@ -40,6 +40,8 @@ export interface Limits {
   /** Rings for locked iPhones (apns.ts): what one device or address may ask per minute, and what one iPhone may get. */
   ringsPerMinute: number;
   ringsPerTokenPerMinute: number;
+  /** Of these, how many may name a token Apple calls dead: Apple slows or cuts a sender with many of them, for everyone. */
+  ringsGonePerMinute: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -65,6 +67,7 @@ export const DEFAULT_LIMITS: Limits = {
   asksPerMinute: 30,
   ringsPerMinute: 30,
   ringsPerTokenPerMinute: 10,
+  ringsGonePerMinute: 5,
 };
 
 const ENV: Record<keyof Limits, string> = {
@@ -90,6 +93,7 @@ const ENV: Record<keyof Limits, string> = {
   asksPerMinute: 'RELAY_ASKS_PER_MINUTE',
   ringsPerMinute: 'RELAY_RINGS_PER_MINUTE',
   ringsPerTokenPerMinute: 'RELAY_RINGS_PER_TOKEN_PER_MINUTE',
+  ringsGonePerMinute: 'RELAY_RINGS_GONE_PER_MINUTE',
 };
 
 /** Defaults with positive integer overrides from the environment (invalid values are ignored). */

@@ -183,3 +183,4 @@ need it go out. Once no old app is in use, delete `src/legacy/`, `test/legacy/` 
 | `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
 | `RELAY_RINGS_PER_MINUTE` | 30 | iPhone rings per device key and per client address |
 | `RELAY_RINGS_PER_TOKEN_PER_MINUTE` | 10 | rings one iPhone may get, whoever asks |
+| `RELAY_RINGS_GONE_PER_MINUTE` | 5 | rings with a token Apple calls dead, per device key and per client address; then `busy` |
