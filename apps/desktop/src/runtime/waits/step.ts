@@ -36,6 +36,8 @@ export interface StepWaited { came: boolean; line: string; seen?: string }
 export interface ReadyWait {
   /** The step's arguments, without `waitFor`. */
   args: Record<string, unknown>;
+  /** `changed`: reads the surface as it is before the step. Without this call the wait's own first read counts. */
+  before?(): Promise<void>;
   /** Waits, once the step gave `output`; throws when it was stopped or what it reads failed. */
   wait(output: ToolOutput): Promise<StepWaited>;
   /** Ends what the probe listens to. */
@@ -58,7 +60,7 @@ function chatsOf(value: string, args: Record<string, unknown>, ctx: ToolContext)
   return new Set(chats);
 }
 
-interface Prepared { make(output: ToolOutput): Probe | undefined | Promise<Probe | undefined>; early?: Probe }
+interface Prepared { make(output: ToolOutput): Probe | undefined | Promise<Probe | undefined>; early?: Probe; before?(): Promise<void> }
 
 /** The probe of a condition that must be there before the step (`early`), or the surface that makes it afterwards. */
 function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined, verdict: (need: Need) => Verdict): Prepared {
@@ -73,7 +75,14 @@ function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<s
   if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.ui_tree with ${WAIT_ARG}.`);
   const watch = watcher(surface);
   if (!watch) throw new WorkforceError('unavailable', `Nothing here reads the ${surface}, so ${WAIT_ARG}.${kind} cannot work.`);
-  return { make: (output) => watch.probe({ kind, value }, { args, output }, ctx) };
+  if (kind !== 'changed') return { make: (output) => watch.probe({ kind, value }, { args, output }, ctx) };
+  // One probe for both reads: its first look is what the later ones are held against (probes.ts changedProbe).
+  let made: Probe | Promise<Probe> | undefined;
+  const probe = () => (made ??= watch.probe({ kind, value }, { args, output: { content: [] } }, ctx));
+  return {
+    make: probe,
+    async before() { const own = await probe(); if ('check' in own) await own.check(ctx.signal); },
+  };
 }
 
 /** The call's `waitFor` made ready, undefined without one. */
@@ -92,6 +101,7 @@ export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: 
   let probe = ready.early;
   return {
     args,
+    before: ready.before,
     close: () => probe?.close?.(),
     async wait(output) {
       ctx.status(condition.kind ? `waiting for ${condition.kind}` : 'waiting');
@@ -112,6 +122,8 @@ function wentThrough(output: ToolOutput): boolean {
 /** The step, then its wait, whose line ends the answer. `came`: the step went through and what it waited for came. */
 export async function stepThenWait(ready: ReadyWait, ctx: ToolContext, step: () => Promise<ToolOutput>): Promise<{ output: ToolOutput; came: boolean }> {
   try {
+    // A read that fails now fails again after the step, where it is said.
+    await ready.before?.().catch(() => ctx.signal.throwIfAborted());
     const output = await step();
     if (!wentThrough(output)) return { output, came: false };
     const { came, line } = await ready.wait(output).catch((error: unknown) => ({

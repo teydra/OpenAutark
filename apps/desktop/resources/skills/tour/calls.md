@@ -3,7 +3,7 @@ description: "I open this when I show calls, voices, Hey Autark, dictation or re
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.78-beta.2
 -->
 
 # Talking instead of typing
@@ -37,8 +37,8 @@ stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Googl
   on the PC.
   Android: "Hey Autark, note that the invoice goes out Friday." A call, a meeting to join, something to pass on, a task,
   a note or a stop; "send to Tasks" alone sends the draft that is on the screen. Switched on in the gear of the phone
-  bubble, where they also choose what happens on a locked phone: send (a call they ask for starts there too), keep for
-  them (a call starts once unlocked), or off.
+  bubble, where one lock-screen setting holds for everything: "Lock screen: Works", or "Lock screen: Unlock first" (words
+  said or typed on the locked phone stay in the bubble, and Send or a spoken request asks whether Autark may work there too).
   Windows: "Hey Autark, call Anna." The switch "“Hey Autark” on this PC" in Settings › General is off until they turn it
   on. A call, joining a meeting and a stop act at once; anything else waits as a draft in the bubble until they send it.
 - **The bubble on the PC.** A small dot above all windows: one click opens a panel to write, dictate, take a picture of

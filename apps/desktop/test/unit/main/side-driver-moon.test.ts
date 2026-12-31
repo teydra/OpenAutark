@@ -42,7 +42,7 @@ test('one agent, one job, the same tab; a click by the person stops the next com
   assert.equal(look.tab, 'web-1');
   assert.deepEqual(look.moon?.view?.lines, ['[100 Next]']);
   const press = { op: 'do', seen: look.moon?.view?.id, step: { do: 'press', n: 100 } };
-  assert.equal((await send({ ...press, step: { do: 'path', points: [[101, 2]] } })).ok, false);
+  assert.equal((await send({ ...press, step: { do: 'touch', strokes: 'no' } })).ok, false);
   dbg.report({ k: 'in', e: 'click', x: 140, y: 116 });
   assert.match(String((await send(press)).moon?.why), /person used/);
   assert.equal(dbg.named('Input.dispatchMouseEvent').length, 0);

@@ -1,47 +1,26 @@
 // Moonwalk as a person sees it: which jobs run right now in a browser tab of this PC or on a phone it works, whose they are,
 // what they do at this moment, and how the person's own job ended.
-// Owns: these shapes, the person's settings with their limits, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
+// Owns: these shapes, where its panel opens, what one job may use up, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
-/** settings.json section `moonwalk`: how it works for a person (Settings › Moonwalk). Every key is optional. */
+/** settings.json section `moonwalk`. The person drags the panel, and it stays there (main/moon-window.ts); the model is chosen in Settings › Models. */
 export interface MoonwalkSettings {
-  /** How long one job of the person may take. */
-  minutes?: number;
-  /** How fast it acts. Deliberate: the pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
-  speed?: MoonwalkSpeed;
-  /** Before `speed` there was only this; true reads as deliberate. */
-  slow?: boolean;
-  /** What it should know or keep to in every job of the person, in their own words. */
-  instructions?: string;
-  /** own: it has its own pointer and leaves the person's where it is, wherever the action allows that. mine: it moves theirs. */
-  pointer?: 'own' | 'mine';
   /** Where its panel opens on the PC. */
   panel?: 'left' | 'center' | 'right';
   /** Which model presses. auto: the quickest that costs least here. Any other goes first while an account can run it, and auto stands behind it. */
   model?: MoonwalkModel;
 }
 
-export const MOONWALK_SPEEDS = ['deliberate', 'balanced', 'fast'] as const;
-export type MoonwalkSpeed = (typeof MOONWALK_SPEEDS)[number];
 export const MOONWALK_MODELS = ['auto', 'sonnet', 'sol', 'astra'] as const;
 export type MoonwalkModel = (typeof MOONWALK_MODELS)[number];
-export const MOONWALK_INSTRUCTIONS_MAX = 2000;
-
-export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
-
-export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
-
-/** Dollars for the default length of a job. A dearer model needs more for the same steps, or its price would end the job before its time. */
-const DOLLARS: Record<MoonwalkModel, number> = { auto: 0.25, sonnet: 0.25, sol: 0.75, astra: 1 };
 
 /** How many times its list price OpenAI charges for a model at Ultrafast speed: three until the end of February 2027, then six. */
 export const ultrafastTimes = (now: number): 3 | 6 => (now < Date.UTC(2027, 2, 1) ? 3 : 6);
 
-/** What a job may use up. The steps and the money grow with the time, so that the time is what ends a long job. */
-export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls: number; dollars: number; seconds: number } {
-  const minutes = settings?.minutes ?? MOONWALK_MINUTES.default;
-  const share = Math.max(1, minutes / MOONWALK_MINUTES.default);
-  return { calls: Math.round(30 * share), dollars: DOLLARS[settings?.model ?? 'auto'] * share, seconds: minutes * 60 };
-}
+/** What one job of the person may cost. A dearer model needs more for the same steps, or its price would end the job before its time. */
+const DOLLARS: Record<MoonwalkModel, number> = { auto: 0.6, sonnet: 0.6, sol: 1.8, astra: 2.4 };
+
+/** What one job of the person may use up, so that a stuck one ends by itself. Far above a real job (30.12.2026: 24 jobs, the longest 43 s), so nobody has to set it. */
+export const moonwalkLimits = (model: MoonwalkModel = 'auto'): { calls: number; dollars: number; seconds: number } => ({ calls: 75, dollars: DOLLARS[model], seconds: 600 });
 
 export type MoonwalkEndKind =
   /** It brought something back. */
@@ -100,12 +79,6 @@ export interface MoonwalkJob {
 
 export interface MoonwalkState { at: number; jobs: MoonwalkJob[] }
 
-/** The person's job with what they always want (Settings › Moonwalk). Both are their own words. */
-export function withInstructions(job: string, settings: MoonwalkSettings | undefined): string {
-  const always = settings?.instructions?.trim();
-  return always ? `${job}\n\nWhat I want in every job, as far as it applies here:\n${always}` : job;
-}
-
 /** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
 export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone && job.program === undefined;
 
@@ -140,10 +113,9 @@ export function goOnOrder(job: MoonwalkJob): string {
   return `${orderOf(job)}${GO_ON}`;
 }
 
-/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
-/** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
+/** `phone`: it works the apps of the phone this call comes from. `pc`: it works in the PC's programs. Without either the words of the job decide between those and a tab of its own (computer/moon-place.ts). */
 /** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
+export interface MoonwalkStart { job: string; phone?: true; pc?: true; earlier?: string[] }
 
 /**
  * How the person's words for the job `id` were heard, for its log: never the words. `way`: over the live line, in pieces sent one
@@ -165,7 +137,5 @@ declare module '../api/methods.ts' {
     'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** Told by the phone or window that heard them, after 'start' or 'say' took the words. */
     'moonwalk.heard': { params: MoonwalkHeard; result: void };
-    /** The person has read how their job ended. */
-    'moonwalk.clear': { params: void; result: MoonwalkState };
   }
 }

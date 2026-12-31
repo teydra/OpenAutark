@@ -141,7 +141,7 @@ export function newMessage(text: string, about: string, target: CallTarget, amon
   if (order.past || order.it || (!says && (rest < 2 || WHO.test(line) || !KNOWN.test(order.verb))) || ahead.some((word) => IT.test(word)) || words.some((word) => POINTS.test(word)) || (WHAT_WAS.test(line) && !ASKS.test(order.verb))) return { text: both, ...whose };
   if (whose.among || others.length || body[0] === 's' || NOT.test(body[0] ?? '') || BACK.test(line) || !KNOWN.test(order.verb) || !ahead.every((word) => FILLER.has(word) || LEADS.test(word))) return { text, ...whose };
   if (!order.him) return { text, clean: true };
-  return { text, clean: true, answer: locked ? askChoices('tell', [target], text) : { kind: 'note', text, to: toOf({ ...target, kind: 'chat' }) } }; // locked, a yes to these words has them judged first
+  return { text, clean: true, answer: locked ? askChoices('tell', [target], text) : { kind: 'note', text, to: toOf({ ...target, kind: 'chat' }) } }; // locked (an older app), a yes comes back here and gets `hold`
 }
 
 /** … – "Call Clara about the tiles.": the order to ring her says more than whom. "Instead of Thomas" does not, nor does an order taken back ahead of it: "Call Thomas, cancel that, call Clara." */
@@ -407,8 +407,7 @@ function checked(input: Turn, all: readonly CallTarget[], command: SpokenJudged)
     if (!sending || command.to?.kind !== 'chat') return rest;
     const body = payload(command.text, all, !!original);
     if (!body) return original ? { kind: 'request', text: original } : rest;
-    // A locked phone would redirect a message for an outside person to the team without its address.
-    return { ...command, text: body, ...(input.locked && command.to.people ? { hold: true } : {}) };
+    return { ...command, text: body };
   };
   if (prior?.action === 'tell' && prior.text && redirect(prior.text, all) >= 0) {
     // For "send to whom?" a bare yes gives no name. A model guess must not restore the old one.

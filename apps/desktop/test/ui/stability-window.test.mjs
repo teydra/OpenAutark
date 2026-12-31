@@ -9,7 +9,7 @@
 //   * the workspace cell and the chat's header cells: one place whether the pane is open or closed;
 //   * an open side panel keeps the message list at the newest message;
 //   * opening the chat's details panel: it opens below the header row, no header cell moves;
-//   * the chat's area (Chat tabs, its tabs above the messages): open and closed, no header cell and not the composer
+//   * the chat's area (Chat tabs, its tabs beside the messages): open and closed, no header cell and not the composer
 //     moves, the list stays at the newest message, the cell only changes its pressed state;
 //   * the composer's Ultra switch (beside the model chip): on and off change only its colour – the composer, its
 //     action row and the message list keep their boxes;
@@ -131,17 +131,16 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   await shot('stable-03-details-open');
   await expectStable(page, cells, async () => { await page.locator('.chat-title-button').click(); await page.locator('.chat-panel').waitFor({ state: 'detached' }); });
 
-  // The chat's area opens above the messages in one fixed height: the header cells and the composer stay where they are.
+  // The chat's area opens beside the messages, one width over the column's whole height: the header cells stay where they are.
   const tabsCell = page.locator('.chat-header [data-cell="browser"] button');
-  const steady = [...cells, '.composer', '.composer-area'];
-  assert.equal(await tabsCell.getAttribute('aria-label'), 'Chat tabs');
-  await expectStable(page, steady, async () => { await tabsCell.click(); await page.locator('.chat-area .browser-strip').waitFor(); });
+    assert.equal(await tabsCell.getAttribute('aria-label'), 'Chat tabs');
+  await expectStable(page, cells, async () => { await tabsCell.click(); await page.locator('.chat-area .browser-strip').waitFor(); });
   assert.equal(await tabsCell.getAttribute('aria-pressed'), 'true');
   await page.waitForTimeout(100);
-  assert.equal(await atBottom(), true, 'the shorter list stays at the newest message');
+  assert.equal(await atBottom(), true, 'the narrower list stays at the newest message');
   assert.equal(await page.locator('.chat-column > .chat-area:first-child').count(), 1, 'the first part of the chat column');
   await shot('stable-03c-chat-area-open');
-  await expectStable(page, steady, async () => { await tabsCell.click(); await page.locator('.chat-area').waitFor({ state: 'detached' }); });
+  await expectStable(page, cells, async () => { await tabsCell.click(); await page.locator('.chat-area').waitFor({ state: 'detached' }); });
   assert.equal(await tabsCell.getAttribute('aria-pressed'), 'false');
 
 

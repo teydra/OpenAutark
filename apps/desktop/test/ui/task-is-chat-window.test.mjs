@@ -87,7 +87,7 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   const lines = page.locator('.chat-view article.message');
   /** A click on the task's title in the list: its chat stands there, at the agent's message, and nothing else opened. */
   const open = async (task, rest) => {
-    await row(task).locator('.ask-card-q, .todo-open').click();
+    await row(task).locator('.todo-open').click();
     await lines.filter({ hasText: rest }).waitFor({ timeout: 20_000 });
     await until(`"${task.title}" in view`, () => lines.filter({ hasText: rest }).evaluate((line) => {
       const box = line.getBoundingClientRect(), view = line.closest('.message-scroller').getBoundingClientRect();
@@ -144,8 +144,8 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   await page.locator(`.todo-line[data-task-id="${plain.id}"]`).getByRole('button', { name: 'Done' }).dblclick();
   await answered(plain, 'Done');
   await open(form, 'closed from 24 to 26 December');
-  await page.locator('.chat-view .w-form input').first().fill('8 to 13');
-  await page.locator('.chat-view .w-form button[type="submit"]').click();
+  await page.locator('.chat-view .answer-field textarea').fill('8 to 13');
+  await page.locator('.chat-view .answer-field button[type="submit"]').click();
   await answered(form, '8 to 13');
   await page.screenshot({ path: path.join(shots, '05-phone-list-after.png') });
   await open(old, 'Ms Berger answers calls');

@@ -124,8 +124,8 @@ final class PhoneDownloads {
         });
     }
 
-    /** The page's 'open' (main thread): a file saved here, in an app that shows its type. */
-    void open(String file, Opened answer) {
+    /** The page's 'open' (main thread): a file saved here, in an app that shows its type, or with `share` in Android's share sheet. */
+    void open(String file, boolean share, Opened answer) {
         DISK.execute(() -> {
             Kept kept = KEPT.get(file);
             boolean there = false;
@@ -136,7 +136,7 @@ final class PhoneDownloads {
             if (kept != null && !there) KEPT.remove(file, kept); // not a copy saved meanwhile
             boolean found = there;
             activity.runOnUiThread(() -> {
-                if (found) answer.opened(show(kept), false);
+                if (found) answer.opened(share ? share(kept) : show(kept), false);
                 else answer.opened("The file is no longer in Downloads. Save it again to open it.", true);
             });
         });
@@ -157,6 +157,19 @@ final class PhoneDownloads {
             }
         }
         return "No app on this phone can open this file. It is saved in Downloads.";
+    }
+
+    /** Android's share sheet with the file, which the picked app alone may read; null, or why it did not open. */
+    private String share(Kept kept) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND).setType(kept.types.isEmpty() ? "*/*" : kept.types.get(0))
+                    .putExtra(Intent.EXTRA_STREAM, kept.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return null;
+        } catch (RuntimeException error) {
+            Log.w(TAG, "a saved file was not shared: " + error.getClass().getSimpleName());
+            return "The file could not be shared. You find it in Downloads.";
+        }
     }
 
     /** The type Android knows for the name's ending, or null. */

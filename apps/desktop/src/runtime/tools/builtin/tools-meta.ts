@@ -86,6 +86,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   decide: 'choose choice pick option decision',
   'call.room_reply': 'meeting room suggestion request decline invitation',
   'call.ask': 'meeting room ask question answer person',
+  'clipboard.': 'zwischenablage copied copy paste shared',
   'call.presence': 'meeting room participants people present agents',
   'call.ring': 'call ring phone talk voice speak', // B-081
   'call.say': 'call voice say speak tell correct live', // calls rebuilt (P2)

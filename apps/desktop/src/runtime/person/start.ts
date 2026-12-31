@@ -14,6 +14,8 @@ import { homeHere } from './home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
+import { startClipboard } from '../clipboard/index.ts';
+import { clipboardRead } from '../clipboard/tool.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
@@ -133,6 +135,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     delete s.loadHolder;
     s.personCompanies?.stop();
     delete s.personCompanies;
+    s.clipboard?.stop();
+    delete s.clipboard;
     own.detach();
     s.myIdLinked?.stop();
     delete s.myIdLinked;
@@ -211,6 +215,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
     own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), friend: (call, input) => friends.do(call, input), ...(start.call ? { call: start.call } : {}) });
+    s.clipboard = startClipboard(s, own, store.notes, lookMs);
     if (!homeHere(app)) {
       s.myIdLinked = new Linked({
         db: s.db, numbers: () => s.numbers, timers, log: s.log, look: () => store.look(), own, myId, card, begins: () => begins(true),
@@ -245,7 +250,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     if (moved) changed(); // what stood on the screen was the other profile's
   };
 
-  for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);
+  for (const tool of [addMine(), removeMine(), loadMine(), clipboardRead()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices), s.bus.on('link.up', () => s.myIdLinked?.wake())];

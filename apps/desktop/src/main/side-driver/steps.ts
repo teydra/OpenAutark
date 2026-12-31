@@ -11,6 +11,7 @@ import { CHECK, EDITABLE, FOCUSED_EDITABLE, SELECT, SELECT_ALL, SET_VALUE } from
 import type { SideActStep } from '../../shared/model/side-browser.ts';
 import type { TargetRead } from '../../shared/model/commit-target.ts';
 import { expectTarget, readAt } from './describe.ts';
+import { drawStrokes } from './draw.ts';
 import { dwellMs, freshSeed, planMotion, pressMs, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
 import { resolvePace } from '../../shared/model/pointer-pace.ts';
 import { planDrag } from '../../shared/model/hold-human.ts';
@@ -315,6 +316,11 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
     }
     case 'hover': await target(ctx, step, 'move'); return;
     case 'drag': await drag(ctx, step); return;
+    case 'draw': {
+      const origin = step.ref ? (await place(ctx, step.ref, 0, 0)).point : { x: 0, y: 0 };
+      await drawStrokes(ctx, step, { origin, view: await viewport(ctx), go: (to) => moveTo(ctx, to, 12, 'move'), mouse: (params) => mouse(ctx, params) });
+      return;
+    }
     case 'fill': {
       const field = await fieldAt(ctx, step.ref!);
       await focus(ctx, step.ref!, field);
@@ -386,6 +392,10 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
 
 /** Browser-Ask: what `step` would act on, read without acting (its node, its point, else the focused element). */
 export async function describeStep(ctx: Pick<StepContext, 'tab' | 'group'>, step: SideActStep): Promise<TargetRead | null> {
+  if (step.ref && step.strokes) { // the point of the stroke, not the element it counts from
+    const { point } = await place(ctx as StepContext, step.ref, 0, 0);
+    return readAt(ctx.tab.cdp, { point: { x: point.x + step.x!, y: point.y + step.y! } });
+  }
   if (step.ref) return readAt(ctx.tab.cdp, { objectId: (await resolve(ctx, step.ref)).objectId });
   return readAt(ctx.tab.cdp, step.x !== undefined && step.y !== undefined && step.action !== 'press' && step.action !== 'type' ? { point: { x: step.x, y: step.y } } : undefined);
 }

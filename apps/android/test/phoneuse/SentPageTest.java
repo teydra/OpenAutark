@@ -94,10 +94,7 @@ public final class SentPageTest {
         check(ended.contains("equals(awaiting)) { clearNotice(round.sent.get(i).id); continue; }"), "one sent later by hand or after the lock retires its own line too");
         check(ended.contains("else settled(round.sent.get(i).id);") && ended.contains("notice.owns(awaiting)") && ended.contains("sayFor(awaiting, clockLine())"),
                 "folded success retires its own progress, a pending send keeps its clock");
-        check(ended.contains("sayFor(held.id, note)") && ended.contains("clearNotice(held.id)"), "a hold replaces progress, even behind the dot");
-        String release = part(todo, "try { outbox.release(entry); }", "sendOutbox();");
-        check(release.contains("clearNotice(entry.id);") && release.indexOf("return;") < release.indexOf("clearNotice(entry.id);"),
-                "only a successful release retires its own hold; a storage failure keeps its error");
+        check(ended.contains("clearNotice(held.id);") && ended.contains("Not sent. Your words wait in the bubble."), "a refused hold ends its progress, and the bubble says where the words are");
         check(todo.contains("else clearNotice(entry.id);") && todo.contains("if (notice.owns(id)) say(null);"), "only the right entry retires a notice on deletion");
         check(todo.contains("if (!notice.current(tick)) { if (awaiting == null) dropSentPage(); return; }"), "the delayed tick does not clear a newer line");
 

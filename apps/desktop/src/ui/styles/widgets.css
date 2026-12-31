@@ -57,8 +57,6 @@
   border: 1.5px solid var(--field); border-radius: var(--r-xs); color: var(--surface);
 }
 .w-option.is-selected .w-check { border-color: var(--text); background: var(--text); }
-.w-other { display: flex; gap: 8px; margin-top: 10px; }
-.w-other .input { flex: 1 1 auto; min-width: 0; padding: 7px 12px; }
 @container (max-width: 420px) {
   .w-options { flex-direction: column; align-items: stretch; }
   .w-option { width: 100%; }

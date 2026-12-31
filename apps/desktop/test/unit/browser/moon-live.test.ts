@@ -42,7 +42,7 @@ test('steps reach the window at most once in the interval, with the latest one',
   assert.equal(due.length, 0);
 });
 
-test('an agent\'s job leaves the list at its end, the person\'s stays with its answer until they close it or start the next', () => {
+test('an agent\'s job leaves the list at its end, the person\'s stays with its answer until they start the next', () => {
   const { live, sent, due } = rig();
   const agents = live.begin({ agentId: 'ag_ada', agent: 'Ada', step: 'a' });
   const mine = live.begin({ job: 'How many?', step: 'b' });
@@ -57,11 +57,6 @@ test('an agent\'s job leaves the list at its end, the person\'s stays with its a
   assert.equal(live.mine(), undefined, 'the next job may start');
   live.begin({ job: 'And closed?', step: 'd' }).end(END);
   assert.deepEqual(live.state().jobs.map((x) => x.job), ['And closed?']);
-  live.clear();
-  assert.deepEqual(live.state().jobs, []);
-  const told = sent.length;
-  live.clear();
-  assert.equal(sent.length, told, 'nothing to clear, nothing to tell');
   assert.ok(sent.every((state, i) => i === 0 || state.at > sent[i - 1]!.at), 'a later state always counts as later');
 });
 

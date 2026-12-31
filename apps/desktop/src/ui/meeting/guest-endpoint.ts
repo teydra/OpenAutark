@@ -12,7 +12,7 @@ import { hostOf, type GuestLink } from '../../shared/link/find/links.ts';
 import { linkRoot } from '../../shared/link/find/roots.ts';
 import { Tries } from '../../shared/link/find/tries.ts';
 import { boxSigned, newBox, type Box } from '../../shared/link/seal.ts';
-import { GUEST_DOOR_AGAIN, type GuestOffer } from '../../shared/model/guest-door.ts';
+import { GUEST_DOOR_AGAIN, type GuestAsking, type GuestOffer } from '../../shared/model/guest-door.ts';
 import type { rpc } from '../lib/rpc.ts';
 import { GuestWire } from './guest-direct.ts';
 
@@ -28,7 +28,9 @@ export interface DoorHooks {
   /** The link's 33 characters, and whether guests can find this PC now. */
   state(text: string, on: boolean): void;
   /** Told with every word to the runtime: is this window in the call, and who waits to be let in. */
-  now(): { inCall: boolean; asking: string[] };
+  now(): { inCall: boolean; asking: GuestAsking[] };
+  /** Somebody answered a guest's request on another device (runtime/devices/guest-asks.ts). */
+  answered(guest: string, accept: boolean): void;
   allow(from: string): boolean;
   /** A guest's first word on their channel. False: turned away. `from`: the number of their page. */
   proof(from: string, wire: GuestWire, said: Json, box: Box): Promise<boolean>;
@@ -91,7 +93,9 @@ export async function guestDoor({ call, on: hear }: GuestRpc, { door, make }: { 
   const drop = () => { for (const wire of [...wires]) wire.close(); };
 
   const off = hear('guests.offer', (offer) => {
-    if (offer.door === door && !closed) void ('look' in offer ? listen() : meet(offer));
+    if (offer.door !== door || closed) return;
+    if ('answer' in offer) on.answered(offer.answer.guest, offer.answer.accept);
+    else void ('look' in offer ? listen() : meet(offer));
   });
   let timer = setTimeout(listen); // after the caller has what this returns
   return {

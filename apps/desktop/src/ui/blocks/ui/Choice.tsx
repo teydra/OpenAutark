@@ -1,5 +1,5 @@
 // `choice` ask widget: options as calm buttons. Single choice answers on click; multi choice
-// toggles and sends; "Other" adds one free-text field when the agent allowed it.
+// toggles and sends; "Other" adds the one answer field (AnswerField.tsx: type, speak, attach) when the agent allowed it.
 // 11.12.2026 (task 24.1.16, a tester's older-person run saw five choices on a permission ask): options marked `more`
 // stand behind one "More" button at the end of the row (its words: the block's moreLabel, else "More"); it opens them in
 // a second row under the first, with the shell's own control for there (props.more – "Switch to Trust AI").
@@ -9,6 +9,7 @@
 import { useState } from 'preact/hooks';
 import { Button, Icon } from '../../lib/ui.tsx';
 import { Inline } from '../markdown.tsx';
+import { AnswerField, useAnswering, type Given } from './AnswerField.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
 import { useDraft } from './use-draft.ts';
 import { items, s } from './util.ts';
@@ -20,14 +21,17 @@ export function Choice(props: AskWidgetProps) {
   const later = all.filter((option) => option.more === true);
   const multi = block.multi === true;
   const [picked, setPicked] = useDraft<string[]>(`${props.draftKey}.picked`, []);
-  const [other, setOther] = useState('');
+  const other = useAnswering(props.draftKey);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const toggle = (value: string) => setPicked(picked.includes(value) ? picked.filter(v => v !== value) : [...picked, value]);
-  const sendOther = () => {
-    const text = other.trim();
-    if (!text) return;
-    void props.submit(multi ? { choices: [...picked, text], other: text } : { choice: text, other: text });
+  const sendOther = ({ text, files }: Given) => void props.submit({
+    ...(multi ? { choices: text ? [...picked, text] : picked } : { choice: text }), ...(text ? { other: text } : {}), ...files,
+  });
+  const sendPicked = async () => {
+    const given = await other.take();
+    if (given) sendOther(given);
+    else void props.submit({ choices: picked });
   };
   const button = (option: (typeof all)[number], i: number) => {
     const value = s(option.value) || s(option.label);
@@ -67,15 +71,12 @@ export function Choice(props: AskWidgetProps) {
         </div>
       )}
       {block.allowOther === true && (
-        <form class="w-other" onSubmit={(event) => { event.preventDefault(); sendOther(); }}>
-          <input class="input" value={other} placeholder="Other" aria-label="Other" onInput={(event) => setOther((event.target as HTMLInputElement).value)} />
-          {!multi && <Button type="submit" variant="secondary" disabled={!other.trim() || props.busy}>Send</Button>}
-        </form>
+        <AnswerField field={other} label="Other" busy={props.busy} onSend={multi ? undefined : sendOther} />
       )}
       {multi && (
         <div class="w-actions">
-          <Button variant="primary" busy={props.busy} disabled={picked.length === 0 && !other.trim()}
-            onClick={() => (other.trim() ? sendOther() : void props.submit({ choices: picked }))}>
+          <Button variant="primary" busy={props.busy} disabled={other.uploading || (picked.length === 0 && !other.ready)}
+            onClick={() => void sendPicked()}>
             Send
           </Button>
         </div>

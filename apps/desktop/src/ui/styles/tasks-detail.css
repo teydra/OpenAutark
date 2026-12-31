@@ -1,11 +1,11 @@
 /* A task's facts, first in its room's details panel (ui/tasks/TaskFacts.tsx), and the person's own tool (TodoWidget.tsx)
    wherever it stands – under the task's start message (chat.css .task-start-tool) or a to-do's own line (TodoLine.tsx). The record
-   widget's big teleprompter shows only while it records; before, its script reads like the notes. An ask away from its
-   line is one card wherever it stands (blocks/AskCard.tsx: a list row, a held step – tasks.css .wcard frames it).
+   widget's big teleprompter shows only while it records; before, its script reads like the notes. A held step
+   is one card (blocks/AskCard.tsx); in the Tasks list a question stands in the to-do's own row (tasks-page.css).
    04.12.2026 (owner: a task opens as the normal chat): the Tasks page's own task view and its rules went – a task is its
    room's chat (chat.css); its facts are the first rows of the details panel, above the chat's own sections.
    22.12.2026 (2.1.103): the parts, their owners and the buttons went from there.
-   Owns: task-facts, facts-act, detail-created, todo-tool, todo-line*, todo-browser, ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
+   Owns: task-facts, facts-act, detail-created, todo-tool, todo-line*, todo-browser, ask-card*. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
    colours outside tokens.css. */
 
 .task-facts { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
@@ -53,17 +53,12 @@
 .ask-card-about:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .ask-card-by > .icon-button:last-child { margin-left: auto; }
 .ask-card-q { margin: 0; padding: 0; color: var(--text); font: inherit; font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; text-align: left; } /* the card's title */
-button.ask-card-q { cursor: pointer; }
-button.ask-card-q .icon { margin-left: 4px; vertical-align: -2px; color: var(--muted); }
-button.ask-card-q:hover { text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: 3px; }
 .ask-card-context { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); }
 .ask-card-context.folded { max-height: 4.8em; overflow: hidden; } /* three lines of .md's 1.6 */
 .ask-card-more { width: fit-content; padding: 0; }
 .ask-card > .ask-block, .ask-card > .ask-receipt { margin: 4px 0 0; }
 .ask-card > .ask-block { padding: 0; background: none; } /* one frame – the card's – so the options sit under the title, not in a box of their own */
-.ask-card > .wcard-actions { margin-top: 4px; }
-.todo-rows > .ask-row { margin: 6px 0; list-style: none; }
-.todo-rows > .ask-row.on { background: var(--selected); } /* its task is open – as a row's */
+
 /* 3.4.26: a permission ask's exact step – one small closed link under the plain sentence (the to-do and Settings › Security) */
 .ask-detail { margin-top: 8px; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); }
 .ask-detail > summary { cursor: pointer; width: max-content; }

@@ -210,12 +210,12 @@ public final class DotCallTest {
         int behind = begun.indexOf("behind && MainActivity.callBehind(route)"), quiet = begun.indexOf("DotCall.PHONE.askQuiet("), other = begun.indexOf("else callInApp();");
         check(behind > 0 && quiet > behind && other > quiet, "the living page takes the call, else the app");
         check(!(tapped + begun).contains("collapse()") && !(tapped + begun).contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
-        check(tapped.contains("startCall(link, headId, headTitle, route, look == Look.PANEL && !locked());"), "a tap on a locked phone keeps the way through its lock");
+        check(tapped.contains("startCall(link, headId, headTitle, route, look == Look.PANEL);"), "the living page takes a tapped call, behind the lock too where the setting allows it");
         check(method(button, "private void checkCall()").contains("DotCall.Over.APP") && method(button, "private void checkCall()").contains("callInApp();"), "a page that did not take it: the app comes up");
         String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(callChat, !appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");
         check(asked.indexOf("DotCall.PHONE.ask(") < asked.indexOf("UnlockThen.open(service, intent)"), "before the app opens");
-        check(asked.contains("callPanel = look == Look.PANEL && (!wakePanel || callAhead);") && button.contains("callAhead = before != null && !dark && canAppend(link.origin());") && asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
+        check(asked.contains("callPanel = look == Look.PANEL && (!wakePanel || callAhead);") && button.contains("callAhead = before != null && canAppend(link.origin());") && asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("\"Call\", () -> { if (tooSoon()) return; if (DotCall.PHONE.active())"), "a tap right after End starts no new call");
         check(method(button, "private void callEnded()").contains("DotCall.PHONE.ended("), "every end of a call is remembered");

@@ -15,12 +15,12 @@ import type { ProviderId } from '../../shared/model/providers.ts';
 import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { accounts } from '../lib/store.ts';
+import { accounts, systemInfo } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { whenItAnswers, type FormStart } from './connection-check.ts';
 import { Select, useBusy } from './controls.tsx';
-import { connectionForm, keyStays, modelsText, PROTOCOL_OPTIONS, servicesOf, startUrl, type FormKind } from './endpoint.ts';
+import { connectionForm, keyStays, modelsText, PROTOCOL_OPTIONS, servicesOf, startUrl, urlExample, type FormKind } from './endpoint.ts';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
@@ -55,8 +55,9 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
   const services = servicesOf(props.kind);
   const fixed = props.plan?.service;
   const first = services.find((service) => (fixed ? service.id === fixed : props.again ? service.id === props.again.service : service.provider === props.found?.provider)) ?? services[0];
+  const onPhone = systemInfo.value?.onPhone === true;
   const [service, setService] = useState(first.id);
-  const [url, setUrl] = useState(props.again?.url || (props.found?.baseUrl ?? startUrl(first.id, '')));
+  const [url, setUrl] = useState(props.again?.url || (props.found?.baseUrl ?? startUrl(first.id, '', onPhone)));
   const [key, setKey] = useState('');
   const [protocol, setProtocol] = useState<ProviderProtocol>(props.again?.protocol ?? 'openai-chat');
   const [status, setStatus] = useState<Status>(EMPTY);
@@ -68,7 +69,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
   const target = view.target;
   const pick = (next: string) => {
     if (!keyStays(service, next)) setKey(''); // a key is never saved for, or sent to, another vendor
-    setService(next); setUrl(startUrl(next, url)); setStatus(EMPTY);
+    setService(next); setUrl(startUrl(next, url, onPhone)); setStatus(EMPTY);
   };
   // 3.4.66: a key that names its maker picks that provider, keeping the key, before anything is sent ("Other" stays:
   // the person chose that server)
@@ -93,7 +94,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
     whenItAnswers(added.id, accounts, () => pushToast({ title: `${label} added` }));
   });
   const id = `add-${props.kind}`;
-  const hint = props.kind === 'api' ? 'Test sends one tiny message, billed to the key. The key is stored encrypted where Autark runs' : 'A model server where Autark runs or in your network';
+  const hint = props.kind === 'api' ? 'Test sends one tiny message, billed to the key. The key is stored encrypted where Autark runs' : onPhone ? 'A model server in your network' : 'A model server where Autark runs or in your network';
   const wrong = Boolean(fixed && serviceOfKey(key) && serviceOfKey(key)!.id !== fixed); // never retargeted, never sent
   return (
     <div class="add-account inline-form">
@@ -108,7 +109,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
       <input ref={keyField} id={`${id}-key`} class="input" type="password" autocomplete="off" placeholder={view.needsKey ? '' : 'Optional'} value={key}
         onInput={(event) => typeKey(value(event))} />
       {!fixed && <label class="field-label" for={`${id}-url`}>URL</label>}
-      {!fixed && <input id={`${id}-url`} class="input" type="url" placeholder="https://llm.example.com/v1" value={view.url} readOnly={!view.urlEditable}
+      {!fixed && <input id={`${id}-url`} class="input" type="url" placeholder={urlExample(service)} value={view.url} readOnly={!view.urlEditable}
         onInput={(event) => { setUrl(value(event)); setStatus(EMPTY); }} />}
       <DialogActions message={testing ? 'Testing…' : status.text || hint} tone={(!testing && status.text && status.tone) || 'muted'}>
         <Button variant="secondary" onClick={props.onDone}>Cancel</Button>

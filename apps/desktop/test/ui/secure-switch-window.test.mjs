@@ -86,7 +86,7 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
     assert.equal(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), true, 'its words fit');
     return button;
   };
-  const listCard = page.locator('.ask-card', { hasText: /run echo on this PC/i });
+  const listCard = page.locator('.tasks-list .todo-row.ask', { hasText: /run echo on this PC/i });
   // the ask's page shows the plain sentence as its title (the block does not repeat it); the exact step sits behind Details inside the tool
   const askView = page.locator('.todo-tool', { hasText: 'echo moved' });
   const askPage = () => page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, request.todoId);
@@ -113,9 +113,10 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
   await page.waitForTimeout(600);
   await page.evaluate(() => { location.hash = '#/tasks'; });
   await check(listCard, 390);
-  const answers = await listCard.locator('.ask-answers').boundingBox();
+  // a list row's answers stand side by side on the phone too (tasks-page.css .todo-row .w-options), as wide as their words
   const once = await listCard.getByRole('radio', { name: 'Allow once' }).boundingBox();
-  assert.ok(once.width >= answers.width - 2, `the stacked answers keep the card's width: ${once.width} of ${answers.width}`);
+  const no = await listCard.getByRole('radio', { name: 'No', exact: true }).boundingBox();
+  assert.ok(Math.abs(once.y - no.y) < 1 && no.x >= once.x + once.width, `the row's answers stand side by side: ${JSON.stringify({ once, no })}`);
   await shot('switch-04-phone-list');
   await askPage();
   const phoneButton = await check(askView, 390);

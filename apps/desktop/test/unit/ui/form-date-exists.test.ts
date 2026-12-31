@@ -12,7 +12,7 @@ import * as util from '../../../src/ui/blocks/ui/util.ts';
 const src = readFileSync(fileURLToPath(new URL('../../../src/ui/blocks/ui/Form.tsx', import.meta.url)), 'utf8').replaceAll('\r', '');
 const body = src.slice(0, src.indexOf('  return (\n    <form')).replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const factory = new Function('util', 'useState', 'useDraft', 'secure',
-  `const {items,s,strings}=util;\n${stripTypeScriptTypes(`${body}return {set,send}\n}`)}\nreturn Form`);
+  `const {items,s,strings}=util;\n${stripTypeScriptTypes(`${body}return {set,send}\n}`)}\nreturn Fields`);
 
 async function sentFor(typed: string, required = true): Promise<unknown[]> {
   const sent: unknown[] = [];

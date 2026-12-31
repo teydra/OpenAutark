@@ -4,6 +4,10 @@
 // meeting's chat.
 //   guests.links {}                        // the meetings whose link this PC answers
 //   guests.listen {door, box, inCall, asking}  // again every GUEST_DOOR_AGAIN, and at once when somebody asks or was answered
+//   guests.waiting {}                      // the requests to join shown on this PC (devices/guest-asks.ts)
+//   guests.decide {id, accept}             // from any device; the first answer counts, a later one is refused
+//   event guests.asks {}                   // ask guests.waiting again
+//   event guests.offer {door, answer}      // the answer another device gave: let the guest in, or not
 //   event guests.offer {door, look}        // listen again now: somebody else has the door, or the link ended
 //   event guests.offer {door, id, f, sdp}  // a guest wants to connect; guests.answer {door, id, sdp}, without sdp: refused
 //                                          // `pass`: the direct way was blocked, this one goes through a PC of the company
@@ -21,6 +25,11 @@ export const GUEST_DOOR_AGAIN = 30_000;
 /** `f`: the number of the guest's page, the same in all its tries; `id`: this one try; `pass`: the window's login at a PC that passes on. */
 export interface GuestOffer { door: string; id: string; f: string; sdp: string; pass?: Pass }
 export interface GuestLook { door: string; look: true }
+/** `guest`: the id the window itself gave whoever asks. */
+export interface GuestAnswer { door: string; answer: { guest: string; accept: boolean } }
+export interface GuestAsking { id: string; name: string }
+/** A request to join as other devices show it. `live`: the meeting's window is in the call, so a yes lets in at once. */
+export interface GuestAsk { id: string; chat: string; title: string; name: string; live: boolean }
 /**
  * `on` false: this PC keeps to itself, no guest can find it. `holds` false: another window or phone hears the guests and is nearer to
  * the call. `link` stands behind LINK_START; `pub` and `boxSig` show a guest that the window speaks for it. `ended`: no link here.
@@ -31,7 +40,9 @@ declare module '../api/methods.ts' {
   interface Methods {
     'guests.links': { params: Record<string, never>; result: { doors: string[] } };
     /** `box`: the window's key for this link, base64url. `asking`: who waits to be let in. `make`: makes the link if there is none. */
-    'guests.listen': { params: { door: string; box: string; inCall?: boolean; asking?: string[]; make?: boolean }; result: GuestLinkState };
+    'guests.listen': { params: { door: string; box: string; inCall?: boolean; asking?: GuestAsking[]; make?: boolean }; result: GuestLinkState };
+    'guests.waiting': { params: Record<string, never>; result: { asks: GuestAsk[] } };
+    'guests.decide': { params: { id: string; accept: boolean }; result: { ok: true } };
     'guests.answer': { params: { door: string; id: string; sdp?: string }; result: { ok: true } };
     'guests.met': { params: { door: string; id: string }; result: { ok: true } };
     'guests.left': { params: { door: string; id: string }; result: { ok: true } };
@@ -42,6 +53,8 @@ declare module '../api/methods.ts' {
 declare module '../api/events.ts' {
   interface EventMap {
     /** A guest wants to connect (topic 'system'; only the window or phone that holds the door hears it). */
-    'guests.offer': GuestOffer | GuestLook;
+    'guests.offer': GuestOffer | GuestLook | GuestAnswer;
+    /** The requests to join changed: ask guests.waiting (topic 'system'; no names travel with it). */
+    'guests.asks': Record<string, never>;
   }
 }

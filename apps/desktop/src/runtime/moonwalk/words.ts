@@ -76,7 +76,7 @@ export function address(a: string | null | undefined, here: string | null | unde
  * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'pad' | 'ask' | 'lines' | 'more' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'pad' | 'ask' | 'lines' | 'more' | 'done' | 'stop' | 'wait' | 'picture' | 'full';
   /** A step prepared for a page not seen yet: the name of its thing, which has no number so far (ahead.ts). */
   ahead?: string;
   /** press: words after the number that belong to no command. */
@@ -85,8 +85,8 @@ export interface MoonLine extends Omit<MoonCommand, 'do'> {
   final?: string;
   /** secret: the name of the login value, "@name.user". */
   ref?: string;
-  /** path: a circle instead of points. */
-  circle?: boolean;
+  /** wait: how long; without it, until the screen has changed. */
+  ms?: number;
   /** done: the piece of the page that shows the answer. */
   shown?: string;
 }
@@ -99,7 +99,7 @@ const undressed = (line: string): string => line.trim().replace(/^[-*•] /, '')
   .replace(/^(?:press|click|tap|pick|box|k) (?=\d{3,4}$)/i, '');
 
 /** A line that can't be read, but was meant as a command. Every other one is talk: it is passed over, and what follows it goes. */
-export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbuxn] )/.test(undressed(line));
+export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdfvlbuxnm] |z \d|[iez]$)/.test(undressed(line));
 
 /** Whether the words behind a number only repeat the name of its thing ("104 Reply"). "104 is the Reply button" is a sentence. */
 export function repeatsName(tail: string, name: string): boolean {
@@ -134,12 +134,10 @@ export function parse(line: string): MoonLine | null {
     const side = r[3] === 'before' || r[3] === 'after' ? r[3] : undefined;
     return { do: 'drag', n: +r[2], to: +r[4], side, ...(r[1] ? { final: un(r[5]) } : {}) };
   }
-  if ((r = m('g (\\d{3,4}) "?circle"?'))) return { do: 'path', n: +r[1], circle: true };
-  if ((r = m(`g (\\d{3,4}) ${Q}`))) {
-    const points = r[2].trim().split(/\s+/).map((x) => x.split(',').map(Number));
-    return points.length > 1 && points.every((p) => p.length === 2 && p.every((v) => v >= 0 && v <= 100))
-      ? { do: 'path', n: +r[1], points: points as [number, number][] } : null;
-  }
+  if ((r = m('m "?([^"]+?)"?'))) return { do: 'touch', text: r[1] };
+  if ((r = m('z(?: (\\d{1,5})(?: ?ms)?)?'))) return { do: 'wait', ...(r[1] ? { ms: +r[1] } : {}) };
+  if (s === 'i') return { do: 'picture' };
+  if (s === 'e') return { do: 'full' };
   if ((r = m(`f (\\d{3,4}) ${Q}`))) return { do: 'upload', n: +r[1], text: un(r[2]) };
   if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };

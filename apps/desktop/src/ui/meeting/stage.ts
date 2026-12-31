@@ -4,8 +4,9 @@
 // with h(): the website ships this file with its types stripped (apps/website/build.mjs), where there is no JSX.
 // Owns: that markup. Never: reads stores, knows who is here (meeting-model.ts) or loads faces and icons itself (Look).
 
-import { h, type ComponentChild, type ComponentType } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { createContext, h, type ComponentChildren, type ComponentChild, type ComponentType } from 'preact';
+import { usePanel } from './device-rows.ts';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { gridLayout, TILE_GAP, type MeetingTile } from './meeting-model.ts';
 
 export type StageTile = MeetingTile<MediaStream>;
@@ -44,7 +45,7 @@ export interface TileActions {
   /** Ends what an agent shows. */
   onStop?(agentId: string): void;
 }
-export interface TileProps<I extends string> extends TileActions { tile: StageTile; face: number; look: Look<I | TileIcon> }
+export interface TileProps<I extends string> extends TileActions { tile: StageTile; face: number; move?: ReturnType<typeof useSelfView>['handle']; look: Look<I | TileIcon> }
 
 /** One person, agent or further shared screen. */
 export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
@@ -53,7 +54,7 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
   const link = tile.link && LINK[tile.link];
   const badge = tile.kind === 'agent' ? 'AI' : tile.guest ? 'Guest' : '';
   const classes = ['meeting-tile', tile.kind, tile.speaking && 'speaking', tile.listening && 'listening', tile.stream && 'live', (!!tile.doing || !!link) && 'busy'].filter(Boolean).join(' ');
-  return h('li', { class: classes, 'data-tile': tile.key, 'aria-label': [tile.name, badge, word, link, tile.muted ? 'muted' : '', tile.speaking ? 'speaking' : ''].filter(Boolean).join(', ') },
+  return h('li', { ...props.move, class: classes, 'data-tile': tile.key, 'aria-label': [tile.name, badge, word, link, tile.muted ? 'muted' : '', tile.speaking ? 'speaking' : ''].filter(Boolean).join(', ') },
     tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' && !tile.mirrored && !fromBack(tile.stream) })
       : h('span', { class: 'meeting-face' }, h(look.face, { tile, size: props.face })),
     tile.doing && h('span', { class: 'meeting-doing' }, tile.doing),
@@ -68,8 +69,72 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
   );
 }
 
+const CORNER = 'meeting-self-corner';
+function lastCorner(): string {
+  try {
+    const saved = localStorage.getItem(CORNER);
+    if (saved && /^(top|bottom)-(left|right)$/.test(saved)) return saved;
+  } catch { /* a private browser may not allow storage */ }
+  return 'bottom-right';
+}
+
+/** Keep the same video and pointer capture as the tile leaves the grid. Its frame excludes the controls, asks and captions. */
+function useSelfView(phone: boolean) {
+  const [corner, setCorner] = useState(lastCorner);
+  const [detached, setDetached] = useState(false);
+  const [position, setPosition] = useState<{ left: number; top: number }>();
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const floating = phone || detached || !!position;
+  function dock(next: string) {
+    if (!phone) setDetached(true);
+    setCorner(next);
+    if (phone) try { localStorage.setItem(CORNER, next); } catch { /* only for this meeting */ }
+  }
+  function finish(event: PointerEvent) {
+    const held = drag.current;
+    if (!held || event.pointerId !== held.id) return;
+    drag.current = null;
+    setPosition(undefined);
+    if (held.moved && event.type === 'pointerup') {
+      const frame = (event.currentTarget as HTMLElement).closest('.meeting-frame')!.getBoundingClientRect();
+      dock((event.clientY < frame.top + frame.height / 2 ? 'top-' : 'bottom-') + (event.clientX < frame.left + frame.width / 2 ? 'left' : 'right'));
+    }
+  }
+  return { floating, handle: {
+    tabIndex: 0, 'data-self': floating ? corner : 'grid',
+    title: 'Drag or use arrow keys to move your picture' + (phone ? '' : '. Double-click or press Enter to return it to the grid.'),
+    style: position && { left: position.left + 'px', top: position.top + 'px', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)' },
+    onPointerDown(event: PointerEvent) {
+      if (!event.isPrimary || event.button !== 0 || drag.current) return;
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: PointerEvent) {
+      const held = drag.current;
+      if (!held || event.pointerId !== held.id || (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) < 6)) return;
+      held.moved = true;
+      const frame = (event.currentTarget as HTMLElement).closest('.meeting-frame')!.getBoundingClientRect();
+      setPosition({ left: event.clientX - frame.left, top: event.clientY - frame.top });
+    },
+    onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish,
+    onDblClick() { if (!phone) setDetached(false); },
+    onKeyDown(event: KeyboardEvent) {
+      const [y, x] = corner.split('-');
+      switch (event.key) {
+        case 'ArrowLeft': dock(y + '-left'); break;
+        case 'ArrowRight': dock(y + '-right'); break;
+        case 'ArrowUp': dock('top-' + x); break;
+        case 'ArrowDown': dock('bottom-' + x); break;
+        case 'Enter': if (phone) return; setDetached(false); break;
+        default: return;
+      }
+      event.preventDefault();
+    },
+  } };
+}
+
 /** The grid: measured, so tiles are as large as the stage lets all of them be (meeting-model.ts gridLayout). */
-export function TileGrid<I extends string>(props: TileActions & { tiles: StageTile[]; phone: boolean; look: Look<I | TileIcon> }): ComponentChild {
+export function TileGrid<I extends string>(props: TileActions & { screen?: ComponentChild; tiles: StageTile[]; phone: boolean; look: Look<I | TileIcon> }): ComponentChild {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -81,19 +146,21 @@ export function TileGrid<I extends string>(props: TileActions & { tiles: StageTi
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const layout = gridLayout(props.tiles.length, size.width, size.height, props.phone);
+  const self = useSelfView(props.phone);
+  const own = props.tiles.length > 1 ? props.tiles.find(tile => tile.self && tile.kind === 'person') : undefined;
+  const count = props.tiles.length - (own && self.floating ? 1 : 0);
+  const layout = gridLayout(count, size.width, size.height, props.phone);
   const face = Math.round(Math.min(96, Math.max(32, layout.height * 0.42)));
   const style = { width: `${layout.columns * layout.width + (layout.columns - 1) * TILE_GAP}px`, gap: `${TILE_GAP}px`, '--tile-width': `${layout.width}px`, '--tile-height': `${layout.height}px` };
-  return h('div', { class: 'meeting-grid-box', ref: box }, layout.width > 0 && h('ul', { class: 'meeting-grid', 'aria-label': 'In the meeting', 'data-columns': layout.columns, style },
-    props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face, look: props.look, onRemove: props.onRemove, onStop: props.onStop }))));
-}
-
-/** A shared screen large, everyone else in the strip. `screen`: the app puts its own preview with Stop there. */
-export function SharedStage<I extends string>(props: TileActions & { screen: ComponentChild; tiles: StageTile[]; look: Look<I | TileIcon> }): ComponentChild {
-  return h('div', { class: 'meeting-shared' },
-    h('div', { class: 'meeting-screen' }, props.screen),
-    h('ul', { class: 'meeting-strip', 'aria-label': 'In the meeting' },
-      props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face: 48, look: props.look, onRemove: props.onRemove, onStop: props.onStop }))));
+  const tiles = props.tiles.map(tile => h(Tile<I>, {
+    key: tile.key, tile, face: props.screen || (tile === own && self.floating) ? 48 : face,
+    move: tile === own ? self.handle : undefined, look: props.look, onRemove: props.onRemove, onStop: props.onStop,
+  }));
+  return h('div', { class: 'meeting-frame', ref: box }, props.screen
+    ? h('div', { class: 'meeting-shared' },
+      h('div', { class: 'meeting-screen' }, props.screen),
+      h('ul', { class: 'meeting-strip', 'aria-label': 'In the meeting' }, tiles))
+    : h('div', { class: 'meeting-grid-box' }, layout.width > 0 && h('ul', { class: 'meeting-grid', 'aria-label': 'In the meeting', 'data-columns': layout.columns, style }, tiles)));
 }
 
 /** Somebody else's shared screen on the stage. */
@@ -109,8 +176,26 @@ export interface ButtonProps<I extends string> {
   onClick(): void;
 }
 
+const CloseMenu = createContext<(() => void) | null>(null);
+
+export function More<I extends string>(props: { look: Pick<Look<I | 'dots-three'>, 'icon'>; children?: ComponentChildren }): ComponentChild {
+  const { button, panel, toggle, open, close } = usePanel();
+  return [
+    h('span', { class: 'meeting-control' },
+      h('button', { type: 'button', ref: button, class: 'meeting-button', 'aria-label': 'More', 'aria-expanded': open, 'aria-haspopup': 'dialog', onClick: toggle },
+        h(props.look.icon, { name: 'dots-three', size: 20 })),
+      h('small', { 'aria-hidden': 'true' }, 'More')),
+    panel('More', h(CloseMenu.Provider, { value: close }, props.children)),
+  ];
+}
+
 /** A round button with its word under it; Leave carries the word inside. */
 export function RoundButton<I extends string>(props: ButtonProps<I> & { look: Pick<Look<I>, 'icon'> }): ComponentChild {
+  const close = useContext(CloseMenu);
+  if (close) return h('button', {
+    type: 'button', class: 'meeting-action', disabled: props.disabled, 'aria-pressed': props.pressed ?? props.on,
+    onClick: () => { close(); props.onClick(); },
+  }, h(props.look.icon, { name: props.icon, size: 20 }), props.label);
   return h('span', { class: 'meeting-control' },
     h('button', {
       type: 'button', class: `meeting-button${props.on ? ' on' : ''}${props.tone ? ` ${props.tone}` : ''}`,

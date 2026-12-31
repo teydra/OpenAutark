@@ -22,6 +22,8 @@ export interface EyesRead {
   focus: number;
   lines: (string | number)[][];
   items: EyesItem[];
+  /** The size the places of a finger are named in; without it nothing here is touched freely. */
+  screen?: { w: number; h: number };
   /** What the hidden fields hold (for HiddenFields only), and rows of small boxes that may hold a code this job typed. */
   codes?: { values: (string | string[])[]; loose: { items: number[]; boxes: string[]; sure: boolean }[] };
 }
@@ -117,7 +119,7 @@ export class MoonLooks {
     };
     const lines = d.lines.map((line) => line.map((part) => (typeof part === 'number' ? token(part) : part)).join('').replace(/ +/g, ' ').replace(/^[ |]+|[ |]+$/g, '')).filter(Boolean);
     const at = URL.canParse(d.url) ? new URL(d.url) : null;
-    const head = `PAGE "${d.title}" ${at ? at.host + at.pathname + at.search : d.url}${d.front ? '\nA window lies in front of the page, only it can be used:' : ''}`;
+    const head = `PAGE "${d.title}" ${at ? at.host + at.pathname + at.search : d.url}${d.screen ? `\nSCREEN ${d.screen.w} x ${d.screen.h}` : ''}${d.front ? '\nA window lies in front of the page, only it can be used:' : ''}`;
     // The site stays as it is, so that an address typed as a path still finds its page; a site is never a secret.
     const raw = at && /^https?:$/.test(at.protocol) ? at.origin + safe(at.pathname + at.search + at.hash) : safe(d.url);
     return {

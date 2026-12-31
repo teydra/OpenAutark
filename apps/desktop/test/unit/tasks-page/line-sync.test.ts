@@ -350,32 +350,32 @@ test('a Give from a tab with an older copy leaves the draft another tab wrote si
   next.crash();
 });
 
-for (const action of ['edit', 'delete', 'send']) {
-  test(`two tabs on one unsent task: ${action} in one leaves the other tab's pick in the field alone`, async () => {
-    const server = pc(), a = side(server), b = side(server, a.kv);
-    a.online(false); b.online(false);
-    assert.ok(await a.sync.park('Old', NO_CHOICE, ['Old']));
-    await Promise.all([a.sync.begin(), b.sync.begin()]);
-    assert.equal(a.line.text.peek(), '');
-    const file = stageFile(new File(['A'], 'a.txt'));
-    a.line.files.value = [file];
-    await a.sync.settle();
-    const [entry] = await b.entries();
-    assert.ok(entry);
-    if (action === 'edit') assert.equal(await b.sync.edit(entry.id, 'Other'), entry.id);
-    else await (action === 'delete' ? b.sync.remove(entry.id) : b.sync.send(entry.id));
-    a.crash(); b.crash();
-    await cold(file.fileId);
-    const left = (await a.entries()).map((one) => [one.text, one.refused]);
-    assert.deepEqual(left, action === 'delete' ? [] : action === 'edit' ? [['Other', true]] : [['Old', undefined]]);
-    const next = side(server, a.kv);
-    next.online(false);
-    await next.sync.begin();
-    assert.deepEqual(next.files(), [file.fileId]);
-    assert.equal(await (await localFileBlob(file.fileId))?.text(), 'A');
-    next.crash();
-  });
-}
+test("two tabs on one unsent task: a tap in one leaves the other tab's pick in the field alone", async () => {
+  const server = pc(), a = side(server), b = side(server, a.kv);
+  a.online(false); b.online(false);
+  assert.ok(await a.sync.park('Old', NO_CHOICE, ['Old']));
+  await Promise.all([a.sync.begin(), b.sync.begin()]);
+  assert.equal(a.line.text.peek(), '');
+  const file = stageFile(new File(['A'], 'a.txt'));
+  a.line.files.value = [file];
+  await a.sync.settle();
+  const [entry] = await b.entries();
+  assert.ok(entry);
+  await b.sync.recall(entry.id);
+  assert.equal(b.field.text.peek(), 'Old');
+  await b.sync.settle();
+  a.crash(); b.crash();
+  await cold(file.fileId);
+  assert.deepEqual(await a.entries(), []);
+  const kept = [...a.kv.map].filter(([key]) => key.startsWith('taskdraft:')).map(([, value]) => (value as { body: { text: string } }).body.text);
+  assert.ok(kept.includes('Old'), 'the words he took stand on the device, too');
+  const next = side(server, a.kv);
+  next.online(false);
+  await next.sync.begin();
+  assert.deepEqual(next.files(), [file.fileId]);
+  assert.equal(await (await localFileBlob(file.fileId))?.text(), 'A');
+  next.crash();
+});
 
 test('a failed draft write after the bytes were stored warns once and retries offline without another keystroke', async () => {
   const here = side(pc());

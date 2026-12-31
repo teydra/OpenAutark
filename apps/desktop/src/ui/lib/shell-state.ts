@@ -1,14 +1,14 @@
 // Transient shell state shared across areas: which side panel is open per chat (its details or its agent's context; rebuild tasks P6: no thread
-// panel – a stored 'thread' drops out when it is read) and whether its area (the tabs above
-// its messages, chat/ChatArea.tsx) is open, overlays (palette), the live voice sessions and composer fills.
+// panel – a stored 'thread' drops out when it is read) and whether its area (its tabs beside
+// or over its messages, chat/ChatArea.tsx) is open, overlays (palette), the live voice sessions and composer fills.
 // Owns: UI-only signals and their small actions. Never: persisted data (that lives in the
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
 
-import { computed, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { navigate } from './router.ts';
-import { conversationMap, shownConversationId } from './store.ts';
+import { conversationMap, isMobile, shownConversationId } from './store.ts';
 
 /** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
 export type ChatPanel = 'details' | 'context';
@@ -56,22 +56,48 @@ export function toggleChatPanel(conversationId: string, panel: ChatPanel): void 
   setChatPanel(conversationId, panels.kept.peek()[conversationId] === panel ? null : panel);
 }
 
-/** The open chat's area is open (remembered per chat on this device). */
+/** The open chat's column is too narrow for its area beside the messages (chat/ChatView.tsx measures it). */
+const narrowChat = signal(false);
+
+/** An open area takes the messages' place: always on the phone, on a computer while the chat is narrow. */
+export const areaCovers = computed(() => isMobile.value || narrowChat.value);
+
+/** The chat whose area covers its messages: never remembered, a chat opens on its messages. */
+const coveringArea = signal<string | null>(null);
+
+/** The open chat's area is open (on a computer remembered per chat on this device). */
 export const chatAreaOpen = computed(() => {
   const id = shownConversationId.value;
-  return id ? areas.kept.value[id] === true : false;
+  return id ? isChatAreaOpen(id) : false;
 });
 
 export function isChatAreaOpen(conversationId: string): boolean {
-  return areas.kept.value[conversationId] === true;
+  return areaCovers.value ? coveringArea.value === conversationId : areas.kept.value[conversationId] === true;
 }
 
 export function setChatArea(conversationId: string, open: boolean): void {
-  areas.set(conversationId, open ? true : null);
+  if (!isMobile.peek()) areas.set(conversationId, open ? true : null);
+  if (!open) leaveArea(conversationId);
+  else if (areaCovers.peek()) coveringArea.value = conversationId;
+}
+
+/** The person left the chat or closed its area. */
+export function leaveArea(conversationId: string): void {
+  if (coveringArea.peek() === conversationId) coveringArea.value = null;
+}
+
+/** The chat's column got narrow or wide again; `resized`: under the person's eyes, so an open area stays in view. */
+export function setChatNarrow(conversationId: string, narrow: boolean, resized: boolean): void {
+  if (narrowChat.peek() === narrow) return;
+  const open = resized && isChatAreaOpen(conversationId);
+  batch(() => {
+    narrowChat.value = narrow;
+    coveringArea.value = narrow && open ? conversationId : null;
+  });
 }
 
 export function toggleChatArea(conversationId: string): void {
-  setChatArea(conversationId, !areas.kept.peek()[conversationId]);
+  setChatArea(conversationId, !isChatAreaOpen(conversationId));
 }
 
 export const paletteOpen = signal(false);

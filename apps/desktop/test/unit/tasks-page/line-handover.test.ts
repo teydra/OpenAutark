@@ -110,38 +110,32 @@ test('a full device does not empty the PC\'s copy: that one may be the only one 
   here.crash();
 });
 
-test('he changes, sends or takes a file out of the line on the PC: it becomes an entry here and leaves the PC, for every page', async (t) => {
+test('a tap takes the line on the PC into the field, with its recordings: it leaves the PC, for every page', async (t) => {
   t.mock.method(rpc, 'call', async () => { throw new Error('nothing goes out here'); });
-  const server = pc(), line = server.put('Call the bank', ['take', 'page']), id = `line-${line.store}-${line.rev}`;
+  const server = pc(), line = server.put('Call the bank', ['take', 'page']);
   const here = await meets(server), other = await meets(server);
-  await here.sync.removeFile(id, 'page');
-  await here.sync.edit(id, 'Call the bank today'); await wait(20);
-  const [entry] = await here.entries();
-  assert.deepEqual([entry?.text, entry?.attachments.map((file) => file.fileId), entry?.refused], ['Call the bank today', ['take'], true], 'it waits for his send');
+  await here.sync.recall(`line-${line.store}-${line.rev}`); await wait(20);
+  assert.deepEqual([here.field.text.peek(), here.field.files.peek().map((file) => file.fileId)], ['Call the bank', ['take', 'page']]);
+  assert.deepEqual(await here.entries(), [], 'it is the field now, no row beside it');
   assert.deepEqual([server.line.text, here.onPc(), other.onPc()], ['', undefined, undefined]);
   const next = server.put('Buy milk'); await wait(20);
+  const id = `line-${next.store}-${next.rev}`;
   here.state.loseAnswers = 1;
-  assert.equal(await here.sync.send(`line-${next.store}-${next.rev}`), true); await wait(20);
-  const sent = (await here.entries()).find((one) => one.text === 'Buy milk');
-  assert.deepEqual([sent?.id, sent?.refused], [`line-${next.store}-${next.rev}`, undefined], 'the id an old phone app gives the same line: one task of the two');
+  await here.sync.recall(id); await wait(20);
+  assert.equal(here.field.text.peek(), 'Call the bank', 'no answer: it waits as a row');
+  assert.deepEqual((await here.entries()).map((one) => [one.id, one.text]), [[id, 'Buy milk']], 'under the id an old phone app gives the same line');
+  here.online(true); await wait(20);
+  await here.sync.recall(id); await wait(20);
+  assert.deepEqual([here.field.text.peek(), (await here.entries()).length, here.onPc()], ['Call the bank\nBuy milk', 0, undefined]);
   here.crash(); other.crash();
 });
 
-test('he deletes it: gone for every page; changed there meanwhile: the newer words are shown, not deleted', async () => {
-  const server = pc(), line = server.put('Call the bank');
-  const here = await meets(server), other = await meets(server);
-  other.online(false);
-  await here.sync.remove(`line-${line.store}-${line.rev}`); await wait(20);
-  assert.deepEqual([server.line.text, here.onPc()], ['', undefined]);
-  other.online(true); await wait(20);
-  assert.equal(other.onPc(), undefined);
+test('changed on the PC meanwhile: the tap takes nothing, and the newer words are shown', async () => {
+  const server = pc(), here = await meets(server);
   const seen = server.put('Buy milk'); await wait(20);
   server.ears.clear(); // the word of the change is still on its way
   server.put('Buy oat milk');
-  await here.sync.remove(`line-${seen.store}-${seen.rev}`); await wait(30);
-  assert.deepEqual([server.line.text, here.onPc()], ['Buy oat milk', 'Buy oat milk']);
-  await here.sync.edit(`line-${server.line.store}-${server.line.rev}`, 'Buy oat milk today'); await wait(20);
-  server.put('Buy bread');
-  assert.deepEqual((await here.entries()).map((entry) => entry.text), ['Buy oat milk today']);
-  here.crash(); other.crash();
+  await here.sync.recall(`line-${seen.store}-${seen.rev}`); await wait(30);
+  assert.deepEqual([server.line.text, here.onPc(), here.field.text.peek(), (await here.entries()).length], ['Buy oat milk', 'Buy oat milk', '', 0]);
+  here.crash();
 });

@@ -1,4 +1,4 @@
-// The workspace's tabs, in spaces: 'global' (the person's own pane at the frame's right), one per chat (its area above
+// The workspace's tabs, in spaces: 'global' (the person's own pane at the frame's right), one per chat (its area beside
 // the messages, shared by everyone in it) and one per agent (its own area on its agent page). Each surface (WorkspacePane.tsx with that space) shows one; a space has one
 // list (a blank tab too) and a shown tab. Every command names its space, and a part inside a surface passes its own
 // (space.ts): the same app tab can be in two spaces. The ways in – openWebsite (a link), addPage (a new tab), and the
@@ -53,7 +53,7 @@ export const browserPages = signal<WorkspaceBrowserPage[]>([]);
 export const pagesListed = signal(false);
 /** A request to one space's surface; `ask` counts them all, so each is acted on once. */
 export interface SpaceAsk { space: string; ask: number }
-/** Focus the address field (a new tab, Ctrl+L), the path field of a file or folder tab (Ctrl+L), open the history (Ctrl+H). */
+/** Focus the address field (a new tab, Ctrl+L), the path field of a folder tab (Ctrl+L), open the history (Ctrl+H). */
 export const addressFocus = signal<SpaceAsk>({ space: GLOBAL_SPACE, ask: 0 });
 export const pathFocus = signal<SpaceAsk>({ space: GLOBAL_SPACE, ask: 0 });
 export const historyAsk = signal<SpaceAsk>({ space: GLOBAL_SPACE, ask: 0 });

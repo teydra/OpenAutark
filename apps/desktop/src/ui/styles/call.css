@@ -1,7 +1,7 @@
 /* B-085: how a call looks. The floating call card (ui/chat/call/CallCard.tsx) and a call's row in the chat
    (ui/chat/call/CallTranscript.tsx). The card is one fixed-size overlay inside the chat column: over the top of the
-   messages, left (the status lines sit right, header.css .status-host), under the chat's open area when there is one
-   (the message scroller's anchor --status-top); in a column too narrow for both (the phone too) at the foot of the
+   messages, left (the status lines sit right, header.css .status-host), beside the chat's open area when there is one
+   (the message scroller's anchor --status-top, the area's width --area-w); in a column too narrow for both (the phone too) at the foot of the
    messages, and over the foot of the area's page while the area takes the column. It never takes room from anything, so
    nothing moves when it comes or goes, and its contents keep their slots (a reserved Mute slot, a two-line caption).
    Its palette is the --call-* tokens in tokens.css, which follow the theme (07.12.2026: light means light).
@@ -11,7 +11,7 @@
 .call-card {
   position: absolute; z-index: 7; top: calc(anchor(--status-top top, 0px) + 8px); left: 12px;
   display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-rows: 44px 36px 14px; column-gap: 12px; row-gap: 8px;
-  box-sizing: border-box; width: min(372px, calc(100% - 24px)); height: 132px; padding: 12px 12px 10px;
+  box-sizing: border-box; width: min(372px, calc(100% - var(--area-w) - 24px)); height: 132px; padding: 12px 12px 10px;
   border-radius: 18px; background: var(--call-bg); color: var(--call-fg); box-shadow: inset 0 0 0 1px var(--call-edge), var(--call-shadow);
   animation: call-in .18s ease-out;
 }

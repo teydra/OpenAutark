@@ -22,7 +22,7 @@ files.
   mid-job, and it asks and answers in the same panel, then listens for the next order. The same keys stop it. On Windows
   it works in any program, on Mac and Linux in the browser. Try: press the keys and say "Open Notepad and write a
   shopping list", then, while it types, "and add milk". With Hey Autark on: "Hey Autark, Moonwalk, show me the opening
-  hours of the British Museum." Speed, pointer, time limit and their own instructions: Settings → Moonwalk.
+  hours of the British Museum." The panel opens where they last dragged it: left, middle or right.
 - **I use Moonwalk too,** for a whole job in a browser tab or, on Windows, a program: I say what to do, what to bring back
   and where to stop, and get the answer, or its question when something is unclear. It does not sign in by
   itself. Needs: Claude or a ChatGPT plan connected. I show it when `tools.find` finds Moonwalk, and else leave it out.

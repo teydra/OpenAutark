@@ -100,6 +100,8 @@ export interface ToolContext {
   signal: AbortSignal;
   /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
   requestedMoonwalk?(): boolean;
+  /** The turn holds a line this PC's person wrote or said themselves (context/moon-order.ts ownerLine). */
+  ownerAsked?(): boolean;
   /** Short live status for the UI ("clicking Upload"). */
   status(note: string): void;
   /** 2.1.189: the call waits before its work – `line` says for what (shared/text/wait-words.ts) and is its step until undefined says it works. */
