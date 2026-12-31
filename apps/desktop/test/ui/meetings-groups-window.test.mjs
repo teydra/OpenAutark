@@ -1,7 +1,7 @@
 // The Meetings page in its two groups, "Company" and "Yours", on a phone and in the narrow list of a PC: the real page, form
 // and settings with their real styles in a real renderer, with test meetings and a stand-in RPC. What it holds: every meeting
-// stands once, in the group of the people who can see it; New opens the form for that kind; an empty group offers its first
-// meeting; a private meeting moves to the company only after a look and a yes, and a used one offers a new company meeting.
+// stands once, in the group of the people who can see it; New opens the form for that kind; an empty group has the same New
+// and says who would see its meetings; a private meeting moves to the company only after a look and a yes, and a used one offers a new company meeting.
 // SCREENSHOTS=<folder> keeps the pictures.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -167,7 +167,6 @@ test('two groups: the company\'s meetings on top, yours below, each once', { tim
   assert.match(await lounge.innerText(), /3/, 'how many are in it');
   assert.equal(await lounge.getByRole('img', { name: 'Mia, Tom, Anna' }).count(), 1, 'and who');
   assert.equal(await lounge.getByRole('button', { name: /^Join/ }).count(), 1);
-  assert.deepEqual(await section.locator('.meeting-actions button').allInnerTexts(), ['New call'], 'a call without a meeting comes after them');
   assert.deepEqual(await section.locator('[data-chat="m-corner"] .meeting-card-actions button').allInnerTexts(), ['Copy link', 'Invite', 'Join'], 'the link is copied right on the meeting');
   assert.ok(await section.locator('.meeting-card').evaluateAll((cards) => cards.every((card) => new Set([...card.querySelectorAll('.meeting-card-actions button')].map((one) => { const box = one.getBoundingClientRect(); return Math.round(box.top + box.height / 2); })).size === 1)), 'in one row');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.calls-scroll')].every((one) => one.scrollWidth <= one.clientWidth)), 'nothing wider than the phone');
@@ -337,19 +336,18 @@ test('an empty group says in full who can see its meetings', { timeout: 120_000 
     const { page } = await open(t, width, 'light', frame);
     if (large) await largestText(page);
     await show(page, { ids: [] });
-    const cut = await page.locator('.meeting-first .calls-words, .meeting-first .calls-words *').evaluateAll((all) => all
+    const cut = await page.locator('.meeting-none').evaluateAll((all) => all
       .filter((one) => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map((one) => one.textContent));
     assert.deepEqual(cut, [], `${frame} ${width}${large ? ', largest text' : ''}`);
   }
 });
 
-test('an empty group offers its first meeting', { timeout: 120_000 }, async (t) => {
+test('an empty group has the same New', { timeout: 120_000 }, async (t) => {
   const { page } = await open(t, 360);
   const chosen = () => page.locator('input[name="new-meeting-who"]:checked').inputValue();
-  for (const [name, kind] of [[/^Create a company meeting/, 'company'], [/^Create your own meeting/, 'restricted']]) {
+  for (const [name, kind] of [['New company meeting', 'company'], ['New private meeting', 'restricted']]) {
     await show(page, { ids: [] });
     assert.deepEqual(await page.locator('.meetings h3').allInnerTexts(), ['Company', 'Yours']);
-    assert.equal(await page.getByRole('button', { name: /^New (company|private) meeting$/ }).count(), 0, 'one way in, not two');
     await page.getByRole('button', { name }).click();
     assert.equal(await chosen(), kind);
   }

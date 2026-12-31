@@ -62,7 +62,7 @@ const settled = async () => { for (let i = 0; i < 6; i++) await tick(); };
 function take(chat: string, words: string, at?: number): string {
   const name = keepSound(chat, { blob: new Blob([words], { type: 'audio/wav' }), name: 'Dictation.wav' });
   const draft = draftFor(chat).peek();
-  const next = insertMarked(draft.text, draft.marks, at === undefined ? null : { start: at, end: at, focused: true }, { text: words }, name);
+  const next = insertMarked(draft.text, draft.marks, at === undefined ? null : { start: at, end: at, focused: true }, words, name);
   updateDraft(chat, { text: next.text, marks: next.marks });
   markDictated(chat);
   return name;
@@ -99,14 +99,14 @@ test('the better words take the place of the first ones; typed words, caret, sel
   const behind = area.value.indexOf('call');
   area.setSelectionRange(behind, behind + 4);
   area.scrollTop = 40;
-  give({ text: 'the Codex app is almost done', marks: { uncertain: [{ start: 4, end: 9, pct: 70, alts: [] }] } });
+  give({ text: 'the Codex app is almost done', marks: { dictated: [{ start: 0, end: 28, notes: ['"Codex" 70 %'] }] } });
   await hearing;
   assert.equal(text('ch_best'), 'For Mara: the Codex app is almost done – and please call me');
   assert.equal(area.value, text('ch_best'), 'the field shows them before the next render');
   assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), 'call');
   assert.equal(area.scrollTop, 40);
   const marks = draftFor('ch_best').peek().marks!;
-  assert.deepEqual(marks.uncertain!.map((mark) => text('ch_best').slice(mark.start, mark.end)), ['Codex']);
+  assert.deepEqual(marks.dictated!.flatMap((span) => span.notes ?? []), ['"Codex" 70 %'], 'the notes stand beside the draft, not in it');
   assert.deepEqual(spans('ch_best'), [['the Codex app is almost done', true]]);
   leave();
 });

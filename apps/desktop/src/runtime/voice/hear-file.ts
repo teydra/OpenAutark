@@ -5,8 +5,8 @@
 // This file is the small part that hears nothing: what a caller asks (`HearOptions`), what it gets (`Hearing`), the order
 // of the ways the person's choice (routing.stt) makes, the plan login among them, the stored text and the retry pace.
 // Where the text lives: the file's own row (files.text_preview, store/files.ts cachedText/setText) – the place extracted
-// document text lives too; no second table. Stored is the secret-redacted text with its unsure places still inline
-// (⟦?…⟧, marks.ts), so a dictation's marks survive; an agent reads it with them in its context (storedMarked), plain elsewhere.
+// document text lives too; no second table. Stored is the secret-redacted text, with the hearing again's notes in a part
+// of their own (shared/voice/heard.ts); an agent reads them under the words in its context (storedMarked), the words alone elsewhere.
 // Owns: the order of the ways, reading and writing the stored text, shaping it for a purpose, the retry pace. Never:
 // hears anything itself, decides what a miss means for the person (the callers do) or keeps a cache of its own.
 
@@ -17,7 +17,8 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { HEARING_ONLY_PROVIDERS, NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
-import { markedForAgent, spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
+import { readStored } from '../../shared/voice/heard.ts';
+import { markedForAgent } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
@@ -26,7 +27,7 @@ import type { Miss } from '../flow/ways.ts';
 import { doubtedWords, isNotTranscript, NO_TEXT, notTranscript } from '../../shared/voice/not-transcript.ts';
 import { partialNote, type Heard } from './transcribe-endpoint.ts';
 
-/** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
+/** What the text is for: 'dictation' goes into the person's text field, 'file' is read by an agent. */
 export type HearPurpose = 'dictation' | 'file';
 
 export interface HearOptions {
@@ -39,20 +40,14 @@ export interface HearOptions {
   before?: string;
   /** Dictation: the chat the person dictates into (its last agent message is context for a listening model). */
   chatId?: string;
-  /** Dictation: a spoken conversation line – never marked. */
+  /** Dictation: a spoken conversation line. */
   live?: boolean;
-  /** Dictation: the words only – the model that hears writes no alternatives and no stamps (a meeting's transcript). */
-  wordsOnly?: boolean;
   /** Use the padded voice span of a dictation WAV for recognition only. */
   voicedWindow?: boolean;
 }
 
 /** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */
 export type Hearing = Heard & {
-  /** Dictation: the unsure places as spans in `text` (never for a live line, never for a file). */
-  marks?: SpanMark[];
-  /** Dictation: what a model that hears stamped beside the words (C30, marks.ts HEARD_STAMPS) – like `marks`, never for a live line or a file. */
-  stamps?: Stamp[];
   /** Which way heard it (absent: the text was stored before, or nobody heard words). */
   by?: HeardBy;
   /** The ChatGPT plan was asked first and gave no text. */
@@ -152,14 +147,14 @@ export function chainReason(misses: readonly Miss[]): unknown {
 const KEPT = 'heard-kept';
 
 /**
- * The text stored with the file (inline marks and all), or undefined. 2.1.84: a text that only a model gives, stored as the
+ * The text stored with the file, as it stands there (readStored takes it apart), or undefined. 2.1.84: a text that only a model gives, stored as the
  * recording's words before the fix, is taken away once (the column cleared), so the recording is heard again and its words
  * stored – never checked again on every read: what storeHearing stores is decided when it is written and marked (KEPT).
  */
 export function storedHearing(db: RuntimeServices['db'], fileId: string): string | undefined {
   let stored: string | undefined;
   try { stored = new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
-  if (!stored || !notTranscript(spansFromInline(stored).text)) return stored;
+  if (!stored || !notTranscript(readStored(stored).text)) return stored;
   try {
     if (new KvRepo(db).has(KEPT, fileId)) return stored; // the person said it: a speech-to-text way, or two hearings, heard the same
     new FileRepo(db).clearText(fileId);
@@ -170,24 +165,24 @@ export function storedHearing(db: RuntimeServices['db'], fileId: string): string
 /** The stored text as an agent reads it: plain. */
 export function storedForAgent(db: RuntimeServices['db'], fileId: string): string | undefined {
   const stored = storedHearing(db, fileId);
-  const plain = stored ? spansFromInline(stored).text : '';
+  const plain = stored ? readStored(stored).text : '';
   return plain.trim() ? plain : undefined;
 }
 
-/** The stored text as an agent reads it in its context: its marks inline (markedForAgent; MARKS_LEGEND explains them), else plain. */
+/** The stored text as an agent reads it in its context: its notes under it (markedForAgent; MARKS_LEGEND explains them). */
 export function storedMarked(db: RuntimeServices['db'], fileId: string): string | undefined {
   const stored = storedHearing(db, fileId);
-  const { text, marks } = stored ? spansFromInline(stored) : { text: '', marks: undefined };
-  return text.trim() ? markedForAgent(text, marks) : undefined;
+  const { text, marks } = stored ? readStored(stored) : { text: '', marks: undefined };
+  return text.trim() ? markedForAgent(text, marks, false) : undefined;
 }
 
 /**
- * Stores a heard text with the file – only when it holds readable words (a text of unreadable places is no text). One that
+ * Stores a heard text with the file – only when it holds readable words. One that
  * reads like a model's answer about the recording got here because a way that does not answer about files heard it, or
  * two hearings said the same: it is marked as kept, so storedHearing gives it as it is.
  */
 export function storeHearing(s: Pick<RuntimeServices, 'db' | 'log'>, fileId: string, text: string): void {
-  const plain = spansFromInline(text).text;
+  const plain = readStored(text).text;
   if (!plain.trim()) return;
   try {
     new FileRepo(s.db).setText(fileId, text);
@@ -199,20 +194,14 @@ export function storeHearing(s: Pick<RuntimeServices, 'db' | 'log'>, fileId: str
 export const withPartialNote = (heard: Pick<Heard, 'text' | 'partial'>): string => (heard.partial ? `${partialNote(heard.partial)}\n${heard.text}` : heard.text);
 
 /**
- * The stored or fresh `raw` text (inline marks) as the caller's purpose wants it: a file as plain text after its partial
- * note – and an error when nothing readable is in it – a dictation as plain text with its unsure places as spans (not for
- * a live line).
+ * The stored or fresh `raw` text as the caller's purpose wants it, always the words alone: a file after its partial note –
+ * and an error when nothing readable is in it – a dictation as it was heard.
  */
-export function shapeHearing(raw: Hearing, options: Pick<HearOptions, 'purpose' | 'live'>): Hearing {
-  const { text: inline, ...rest } = raw;
-  const plain = spansFromInline(inline);
-  if (options.purpose === 'file') {
-    const { partial, marks: _marks, stamps: _stamps, ...others } = rest;
-    const text = withPartialNote({ text: plain.text, partial });
-    if (!text.trim()) throw new WorkforceError('unavailable', NO_TEXT);
-    return { ...others, text };
-  }
-  const { marks: _own, stamps: _stamped, ...others } = rest;
-  const { uncertain, stamps } = (!options.live && plain.marks) || {};
-  return { ...others, text: plain.text, ...(uncertain ? { marks: uncertain } : {}), ...(stamps ? { stamps } : {}) };
+export function shapeHearing(raw: Hearing, options: Pick<HearOptions, 'purpose'>): Hearing {
+  const { text: words } = readStored(raw.text);
+  if (options.purpose !== 'file') return { ...raw, text: words };
+  const { partial, ...others } = raw;
+  const text = withPartialNote({ text: words, partial });
+  if (!text.trim()) throw new WorkforceError('unavailable', NO_TEXT);
+  return { ...others, text };
 }

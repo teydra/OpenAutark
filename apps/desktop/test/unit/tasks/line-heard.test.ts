@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
-import { LOCAL, models, wav } from '../voice/retake-harness.ts';
+import { LOCAL, models, said, wav } from '../voice/retake-harness.ts';
 
 const FAST = 'Schick das Paket nach Verona';
 const BETTER = 'Schick das Paket nach Freilassing';
@@ -39,7 +39,7 @@ function setup(t: TestContext, hears = true) {
   });
   let better: (text: string) => void = () => undefined;
   const heard = new Promise<string>((resolve) => { better = resolve; });
-  if (hears) new VoiceRetake(() => f.services, async () => ({ text: await heard, modelId: 'ollama:hears', paid: false }));
+  if (hears) new VoiceRetake(() => f.services, async () => ({ text: said(await heard), modelId: 'ollama:hears', paid: false }));
   const owner = new TestClient(f.server, OWNER);
   /** What is under way runs on, without a timer: the tests that hold the clock use it too. */
   const settle = async () => { for (let i = 0; i < 60; i += 1) await new Promise((resolve) => setImmediate(resolve)); };

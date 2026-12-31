@@ -22,6 +22,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['end_of_list', /nothing more to scroll/],
   // the screen
   ['changed', /the screen changed: look again/],
+  ['unknown', /refused without a reason known here/],
   ['silent', /answered only now|still working on it/],
   ['nothing_changed', /the page did not change|nothing changed on the page|changed nothing on this screen/],
   ['page_asks', /asks something first|a window opened/],
@@ -41,6 +42,8 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['same_name', /several things here have this name/],
   ['no_such_name', /nothing here has this name|it names nothing/],
   ['may_send', /may send it off|may send off what was written/],
+  ['new_button', /a new button came with the words/],
+  ['done_already', /the program did just this already/],
   ['already_on', /stands on already/],
   ['final', /nothing takes this press back/],
   ['look_first', /look at this page first|read first what|you have to see|stands in this field already/],

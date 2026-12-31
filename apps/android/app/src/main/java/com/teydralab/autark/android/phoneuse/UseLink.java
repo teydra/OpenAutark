@@ -349,7 +349,7 @@ public final class UseLink {
         if (PhonePc.wanted(context)) return "Autark on this phone is not ready yet. Settings › Devices shows why.";
         Map<String, Object> own = PhonePc.state(context, null);
         return own != null && Boolean.TRUE.equals(own.get("available"))
-                ? "Autark is not connected. To use Moonwalk with this phone alone, turn on “Run agents on this phone” in Settings › Devices."
+                ? "Autark is not connected. To use Moonwalk with this phone alone, turn that on in Settings › Devices."
                 : "No connection. Try again when Autark is connected.";
     }
 

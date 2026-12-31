@@ -23,7 +23,8 @@ import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
 import { focusVoice } from '../chat/composer/voice.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
-import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, hangUp } from '../chat/call/CallHeader.tsx';
+import { inCall, watchQuietHere } from '../chat/call/quiet-here.ts';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
@@ -109,9 +110,10 @@ export function registerShellNotices(): () => void {
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
     watchRoomTopics(() => [...liveCalls.value, ...liveStates.value]),
-    registerCallNotices({ answer: answerCall, talking, leave: hangUp, room: roomNotice }), // B-081: rings and calls on another device
-    watchGuests(liveCalls, talking),
-    watchSeen(liveCalls, talking),
+    registerCallNotices({ answer: answerCall, talking: inCall, leave: hangUp, room: roomNotice }), // B-081: rings and calls on another device
+    watchQuietHere(),
+    watchGuests(liveCalls, inCall),
+    watchSeen(liveCalls, inCall),
     registerNotice(guestNotices),
     registerNotice(recordingNotices),
     registerNotice(voiceNotices),

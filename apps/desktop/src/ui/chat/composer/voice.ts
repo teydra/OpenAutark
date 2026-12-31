@@ -29,7 +29,6 @@ import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recor
 import { heldKey } from '../../lib/take-store.ts';
 import { claudeLive } from '../../settings/claude-ear.ts';
 import { dropHearLookup, hearFirst } from '../../settings/hear-choice.ts';
-import type { MarkedText } from '../../../shared/voice/marks.ts';
 import { draftFor, draftsSeeded, draftTarget, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
 import { insertMarked } from './draft-marks.ts';
@@ -230,14 +229,14 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   }
 }
 
-/** Puts a take's text (its marks beside it, hidden) into the draft at the take's target; `file`: its recording (draft-takes.ts). */
-function insertTake(conversationId: string, piece: MarkedText, file?: string): void {
+/** Puts a take's words into the draft at the take's target; `file`: its recording (draft-takes.ts). */
+function insertTake(conversationId: string, said: string, file?: string): void {
   const draft = draftFor(conversationId).peek();
   const at = placeOf(conversationId, draft.text);
   const chatRef = targets.get(conversationId)?.chatRef;
   targets.delete(conversationId);
   // A part spoken into a draft that already holds text gets a dictated span, so the agent knows what was said and what typed.
-  const inserted = insertMarked(draft.text, draft.marks, at, piece, file);
+  const inserted = insertMarked(draft.text, draft.marks, at, said, file);
   updateDraft(conversationId, { text: inserted.text, marks: inserted.marks });
   markDictated(conversationId);
   if (at?.focused) dictationCaret.value = { conversationId, ...(chatRef ? { chatRef } : {}), caret: inserted.caret, seq: ++carets };
@@ -287,7 +286,7 @@ async function stopInto(land: (outcome: DictationOutcome) => void, options: Stop
     const how = ended();
     if (how) return await endedEarly(how, heard, author, recording, chatRef);
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
-    return landed(keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}), ...(heard.sound ? { sound: { ...heard.sound, author } } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost));
+    return landed(keptOutcome(heard.text ? { text: heard.text, ...(heard.sound ? { sound: { ...heard.sound, author } } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost));
   } catch (error) {
     const how = ended();
     if (how) return await endedEarly(how, error, author, recording, chatRef);
@@ -328,7 +327,7 @@ function landInDraft(conversationId: string, sending: boolean, result: Dictation
   const recording = alone(conversationId) ? result.recording : undefined;
   if (!recording) dropChip(result.recording, stay.author, targets.get(conversationId)?.chatRef); // something was typed meanwhile: the words join it
   const heard = result.sound && !recording ? keepSound(conversationId, result.sound) : undefined;
-  if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) }, heard);
+  if (result.text) insertTake(conversationId, result.text, heard);
   if (heard && !sending) void betterWords(conversationId, heard); // a line that goes out now is heard with its recording there
   if (recording) { updateDraft(conversationId, { attachments: [recording] }); markDictated(conversationId, recording.fileId); }
   const list = draftFor(conversationId).peek().attachments;
@@ -412,7 +411,7 @@ async function hearAgain(conversationId: string, attachment: Attachment, chatRef
     if (!draftFor(conversationId).peek().attachments.some((entry) => entry.fileId === attachment.fileId)) { targets.delete(conversationId); return false; } // its chip was removed: nobody wants the words
     if (!heard.text.trim()) { targets.delete(conversationId); pushToast({ title: 'Nothing heard in the recording' }); return false; }
     const kept = keepTake(conversationId, attachment);
-    insertTake(conversationId, heard, kept);
+    insertTake(conversationId, heard.text, kept);
     updateDraft(conversationId, { attachments: draftFor(conversationId).peek().attachments.filter((entry) => entry.fileId !== attachment.fileId) });
     void betterWords(conversationId, kept);
     return true;

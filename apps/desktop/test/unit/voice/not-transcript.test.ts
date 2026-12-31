@@ -120,52 +120,53 @@ function listenerOf(answers: Record<string, string | Error>) {
 }
 
 const ASK: ListenInput = { audio: { path: '/files/x', name: 'take.wav', mime: 'audio/wav' }, use: 'stt', allowPaid: false, avoid: ['acc_key'], system: 's', prompt: 'p' };
+const hear = (listen: Listener, input: ListenInput) => listenWords(listen, input, (answer) => spokenText(answer));
 
 test('listenWords: an answer only a model gives is asked once more on another account; both answering so: the error stands', async () => {
   const second = listenerOf({ acc_a: INCIDENT, acc_b: 'Bitte buche den Zug für Montag.' });
-  assert.equal(await listenWords(second.listen, ASK), 'Bitte buche den Zug für Montag.');
+  assert.equal(await hear(second.listen, ASK), 'Bitte buche den Zug für Montag.');
   assert.deepEqual(second.asked.map((input) => input.avoid), [['acc_key'], ['acc_key', 'acc_a']], 'the first account left out, the key still out');
 
   const both = listenerOf({ acc_a: INCIDENT, acc_b: 'The audio could not be attached. Please upload it as WAV, MP3, M4A, WebM or OGG.' });
-  await assert.rejects(listenWords(both.listen, ASK), (error: unknown) => isNotTranscript(error));
+  await assert.rejects(hear(both.listen, ASK), (error: unknown) => isNotTranscript(error));
   assert.equal(both.asked.length, 2);
 
   const alone = listenerOf({ acc_a: INCIDENT });
-  await assert.rejects(listenWords(alone.listen, ASK), (error: unknown) => isNotTranscript(error), 'no other account: the first failure');
+  await assert.rejects(hear(alone.listen, ASK), (error: unknown) => isNotTranscript(error), 'no other account: the first failure');
   const fine = listenerOf({ acc_a: 'Hallo Welt' });
-  assert.equal(await listenWords(fine.listen, ASK), 'Hallo Welt');
+  assert.equal(await hear(fine.listen, ASK), 'Hallo Welt');
   assert.equal(fine.asked.length, 1, 'words are asked once');
 
   const doubt = 'Leider fehlt der Anhang. Kannst du ihn nochmal schicken?';
   const once = listenerOf({ acc_a: doubt, acc_b: 'Bitte buche den Zug für Montag.' });
-  await assert.rejects(listenWords(once.listen, ASK), (error: unknown) => isNotTranscript(error) && doubtedWords(error) === doubt);
+  await assert.rejects(hear(once.listen, ASK), (error: unknown) => isNotTranscript(error) && doubtedWords(error) === doubt);
   assert.equal(once.asked.length, 1, 'a person may say it: the chain\'s next way hears it again, not this one');
 });
 
 test('listenWords: the person stopping the second listen is never taken for "no other account"', async () => {
   const cancelled = new WorkforceError('cancelled', 'Stopped.');
-  await assert.rejects(listenWords(listenerOf({ acc_a: INCIDENT, acc_b: cancelled }).listen, ASK), (error: unknown) => error === cancelled);
+  await assert.rejects(hear(listenerOf({ acc_a: INCIDENT, acc_b: cancelled }).listen, ASK), (error: unknown) => error === cancelled);
   const abort = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
-  await assert.rejects(listenWords(listenerOf({ acc_a: INCIDENT, acc_b: abort }).listen, ASK), (error: unknown) => error === abort);
+  await assert.rejects(hear(listenerOf({ acc_a: INCIDENT, acc_b: abort }).listen, ASK), (error: unknown) => error === abort);
   const stop = new AbortController();
   stop.abort();
   const gone = new WorkforceError('unavailable', 'gone');
   const idle = listenerOf({ acc_a: INCIDENT, acc_b: gone });
-  await assert.rejects(listenWords(idle.listen, { ...ASK, signal: stop.signal }), (error: unknown) => error === stop.signal.reason);
+  await assert.rejects(hear(idle.listen, { ...ASK, signal: stop.signal }), (error: unknown) => error === stop.signal.reason);
   assert.equal(idle.asked.length, 0);
   const mid = new AbortController();
-  await assert.rejects(listenWords(async (input) => {
+  await assert.rejects(hear(async (input) => {
     const first = await idle.listen(input);
     mid.abort();
     return first;
   }, { ...ASK, signal: mid.signal }), (error: unknown) => error === mid.signal.reason);
   assert.equal(idle.asked.length, 1, 'no second account after a stop');
   const late = new AbortController();
-  await assert.rejects(listenWords(async (input) => {
+  await assert.rejects(hear(async (input) => {
     if (input.avoid?.includes('acc_a')) late.abort();
     return idle.listen(input);
   }, { ...ASK, signal: late.signal }), (error: unknown) => error === gone);
-  await assert.rejects(listenWords(listenerOf({ acc_a: INCIDENT, acc_b: gone }).listen, ASK), (error: unknown) => isNotTranscript(error), 'a failure of its own: the first answer\'s');
+  await assert.rejects(hear(listenerOf({ acc_a: INCIDENT, acc_b: gone }).listen, ASK), (error: unknown) => isNotTranscript(error), 'a failure of its own: the first answer\'s');
 });
 
 const FILE_ID = 'e'.repeat(64);

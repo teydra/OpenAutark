@@ -114,6 +114,8 @@ test('a login: empty keeps the stored value, a marked field goes, the optional 2
     id: 'g', label: 'Site', description: 'why', fields: [{ field: 'username', kind: 'text', value: 'me' }], remove: ['n1'],
   });
   assert.equal(groupBlocked(draft, true), '');
+  assert.equal(groupPayload({ ...draft, site: ' shop.example.com ' }, { id: 'g', stored: true }).source, 'shop.example.com');
+  assert.equal(groupPayload({ ...draft, site: '' }, { id: 'g', stored: true }).source, '', 'an emptied website is taken off');
 });
 
 test('a new card and a file entry without a value', () => {

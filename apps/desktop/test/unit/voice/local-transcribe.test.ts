@@ -112,7 +112,6 @@ test('a WAV take is heard by the local model without any account; segments and w
     const heard = await t.transcriber.transcribe({ fileId: FILE_ID, language: 'de-DE' });
     assert.equal(t.requests.length, 0, 'nothing left the PC');
     assert.equal(heard.text, 'Hallo Gerd, das ist ein Test.', 'B-082: plain text');
-    assert.deepEqual(heard.marks, [{ start: 6, end: 10, pct: 8, alts: [] }], 'owner 07.11.: dictation marks the weakest word (log prob -2.5), beside the text');
     assert.equal('unsure' in heard, false, 'plain text: no unsure marks');
     assert.equal(heard.segments?.length, 1);
     assert.deepEqual(heard.words?.map((word) => word.text), ['Hallo', 'Gerd,', 'das']);
@@ -232,7 +231,6 @@ test('B-058 G6: a compressed take reaches the local model through the host decod
   try {
     const heard = await t.transcriber.transcribe({ fileId: FILE_ID });
     assert.equal(heard.text, 'Hallo Gerd, das ist ein Test.');
-    assert.deepEqual(heard.marks, [{ start: 6, end: 10, pct: 8, alts: [] }]);
     assert.deepEqual(t.decoded, [{ fileId: FILE_ID, mime: 'audio/webm;codecs=opus', startMs: 0, maxMs: 20 * 60_000 }]);
     assert.equal(t.requests.length, 0);
   } finally { t.data.done(); }
@@ -310,23 +308,21 @@ test('review B-058 G3: a service or listener gets no English hint on a German PC
   } finally { listening.data.done(); }
 });
 
-test('B-080 / Einfach-Runde 29.11.2026: a person who chose the local model has it hear a dictation – the listener never; otherwise a listening model hears it with the chat\'s context and asks for alternatives in brackets, a file without', async () => {
+test('B-080 / Einfach-Runde 29.11.2026: a person who chose the local model has it hear a dictation – the listener never; otherwise a listening model hears it with the chat\'s context', async () => {
   const local = setup({ stt: 'local', listener: true, voice: { vocabulary: ['Teydra', 'Autark'] } });
   try {
     const heard = await local.transcriber.transcribe({ fileId: FILE_ID, language: 'de-DE', chatId: 'ch_1' });
     assert.equal(heard.text, 'Hallo Gerd, das ist ein Test.');
-    assert.deepEqual(heard.marks, [{ start: 6, end: 10, pct: 8, alts: [] }], 'this PC\'s model with its marks');
     assert.equal(heard.by, 'local');
     assert.equal('planMissed' in heard, false, 'no plan login here: nothing was missed (no notice)');
     assert.equal(local.listened.length, 0, 'no listener first');
     assert.equal(local.planned.length, 0, 'no plan login here: no plan');
   } finally { local.data.done(); }
   const refused = new WorkforceError('unavailable', 'Not enough free memory for Canary 180M Flash.', { details: { memory: true } });
-  const fallback = setup({ listener: true, fail: refused, voice: { vocabulary: ['Teydra', 'Autark'] }, listenerAnswer: 'Wir testen Codex [oder: Kotex].' });
+  const fallback = setup({ listener: true, fail: refused, voice: { vocabulary: ['Teydra', 'Autark'] }, listenerAnswer: 'Wir testen Codex.' });
   try {
     const heard = await fallback.transcriber.transcribe({ fileId: FILE_ID, language: 'de-DE', chatId: 'ch_1' });
-    assert.deepEqual(heard, { text: 'Wir testen Codex [oder: Kotex].', by: 'listener' }, 'the alternatives are in the text for the person to see and fix');
-    assert.match(fallback.listened[0].system, /Kasse \[oder: Tasse\]/, 'the dictation prompt asks for the likeliest word and bracketed alternatives');
+    assert.deepEqual(heard, { text: 'Wir testen Codex.', by: 'listener' });
     assert.match(fallback.listened[0].prompt, /Names and terms the person uses \(spelled like this\): Autark, Teydra/);
     assert.match(fallback.listened[0].prompt, /Transcribe this dictation\./);
     assert.equal(fallback.fake.state.recognizers.length, 0, 'the local model did not run beside the listener');
@@ -335,7 +331,6 @@ test('B-080 / Einfach-Runde 29.11.2026: a person who chose the local model has i
   try {
     assert.equal((await agent.transcriber.hearFile(FILE_ID, FILE)).text, 'Hallo vom Zuhörer.', 'agent hearing: a listening model first, the same chain');
     assert.equal(agent.listened.length, 1);
-    assert.doesNotMatch(agent.listened[0].system, /square brackets|\[oder:/, 'the file prompt does not ask for alternatives');
     assert.equal(agent.listened[0].prompt, 'Transcribe this recording.');
   } finally { agent.data.done(); }
 });
@@ -357,7 +352,6 @@ test('B-088: the ChatGPT plan writes every dictation down in one request when it
   try {
     const heard = await failing.transcriber.transcribe({ fileId: FILE_ID });
     assert.equal(heard.text, 'Hallo Gerd, das ist ein Test.', 'the plan failed: this device\'s model, the last way');
-    assert.deepEqual(heard.marks, [{ start: 6, end: 10, pct: 8, alts: [] }]);
     assert.equal(heard.by, 'local', 'F27: who heard it');
     assert.equal(heard.planMissed, true, 'F27: the plan was asked first and gave no text – the page says so');
     assert.equal(failing.fake.state.recognizers[0].decodes, 1, 'heard once, only now');

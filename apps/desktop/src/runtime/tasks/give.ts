@@ -443,7 +443,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   // 3.4.26: a permission ask already names its agent ("Paula: Ich möchte …") – the app as its giver would only stand in front
   const permission = task.createdBy === SYSTEM_ID && task.origin?.source === 'security'; // by its maker too: an agent woken by such an answer hands the origin on to its own asks
   const ask = permission && by === SYSTEM_ID;
-  // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
-  const buttons = permission ? undefined : noticeButtons(task.widget);
+  // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too. A changed question has none either: the tap cannot say which one it answers (tasks/earlier-ask.ts)
+  const buttons = permission || task.ledger.earlier ? undefined : noticeButtons(task.widget);
   tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }, isPluginAuthor(by) ? task : 'always'); // a Markdown link is its words in a push
 }

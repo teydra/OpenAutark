@@ -2,6 +2,7 @@
 // end is the whole sentence read at once, because heard in one go it is understood best. Each stands in for the other: without the line
 // the sentence so far is read once a second, and without an answer to the whole sentence the line's words count. The PC does the same
 // (main/moon-ear.ts), with the same times.
+// A pause ends a part; a short one is enough where the line's words are a finished command (moonwalk.warm `ends` says so).
 // Owns: the sound of the sentence that is being spoken, and where a part begins and ends: at a pause, or, when they talk on without one,
 // after a few seconds where it is quietest, so that Moonwalk starts in the middle of a long order. Pure Java: the microphone, the voice
 // net, the hearing and the line come from outside (MoonSession).
@@ -63,6 +64,8 @@ final class MoonEar {
     private static final int EVERY = SpokenAudio.samples(1000), SOON = SpokenAudio.samples(500), FLOWS = SpokenAudio.samples(1500);
     /** After the last voice so much sound belongs to its word; a reading that reaches this far knows the whole sentence. */
     private static final int TAIL = SpokenAudio.samples(200);
+    /** A word the line gives so long before the voice ends may still be the last one. */
+    private static final int HINT = SpokenAudio.samples(128);
     /** Where a sentence without a pause may be cut: its last so many ms. */
     private static final int CUT_MS = 2000;
     /** So long the whole sentence may take before the line's words count. */
@@ -130,6 +133,9 @@ final class MoonEar {
     /** Its words for the running sentence, and when the last one fell, in samples of the microphone. */
     private String flow = "";
     private long clock, fell;
+    /** What was shown last; and the line's words that are a finished command after the pause `overAt`. */
+    private String shown = "", over;
+    private int overAt;
 
     MoonEar(Voice voice, HeldAudio.Hearer hearer, Words words) { this(voice, hearer, words, null); }
 
@@ -193,6 +199,15 @@ final class MoonEar {
         }
     }
 
+    /** The words live() told are a finished command once they fall silent for so many ms. Void as soon as they speak on. */
+    void over(String words, long ms) {
+        synchronized (lock) {
+            if (!open || !pours || flow.trim().isEmpty() || !words.equals(shown)) return;
+            over = flow;
+            overAt = Math.max(TAIL, Math.min(PAUSE, SpokenAudio.samples((int) Math.min(ms, 1000))));
+        }
+    }
+
     /** The line is gone; the next one counts from 0. */
     void lost() {
         synchronized (lock) {
@@ -220,8 +235,15 @@ final class MoonEar {
 
     private void cut() {
         int quiet = length - voiceTo;
-        if (quiet >= OPEN || (quiet >= PAUSE && !goesOn()) || (length >= LONG && quiet >= TAIL)) finish(length, voiceTo + TAIL);
+        if (quiet >= pause(quiet) || (length >= LONG && quiet >= TAIL)) finish(length, voiceTo + TAIL);
         else if (length >= (pours ? 2 * LONG : LONG)) finish(SpokenAudio.quietCut(sound, length, CUT_MS), Integer.MAX_VALUE); // what was read so far goes past the cut
+    }
+
+    /** The pause that ends this part. A word still on its way counts: they spoke after the line's newest one. */
+    private int pause(int quiet) {
+        if (quiet < TAIL) return OPEN; // none is shorter
+        if (goesOn()) return OPEN;
+        return pours && flow.equals(over) && clock - fell <= quiet + HINT ? overAt : PAUSE;
     }
 
     private boolean goesOn() { return GOES_ON.matcher(seen != null && seen.covers(take, voiceTo + TAIL) ? seen.words : flow).find(); }
@@ -240,6 +262,7 @@ final class MoonEar {
         }
         pours = false;
         flow = "";
+        over = null;
         drop(end);
         sentTo = 0;
         take++;
@@ -282,7 +305,7 @@ final class MoonEar {
         String all = "";
         for (Part part : parts) all = SpokenAudio.join(all, part.words.trim());
         all = SpokenAudio.join(all, (last.isEmpty() ? flow : last).trim());
-        if (!all.isEmpty()) words.live(all);
+        if (!all.isEmpty()) words.live(shown = all);
     }
 
     // ---- the readers' threads ----

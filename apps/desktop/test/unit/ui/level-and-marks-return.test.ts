@@ -1,7 +1,7 @@
 // Round 62 I + J (research/2026-12-17-round62.md): what a refused line gives back to the field.
 // I: "Send as important" refused – the draft comes back at the level it went out with, so the usual Send retries as important; a
 //    slash command's text carries its own level (the draft's level stays); a successful send resets the level.
-// J: a refused dictated line comes back beside newer typed text with its unsure places (moved to where its words now stand) and its
+// J: a refused dictated line comes back beside newer typed text with its notes (on the span where its words now stand) and its
 //    spoken flag; a retry carries both.
 // Owns: these assertions. Never: a real runtime (rpc.call and rpc.onOpen are fakes; page storage is a map).
 
@@ -54,7 +54,7 @@ async function sendRefused(id: string, level: 'normal' | 'important', body: stri
   const pending = sendDraft({ conversationId: id, body, level, mentions: () => [] }); await tick();
   during(); gate.resolve(); await pending; await tick();
 }
-const unsure = (start: number, end: number) => ({ start, end, pct: 52, alts: [{ t: 'Perris', pct: 43 }] });
+const unsure = (start: number, end: number, word: string) => ({ start, end, notes: [`"${word}" 52 %, maybe "Perris"`] });
 
 test('I: after a refusal the menu\'s "Send as important" retries as important with the usual Send', async () => {
   updateDraft('I', { text: 'urgent' });
@@ -84,29 +84,27 @@ test('I: a newer draft keeps its own level when an important line comes back', a
   assert.equal(draft('I4').text, 'second\n\nfirst');
 });
 
-test('J: a refused dictated line keeps its unsure place and spoken flag beside newer text; a retry carries them', async () => {
-  updateDraft('J', { text: 'Paris', marks: { uncertain: [unsure(0, 5)] } });
+test('J: a refused dictated line keeps its unsure word and spoken flag beside newer text; a retry carries them', async () => {
+  updateDraft('J', { text: 'Paris', marks: { dictated: [unsure(0, 5, 'Paris')] } });
   markDictated('J');
   await sendRefused('J', 'normal', 'Paris', () => updateDraft('J', { text: 'new' }));
   assert.equal(draft('J').text, 'new\n\nParis');
-  assert.deepEqual(draft('J').marks?.uncertain?.map(({ start, end }) => [start, end]), [[5, 10]], 'the mark stays on Paris, not on "new"');
+  assert.deepEqual(draft('J').marks, { dictated: [unsure(5, 10, 'Paris')] }, 'the note stays with Paris, not with "new"');
   assert.equal(dictatedDrafts.peek().has(recordKey('J')), true, 'the spoken flag is back');
   answer = async (params) => echo(params);
   await sendDraft({ conversationId: 'J', body: draft('J').text, level: 'normal', mentions: () => [] });
-  const retry = of('J')[1] as { marks?: { uncertain?: { start: number; end: number }[] }; speech?: unknown };
-  assert.deepEqual(retry.marks?.uncertain?.map(({ start, end }) => [start, end]), [[5, 10]]);
+  const retry = of('J')[1] as { marks?: unknown; speech?: unknown };
+  assert.deepEqual(retry.marks, { dictated: [unsure(5, 10, 'Paris')] });
   assert.ok(retry.speech, 'the retry says it was spoken');
 });
 
 test('J: both sides keep their marks, over a blank line and a character outside the BMP', async () => {
   const text = '😀 Rome';
-  updateDraft('J2', { text, marks: { uncertain: [unsure(3, 7)], dictated: [{ start: 0, end: 7 }] } });
+  updateDraft('J2', { text, marks: { dictated: [unsure(0, 7, 'Rome')] } });
   markDictated('J2');
   const typed = 'Paris';
-  await sendRefused('J2', 'normal', text, () => updateDraft('J2', { text: typed, marks: { uncertain: [unsure(0, 5)] } }));
+  await sendRefused('J2', 'normal', text, () => updateDraft('J2', { text: typed, marks: { dictated: [unsure(0, 5, 'Paris')] } }));
   assert.equal(draft('J2').text, `${typed}\n\n${text}`);
   const offset = typed.length + 2;
-  assert.deepEqual(draft('J2').marks?.uncertain?.map(({ start, end }) => [start, end]), [[0, 5], [offset + 3, offset + 7]]);
-  assert.equal(draft('J2').text.slice(offset + 3, offset + 7), 'Rome');
-  assert.deepEqual(draft('J2').marks?.dictated, [{ start: offset, end: offset + 7 }]);
+  assert.deepEqual(draft('J2').marks, { dictated: [unsure(0, 5, 'Paris'), unsure(offset, offset + 7, 'Rome')] });
 });

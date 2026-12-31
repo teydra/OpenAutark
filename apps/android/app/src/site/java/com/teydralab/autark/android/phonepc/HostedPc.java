@@ -20,7 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
- * The switch "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
+ * The switch "Use this phone as a PC" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
  * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs. The Lite app has no such
  * switch above it; there this one stands alone.
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.

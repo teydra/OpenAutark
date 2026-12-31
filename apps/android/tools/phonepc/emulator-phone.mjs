@@ -21,9 +21,8 @@ const hosted = (id) => {
   return id === 0 ? PRIVATE : `${PRIVATE}-${id}`;
 };
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
-const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
-const SCREEN = 'Use its screen and apps';
-export const TITLE = 'Run agents on this phone';
+const MAIN = 'Agents may work on this phone'; // the phone's own switch, and one that stands beneath it:
+export const TITLE = 'Use this phone as a PC';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
 export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
 const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
@@ -326,10 +325,6 @@ export class EmulatorPhone {
   }
   /** The same request as a card over the open page: seen, then closed with Back, which leaves the notification. */
   async askedOnThePage(name) { await sleep(1500); await this.picture(name); await shell('input keyevent BACK'); await sleep(1000); await this.openSettings(); }
-  async letScreen(on) {
-    await this.tap('switch', SCREEN);
-    await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);
-  }
   /** A phone that says it has started goes on telling its apps so, and noForeignDialogs has just ended its home screen. An app opened
    *  while that one came back stayed black, and the tap on it hit no window (24.12.2026, own). So Android gets through with both first:
    *  at most 90 s and 40 s; a phone that takes longer is gone on with, and the log says so. */
@@ -400,10 +395,10 @@ export class EmulatorPhone {
     const before = await this.received(), began = Date.now();
     if (this.withPage) {
       await this.tap('switch', TITLE);
-      await this.until(() => this.page.text(), (text) => text?.includes?.('Run agents on this phone?'), 'the question', 15_000);
+      await this.until(() => this.page.text(), (text) => text?.includes?.(`${TITLE}?`), 'the question', 15_000);
       await this.picture('question');
       const asked = await this.page.text();
-      this.fact(`it asks first: ${clip(asked.slice(asked.indexOf('Run agents on this phone?')).split('\n').filter(Boolean).slice(0, 2).join(' – '), 400)}`);
+      this.fact(`it asks first: ${clip(asked.slice(asked.indexOf(`${TITLE}?`)).split('\n').filter(Boolean).slice(0, 2).join(' – '), 400)}`);
       await this.tap('button', 'Turn on');
     } else {
       await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });

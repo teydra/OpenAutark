@@ -23,11 +23,12 @@
 // why (tasks/taken.ts endedLine) – no silent success. 3.1.46: another result on one I closed myself replaces the old one, any
 // other result that would go nowhere is refused with what to do (tasks/result-again.ts).
 // 04.12.2026: (A3) an ask says what and why – its question as the title, its context in notes (catalog.ts askProblem,
-// refused here) – and stands as my line in its room, the to-do anchored to it (tasks/human.ts postAsk); (A4) a give to a
+// refused here) – and stands as my line in its room, the to-do anchored to it (tasks/human.ts postAsk; the ask itself, its
+// change and `shown`: tasks-ask.ts); (A4) a give to a
 // colleague carries doneWhen (GIVE_NEEDS_DONE_WHEN); (A5) a stamp in a wait line is a task only when one has that id;
 // (C2) a closing save answers with `rate` – one line per public skill I used and have not rated, once each; (Q2) a give
 // answers with `given` – who owns it now and that it left my quests.
-// Owns: this tool definition, the wait line's reading and the dedupe of an ask. Never: a model or a mode on a task (both
+// Owns: this tool definition and the wait line's reading. Never: a model or a mode on a task (both
 // are the agent's own), or an old name's mapping anywhere but `replaces` below.
 
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -43,13 +44,14 @@ import { lineOf, said } from '../../../shared/text/plugin-label.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { onlyMeLine, type TaskPatch } from '../../tasks/service.ts';
 import { FIELD_SCHEMA, PRIORITIES, newTaskFields, taskFields } from '../../tasks/fields.ts';
-import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
+import { approveNotes } from '../../tasks/widgets.ts';
 import { postAsk } from '../../tasks/human.ts';
 import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, inPrivateCall, internal } from './util.ts';
 import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
 import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
+import { askOf, askedBefore, changedAsk, openAsk, shownPatch } from './tasks-ask.ts';
 import { isQuest } from '../../context/quest-text.ts';
 import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, titleOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
@@ -65,42 +67,6 @@ export const GIVE_NEEDS_DONE_WHEN = 'A task I give needs doneWhen: the outcome i
 
 /** A give to `to` needs doneWhen: it goes to another agent (a colleague, or "team" – Autark picks one) – a person's line needs none. */
 const givesToColleague = (ctx: ToolContext, to: string): boolean => to !== ctx.agent.id && !isPerson(to);
-
-/** My still open to-do for the same person with the same title, ask type and quest (one is enough; a quest is never one). SQLite's lower() is ASCII-only, so the titles meet in JavaScript. */
-function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?: string; type?: string }) {
-  const same = (text: string) => text.trim().toLowerCase();
-  const rows = ctx.services.db.all<{ id: string; title: string }>(
-    `SELECT id, title FROM tasks WHERE created_by = ? AND assignee_kind = 'human' AND kind = 'todo' AND status IN ('open', 'waiting') AND parent_id IS ?
-       AND COALESCE(assignee_id, 'human') = ? AND COALESCE(json_extract(widget, '$.type'), '') = ?`,
-    [ctx.agent.id, at.parentId ?? null, at.owner, at.type ?? '']);
-  const row = rows.find((candidate) => same(candidate.title) === same(title));
-  return row ? ctx.services.tasks.get(row.id) : undefined;
-}
-
-/** Audit 20.12.2026 (one question asked up to 11 times): an ask with the same words that any agent put to this person in
- * the last 7 days – answered, dropped or open in another quest. Words only: case, punctuation and spacing do not count. */
-function askedBefore(ctx: ToolContext, title: string, owner: string) {
-  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
-  const rows = ctx.services.db.all<{ id: string; title: string; status: string; created_by: string }>(
-    `SELECT id, title, status, created_by FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
-     ORDER BY created_at DESC`, [owner, ctx.services.clock.now() - 7 * 86_400_000]);
-  return rows.find((row) => words(row.title) === words(title));
-}
-
-/**
- * The ask block as stored, carrying the title as its question where it has none – the person reads it where the block
- * stands (its room line, its card; 04.12.2026: a block without a question field gets the title as its title); a string
- * says why not.
- */
-function askOf(raw: Record<string, unknown>, title: string): UiBlock | string {
-  const normal = normalizeAskWidget(raw);
-  if (typeof normal === 'string') return normal;
-  const has = (value: unknown) => typeof value === 'string' && value.trim() !== '';
-  if (normal.type === 'choice' || normal.type === 'review') { if (!has(normal.question)) normal.question = title; }
-  else if (normal.type === 'confirm' && !has(normal.instructions)) normal.instructions = title;
-  else if (!has(normal.title) && normal.instructions !== title) normal.title = title;
-  return normal;
-}
 
 /** A task with this id exists and is still unfinished (a failing lookup is none). */
 function unfinishedTask(ctx: ToolContext, id: string): boolean {
@@ -145,7 +111,7 @@ const INNER = {
   type: 'object',
   properties: {
     when: WATCH_FIELDS,
-    ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'] },
+    ask: { type: 'object', properties: { type: { type: 'string' } } }, // {} takes a question off (tasks-ask.ts); any other names its type
     evidence: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...EVIDENCE_KINDS] }, label: { type: 'string', minLength: 1 }, ref: { type: 'string' }, passed: { type: 'boolean' } }, required: ['label'] } },
   },
 };
@@ -209,12 +175,12 @@ function followUpsOf(ctx: ToolContext, task: Task): TaskResult['followUps'] {
 type SaveArgs = {
   id?: string; title?: string; notes?: string; doneWhen?: string; for?: string; at?: string; minutes?: number; quest?: string; after?: string[];
   ask?: Record<string, unknown>; status?: 'open' | 'waiting' | 'done' | 'dropped'; waiting?: string; repeat?: string; when?: WhenWatch; result?: string;
-  evidence?: Array<Partial<Evidence> & { label: string }>; effort?: Effort; priority?: Priority; quiet?: boolean; alsoHandled?: string[]; fact?: string;
+  evidence?: Array<Partial<Evidence> & { label: string }>; effort?: Effort; priority?: Priority; quiet?: boolean; alsoHandled?: string[]; fact?: string; shown?: boolean;
 };
 type AddArgs = SaveArgs & { title: string };
 
 /** What only a to-do that exists takes: a new one starts open, with nothing ended or learned yet. */
-const CHANGE_ONLY = ['status', 'result', 'evidence', 'alsoHandled', 'quiet', 'fact'] as const;
+const CHANGE_ONLY = ['status', 'result', 'evidence', 'alsoHandled', 'quiet', 'fact', 'shown'] as const;
 
 const PRIVATE_CALL_TASK = 'This is a private phone call, and a task is readable by the whole company: none is saved from here. Keep it in this call\'s chat; if it belongs in the tasks, ask the person to share the call first.';
 
@@ -253,7 +219,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
     const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
     if (same) return json(answer(ctx, same, { already: true }));
     const before = widget ? askedBefore(ctx, args.title, to) : undefined;
-    if (before) return failure(`Already asked: ${before.id} ${titleOf(before.created_by, before.title, 120)} (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
+    if (before) return failure(`Already asked: ${before.id} ${titleOf(before.created_by, before.title, 120)} (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again; while it is open, {id, ask} changes its question.`);
   }
   if (typeof time.at === 'number' && isPerson(to)) {
     const refused = personTimeRefused(ctx, to, time.at, { quest: parentId });
@@ -288,7 +254,6 @@ async function add(args: AddArgs, ctx: ToolContext) {
 /** A change of a to-do or quest that exists: tasks.save with id, or with neither id nor title (the task this turn began in). */
 async function change(args: SaveArgs, ctx: ToolContext) {
   if (inPrivateCall(ctx)) return failure(PRIVATE_CALL_TASK);
-  if (args.ask) return failure('An ask makes a new to-do: its question as the title, without id.');
   let current = requireTask(ctx, args.id?.trim() || turnTask(ctx)?.id);
   const ending = args.status === 'done' || args.status === 'dropped';
   const ended = ending ? endedLine(ctx.services, current, ctx.agent.id) : undefined;
@@ -324,10 +289,14 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   const later = laterOf(ctx, args, ownerAfter ?? ctx.agent.id, time.at === undefined ? current.at : time.at ?? undefined);
   if (typeof later === 'string') return failure(later);
   for (const after of args.after ?? []) requireTask(ctx, after);
+  const asked = ending && args.ask ? 'I close it or I ask, not both in one call.' : changedAsk(ctx, current, args, ownerAfter);
+  if (typeof asked === 'string') return failure(asked);
+  const shown = shownPatch(ctx, current, args, ownerAfter);
+  if (typeof shown === 'string') return failure(shown);
   const patch: TaskPatch = { ...later, ...(time.at === null && current.ledger.repeat ? { repeat: null } : {}), ...taskFields({ // the one check (tasks/fields.ts)
     title: args.title, notes: args.notes, doneWhen: args.doneWhen, at: time.at, minutes: args.minutes, priority: priorityOf(args.priority),
     dependsOn: args.after,
-  }), ...(args.fact?.trim() ? { fact: args.fact } : {}) };
+  }), ...(args.fact?.trim() ? { fact: args.fact } : {}), ...shown };
   if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
   if (args.quest !== undefined) patch.parentId = into ?? null;
   if (args.waiting) { // the line alone marks it waiting; a blank one is refused, as before
@@ -339,15 +308,18 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   else if (args.status === 'waiting' && current.status !== 'waiting') return failure('A wait names what it waits on, in one line (waiting).');
   else if (args.status === 'open' || args.status === 'waiting') patch.status = args.status; // the wait it has stays: its why is a label, not a new line
   const gives = typeof to === 'string' && to !== ownerOf(current);
+  if (!gives) Object.assign(patch, asked);
   const { status, waitingOn, ...rest } = patch;
   const now = gives && waitingOn?.on === 'who' ? rest : patch; // asked with a new owner: the new owner asks, after the give
   if (Object.keys(now).length) current = ctx.services.tasks.update(current.id, now, ctx.agent.id);
+  if (args.ask) current = requireTask(ctx, current.id); // the question may stand in a new line of mine now
   let given: string | undefined;
   if (gives) {
     current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
     if (to === 'team') current = (await ctx.services.tasks.placed(current.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id)) ?? current; // row first, owner after
     if (now !== patch) current = ctx.services.tasks.update(current.id, { status, waitingOn }, ctx.agent.id);
     if (isPerson(to) && current.kind !== 'quest' && postAsk(ctx.services, current.id, ctx.agent.id, ctx.runId)) current = requireTask(ctx, current.id);
+    if (args.ask) { ctx.services.tasks.update(current.id, asked, ctx.agent.id); current = requireTask(ctx, current.id); } // the question goes to its new owner, into the line that now stands
     // 04.12.2026 (Q2): inside this turn only the answer says the task left my quests (the next turn's list is whole and fresh)
     const receiver = ownerOf(current);
     if (receiver && receiver !== ctx.agent.id) given = `${nameOf(ctx.services, receiver)} owns it now – it left my quests (a list further up in this session is older). I hear how it ends; tasks.list {given: true} shows it.`;
@@ -399,7 +371,8 @@ const saveTool = defineTool<SaveArgs>({
       priority: { type: 'string', enum: [...PRIORITIES] },
       minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs; their calendar shows it.' },
       effort: { ...EFFORT_PROPERTY, description: 'For a colleague: the effort of their work from its first turn.' },
-      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …}, the fields of each type in ui.help. Stands under the notes in the task's chat; their answer comes back there as their message. With a deadline and one option marked recommended, no answer by then takes that option: good for a pick I can undo.` },
+      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …}, the fields of each type in ui.help. Stands under the notes in the task's chat; their answer comes back there as their message. With a deadline and one option marked recommended, no answer by then takes that option: good for a pick I can undo. With id: replaces the question that is open, {} takes it off; the title stays.` },
+      shown: { type: 'boolean', description: "On a person's to-do: false takes it out of their list while nothing is needed of them; it stays open, and its chat keeps it. An open question always stands there: with one, only together with ask: {}. true, a new ask or its time brings it back." },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; only a person opens it again. open ends a wait; waiting needs its line (waiting).' },
       result: { type: 'string', maxLength: 4000, description: 'Done: the confirmed outcome in one line for the person. Dropped: why. On one I closed before: replaces that result.' },
       evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref a path, a link or a check's output; passed whether a check passed on exactly this build or target. Only a passed check shows as Verified." },

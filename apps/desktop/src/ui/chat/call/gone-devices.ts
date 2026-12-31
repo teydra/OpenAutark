@@ -3,7 +3,7 @@
 // Owns: that decision, once per change of the devices, and hearing that an open microphone ended. Never: the list or the choice (audio-devices.ts), or the switch itself
 // (media-leg.ts setInput / setOutput).
 
-import type { AudioChoice } from './audio-devices.ts';
+import type { CallDevices } from './audio-devices.ts';
 
 /** A device that is missing this long is unplugged: a headset leaves the list for a moment when it changes its mode. */
 export const GONE_FOR_MS = 1_000;
@@ -36,7 +36,7 @@ export interface GoneDeps {
   /** This window talks in a call. */
   talking(): boolean;
   /** The part of the choice that is not among the devices now (audio-devices.ts goneFrom). */
-  gone(): Promise<AudioChoice>;
+  gone(): Promise<CallDevices>;
   wait(ms: number): Promise<void>;
   /** Back to the default. */
   usualInput(): Promise<void>;
