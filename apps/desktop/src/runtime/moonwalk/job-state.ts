@@ -15,6 +15,10 @@ import type { LoginsOf } from './logins.ts';
 import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonNow, MoonPage, MoonQuick } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
+import { CHANGED, whyNot } from '../../shared/model/moon-look.ts';
+
+/** So often a sign-in looks again and repeats a step that was refused before it touched anything. */
+const AGAIN = 2;
 
 /** So long a question of the worker waits for the person. */
 const ASK_MS = 5 * 60_000;
@@ -332,6 +336,11 @@ export class JobState {
     return this.tries.has(this.place()) && page.order.some((n) => isPageSecret(page, n) && (this.written.has(n) || (page.state[n] ?? '').startsWith('filled')));
   }
 
+  /** Was this step refused before anything was pressed? Of a PC "gone" does not say so: its window may have closed on the press. */
+  private untouched(why: string | null, { n = -1 }: MoonCommand): boolean {
+    return why === CHANGED || (!this.page.pc && why === whyNot({ gone: true }, n, ''));
+  }
+
   /**
    * A plain login page needs no model: one login fits, one name field, one password field, one button. One try per site, so
    * that no account gets locked.
@@ -360,17 +369,20 @@ export class JobState {
       { do: 'press', n: form.go },
     ];
     for (const [i, step] of steps.entries()) {
-      this.alive();
-      // A phone or a PC takes each step on a fresh look only, and its keyboard may have moved everything.
-      if (page.apps && i) {
-        await this.settle();
-        await this.look();
-        if (this.place() !== host || !page.order.includes(step.n ?? -1) || (step.do === 'secret' && passwordField(page) !== pass)) {
-          this.failed.push('signing in by itself: the screen changed, go on from here');
-          return;
+      let why: string | null = null;
+      for (let tries = 0; !tries || (page.apps && tries <= AGAIN && this.untouched(why, step)); tries += 1) {
+        this.alive();
+        // A phone or a PC takes each step on a fresh look only, and its keyboard may have moved everything.
+        if (page.apps && (i || tries)) {
+          await this.settle();
+          await this.look();
+          if (this.place() !== host || !page.order.includes(step.n ?? -1) || (step.do === 'secret' && passwordField(page) !== pass)) {
+            this.failed.push('signing in by itself: the screen changed, go on from here');
+            return;
+          }
         }
+        why = await page.do(step);
       }
-      const why = await page.do(step);
       if (why) {
         this.failed.push(`signing in by itself: ${why}`);
         return;
