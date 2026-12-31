@@ -374,7 +374,7 @@ async function main() {
         log(`round ${nth}: ${ended}; button missing for longer: ${more}`);
       } catch (error) { log(`round ${nth} itself went wrong: ${clip(error.message, 300)}`); }
     }
-    fact(`"ahead" ${rounds} times: ${missed} with a fault, ${seen} readings where "Sign in" stayed away`);
+    fact(`"ahead" ${rounds} times: ${missed} with a fault, ${seen} readings where a piece of the form stayed away`);
     return;
   }
 
