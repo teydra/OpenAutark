@@ -9,7 +9,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const stubs: Record<string, string> = {

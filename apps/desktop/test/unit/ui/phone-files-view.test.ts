@@ -7,7 +7,8 @@
 // DOM stand-in; the connection and the icons are stood in. A new page on the same storage is the app's next start.
 // Owns: these assertions. Never: styles, sound or a WebView (test/e2e).
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

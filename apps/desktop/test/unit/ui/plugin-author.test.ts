@@ -15,7 +15,8 @@ import type { Task } from '../../../src/shared/model/tasks.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { todoActions } from '../../../src/ui/tasks/todo-actions.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = new RegExp(`(${[

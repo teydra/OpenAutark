@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { test, transformSync } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { transformSync } from '../../../scripts/esbuild-api.mjs';
 
 const flush = () => new Promise<void>((done) => setImmediate(done));
 

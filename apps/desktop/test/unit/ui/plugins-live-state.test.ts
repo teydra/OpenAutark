@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { tellKept } from '../../../src/runtime/plugins/kept.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { plain, view, type Connection } from './wf-view.ts';
 
 const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });

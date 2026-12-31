@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import type { PluginStoreInfo, StoreLook, StorePlugin } from '../../../src/shared/api/methods-plugin-store.ts';
 import { accessOf } from '../../../src/shared/model/plugin-access.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { page, plugin, settle } from '../../helpers/plugins-page.ts';
 
 const REPO = 'https://github.com/maria-k/tides/tree/abc';

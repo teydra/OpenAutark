@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import type { PluginField } from '../../../src/shared/api/methods-plugin-settings.ts';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { page, plugin } from '../../helpers/plugins-page.ts';
 
 test('nothing installed: the page says so once, with one button to the second page, where each way to a new one stands once', async () => {

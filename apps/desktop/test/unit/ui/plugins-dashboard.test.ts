@@ -14,7 +14,8 @@ import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import type { PluginChoice } from '../../../src/shared/model/plugins.ts';
 import type { PluginBar } from '../../../src/shared/model/system.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = /(plugins[\\/][\w-]+\.tsx?|shell[\\/](arrange|nav-order|quota-stack)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/](use-load|router)\.ts)$/;
