@@ -18,7 +18,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SECOND = 24_000;
 const turn = (turn_index: number, ...words: Array<[string, number]>) => ({ type: 'TurnInfo', turn_index, words: words.map(([word, end]) => ({ word, end })) });
 const key = (over: Partial<Account> = {}): Account => ({
-  id: 'acc_dg', provider: 'deepgram', label: 'Deepgram', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1',
+  id: 'acc_dg', provider: 'deepgram', label: 'Deepgram', auth: 'api_key', secretId: 'sec_1',
   state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1, ...over,
 }) as Account;
 const having = (accounts: Account[], routing: Record<string, unknown> = {}) => ({
