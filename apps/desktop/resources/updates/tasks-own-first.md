@@ -1,0 +1,2 @@
+- **Tasks shows your own to-dos first.** What agents wait on you for stands under them in one line with its number, "Agents wait for your answer"; a click opens it. It is open by itself while you have no to-do of your own. Each entry there says in two lines at most what the agent needs.
+- For agents: a `waiting` line that names a person is read by that person in their Tasks list. Write it to them: what I need from you.

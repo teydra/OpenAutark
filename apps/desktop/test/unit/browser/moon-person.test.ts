@@ -44,7 +44,7 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   const services = h.services as RuntimeServices;
   services.bus.on('moonwalk.state', (state) => { states.push(state); });
   const mock = provider((sent) => answered(options.says?.(sent) ?? ANSWER));
-  const start = (args: { job: string; url?: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
+  const start = (args: { job: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
     openTab: async (address) => { opened.push(address); if (options.opens) return options.opens(); return 'tab' in options ? options.tab : 'web-9'; },
     wait: async (ms) => { waits.push(ms); }, fetch: mock.fetch, pause: noPause,
   });
@@ -52,7 +52,7 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   return { t, services, start, end, spend, waits, opened, states, mock, live: moonLiveOf(services) };
 }
 
-test('it works in the tab the person looks at and the answer stays until they close it', async () => {
+test('it works in the tab it is given and the answer stays in the list', async () => {
   const r = await rig();
   const done = r.start({ job: ` ${job} `, tab: 'web-1' });
   const [running] = r.live.state().jobs;
@@ -60,7 +60,7 @@ test('it works in the tab the person looks at and the answer stays until they cl
   await done;
   assert.deepEqual(r.opened, []);
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-1' && c.agent.id === HUMAN_ID));
-  assert.ok(r.t.sideCalls.every((c) => c.moon!.call.op !== 'go'), 'the page they look at is not loaded again');
+  assert.ok(r.t.sideCalls.every((c) => c.moon!.call.op !== 'go'), 'the page that stands there is not loaded again');
   const end = r.end()!;
   assert.equal(end.kind, 'answer');
   assert.equal(end.text, 'Three orders. [masked]');
@@ -69,13 +69,10 @@ test('it works in the tab the person looks at and the answer stays until they cl
   assert.doesNotMatch(JSON.stringify([r.states, r.mock.sent.map((x) => x.body)]), /test-marker/);
   assert.ok(r.states.some((s) => s.jobs[0]?.step === 'choosing the next step'));
   assert.ok(r.spend.length > 0 && r.spend.every((x) => x.agentId === HUMAN_ID));
-  r.live.clear();
-  assert.deepEqual(r.live.state().jobs, []);
 });
 
-test('without a tab it opens its own: the address given, the site its words name, else the search page without the words', async () => {
+test('without a tab it opens its own: the site its words name, else the search page without the words', async () => {
   for (const [args, want] of [
-    [{ job, url: 'shop.test/orders' }, 'https://shop.test/orders'],
     [{ job: 'How many orders are open on shop.example?' }, 'https://shop.example/'],
     [{ job: 'Find a private thing' }, MOON_HOME],
     [{ job: 'Open gotcha.openautark.com/do/x' }, null],
@@ -88,13 +85,6 @@ test('without a tab it opens its own: the address given, the site its words name
     assert.equal(r.live.state().jobs[0]!.tab, 'web-9');
     assert.equal(r.end()!.kind, 'answer', args.job);
   }
-});
-
-test('an address for the tab they look at is opened there', async () => {
-  const r = await rig();
-  await r.start({ job, url, tab: 'web-1' });
-  assert.deepEqual(r.opened, []);
-  assert.deepEqual(r.t.sideCalls.map((c) => c.moon!.call).filter((c) => c.op === 'go'), [{ op: 'go', url, passed: true }]);
 });
 
 test('it waits for the hand that just pressed Start, but not for ever', async () => {
@@ -159,31 +149,31 @@ test('words in the instant the job ends become its next order, in the same tab',
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
 });
 
-test('it works at its own speed and for four minutes, until the person sets it otherwise', async (t) => {
+test('a job that hangs ends by itself, and an old choice of a slower pace no longer counts', async (t) => {
   const real = performance.now.bind(performance);
   let skipped = 0;
   t.mock.method(performance, 'now', () => real() + skipped);
-  const after5 = async (moonwalk?: { minutes?: number; slow?: boolean }) => {
+  const after = async (minutes: number, moonwalk?: object) => {
     skipped = 0;
     let turns = 0;
-    const r = await rig({ says: () => { if (turns++) return ANSWER; skipped = 5 * 60_000; return 'hm'; } });
+    const r = await rig({ says: () => { if (turns++) return ANSWER; skipped = minutes * 60_000; return 'hm'; } });
     if (moonwalk) r.services.settings.update({ moonwalk });
     await r.start({ job, tab: 'web-1' });
     const begin = r.t.sideCalls.map((c) => c.moon!.call).find((c) => c.op === 'begin') as { human?: boolean };
     return { end: r.end()!, slow: begin.human === true };
   };
-  const usual = await after5();
-  assert.deepEqual([usual.end.kind, usual.slow], ['limit', false]);
-  assert.match(usual.end.text, /^This took longer than one job may/);
-  const set = await after5({ minutes: 10, slow: true });
-  assert.deepEqual([set.end.kind, set.slow], ['answer', true]);
+  const hung = await after(11);
+  assert.deepEqual([hung.end.kind, hung.slow], ['limit', false]);
+  assert.match(hung.end.text, /^This took longer than one job may/);
+  const long = await after(9, { slow: true });
+  assert.deepEqual([long.end.kind, long.slow], ['answer', false]);
 });
 
-test('steps and money grow with the time, and a short job keeps the usual ones', () => {
-  assert.deepEqual(moonwalkLimits(undefined), { calls: 30, dollars: 0.25, seconds: 240 });
-  assert.deepEqual(moonwalkLimits({ minutes: 2 }), { calls: 30, dollars: 0.25, seconds: 120 });
-  assert.deepEqual(moonwalkLimits({ minutes: 20 }), { calls: 150, dollars: 1.25, seconds: 1200 });
+test('a dearer model may cost more, so its price does not end a job early', () => {
+  assert.deepEqual(moonwalkLimits(), { calls: 75, dollars: 0.6, seconds: 600 });
+  assert.deepEqual([moonwalkLimits('sonnet').dollars, moonwalkLimits('sol').dollars, moonwalkLimits('astra').dollars], [0.6, 1.8, 2.4]);
 });
+
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {
   const none = await rig({ accounts: [] });
   assert.throws(() => none.start({ job, tab: 'web-1' }), (error: { details?: { moonwalk?: string } }) => error.details?.moonwalk === 'no_account');
@@ -191,7 +181,7 @@ test('what is wrong before it runs is said at once and leaves nothing in the lis
   assert.deepEqual(none.live.state().jobs, []);
 
   const r = await rig();
-  for (const args of [{ job: ' ' }, { job: 'Use secret://sec_test' }, { job, url: 'file:///local' }]) assert.throws(() => r.start(args), { code: 'bad_request' });
+  for (const args of [{ job: ' ' }, { job: 'Use secret://sec_test' }]) assert.throws(() => r.start(args), { code: 'bad_request' });
   const first = r.start({ job, tab: 'web-1' });
   assert.throws(() => r.start({ job: 'Another', tab: 'web-2' }), { code: 'conflict' });
   await first;

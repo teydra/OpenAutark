@@ -1,7 +1,7 @@
 // The chat's side panel beside the messages (a bottom sheet on the phone): its details, or its agent's context
 // (ChatContext.tsx). It is content below the chat header row: on the desktop its name and X sit in that row above it
 // (ChatHeader.tsx), so its body starts right under the row; the phone's sheet keeps its own top line and lies over a scrim
-// (a tap there closes it like the X). Which panel is open is remembered per chat. The chat's tabs are its area above the
+// (a tap there closes it like the X). Which panel is open is remembered per chat. The chat's tabs are its area beside the
 // messages (ChatArea.tsx), not here.
 // Owns: the panel frame. Never: the panels' contents.
 

@@ -26,7 +26,7 @@ import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-
 import { hadTo, type AttemptResult, type RoutedTurn, type ToolUse, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { unseenLines } from '../context/delta.ts';
 import { humanLabel } from '../context/render.ts';
-import { requestedMoonwalk as requestedBy } from '../context/moon-order.ts';
+import { ownerLine, requestedMoonwalk as requestedBy } from '../context/moon-order.ts';
 import { liveRoute, sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
@@ -94,8 +94,13 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     }
     return choice.requested;
   };
+  const ownerAsked = () => {
+    const chat = plan.split ? undefined : plan.conversationId;
+    const until = chat ? Math.max(turn.lastSeq, hadTo(request.control, chat, chat)) : 0;
+    return !!chat && unseenLines(services, chat, plan.memberCursor, until, plan.came).some((line) => ownerLine(line, humanLabel(services)));
+  };
   const toolCtx: Omit<ToolContext, 'services'> = {
-    requestedMoonwalk,
+    requestedMoonwalk, ownerAsked,
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id,
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
     status: (note) => { watch.activity(); status(note); },

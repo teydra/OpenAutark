@@ -1,14 +1,12 @@
 // The person's browser: native website tabs (WebContentsView) in one separate persistent session, sandboxed renderers,
 // a preload that only holds back passkey windows nobody clicked for (preload/site.ts), no Node, non-web navigation refused. Tabs live in spaces – global (the person's pane), one per chat (its
-// area above the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
+// area beside the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
 // space shows one tab on its slot (workspace-shown.ts): the pane and a chat's area show pages at the same time.
 // <data>/side-tabs.json keeps the spaces; main owns it and re-reads it when an AI or an editor changes it (workspace-tabs.ts).
-// Memory: a page hidden 20 min goes (workspace-discard.ts), at most MAX_LIVE stay loaded and memory relief takes those
-// out of sight (workspace-discard.ts); a tab not loaded loads when shown or used. A page an agent uses unseen lives on the
-// host (workspace-host.ts), and so does one the person watches from another PC or a phone (B-076) – also when its
-// slot's window is minimized or hidden – until that watch ends (sideRelease). A site's prefers-color-scheme follows the app's theme (workspace-chrome.ts colorScheme).
-// Find, sound, zoom, history, DevTools, focus and page shortcuts: workspace-chrome.ts; permissions and downloads:
-// workspace-session.ts; the page menu: workspace-page-menu.ts; closed tabs: workspace-tab-memory.ts. Agents work here
+// Memory (workspace-discard.ts): a page hidden 20 min goes, at most MAX_LIVE stay loaded, memory relief takes those out of sight; a tab not loaded loads when
+// shown or used. A page an agent uses unseen lives on the host (workspace-host.ts), and so does one the person watches from another PC or a phone (B-076) – also when
+// its slot's window is minimized or hidden, or it is lent to that watcher (workspace-lent.ts) – until that watch ends (sideRelease). Find, sound, zoom, history, DevTools,
+// focus, page shortcuts and the app's theme for sites: workspace-chrome.ts; permissions and downloads: workspace-session.ts; page menu and closed tabs: their own files. Agents work here
 // through main/side-driver (sideTabs, sideContents, sideOpen, sideKeep, sideClose, sideRelease); a tab an agent opens carries the agent
 // and the chat (`opener`), and so do the pages it opens; an agent's page is its preview tab in that space until the person
 // uses it or keeps it (workspace-marks.ts). Secure mode's guard on a tab an agent drives: workspace-guard.ts.
@@ -20,6 +18,7 @@ import { GLOBAL_SPACE, WORKSPACE_BROWSER, browserUrl, type BrowserBounds, type P
 import { trusted } from './ipc.ts';
 import { captureTab } from './workspace-capture.ts';
 import { PageHost } from './workspace-host.ts';
+import { LentPages } from './workspace-lent.ts';
 import { livePage, watchPageClose } from './workspace-live.ts';
 import { MAX_TABS, PersonalTabs, watchTabsFile } from './workspace-tabs.ts';
 import { WorkspaceSession } from './workspace-session.ts';
@@ -58,7 +57,9 @@ export class WorkspaceBrowser {
   private tabs = new Map<string, Tab>();
   private readonly slots = new ShownTabs();
   private owner: BrowserWindow | null = null;
-  private readonly host = new PageHost((id) => { if (!this.watched?.(id)) this.fromHost(id); }); // a watched page stays until its watch ends (sideRelease)
+  private readonly host = new PageHost((id) => { if (!this.watched?.(id)) { this.lent.lend(id, false); this.fromHost(id); } }); // a watched page stays until its watch ends (sideRelease)
+  private readonly lent = new LentPages({ painted: (id) => !this.host.has(id) && this.slots.painted(id, this.owner), back: (id) => this.again(id),
+    take: (id) => { const tab = this.tabs.get(id); if (!livePage(tab) || !tab || tab.error) return false; this.host.take(id, tab.view); return true; } });
   private ended = false;
   private readonly live = new LiveTabs({ loaded: () => [...this.tabs.keys()], keep: (id) => this.keepLoaded(id),
     inUse: (id) => this.slots.isShown(id) || this.host.has(id), discard: (id) => this.discard(id) });
@@ -137,7 +138,7 @@ export class WorkspaceBrowser {
   private drop(id: string, tab: Tab): void {
     try { if (!this.host.has(id)) this.owner?.contentView.removeChildView(tab.view); this.host.forget(id, tab.view); } catch { /* the view left with its page */ }
     tab.closing = true; livePage(tab)?.close(); // closing: the 'destroyed' event (create) must neither close the tab again nor forget the memory saver's address
-    this.tabs.delete(id); this.live.gone(id);
+    this.tabs.delete(id); this.live.gone(id); this.lent.clear(id);
   }
 
   /** The page leaves the host: into the app window when there is one. */
@@ -214,7 +215,7 @@ export class WorkspaceBrowser {
       this.owner = window;
       for (const [id, tab] of this.tabs) if (!this.host.has(id) && livePage(tab)) { window.contentView.addChildView(tab.view); tab.view.setVisible(false); } // pages that waited without a window
       window.once('closed', () => this.windowGone());
-      window.on('restore', () => this.backFromHost()); window.on('show', () => this.backFromHost()); // B-076: on screen again
+      window.on('restore', () => this.backFromHost()); window.on('show', () => this.backFromHost()); window.on('focus', () => this.backFromHost()); // B-076: on screen again, or somebody is here
       // Hide before resize/reload so native content never covers newly positioned UI.
       window.on('resize', () => this.hide());
       window.webContents.on('did-start-navigation', (_event, _url, inPlace, main) => { if (main && !inPlace) this.hide(); });
@@ -274,7 +275,7 @@ export class WorkspaceBrowser {
       if (!main || code === -3) return;
       tab.error = 'This page could not be loaded. Check the address or try again.';
       this.saved.landed(id);
-      if (this.slots.isShown(id)) view.setVisible(false);
+      if (this.slots.isShown(id) && !this.host.has(id)) view.setVisible(false);
       this.publish();
     });
     contents.on('render-process-gone', () => { tab.error = 'This page stopped responding. Reload to try again.'; view.setVisible(false); this.publish(); });
@@ -302,18 +303,17 @@ export class WorkspaceBrowser {
     this.slots.show(space, id, fit(bounds, width, height));
     if (this.focusNext === space) this.focusNext = null;
     this.live.used(id);
-    this.fromHost(id); // shown: back in the window
-    if (this.marks.shown(id)) this.publish(); // shown: no background tab any more
-    const live = [...this.tabs].filter(([key, tab]) => livePage(tab) && !this.host.has(key));
-    this.slots.arrange(live, (key, shown) => { if (shown) this.discards.shown(key); else this.discards.hidden(key); });
     const shown = this.tabs.get(id);
-    if (typing && shown && !shown.error) livePage(shown)?.focus(); // keyboard tab switches keep typing in pages
+    if (this.lent.stays(id, before !== shown)) shown?.view.setVisible(true); else this.fromHost(id); // shown: back in the window, unless it is lent
+    if (this.marks.shown(id)) this.publish(); // shown: no background tab any more
+    this.slots.arrange([...this.tabs].filter(([key, tab]) => livePage(tab) && !this.host.has(key)), (key, shown) => { if (shown) this.discards.shown(key); else this.discards.hidden(key); });
+    if (typing && shown && !shown.error && !this.host.has(id)) livePage(shown)?.focus(); // keyboard tab switches keep typing in pages
   }
 
   /** A shown tab back on its slot (its page started loading again, or was reloaded after a failure). */
   private again(id: string): void { if (this.slots.isShown(id)) this.place(id, this.slots.boundsFor(this.saved.spaceOf(id))); }
-  /** The window is on screen again: a shown tab a watcher woke on the host while it was minimized or hidden comes back. */
-  private backFromHost(): void { for (const id of [...this.tabs.keys()]) if (this.slots.isShown(id) && this.host.has(id)) this.again(id); }
+  /** The window is on screen again: a shown tab a watcher woke on the host while it was minimized or hidden comes back, and so does a lent one. */
+  private backFromHost(): void { this.lent.clear(); for (const id of [...this.tabs.keys()]) if (this.slots.isShown(id) && this.host.has(id)) this.again(id); }
 
   /** A restored or discarded tab is loaded the first time it is shown or used. */
   private wake(id: string): Tab | undefined {
@@ -382,16 +382,16 @@ export class WorkspaceBrowser {
   sideTabs(space: string = GLOBAL_SPACE): { pages: WorkspaceBrowserPage[]; active: string | null; last: string | null } { return { pages: this.list(), active: this.slots.shownIn(space), last: this.saved.shownOf(space) ?? null }; }
   sideContents(id: string, watcher = false): WebContents | undefined {
     if (this.ended) return undefined;
-    const tab = this.wake(id);
-    const page = livePage(tab); if (!tab || !page) return undefined;
+    const tab = this.wake(id), page = livePage(tab); if (!tab || !page) return undefined;
     if (!this.slots.painted(id, this.owner)) { this.discards.shown(id); this.discards.hidden(id); this.host.take(id, tab.view); } // place() brings it back
     if (!watcher) this.host.touch(id); // an agent's use; a watcher's page goes back when the watch ends (sideRelease)
     this.live.used(id);
     return page;
   }
   /** B-076: nobody watches `id` from another PC or a phone any more: off the host, unless an agent used it lately. */
-  sideRelease(id: string): void { if (this.host.has(id) && !this.host.usedLately(id)) this.fromHost(id); }
+  sideRelease(id: string): void { this.lent.lend(id, false); if (this.host.has(id) && !this.host.usedLately(id)) this.fromHost(id); }
   sideSize(id: string, box?: { width: number; height: number }): boolean { return this.host.size(id, box); } // B-081: the watcher's box
+  sideLend(id: string, on: boolean): boolean { return !this.ended && this.lent.lend(id, on); }
   sideOpen(url: string, opener: PageOpener, show = false, space: string = GLOBAL_SPACE, newTab = false): string {
     const preview = newTab ? undefined : this.marks.previewOf(opener.agentId, (id) => this.saved.spaceOf(id) === space);
     if (preview && (!show || this.slots.shownIn(space) === preview)) { this.load(preview, new URL(browserUrl(url)).href, space); return preview; }
@@ -435,7 +435,7 @@ export class WorkspaceBrowser {
   private windowGone(): void {
     const working = new Set([...this.tabs.keys()].filter((id) => this.host.working(id) || Boolean(this.watched?.(id)))); // a watched page keeps its state
     this.saved.park(this.addresses(), working);
-    this.owner = null; this.slots.clear();
+    this.owner = null; this.slots.clear(); this.lent.clear();
     for (const [id, tab] of [...this.tabs]) {
       if (working.has(id) && livePage(tab)) {
         this.host.take(id, tab.view); // the tab the person looked at, too, when an agent was using it

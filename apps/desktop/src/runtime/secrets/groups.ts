@@ -213,7 +213,7 @@ export function planGroup(db: Db, input: SecretGroupInput, now: number, createdB
     id: existing?.id ?? input.id ?? `sgr_${newId('sec', now).slice(4)}`, create: !existing, label, kind, description,
     route, tags: cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []), fields, remove,
     createdBy: existing ? existing.created_by ?? null : createdBy ?? null,
-    source: input.source ?? existing?.source ?? null,
+    source: input.source !== undefined ? input.source || null : existing?.source ?? null, // '' takes it off
   };
 }
 

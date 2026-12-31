@@ -4,7 +4,7 @@
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { holdRefusal, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { holdRefusal, isAcpPlan, keyRefused, planLogin, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
@@ -160,7 +160,7 @@ export function signInHint(provider: ProviderId | undefined, away = false): stri
 }
 
 /** 17.11.2026 (Mika): a plan's tier as the person knows it – "Ultra plan" (23.11.2026: Anthropic's name for Max 20×), "Max plan", "Pro plan"; a tier not listed stays as the provider wrote it. */
-const PLAN_NAMES: Record<string, string> = { ultra: 'Ultra plan', max: 'Max plan', pro: 'Pro plan', plus: 'Plus plan', team: 'Team plan', business: 'Business plan', enterprise: 'Enterprise plan', free: 'Free plan', api: 'API key' };
+const PLAN_NAMES: Record<string, string> = { ultra: 'Ultra plan', max: 'Max plan', pro: 'Pro plan', plus: 'Plus plan', team: 'Team plan', business: 'Business plan', enterprise: 'Enterprise plan', free: 'Free plan', prolite: 'Pro plan', promax: 'Pro plan', self_serve_business_prolite: 'Business plan', api: 'API key' };
 export function planLabel(plan: string | undefined): string | undefined {
   const value = plan?.trim();
   return value ? PLAN_NAMES[value.toLowerCase()] ?? value : undefined;
@@ -190,7 +190,7 @@ export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']>
 export function detectedView(cli: DetectionReport['clis'][number]): { name: string; hint: string; action: 'add-again' | 'check' } | undefined {
   const provider = cli.provider as ProviderId;
   if (!cli.path) return undefined;
-  const action = cli.dismissed === true && cli.loggedIn === true && SIGN_IN[provider] ? 'add-again'
+  const action = cli.dismissed === true && planLogin(cli) && SIGN_IN[provider] ? 'add-again'
     : cli.loggedIn === undefined && (provider === 'codex' || provider === 'claude') ? 'check' : undefined;
   if (!action) return undefined;
   const state = action === 'check' ? 'Installed · sign-in unknown' : `Signed in${cli.method ? ` · ${cli.method}` : ''} · not used by Autark`;

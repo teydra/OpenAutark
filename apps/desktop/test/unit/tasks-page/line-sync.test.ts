@@ -1,443 +1,334 @@
-// The unsent task line stays on this device until he sends it (owner, 29.12.2026) and is never lost there: over a restart, with
-// a second tab, with a full device, with a file only this page has, with an answer that got lost.
-// What becomes a task of its own, and that it arrives once: line-own-entries.test.ts. What is left of the line page and bubble
-// once shared: line-handover.test.ts. The sides: line-rig.ts.
-// Owns: these assertions only. Never: a page, a socket or a microphone.
+// The unsent line of the Tasks field and the tasks given without the PC: nothing written or spoken is lost, and one task
+// arrives once – with pages that close between two writes, two open pages, a device that stores nothing, answers that got lost
+// and what older versions left behind. The sides: line-rig.ts.
+// Owns: these assertions. Never: the rows' markup (unsent-tasks.test.ts) or the field's (task-input-*.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PACE } from '../../../src/shared/flow/again.ts';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
-import { NO_CHOICE } from '../../../src/shared/model/task-line.ts';
-import type { KeptLine } from '../../../src/ui/tasks/line-sync.ts';
+import type { Task } from '../../../src/shared/model/tasks.ts';
 
-const { bytes, cold, connected, LineOutbox, lost, pc, rec, side, storage, typed, wait } = await import('./line-rig.ts');
-const { localFileBlob, stageFile } = await import('../../../src/ui/lib/local-files.ts');
-const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
+const { bytes, cold, door, lost, pc, picture, rec, side, storage, wait } = await import('./line-rig.ts');
+const { RpcError } = await import('../../../src/ui/lib/rpc.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
-const { LineDrafts } = await import('../../../src/ui/tasks/line-drafts.ts');
-const { isKeptLine } = await import('../../../src/ui/tasks/line-sync.ts');
 
-test('a crash offline keeps text and recordings on the device; a new page has them before any PC answers', async () => {
-  const server = pc();
-  const first = side(server);
-  first.state.open = false;
-  await first.sync.begin();
-  first.type('Ask Anna'); first.add('c'); await wait(20); // no save's pace waited for
-  first.crash();
-  const again = side(server, first.kv);
-  again.state.open = false;
-  again.type('typed before'); // the field was there first
-  await again.sync.begin();
-  assert.equal(again.line.text.peek(), 'typed before');
-  assert.deepEqual((await again.entries()).map((one) => [one.text, one.refused, one.attachments.map((file) => file.fileId)]), [['Ask Anna', true, ['c']]]);
-  again.crash();
-  const third = side(server, first.kv);
-  third.state.open = false;
-  await third.sync.begin();
-  assert.equal(third.line.text.peek(), 'typed before', 'an empty field takes what was kept');
-  assert.equal((await third.entries()).length, 1);
-  third.crash();
-});
+const errors = () => toasts.peek().filter((toast) => toast.tone === 'error').length;
+const refusal = () => new RpcError({ code: 'bad_request', message: 'no' });
+const old = (body: { text: string; attachments?: unknown[] }, more: object = {}) => ({ key: 'line', at: 5, body: { attachments: [], ...body }, ...more });
 
-test('what he writes and picks stays on this device: the PC and another device see nothing of it before he sends it', async (t) => {
-  await connected();
-  const server = pc(), here = side(server), other = side(server);
-  await here.sync.begin(); await other.sync.begin();
-  const asked: string[] = [];
-  t.mock.method(rpc, 'call', async (method: string) => { asked.push(method); throw lost(); });
-  const calls = here.state.calls;
-  here.type('Just text');
-  here.line.files.value = [stageFile(new File(['picture'], 'page.png', { type: 'image/png' }))];
-  await wait(60);
-  here.online(false); here.online(true); await wait(60);
-  assert.deepEqual([asked, server.line.text, server.emptied], [[], '', 0]);
-  assert.equal(here.state.calls, calls + 1, 'it only looks for the line left there');
-  assert.deepEqual([other.line.text.peek(), other.onPc(), await other.entries()], ['', undefined, []]);
-  assert.equal((here.kv.map.get('taskdraft:line') as KeptLine).body.text, 'Just text');
-  here.type(''); here.line.files.value = []; await wait(40);
-  assert.equal(here.kv.map.size, 0, 'nothing is unsent: nothing is kept on this device');
-  here.crash(); other.crash();
-});
-
-test('before a restart: it has to be kept here, else it says no', async () => {
-  const here = side(pc());
-  await here.sync.begin();
-  here.type('Keep me');
-  await here.sync.settle();
-  here.kv.fails = true;
-  here.type('Keep me too');
-  await assert.rejects(here.sync.settle(), /not saved/);
-  here.kv.fails = false;
-  await here.sync.settle();
-  assert.equal((here.kv.map.get('taskdraft:line') as KeptLine).body.text, 'Keep me too');
+test('a crash keeps the words, the time choice, the picture and the recording; deleted stays deleted', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  const file = picture();
+  await here.type('Call Ada at 9:00', [file, rec('take')]);
+  here.line.choice.value = { picked: null, dropped: new Set(['9:00']) };
+  await wait();
   here.crash();
-});
-
-test('an entry of another shape is not taken for a line', () => {
-  const entry = { key: 'line', at: 1, body: { text: 'a', attachments: [] }, base: { store: '', rev: 0, body: { text: '', attachments: [] } }, sent: [] };
-  assert.equal(isKeptLine(entry), true, 'one from before 29.12.2026');
-  assert.equal(isKeptLine({ key: 'line', at: 1, body: entry.body }), true);
-  for (const bad of [null, {}, { ...entry, body: {} }, { ...entry, base: {} }, { ...entry, sent: [{}] }, { ...entry, key: 'x' }]) assert.equal(isKeptLine(bad), false);
-});
-
-test('offline Give survives a restart and a lost answer without sending a local id or making a second task', async (t) => {
-  await connected();
-  const server = pc(), first = side(server);
-  first.online(false);
-  await first.sync.begin();
-  const file = stageFile(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
-  first.type('Review');
-  first.line.files.value = [file];
-  await first.sync.give('Review', [file], { files: [] });
-  assert.equal(first.line.text.peek(), '');
-  assert.deepEqual(first.files(), []);
-  first.crash();
   await cold(file.fileId);
-  const again = side(server, first.kv);
-  const calls: string[] = [];
-  let uploads = 0;
-  t.mock.method(rpc, 'call', async (method: string, params: any) => {
-    if (method === 'files.upload') {
-      if (++uploads === 1) { again.online(false); throw lost(); }
-      return { id: 'a', name: 'notes.txt', mime: 'text/plain', size: 5 };
-    }
-    assert.equal(method, 'tasks.addLine');
-    assert.equal(params.text, 'Review');
-    assert.deepEqual(params.attachments, [{ fileId: 'a', name: 'notes.txt' }]);
-    calls.push(params.clientId);
-    if (calls.length === 1) { again.online(false); throw lost(); }
-    return { tasks: [], failed: [] };
-  });
-  await again.sync.begin();
-  assert.equal(uploads, 1);
-  assert.equal(calls.length, 0);
-  assert.equal(await (await localFileBlob(file.fileId))?.text(), 'hello');
-  again.online(true); await wait(50);
-  assert.equal(calls.length, 1);
-  again.crash();
-  await cold(file.fileId);
-  const last = side(server, again.kv);
-  await last.sync.begin();
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0]);
-  assert.equal(calls[0], calls[1]);
-  assert.equal(await localFileBlob(file.fileId), undefined);
-  assert.equal(last.kv.map.size, 0);
-});
-
-test('two offline tabs: each Give survives the other draft writer and an unrelated third draft', async (t) => {
-  const server = pc(), a = side(server), b = side(server, a.kv);
-  a.online(false); b.online(false);
-  await Promise.all([a.sync.begin(), b.sync.begin()]);
-  for (const [tab, name] of [[a, 'a'], [b, 'b']] as const) {
-    tab.type(name); tab.add(name);
-    await tab.sync.give(name, tab.line.files.peek(), { files: [] });
-  }
-  a.type('c'); a.add('c'); await a.sync.settle();
-  a.crash(); b.crash();
-  const calls: string[] = [];
-  t.mock.method(rpc, 'call', async (_: string, params: any) => {
-    calls.push(params.text);
-    return { tasks: [], failed: [] };
-  });
-  const next = side(server, a.kv);
-  await next.sync.begin();
-  assert.deepEqual(calls.sort(), ['a', 'b']);
-  assert.equal(next.line.text.peek(), 'c');
-  assert.deepEqual(next.files(), ['c']);
+  const next = await side({ kv: here.kv });
+  assert.deepEqual([next.text(), next.files(), [...next.line.choice.peek().dropped]], ['Call Ada at 9:00', [file.fileId, 'take'], ['9:00']]);
+  assert.deepEqual(pcDoor.asked, [], 'what is only written goes nowhere');
+  await next.type('', []);
+  assert.equal(next.kv.map.size, 0, 'an empty field leaves nothing behind');
+  assert.equal(await bytes.get(file.fileId), undefined, 'nor the bytes of its picture');
   next.crash();
+  assert.equal((await side({ kv: here.kv })).text(), '');
 });
 
-
-test('another tab removed the picked draft: Give checks the bytes again before acknowledging a durable queue entry', async (t) => {
-  await connected();
-  const server = pc(), a = side(server);
-  a.online(false);
-  await a.sync.begin();
-  const file = stageFile(new File(['X'], 'x.txt', { type: 'text/plain' }));
-  a.type('Send X');
-  a.line.files.value = [file];
-  await a.sync.settle();
-
-  // A different JS realm clears both records, not the live picker held only by tab A.
-  const sibling = new LineDrafts('taskdraft:', a.kv);
-  assert.equal((await sibling.load())?.body.attachments[0]?.fileId, file.fileId);
-  await sibling.write();
-  await bytes.remove(file.fileId);
-  await a.sync.give('Send X', [file], { files: [] });
-  assert.equal(a.line.text.peek(), '');
-  a.crash();
-  await cold(file.fileId);
-
-  const sent: string[] = [];
-  t.mock.method(rpc, 'call', async (method: string, params: any) => {
-    if (method === 'files.upload') return { id: 'a', name: 'x.txt', mime: 'text/plain', size: 1 };
-    sent.push(params.text);
-    assert.deepEqual(params.attachments, [{ fileId: 'a', name: 'x.txt' }]);
-    return { tasks: [], failed: [] };
-  });
-  const next = side(server, a.kv);
-  await next.sync.begin();
-  assert.deepEqual(sent, ['Send X']);
-  assert.equal(next.line.text.peek(), '');
-  assert.equal(await localFileBlob(file.fileId), undefined);
-  next.crash();
-});
-
-test('a sibling clearing the same pick while Give is committing cannot race the last-reference check', async () => {
-  const server = pc(), a = side(server), b = side(server, a.kv);
-  a.online(false); b.online(false);
-  await a.sync.begin();
-  const file = stageFile(new File(['X'], 'x.txt'));
-  a.line.files.value = [file];
-  await a.sync.settle();
-  await b.sync.begin();
-  assert.deepEqual(b.files(), [file.fileId]);
-  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
-  const commit = a.kv.batch!.bind(a.kv);
-  a.kv.batch = async (changes) => {
-    entered.resolve();
-    await finish.promise;
-    await commit(changes);
-  };
-  const give = a.sync.give('', [file], { files: [] });
-  await entered.promise;
-  b.line.files.value = [];
-  await wait(20);
-  finish.resolve();
-  await give;
-  await wait(20);
-  a.crash(); b.crash();
-  assert.equal((await new LineOutbox('owner', a.kv).list()).length, 1);
-  await cold(file.fileId);
-  assert.equal(await (await localFileBlob(file.fileId))?.text(), 'X');
-});
-
-test('a Give in an already open offline tab does not replace or clear the other unsent picked draft', async () => {
-  const server = pc(), a = side(server), b = side(server, a.kv);
-  a.online(false); b.online(false);
-  await Promise.all([a.sync.begin(), b.sync.begin()]);
-  const file = stageFile(new File(['X'], 'x.txt'));
-  a.type('Keep this');
-  a.line.files.value = [file];
-  await a.sync.settle();
-  b.type('Unrelated');
-  await b.sync.settle();
-  assert.equal((await a.kv.values('taskdraft:')).length, 2);
-  await b.sync.give('Unrelated', [], { files: [] });
-  a.crash(); b.crash();
-  await cold(file.fileId);
-  const next = side(server, a.kv);
-  next.online(false);
-  await next.sync.begin();
-  assert.equal(next.line.text.peek(), 'Keep this');
-  assert.deepEqual(next.files(), [file.fileId]);
-  assert.equal(await (await localFileBlob(file.fileId))?.text(), 'X');
-  const queued = await new LineOutbox('owner', a.kv).list();
-  assert.deepEqual(queued.map((p) => [p.text, p.attachments]), [['Unrelated', []]]);
-  next.crash();
-});
-
-for (const from of ['draft', 'draft with a later pick']) {
-  test(`a crash right after a Give of a ${from} was committed leaves one queued task and no editable copy of it`, async () => {
-    const server = pc(), here = side(server);
-    here.online(false);
-    await here.sync.begin();
-    const file = stageFile(new File(['X'], 'x.txt'));
-    here.type('Review');
-    here.line.files.value = [file];
-    await here.sync.settle();
-    const later = from === 'draft with a later pick' ? ['b'] : [];
-    for (const id of later) here.add(id);
-    const commit = here.kv.batch!.bind(here.kv);
-    here.kv.batch = async (changes) => { await commit(changes); here.crash(); };
-    await here.sync.give('Review', [file], { files: [] });
-    assert.equal(here.line.text.peek(), 'Review', 'the page went before it could clear its field');
-    await cold(file.fileId);
-    const again = side(server, here.kv);
-    again.online(false);
-    await again.sync.begin();
-    assert.equal(again.line.text.peek(), '');
-    assert.deepEqual(again.files(), later, 'only what was not given is still unsent');
-    const queued = await new LineOutbox('owner', here.kv).list();
-    assert.deepEqual(queued.map((p) => [p.text, p.refused, p.attachments.map((f) => f.fileId)]), [['Review', undefined, [file.fileId]]]);
-    assert.equal((await here.kv.values('taskdraft:')).length, later.length);
-    assert.equal(await (await localFileBlob(file.fileId))?.text(), 'X');
-    again.crash();
-  });
-}
-
-test('a Give this device cannot store leaves the field and its draft as they were, and the next Give takes both', async () => {
-  const here = side(pc());
-  here.online(false);
-  await here.sync.begin();
-  here.type('Review'); here.add('a');
-  await here.sync.settle();
-  toasts.value = [];
-  here.kv.fails = true;
-  await here.sync.give('Review', here.line.files.peek(), { files: [] });
-  assert.deepEqual(toasts.peek().map((toast) => toast.title), ['Task not queued. Keep this page open and try again']);
-  assert.equal(here.line.text.peek(), 'Review');
-  assert.deepEqual(here.files(), ['a']);
-  const queue = new LineOutbox('owner', here.kv);
-  assert.deepEqual(await queue.list(), []);
-  assert.equal((here.kv.map.get('taskdraft:line') as KeptLine).body.text, 'Review');
-  here.kv.fails = false;
-  await here.sync.give('Review', here.line.files.peek(), { files: [] });
-  assert.equal(here.line.text.peek(), '');
-  assert.equal((await queue.list()).length, 1);
-  assert.deepEqual(await here.kv.values('taskdraft:'), []);
+test('three tasks given offline are three rows, survive a restart and arrive once each, by themselves', async (t) => {
+  const pcDoor = door(t);
+  const all = ['Water the plants', 'Call the printer', 'Book a table'];
+  const here = await side({ open: false });
+  for (const text of all) { await here.type(text); void here.give(); await wait(5); }
+  await wait(1_600);
+  assert.deepEqual(here.rows(), all);
   here.crash();
+  const next = await side({ kv: here.kv });
+  await wait(80);
+  assert.deepEqual([...pcDoor.made.values()], all);
+  assert.deepEqual([next.rows(), next.queued(), next.text()], [[], [], '']);
 });
 
-test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async (t) => {
-  t.mock.method(rpc, 'call', async () => { throw new RpcError({ code: 'unavailable', message: 'No link' }); });
-  const [here, status] = [side(pc()), rpc.status.peek()];
-  rpc.status.value = 'closed'; // the file's upload has nowhere to go in here
-  here.kv.fails = true; // full, or a browser without storage
-  await here.sync.begin();
-  const file = await stageFile(new File(['X'], 'plan.png', { type: 'image/png' }));
-  here.type('Review'); here.line.files.value = [file];
-  toasts.value = [];
-  here.line.giving.value = true; // as on the page: no background draft upload during the Give
-  const give = () => here.sync.give('Review', here.line.files.peek(), { files: [] });
-  const refused = () => toasts.peek().some((toast) => toast.title === 'Task not queued. Keep this page open and try again');
-  assert.equal(await give(), true, 'its file is still on this device alone: nothing may go yet');
-  assert.ok(refused());
-  toasts.value = [];
-  here.line.files.value = [{ ...file, fileId: 'a', localId: file.fileId } as Attachment];
-  assert.equal(await give(), false, 'the page gives it directly');
-  assert.ok(!refused());
-  assert.equal(here.line.text.peek(), 'Review', 'the page clears the field once the task stands');
-  assert.deepEqual(await new LineOutbox('owner', here.kv).list(), []);
+test('a lost answer: asked again with the same id, no second task, and no error shown', async (t) => {
+  const pcDoor = door(t);
+  const before = errors();
+  const here = await side();
+  pcDoor.loseAnswers = 1;
+  await here.type('Book a train');
+  await here.give();
   here.crash();
-  rpc.status.value = status;
+  const next = await side({ kv: here.kv });
+  assert.equal(new Set(pcDoor.asked).size, 1);
+  assert.ok(pcDoor.asked.length >= 2);
+  assert.deepEqual([[...pcDoor.made.values()], next.queued(), errors()], [['Book a train'], [], before]);
 });
 
-test('a Give whose file was taken out meanwhile says so and keeps the line', async () => {
-  const here = side(pc());
-  await here.sync.begin();
-  here.type('Review'); here.add('a');
-  const files = here.line.files.peek();
-  here.line.files.value = [];
-  toasts.value = [];
-  assert.equal(await here.sync.give('Review', files, { files: [] }), true);
-  assert.deepEqual(toasts.peek().map((toast) => toast.title), ['The files changed. Give the task again']);
-  assert.equal(here.line.text.peek(), 'Review');
-  assert.deepEqual(await new LineOutbox('owner', here.kv).list(), []);
+test('a page that closed between storing the Give and emptying the field sends it once and shows it nowhere', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  await here.type('Buy milk');
+  const draft = [...here.kv.map].find(([key]) => key.startsWith('taskdraft:'))!;
+  void here.give(); await wait();
   here.crash();
-});
-
-test('a Give from a tab with an older copy leaves the draft another tab wrote since', async () => {
-  const server = pc(), a = side(server);
-  a.online(false);
-  await a.sync.begin();
-  a.type('Old'); await a.sync.settle();
-  const b = side(server, a.kv);
-  b.online(false);
-  await b.sync.begin();
-  assert.equal(b.line.text.peek(), 'Old');
-  a.type('Old and more'); a.add('a'); await a.sync.settle();
-  await b.sync.give('Old', [], { files: [] });
-  a.crash(); b.crash();
-  const next = side(server, a.kv);
-  next.online(false);
-  await next.sync.begin();
-  assert.equal(next.line.text.peek(), 'Old and more');
-  assert.deepEqual(next.files(), ['a']);
-  assert.deepEqual((await new LineOutbox('owner', a.kv).list()).map((p) => p.text), ['Old']);
+  here.kv.map.set(...draft);
+  const next = await side({ kv: here.kv });
+  assert.deepEqual([next.text(), [...pcDoor.made.values()], next.kv.map.size], ['', ['Buy milk'], 0]);
   next.crash();
+  assert.equal((await side({ kv: here.kv })).text(), '');
 });
 
-for (const action of ['edit', 'delete', 'send']) {
-  test(`two tabs on one unsent task: ${action} in one leaves the other tab's pick in the field alone`, async () => {
-    const server = pc(), a = side(server), b = side(server, a.kv);
-    a.online(false); b.online(false);
-    assert.ok(await a.sync.park('Old', NO_CHOICE, ['Old']));
-    await Promise.all([a.sync.begin(), b.sync.begin()]);
-    assert.equal(a.line.text.peek(), '');
-    const file = stageFile(new File(['A'], 'a.txt'));
-    a.line.files.value = [file];
-    await a.sync.settle();
-    const [entry] = await b.entries();
-    assert.ok(entry);
-    if (action === 'edit') assert.equal(await b.sync.edit(entry.id, 'Other'), entry.id);
-    else await (action === 'delete' ? b.sync.remove(entry.id) : b.sync.send(entry.id));
-    a.crash(); b.crash();
-    await cold(file.fileId);
-    const left = (await a.entries()).map((one) => [one.text, one.refused]);
-    assert.deepEqual(left, action === 'delete' ? [] : action === 'edit' ? [['Other', true]] : [['Old', undefined]]);
-    const next = side(server, a.kv);
-    next.online(false);
-    await next.sync.begin();
-    assert.deepEqual(next.files(), [file.fileId]);
-    assert.equal(await (await localFileBlob(file.fileId))?.text(), 'A');
-    next.crash();
-  });
-}
-
-test('a failed draft write after the bytes were stored warns once and retries offline without another keystroke', async () => {
-  const here = side(pc());
-  here.online(false);
-  await here.sync.begin();
-  toasts.value = [];
-  here.kv.fails = true;
-  const file = stageFile(new File(['Keep me'], 'note.txt'));
-  here.line.files.value = [file];
-  await assert.rejects(here.sync.settle(), /not saved/);
+test('a picture goes up with its task, under the PC\'s id, and its bytes leave this device after', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  const file = picture();
+  await here.type('File this', [file]);
+  void here.give({ files: [rec('take')], marks: { dictated: [{ start: 0, end: 4, file: 'take' }] } }); await wait();
   assert.ok(await bytes.get(file.fileId));
-  here.type('Latest');
-  await assert.rejects(here.sync.settle(), /not saved/);
-  assert.deepEqual(toasts.peek().map((toast) => toast.title), ['Could not save this task']);
-  here.kv.fails = false;
-  await wait(PACE.page.first + 150);
-  here.crash();
-  await cold(file.fileId);
-  const next = side(pc(), here.kv);
-  next.online(false);
-  await next.sync.begin();
-  assert.equal(next.line.text.peek(), 'Latest');
-  assert.deepEqual(next.files(), [file.fileId]);
-  next.crash();
+  await here.online(true); await wait(80);
+  assert.deepEqual((pcDoor.params[0]!.attachments as { fileId: string }[]).map((one) => one.fileId), ['on-the-pc', 'take']);
+  assert.equal(await bytes.get(file.fileId), undefined);
 });
 
-for (const partial of [false, true]) {
-  test(`a ${partial ? 'partially' : 'fully'} refused Give never borrows a new reminder’s files or time, even over a restart`, async (t) => {
-    const server = pc(), a = side(server);
-    a.online(false);
-    await a.sync.begin();
-    const text = partial ? 'Review\nCall 09:00' : 'Call 09:00';
-    a.type(text); a.add('a');
-    a.line.choice.value = { picked: '09:00', dropped: new Set() };
-    await a.sync.give(text, a.line.files.peek(), { files: [] });
-    a.type('Shop 10:00'); a.add('b');
-    a.line.choice.value = { picked: '10:00', dropped: new Set() };
-    const seen: Array<{ text: string; picked: string; attachments: Array<{ fileId: string }> }> = [];
-    t.mock.method(rpc, 'call', async (_: string, params: any) => {
-      seen.push(params);
-      if (params.text === text) {
-        if (partial) return { tasks: [], failed: ['Call 09:00'] };
-        throw new RpcError({ code: 'forbidden', message: 'No' });
-      }
-      return { tasks: [], failed: [] };
-    });
-    a.online(true); await wait(60);
-    assert.equal(a.line.text.peek(), 'Shop 10:00');
-    assert.deepEqual(a.files(), ['b']);
-    await a.sync.settle(); a.crash();
-    const again = side(server, a.kv);
-    await again.sync.begin();
-    assert.equal(again.line.text.peek(), 'Shop 10:00');
-    assert.equal(again.line.choice.peek().picked, '10:00');
-    await again.sync.give('Shop 10:00', again.line.files.peek(), { files: [] });
-    await wait(60);
-    assert.deepEqual(seen.map((p) => [p.text, p.picked, p.attachments.map((file) => file.fileId)]), [
-      [text, '09:00', ['a']], ['Shop 10:00', '10:00', ['b']],
-    ]);
-    assert.equal(again.line.text.peek(), '');
-    const left = (await again.entries()).map((one) => [one.text, one.refused, one.picked, one.attachments.map((file) => file.fileId)]);
-    assert.deepEqual(left, [['Call 09:00', true, '09:00', partial ? [] : ['a']]]);
-    again.crash();
-  });
-}
+test('refused words come back into a free field with their files, and stay there over a restart', async (t) => {
+  const pcDoor = door(t, () => true);
+  const here = await side({ open: false });
+  await here.type('One\nTwo', [rec('a')]);
+  void here.give(); await wait();
+  await here.online(true); await wait(80);
+  assert.deepEqual([here.text(), here.files(), here.queued(), here.rows()], ['One\nTwo', ['a'], [], []]);
+  here.crash();
+  const next = await side({ kv: here.kv });
+  assert.deepEqual([next.text(), next.files(), pcDoor.asked.length], ['One\nTwo', ['a'], 1], 'a refused line does not go by itself again');
+});
+
+test('refused words wait as a row while the field is in use; a tap puts them below, and neither borrows from the other', async (t) => {
+  const pcDoor = door(t, (row) => row.startsWith('Call Ben'));
+  const here = await side({ open: false });
+  await here.type('Call Ben 9:00', [rec('a')]);
+  here.line.choice.value = { picked: null, dropped: new Set(['9:00']) };
+  void here.give(); await wait();
+  await here.type('Buy milk 9:00', [rec('b')]);
+  await here.online(true); await wait(80);
+  assert.deepEqual([here.text(), here.files(), here.rows()], ['Buy milk 9:00', ['b'], ['Call Ben 9:00']]);
+  assert.equal(here.line.choice.peek().dropped.size, 0);
+  await here.tap('Call Ben 9:00');
+  assert.deepEqual([here.text(), here.files(), here.rows(), here.queued()], ['Buy milk 9:00\nCall Ben 9:00', ['b', 'a'], [], []]);
+  assert.deepEqual(here.kept()?.text, here.text());
+  assert.equal(pcDoor.asked.length, 1);
+});
+
+test('one line of three refused: the two that stand are not asked again', async (t) => {
+  const pcDoor = door(t, (row) => row === 'Two');
+  const here = await side();
+  await here.type('One\nTwo\nThree');
+  await here.give();
+  assert.deepEqual([here.text(), [...pcDoor.made.values()]], ['Two', ['One', 'Three']]);
+});
+
+test('a call the PC refuses whole says so once and gives everything back', async (t) => {
+  const pcDoor = door(t);
+  const before = errors();
+  const here = await side();
+  pcDoor.error = refusal();
+  await here.type('Nothing goes', [rec('a')]);
+  await here.give();
+  assert.deepEqual([here.text(), here.files(), errors() - before], ['Nothing goes', ['a'], 1]);
+});
+
+test('the field says who else got the task', async (t) => {
+  const pcDoor = door(t);
+  pcDoor.tasks = [{ id: 'task_1', title: 'Post it', assigneeKind: 'agent', assigneeId: 'a1' } as Task];
+  const here = await side();
+  await here.type('Post it');
+  await here.give();
+  assert.deepEqual(here.line.told.peek().map((task) => task.title), ['Post it']);
+});
+
+test('two open pages: the one looked at shows what the other wrote; what both wrote stays, once each', async (t) => {
+  door(t);
+  const here = await side({ open: false });
+  const there = await side({ kv: here.kv, open: false });
+  await here.type('Buy milk');
+  await there.sync.seen(); await wait();
+  assert.equal(there.text(), 'Buy milk');
+  await there.type('Buy milk and bread');
+  await here.type('Call Ada');
+  await here.sync.seen(); await wait();
+  assert.equal(here.text(), 'Call Ada');
+  assert.deepEqual(here.rows(), ['Buy milk and bread']);
+  assert.equal(here.kept()?.text, 'Call Ada');
+});
+
+test('two open pages show the line, one deletes it: it is back nowhere, whatever the other does then', async (t) => {
+  door(t);
+  for (const other of ['is looked at', 'is typed in', 'only closes'] as const) {
+    const here = await side({ open: false });
+    const there = await side({ kv: here.kv, open: false });
+    await here.type('Buy milk');
+    await there.sync.seen(); await wait();
+    assert.equal(there.text(), 'Buy milk');
+    await here.type('');
+    if (other !== 'only closes') { await there.sync.seen(); await wait(); assert.equal(there.text(), '', other); }
+    if (other === 'is typed in') await there.type('Call Ada');
+    await there.sync.settle(); there.crash();
+    await here.sync.seen(); await here.sync.settle(); here.crash();
+    const next = await side({ kv: here.kv, open: false });
+    assert.deepEqual([next.text(), next.rows(), next.queued()], [other === 'is typed in' ? 'Call Ada' : '', [], []], other);
+    next.crash();
+  }
+});
+test('two open pages, one queue: each task arrives once', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  const there = await side({ kv: here.kv, open: false });
+  await here.type('From here'); void here.give(); await wait();
+  await there.sync.seen();
+  await there.type('From there'); void there.give(); await wait();
+  await Promise.all([here.online(true), there.online(true)]); await wait(80);
+  assert.deepEqual([...pcDoor.made.values()].sort(), ['From here', 'From there']);
+  assert.deepEqual(here.queued(), []);
+});
+
+test('a device that is full says so once, keeps trying by itself, and a restart waits for it', async (t) => {
+  door(t);
+  const before = errors();
+  const here = await side({ open: false });
+  here.kv.fails = true;
+  await here.type('Buy'); await here.type('Buy milk');
+  assert.equal(errors() - before, 1);
+  await assert.rejects(here.sync.settle());
+  here.kv.fails = false;
+  await wait(2_500);
+  assert.equal(here.kept()?.text, 'Buy milk');
+  await here.sync.settle();
+});
+
+test('given on a full device: it still goes out from this page, and what was stored of it stays until then', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  await here.type('Buy milk');
+  here.kv.fails = true;
+  void here.give(); await wait();
+  assert.equal(here.kept()?.text, 'Buy milk', 'a crash now finds the words');
+  here.kv.fails = false;
+  await here.online(true); await wait(80);
+  assert.deepEqual([[...pcDoor.made.values()], here.kept(), here.text()], [['Buy milk'], undefined, '']);
+});
+
+test('a page without any storage loses nothing while it is open', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ kv: null, open: false });
+  await here.type('Buy milk'); void here.give(); await wait(1_600);
+  assert.deepEqual(here.rows(), ['Buy milk']);
+  await here.online(true); await wait(80);
+  assert.deepEqual([...pcDoor.made.values()], ['Buy milk']);
+});
+
+test('what older versions left: the line, the places of other pages, and entries that went once', async (t) => {
+  const pcDoor = door(t);
+  const kv = storage();
+  kv.map.set('taskdraft:owner:line', old({ text: 'In the field' }));
+  kv.map.set('taskdraft:owner:tab2', old({ text: 'Another page' }, { slot: 'tab2', at: 6 }));
+  kv.map.set('taskdraft:owner:tab3', { key: 'line', half: true });
+  const entry = { at: 1, attachments: [], picked: null, dropped: [], sound: { files: [] } };
+  kv.map.set('taskgive:owner:e1', { ...entry, id: 'e1', text: 'Went once', tried: true, edited: true });
+  kv.map.set('taskgive:owner:e2', { ...entry, id: 'e2', text: 'Said no', refused: true });
+  kv.map.set('taskgive:owner:e3', { id: 'e3' });
+  const here = await side({ kv }); await wait(80);
+  assert.equal(here.text(), 'In the field');
+  assert.deepEqual(here.rows().sort(), ['Another page', 'Said no']);
+  assert.deepEqual([pcDoor.asked, [...pcDoor.made.values()]], [['e1'], ['Went once']]);
+  assert.equal(kv.map.has('taskdraft:owner:tab2'), false, 'it stands once: as a row');
+  await here.tap('Another page');
+  assert.equal(here.text(), 'In the field\nAnother page');
+});
+
+test('the line of a version without scopes moves here once', async (t) => {
+  door(t);
+  const kv = storage();
+  kv.map.set('taskdraft:line', old({ text: 'From long ago' }));
+  const here = await side({ kv, legacy: true });
+  assert.deepEqual([here.text(), here.kept()?.text, kv.map.has('taskdraft:line')], ['From long ago', 'From long ago', false]);
+});
+
+test('typed before storage was read: the kept line is a row, not gone', async (t) => {
+  door(t);
+  const kv = storage();
+  kv.map.set('taskdraft:owner:line', old({ text: 'Kept' }));
+  const here = await side({ kv, open: false, early: 'New' });
+  assert.deepEqual([here.text(), here.kept()?.text, here.rows()], ['New', 'New', ['Kept']]);
+});
+
+test('another pairing neither sees nor sends what waits', async (t) => {
+  const pcDoor = door(t);
+  const here = await side({ open: false });
+  await here.type('Given'); void here.give(); await wait();
+  await here.type('Written');
+  here.crash();
+  const other = await side({ kv: here.kv, scope: 'someone' });
+  assert.deepEqual([other.text(), other.rows(), pcDoor.asked], ['', [], []]);
+});
+
+test('a line left on the PC: a tap takes it and empties exactly that state, also when the answer got lost', async (t) => {
+  door(t);
+  const server = pc();
+  server.put('Left there', ['a']);
+  const here = await side({ server });
+  await here.type('Mine');
+  const left = here.line.onPc.peek()!;
+  assert.equal(left.text, 'Left there');
+  here.state.loseEmpty = 1;
+  await assert.rejects(here.sync.recall(`line-${left.store}-${left.rev}`));
+  assert.deepEqual([here.text(), here.files(), here.kept()?.text], ['Mine\nLeft there', ['a'], 'Mine\nLeft there']);
+  await here.online(true);
+  assert.deepEqual([here.text(), here.line.onPc.peek(), server.emptied], ['Mine\nLeft there', undefined, 1]);
+});
+
+test('a line written anew on the PC after it was read here is not emptied away', async (t) => {
+  door(t);
+  const server = pc();
+  server.put('First');
+  const here = await side({ server });
+  const left = here.line.onPc.peek()!;
+  server.put('Second');
+  await here.sync.recall(`line-${left.store}-${left.rev}`);
+  assert.deepEqual([here.text(), here.line.onPc.peek()?.text, server.line.text], ['First', 'Second', 'Second']);
+});
+
+test('a removed file does not come back, and its bytes go', async (t) => {
+  door(t);
+  const here = await side({ open: false });
+  const file = picture();
+  await here.type('With a picture', [file]);
+  await here.type('With a picture', []);
+  assert.equal(await bytes.get(file.fileId), undefined);
+  here.crash();
+  assert.deepEqual((await side({ kv: here.kv })).files(), []);
+});
+
+test('no room for the picture: the words are kept at once, the picture once there is room', async (t) => {
+  door(t);
+  const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
+  const { batch, set } = pageStorage!;
+  let full = true;
+  const guard = <A extends unknown[]>(run: (...args: A) => Promise<void>) => async (...args: A) => { if (full) throw new Error('full'); return run(...args); };
+  Object.assign(pageStorage!, { batch: guard(batch!), set: guard(set) });
+  t.after(() => Object.assign(pageStorage!, { batch, set }));
+  const here = await side({ open: false });
+  const file = picture('big.png');
+  await here.type('With a picture', [file]);
+  assert.deepEqual([here.kept()?.text, here.kept()?.attachments, here.files()], ['With a picture', [], [file.fileId]]);
+  full = false;
+  await wait(2_500);
+  assert.deepEqual(here.kept()?.attachments.map((one) => one.fileId), [file.fileId]);
+});
+
+test('the link breaks under the call: it waits, and late words stay in the new line', async (t) => {
+  const pcDoor = door(t);
+  const here = await side();
+  pcDoor.error = lost();
+  await here.type('First'); void here.give(); await wait();
+  await here.type('Second');
+  pcDoor.error = undefined;
+  await here.online(true); await wait(80);
+  assert.deepEqual([[...pcDoor.made.values()], here.text(), here.kept()?.text], [['First'], 'Second', 'Second']);
+});

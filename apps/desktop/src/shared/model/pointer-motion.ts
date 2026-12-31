@@ -156,3 +156,23 @@ export function thinSteps(steps: readonly MotionStep[], max: number): MotionStep
   out[out.length - 1] = steps[steps.length - 1]!;
   return out;
 }
+
+/** The line through `points` with a sample about every 16 ms: a mouse reports where it passes, not only the corners. */
+export function along(points: readonly Point[], d: number): MotionStep[] {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const out: MotionStep[] = [{ ...points[0]!, t: 0 }];
+  if (!total) return [{ ...points[0]!, t: d }];
+  let gone = 0;
+  for (const [i, length] of lengths.entries()) {
+    const from = points[i]!;
+    const to = points[i + 1]!;
+    const samples = Math.max(1, Math.ceil((length / total) * d / 16));
+    for (let k = 1; k <= samples; k++) {
+      const f = k / samples;
+      out.push({ x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f, t: ((gone + length * f) / total) * d });
+    }
+    gone += length;
+  }
+  return out;
+}

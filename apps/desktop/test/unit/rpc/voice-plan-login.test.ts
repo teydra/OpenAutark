@@ -11,9 +11,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, sign } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PROOF_WINDOW_MS, planProofText, register } from '../../../src/runtime/rpc/handlers/voice-plan.ts';
+import { restDeepgram } from '../../../src/runtime/voice/live-deepgram.ts';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -24,6 +27,7 @@ import { RETAKE_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 const table = new HandlerTable();
 register(table);
 const entry = table.get('voice.planLogin')!;
+const live = table.get('voice.liveLogin')!;
 const NOW = 1_800_000_000_000;
 const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 /** A test key (seed 32 × 7, no real device): its public key, and the signature PlanHearingTest.java computes too. */
@@ -31,7 +35,7 @@ const SEED = Buffer.alloc(32, 7);
 const PUBLIC = '6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw';
 const VECTOR = 'NHAmZpVGM9Iux17oMpmZVQhS8b6IzPZsrkIYi8qbOabNoAil2qgYaAbPepQM0xaOvJWGZBdlI9nJEHsyUQcjAg';
 const keyOf = (seed: Buffer) => createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]), format: 'der', type: 'pkcs8' });
-const proofOf = (deviceId: string, at: number, seed = SEED) => sign(null, Buffer.from(planProofText(deviceId, at), 'utf8'), keyOf(seed)).toString('base64url');
+const proofOf = (deviceId: string, at: number, seed = SEED, login: 'plan' | 'live' = 'plan') => sign(null, Buffer.from(planProofText(deviceId, at, login), 'utf8'), keyOf(seed)).toString('base64url');
 
 /** Device rows by id: the paired phone with its key; a browser device without one. */
 const ROWS: Record<string, object> = {
@@ -137,4 +141,45 @@ test('dictation here goes to another choice, or no plan login: the phone keeps t
     await assert.rejects(bad.call(bad.proven({ fresh: 'yes' })), badRequest);
     await assert.rejects(bad.call(bad.proven({ token: 'x' })), badRequest);
   } finally { bad.done(); }
+});
+
+test('18.1.15: the pass for live hearing goes to the same proven phone, for its own proof only, once; neither key nor pass is logged', async (t) => {
+  restDeepgram(0);
+  const http = createServer((request, response) => {
+    request.resume();
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ access_token: 'pass-test', expires_in: 600 }));
+  });
+  await new Promise<void>((done) => http.listen(0, '127.0.0.1', done));
+  t.after(() => { restDeepgram(0); http.close(); });
+  const logs: unknown[] = [];
+  const log = (...told: unknown[]) => { logs.push(told); };
+  const account = { id: 'acc_dg', provider: 'deepgram', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1', state: 'ok', enabled: true, baseUrl: `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1` };
+  const services = {
+    clock: { now: () => clock },
+    db: { get: (_sql: string, params: unknown[]) => ROWS[String(params[0])] },
+    log: { info: log, debug: log, warn: log, error: log },
+    settings: { get: () => ({ routing: {} }) },
+    accounts: { get: () => account, list: () => [account], candidates: () => [], apiKey: () => 'key-test' },
+  } as unknown as RuntimeServices;
+  const ask = async (params: Record<string, unknown>, scope: ClientScope = phone, secure = true) => await live.handler(params as never, {
+    scope, secure, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
+  }) as ResultOf<'voice.liveLogin'>;
+  const proven = (login: 'plan' | 'live', seed = SEED) => { const at = ++clock; return { language: 'de', at, proof: proofOf('dev_phone', at, seed, login) }; };
+
+  const once = proven('live'), pass = await ask(once);
+  assert.equal(pass.token, 'pass-test');
+  assert.equal(pass.expiresAt, clock + 600_000);
+  assert.match(pass.url, /^ws:\/\/127\.0\.0\.1:\d+\/v2\/listen\?/);
+  await assert.rejects(ask(once), refused, 'a proof counts once');
+  await assert.rejects(ask(proven('plan')), refused, 'the proof for the plan\'s login');
+  await assert.rejects(ask(proven('live', Buffer.alloc(32, 9))), refused, 'another key');
+  await assert.rejects(ask(proven('live'), { kind: 'owner', person: true }), refused, 'the window');
+  await assert.rejects(ask(proven('live'), { ...phone, secure: false }, false), refused, 'plain http');
+  const plan = rig();
+  try {
+    await assert.rejects(plan.call({ at: clock, proof: proofOf('dev_phone', clock, SEED, 'live') }), refused, 'and this proof is none for the plan');
+    await plan.call(plan.proven());
+  } finally { plan.done(); }
+  assert.doesNotMatch(JSON.stringify(logs), /pass-test|key-test/);
+  assert.notEqual(scopeDenial(live.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true }), undefined, 'an employee never');
 });

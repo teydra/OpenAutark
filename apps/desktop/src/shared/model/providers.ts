@@ -29,6 +29,7 @@ export type ProviderId =
   | 'groq' // B-058: Groq API key (OpenAI-compatible: chat, /audio/transcriptions, /models) on the compatible engine
   | 'elevenlabs' // B-058: ElevenLabs API key – media only (speech, music, sound effects; runtime/media/providers), no chat engine
   | 'fal' // B-058: fal.ai API key – media only (video, music, sound effects; queue API), no chat engine
+  | 'deepgram' // 30.12.2026 (18.1.15): Deepgram API key – hears only (live and recorded; runtime/voice/live-deepgram.ts), no chat engine
   | 'decision-api'; // a connection on the decision protocol (settings.json providers, runtime/decision/systemone.ts): no chat engine, Decisions only
 
 /** The provider of a connection on the decision protocol. */
@@ -44,6 +45,7 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
   google: 'Gemini API', xai: 'xAI API', deepseek: 'DeepSeek API', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM',
   compatible: 'Custom server', 'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
   'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
+  deepgram: 'Deepgram',
   'grok-cli': 'Grok Build', // #28 (Autark-Plus)
   'decision-api': 'Decision API',
 };
@@ -344,7 +346,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-export { isPhoneCli, PHONE_CLI_DOWNLOADS, PHONE_CLIS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc, type PhoneCli } from './detection.ts';
+export { isPhoneCli, PHONE_CLI_DOWNLOADS, PHONE_CLIS, planLogin, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc, type PhoneCli } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 
@@ -356,10 +358,14 @@ export const ENV_KEY_PROVIDERS: Readonly<Record<string, ProviderId>> = {
   OPENAI_API_KEY: 'openai', ANTHROPIC_API_KEY: 'anthropic', OPENROUTER_API_KEY: 'openrouter', GEMINI_API_KEY: 'google',
   GOOGLE_API_KEY: 'google', XAI_API_KEY: 'xai', DEEPSEEK_API_KEY: 'deepseek', OLLAMA_API_KEY: 'ollama',
   GROQ_API_KEY: 'groq', ELEVENLABS_API_KEY: 'elevenlabs', FAL_KEY: 'fal', // B-058
+  DEEPGRAM_API_KEY: 'deepgram',
 };
 
-/** B-058: providers with media models only (runtime/media/providers adapters) – no chat engine, never an agent turn. */
-export const MEDIA_ONLY_PROVIDERS: readonly ProviderId[] = ['elevenlabs', 'fal'];
+/** Providers that only hear (live and recordings): their key is there for Transcribe and Moonwalk and does nothing else. */
+export const HEARING_ONLY_PROVIDERS: readonly ProviderId[] = ['deepgram'];
+
+/** B-058: providers with media models only (runtime/media/providers adapters, or hearing) – no chat engine, never an agent turn. */
+export const MEDIA_ONLY_PROVIDERS: readonly ProviderId[] = ['elevenlabs', 'fal', ...HEARING_ONLY_PROVIDERS];
 
 /** The provider a key variable keys; undefined for any other name (prototype names included). */
 export function envKeyProvider(name: string): ProviderId | undefined {

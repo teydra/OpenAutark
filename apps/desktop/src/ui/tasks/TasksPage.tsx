@@ -1,5 +1,5 @@
-// The Tasks page: on the left the person's own to-dos (and what an agent is waiting on them for) with the one input line,
-// on the right the calendar, the form of the entry being looked at, or the chat of the to-do that is open. What the agents do
+// The Tasks page: on the left the person's own to-dos with the one input line, under them, folded, the agents' work that waits
+// for them; on the right the calendar, the form of the entry being looked at, or the chat of the to-do that is open. What the agents do
 // is on their pages and in the chats, not here. In a narrow place (phone, side pane) one column, switched at the top.
 // Owns: the page's layout and what it hands its parts. Never: data of its own (lib/task-map.ts, lib/day-store.ts).
 
@@ -17,7 +17,7 @@ import { Calendar } from './Calendar.tsx';
 import { EventPane } from './EventPane.tsx';
 import { useCalendar, watchFinished } from './page-data.ts';
 import { myLists } from '../../shared/model/person-lists.ts';
-import { doneOpen, lineOf, oneColumn, type PageScope } from './page-state.ts';
+import { doneOpen, lineOf, oneColumn, waitsOpen, type PageScope } from './page-state.ts';
 import { TaskChat } from './TaskChat.tsx';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
@@ -35,6 +35,15 @@ function Switch() {
   );
 }
 
+/** A part of the list that folds: its heading with the count, a click opens or closes it. */
+function Fold(props: { title: string; count: number; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" class="tasks-sec toggle" aria-expanded={props.open} onClick={props.onToggle}>
+      <Icon name={props.open ? 'caret-down' : 'caret-right'} size={11} />{props.title} <span class="tabular">{props.count}</span>
+    </button>
+  );
+}
+
 /** `task`: the open to-do, whose chat stands in the calendar's place. */
 export function TasksPage(props: { scope?: PageScope; task?: string }) {
   const scope = props.scope ?? 'main';
@@ -47,8 +56,9 @@ export function TasksPage(props: { scope?: PageScope; task?: string }) {
   useEffect(() => watchFinished(dayStart), [dayStart]);
   const index = taskViews.value;
   const openId = route.value.view === 'tasks' ? route.value.task : undefined;
-  const { todo, later, done } = myLists(index.values(), finishedTasks.value, now, dayStart, dayEnd);
+  const { todo, waiting, later, done } = myLists(index.values(), finishedTasks.value, now, dayStart, dayEnd);
   const rows = (tasks: typeof todo, label: string) => <ul class="todo-rows" aria-label={label}>{tasks.map((task) => <TodoRow key={task.id} task={task} now={now} open={task.id === openId} />)}</ul>;
+  const showWaits = waitsOpen.value ?? !todo.length;
   const calendar = useCalendar(today, zone);
   const side = calendar.editing.value !== null;
   return (
@@ -60,14 +70,18 @@ export function TasksPage(props: { scope?: PageScope; task?: string }) {
           <TaskInput scope={scope} />
           <WaitingRows />
           {rows(todo, 'To do')}
-          {!todo.length && !lineOf(scope).aside.value && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
+          {!todo.length && !waiting.length && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
+          {waiting.length > 0 && (
+            <>
+              <Fold title="Agents wait for your answer" count={waiting.length} open={showWaits} onToggle={() => { waitsOpen.value = !showWaits; }} />
+              {showWaits && rows(waiting, 'Agents wait for your answer')}
+            </>
+          )}
           {later.length > 0 && <><h3 class="tasks-sec">Later</h3>{rows(later, 'Later')}</>}
           <TaskWatches />
           {done.length > 0 && (
             <>
-              <button type="button" class="tasks-sec toggle" aria-expanded={doneOpen.value} onClick={() => { doneOpen.value = !doneOpen.value; }}>
-                <Icon name={doneOpen.value ? 'caret-down' : 'caret-right'} size={11} />Done today <span class="tabular">{done.length}</span>
-              </button>
+              <Fold title="Done today" count={done.length} open={doneOpen.value} onToggle={() => { doneOpen.value = !doneOpen.value; }} />
               {doneOpen.value && rows(done, 'Done today')}
             </>
           )}

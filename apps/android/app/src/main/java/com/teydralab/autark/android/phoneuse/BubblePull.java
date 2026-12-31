@@ -53,7 +53,7 @@ public final class BubblePull {
         return todo != null && todo.out();
     }
 
-    /** Settings → Moonwalk links to the existing switches; the page cannot change them. */
+    /** Settings → General → "Hey Autark" leads to the switches here; the page cannot change them. */
     public static void gear(Activity activity) {
         UseService service = UseService.current();
         if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }

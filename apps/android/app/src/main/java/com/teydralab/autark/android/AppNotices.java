@@ -1,15 +1,15 @@
 // Owns: the app's own message notifications (B-084, decision 9; a WebView has no Web Push): the PC's 'notify' events that
 // the app's background socket (phoneuse/UseLink) hears become one notification per chat or task on the channel
-// "Messages" (a silent one on "Quiet messages": no sound, no banner) – only while the app is not on screen (MainActivity reports that through resumed()); while it is, the web
-// UI shows its own toast. A tap opens MainActivity with the place as the extra "route" (PhoneRoutes), and opening the
-// app clears them. Each bundled chat carries its number of messages for the launcher's icon badge; a task is one
+// "Messages" (a silent one on "Quiet messages": no sound, no banner) – only while its company is not on screen (MainActivity reports that through resumed()); while it is, the web
+// UI shows its own toast. A tap opens MainActivity with the place as the extra "route" (PhoneRoutes) and its company as "company", and opening that
+// company clears them. With several companies on the phone each notice names its own (30.12.2026; NoticeTag keeps them apart). Each bundled chat carries its number of messages for the launcher's icon badge; a task is one
 // outstanding notice. A notice with its own tag and closeAfterMs (the PC's due notice, "3 to-dos due", built once by the
 // runtime) replaces the one under that tag and goes by itself. A one-tap ask (the PC's `buttons`, up to three) shows them as
 // its actions; a tap answers the to-do without opening the app (NoticeAnswer). A chat's notice has a Reply field (NoticeReply).
 // Only that exact notice can be changed by its reply: a failure after replacement has a notice of its own.
 // A 'notify' with `clear` (read or done elsewhere, runtime/pwa/read-clear.ts) takes that chat's or to-do's notice away. Asks once for the notification permission on Android 13+. Also the look every notification of the
 // app shares (branded: the Autark mark res/drawable/ic_stat_autark, which Android tints for light and dark bars, and the
-// Autark orange in the shade). A ring ('notify' of kind 'call') is CallNotice's. Never: shows anything while the app is
+// Autark orange in the shade). A ring ('notify' of kind 'call') is CallNotice's. Never: shows anything of the company on screen while the app is
 // open (except the outcome of an explicit reply), or a route that is not one of the phone UI's places.
 package com.teydralab.autark.android;
 
@@ -25,6 +25,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
+import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Json;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +35,8 @@ import java.util.UUID;
 public final class AppNotices {
     private static final String CHANNEL = "messages", QUIET = "messages_quiet";
     private static final int ID = 4120, FAILED_REPLY = 4122;
+    /** The company a tapped notice or an accepted ring opens. */
+    static final String COMPANY = "company";
     private static volatile boolean resumed;
 
     /** The Autark orange (the mark's dot in autark_icon.png). */
@@ -54,35 +57,44 @@ public final class AppNotices {
     /** The app is on screen now (phoneuse/AskNotice: a question then needs no notification). */
     public static boolean onScreen() { return resumed; }
 
-    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, roomPublished?, taskId?, toast?, push?, route?, tag?, closeAfterMs?, silent?}) from the PC. */
-    public static void event(Context context, Map<String, Object> data) {
-        if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
+    /** The page of `company` is in front of the person now; null (a notice that names nobody): any page is. */
+    private static boolean before(String company) {
+        if (!resumed || company == null) return resumed;
+        UseLink shown = UseLink.linked();
+        return shown != null && company.equals(shown.company());
+    }
+
+    /** `company`'s own link, on screen or not, or null; the one on screen for a notice that names nobody. */
+    static UseLink link(String company) { return company == null ? UseLink.linked() : UseLink.find(company); }
+
+    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, roomPublished?, taskId?, toast?, push?, route?, tag?, closeAfterMs?, silent?}) from a PC of `company`. */
+    public static void event(Context context, String company, Map<String, Object> data) {
+        if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, company, data); return; }
         if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
-            cancel(context, PhoneRoutes.tag(null, Json.str(data, "conversationId"), Json.str(data, "taskId")));
+            cancel(context, NoticeTag.of(company, PhoneRoutes.tag(null, Json.str(data, "conversationId"), Json.str(data, "taskId"))));
             return;
         }
         String route = PhoneRoutes.forNotice(Json.str(data, "kind"), data.get("toast"), data.get("push"), Json.str(data, "conversationId"), Json.str(data, "route"));
         if (route == null) return;
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
         Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
-        notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
+        notify(context, company, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
                 Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(),
                 Json.str(data, "chatRef"), Json.str(data, "roomPublished"), Boolean.TRUE.equals(data.get("silent")));
     }
 
-    /** Shows (or replaces) the notification with this tag; nothing while the app is on screen. */
-    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null, null, false); }
-
-    /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
+    /** Shows (or replaces) the notification of `company` with this tag; nothing while that company is on screen. `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
      *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer); `chatRef`: the chat's reference for its Reply field; silent: on the quiet channel. */
-    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons,
+    private static synchronized void notify(Context context, String company, String title, String text, String route, String own, long closeAfterMs, String taskId, List<?> buttons,
                                     String chatRef, String roomPublished, boolean silent) {
-        if (resumed || PhoneRoutes.valid(route) == null) return;
+        if (before(company) || PhoneRoutes.valid(route) == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         Context app = context.getApplicationContext();
         String line = text == null ? "" : text.length() > 600 ? text.substring(0, 600) + "…" : text;
-        Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String tag = NoticeTag.of(company, own);
+        // With this app's mark, else MainActivity would open the place without its company. The route never carries a query (forNotice), so no tap calls.
+        Intent open = OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route).putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         PendingIntent tap = PendingIntent.getActivity(app, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Sound and banner are the channel's, not the notification's (minSdk 26): a silent notice needs its own.
         NotificationChannel channel = silent ? new NotificationChannel(QUIET, "Quiet messages", NotificationManager.IMPORTANCE_LOW)
@@ -93,11 +105,13 @@ public final class AppNotices {
         builder.setContentTitle(title == null || title.isEmpty() ? "Autark" : title)
                 .setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line)).setContentIntent(tap).setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setNumber(count(manager, tag));
+        String from = CompanyLink.nameBeside(app, company);
+        if (from != null) builder.setSubText(from);
         if (closeAfterMs > 0) builder.setTimeoutAfter(Math.min(closeAfterMs, 600_000));
         for (int i = 0; taskId != null && i < buttons.size() && i < 3; i++) {
             if (buttons.get(i) instanceof String label) builder.addAction(new Notification.Action.Builder(null, label, NoticeAnswer.tap(app, taskId, label, tag)).build());
         }
-        String chat = PhoneRoutes.replyChat(tag); // a chat's notice: a Reply field that sends the line without opening the app
+        String chat = PhoneRoutes.replyChat(own); // a chat's notice: a Reply field that sends the line without opening the app
         if (chat != null && chatRef != null && !chatRef.trim().isEmpty()) {
             String instance = UUID.randomUUID().toString();
             builder.getExtras().putString(NoticeReply.INSTANCE, instance);
@@ -109,9 +123,9 @@ public final class AppNotices {
     /** Active notifications are the count's source: a dismissed or read chat starts again at one. */
     private static int count(NotificationManager manager, String tag) {
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
-            if (shown.getId() == ID && tag.equals(shown.getTag())) return PhoneRoutes.noticeCount(tag, shown.getNotification().number);
+            if (shown.getId() == ID && tag.equals(shown.getTag())) return PhoneRoutes.noticeCount(NoticeTag.own(tag), shown.getNotification().number);
         }
-        return PhoneRoutes.noticeCount(tag, null);
+        return PhoneRoutes.noticeCount(NoticeTag.own(tag), null);
     }
 
     /** Android 13+: asks once for notifications (messages, the connection line, phone use); request 43. */
@@ -127,7 +141,10 @@ public final class AppNotices {
         return intent == null ? null : PhoneRoutes.valid(intent.getStringExtra(PhoneRoutes.EXTRA));
     }
 
-    /** The notification under this tag goes (its ask was answered from it). */
+    /** The company a tapped notification belongs to, or null (an older one, a shortcut). */
+    static String company(Intent intent) { return intent == null ? null : intent.getStringExtra(COMPANY); }
+
+    /** The notification under this tag (NoticeTag) goes (its ask was answered from it). */
     static synchronized void cancel(Context context, String tag) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(tag, ID);
@@ -151,20 +168,22 @@ public final class AppNotices {
         if (line == null) return;
         // The original was dismissed, read elsewhere, or replaced. No Reply action or old chat number here.
         try {
-            Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, "#/chats").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            PendingIntent tap = PendingIntent.getActivity(app, FAILED_REPLY, open.setAction("autark.failedReply"), PendingIntent.FLAG_IMMUTABLE);
-            manager.notify(UUID.randomUUID().toString(), FAILED_REPLY, branded(new Notification.Builder(app, CHANNEL))
+            String company = NoticeTag.company(tag);
+            String id = UUID.randomUUID().toString(); // each notice its own tap: a mark counts once
+            Intent open = OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, "#/chats").putExtra(COMPANY, company).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            PendingIntent tap = PendingIntent.getActivity(app, id.hashCode(), open.setAction("autark.failedReply" + (company == null ? "" : "." + company)), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(id, FAILED_REPLY, branded(new Notification.Builder(app, CHANNEL))
                     .setContentTitle("Autark").setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line))
                     .setContentIntent(tap).setAutoCancel(true).build());
         } catch (RuntimeException error) { /* notifications not allowed */ }
     }
 
-    /** Message notifications clear on resume; incoming calls have their own lifetime. */
-    public static synchronized void clear(Context context) {
+    /** Message notifications of `company` clear when it comes on screen or is forgotten, the others' stay; incoming calls have their own lifetime. */
+    public static synchronized void clear(Context context, String company) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
-            if (shown.getId() == ID) manager.cancel(shown.getTag(), ID);
+            if (shown.getId() == ID && NoticeTag.goesWith(shown.getTag(), company)) manager.cancel(shown.getTag(), ID);
         }
     }
 }

@@ -30,8 +30,8 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-// CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'Calendar', 'Meetings', 'Team', 'Models', 'Moonwalk', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'About'];
+// CEO 30.12.2026: this user, this company, devices (ui/settings/sections.ts, the nav in its order).
+const PAGES = ['Preferences', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'All devices', 'General', 'Security', 'About'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -74,11 +74,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   assert.deepEqual((await nav.allTextContents()).map((text) => text.trim()), PAGES);
   for (const [index, title] of PAGES.entries()) {
     await nav.nth(index).click();
-    await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
+    await page.locator('.settings-top h2', { hasText: title === 'All devices' ? 'Devices' : title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
-    if (title === 'Moonwalk') {
-      assert.deepEqual(await page.locator('#settings-moonwalk .set-row-label').allTextContents(), ['Time limit per job', 'Speed', 'Mouse pointer', 'Panel opens']);
-    }
     if (title === 'General') {
       // CEO 14.12.2026: English only – no team-language row.
       assert.equal(await page.locator('[role="radiogroup"][aria-label="Team language"]').count(), 0, 'no language choice');
@@ -99,8 +96,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     assert.fail(`timed out: ${what}`);
   };
 
-  // This Device: the ring tone of an agent's call – three soft ones in a row under Sound; the chosen one sounds once.
-  await open('general');
+  // Preferences: the ring tone of an agent's call – three soft ones in a row under Sound; the chosen one sounds once.
+  await open('preferences');
   await page.evaluate(() => { const Real = AudioContext; window.tones = 0; window.AudioContext = class extends Real { constructor() { super(); window.tones += 1; } }; });
   const ringtone = page.getByRole('combobox', { name: 'Ringtone' });
   assert.equal((await ringtone.textContent())?.trim(), 'Bell');

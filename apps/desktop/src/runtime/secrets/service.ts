@@ -172,7 +172,7 @@ export class SecretVault implements SecretService {
     if (groupId) {
       if (options?.beforeWrite) throw new WorkforceError('conflict', 'Chat capture needs a standalone entry.');
       const field = { id: existing?.id ?? input.id, field: existing?.field ?? input.field ?? '', kind: input.kind, value: input.value };
-      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] }, { synced: options?.synced });
+      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source !== undefined ? { source: input.source } : {}), fields: [field] }, { synced: options?.synced });
       return saved.fields.find((info) => info.field === field.field)!;
     }
     const id = existing?.id ?? input.id ?? newEntryId(this.list(), this.groups(), label); // owner 29.10.2026: generated from the name
@@ -182,7 +182,7 @@ export class SecretVault implements SecretService {
     options?.beforeWrite?.(); // the chat may have moved during encryption; no await up to the write
     if (input.createOnly) claimId(db, id); // taken while this one encrypted
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
-    const source = input.source ?? existing?.source ?? null;
+    const source = input.source !== undefined ? input.source || null : existing?.source ?? null; // '' takes it off
     const route = cleanRoute(input.route) ?? existing?.route ?? autoSecretRoute(input.kind, `${label} ${description}`);
     const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);

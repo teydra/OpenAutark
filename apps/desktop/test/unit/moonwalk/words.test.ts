@@ -17,7 +17,8 @@ test('the lines of the model as commands', () => {
     ['w "x"', { do: 'write', text: 'x' }], ['k ctrl+s', { do: 'key', keys: 'ctrl+s' }], ['!k enter "send it"', { do: 'key', keys: 'enter', final: 'send it' }],
     ['o 923', { do: 'double', n: 923 }], ['r 923', { do: 'right', n: 923 }], ['h 923', { do: 'hover', n: 923 }],
     ['d 923 941', { do: 'drag', n: 923, to: 941, side: undefined }], ['d 923 before 941', { do: 'drag', n: 923, to: 941, side: 'before' }],
-    ['g 923 circle', { do: 'path', n: 923, circle: true }], ['g 923 "10,50 40,20"', { do: 'path', n: 923, points: [[10, 50], [40, 20]] }],
+    ['m circle 270,600 80', { do: 'touch', text: 'circle 270,600 80' }], ['m "10,50 40,20"', { do: 'touch', text: '10,50 40,20' }],
+    ['z', { do: 'wait' }], ['z 300', { do: 'wait', ms: 300 }], ['i', { do: 'picture' }], ['e', { do: 'full' }],
     ['f 923 "a.pdf"', { do: 'upload', n: 923, text: 'a.pdf' }], ['v 923', { do: 'scroll', n: 923 }], ['v', { do: 'scroll' }],
     ['l "words"', { do: 'lines', text: 'words' }], ['b', { do: 'back' }], ['u "/a"', { do: 'address', text: '/a' }], ['u shop.example', { do: 'address', text: 'shop.example' }],
     ['= "Done." "Total 38.00"', { do: 'done', text: 'Done.', shown: 'Total 38.00' }], ['= "It is "blue" now"', { do: 'done', text: 'It is "blue" now', shown: '' }],
@@ -26,7 +27,7 @@ test('the lines of the model as commands', () => {
 });
 
 test('a line that is no command is none, never the nearest one', () => {
-  for (const line of ['', 'I press 923', 't 923', 't 923 "open', 'k ctrl+s "why"', 'o 923 "why"', 'd 923', 'g 923 "10,50"', 'g 923 "10,50 101,2"', '12', '92345', 'z 923', 'p 923 name']) {
+  for (const line of ['', 'I press 923', 't 923', 't 923 "open', 'k ctrl+s "why"', 'o 923 "why"', 'd 923', 'g 923 circle', 'm', 'i 923', '12', '92345', 'z soon', 'p 923 name']) {
     assert.equal(parse(line), null, line);
   }
 });

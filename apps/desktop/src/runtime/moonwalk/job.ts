@@ -10,8 +10,7 @@
 // result: open calls are cancelled.
 
 import { isFinal } from './ahead.ts';
-import { isTrouble, nameOf } from './job-page.ts';
-import type { Read } from './job-page.ts';
+import { isTrouble, nameOf, type Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
 import { errorCode } from './job-story.ts';
 import type { MoonResult } from './job-result.ts';
@@ -23,9 +22,9 @@ import type { MoonFound, MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
 import { brokeOff } from './job-ends.ts';
-import { handsOn, numberTexts, takesBack } from './display.ts';
-import { digitOn, keyFor, signsIn } from './pad.ts';
-import { JobNext } from './job-next.ts';
+import { handsOn, takesBack } from './display.ts';
+import { digitOn } from './pad.ts';
+import { JobDraw } from './job-draw.ts';
 import type { MoonJob } from './job-state.ts';
 
 export type { MoonJob } from './job-state.ts';
@@ -34,9 +33,9 @@ export type { MoonJob } from './job-state.ts';
 export const REST_MS = 12_000;
 /** What does nothing new when a model that repeats itself writes it twice, and what may well be meant twice. */
 const SAME_TWICE = /^(?:address|type|change|secret)$/;
-const MAY_REPEAT = /^(?:scroll|lines|hover|ask|more|done|stop)$/;
+const MAY_REPEAT = /^(?:scroll|lines|hover|ask|more|done|stop|touch|wait)$/;
 /** What may follow a prepared step: more of them, and what presses and writes nothing. */
-const AFTER_AHEAD = /^(?:scroll|back|home|lines|ask|more|done|stop)$/;
+const AFTER_AHEAD = /^(?:scroll|back|home|lines|ask|more|done|stop|wait|picture|full)$/;
 const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
 
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
@@ -49,7 +48,7 @@ export async function moonwalk(job: MoonJob): Promise<MoonResult> {
   }
 }
 
-class Walk extends JobNext {
+class Walk extends JobDraw {
   /** The worker waits for the rest of the JOB. */
   private open = false;
   /** The worker's question to the person, until it is put to them. */
@@ -103,6 +102,16 @@ class Walk extends JobNext {
       this.drop(line, 'look at this page first');
       return;
     }
+    if (c.do === 'picture') { this.wantsPicture = true; return; }
+    if (c.do === 'full') { this.wantsFull = true; return; }
+    // While a gesture runs, what is drawn next is gathered; every other line waits for it.
+    if (this.moving && (c.do === 'touch' || (c.do === 'wait' && c.ms !== undefined))) return this.sketch(c.do === 'touch' ? c.text! : `z ${c.ms}`);
+    await this.lift();
+    if (this.failed.length) return;
+    if (c.do === 'wait') {
+      this.paused = true;
+      return this.pause(c.ms);
+    }
     // Claude thinks aloud now and then and writes its press a second time: one order was saved twice (30.12.2026). It may well mean a "+" twice.
     const undo = c.do === 'press' && c.n !== undefined && takesBack(page, c.n); // one press per digit
     const final = c.do === 'press' && c.n !== undefined && !undo && isFinal(page, c.n) ? `final ${c.n}` : '';
@@ -132,7 +141,10 @@ class Walk extends JobNext {
     }
     const old = this.dirty ? at.last : null;
     // After any step on a phone or PC the screen is a new one. The step brought it along, so this costs no way there.
-    if ((this.dirty || (page.apps && this.acted > 0)) && !['done', 'stop'].includes(c.do)) {
+    // One touch after another goes by the places it names, so nothing is read in between.
+    if (c.do === 'touch' && this.lastOne?.do === 'touch') {
+      // nothing to read
+    } else if ((this.dirty || (page.apps && this.acted > 0)) && !['done', 'stop'].includes(c.do)) {
       await this.settle();
       await this.look();
       this.dirty = false;
@@ -179,41 +191,13 @@ class Walk extends JobNext {
       this.failed.push(off);
       return;
     }
+    if (await this.spokeOn(c)) return; // the worker reads that first
     this.went.add(line.trim());
     if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);
+    if (c.do === 'touch') return this.sketch(c.text!);
     await act(this, c, line);
     this.going = null;
-  }
-
-  /** Types on a pad, key by key. A sign without a key: nothing goes. A key that is gone on the way: the rest does not go. */
-  private async pad(text: string, line: string): Promise<void> {
-    const { page } = this;
-    const signs = signsIn(text);
-    const lost = signs.filter((sign) => !keyFor(page, sign));
-    if (!signs.length || lost.length) {
-      this.failed.push(signs.length ? `n: no key here for ${[...new Set(lost)].join(' ')}, so nothing was typed. Write only signs that stand on a key` : 'n: it names no key');
-      return;
-    }
-    this.onPad();
-    this.typed.start(numberTexts(page, this.at.last.lines));
-    for (const [i, sign] of signs.entries()) {
-      if (i) {
-        await this.settle();
-        await this.look();
-      }
-      const key = page.ask || this.waiting ? null : keyFor(page, sign);
-      if (!key) {
-        if (!this.waiting) this.failed.push(`n: only the first ${i} of ${signs.length} keys went, then the screen had no key ${sign}. See what stands there now`);
-        return;
-      }
-      await act(this, { do: key.long ? 'right' : 'press', n: key.n }, line);
-      if (this.failed.length) {
-        this.failed.push(`n: ${i} of ${signs.length} keys went before that`);
-        return;
-      }
-      this.typed.key(sign);
-    }
   }
 
   // ---- the walk ----
@@ -253,7 +237,7 @@ class Walk extends JobNext {
         this.end = this.gaveUp ?? { end: 'limit', code: steps >= limits.calls ? 'steps' : this.late() ? 'time' : 'money', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
-      messages.push({ role: 'user', content });
+      this.show(content);
       const before = at.last;
       const text = await this.answer(content, both ? this.findQuick(true) : null);
       if (text === null) continue; // the quick press went, and the page after it is read
@@ -277,12 +261,13 @@ class Walk extends JobNext {
         for (const l of this.woes) if (!now.lines.includes(l)) this.woes.delete(l);
         if (this.wrote || before.head === now.head) for (const l of now.lines) if (isTrouble(l) && !before.lines.includes(l)) this.woes.add(l);
         await this.signIn();
-      } else if (waited) {
-        await this.look(); // the person may have moved something while they spoke
+      } else if (waited || this.watching) {
+        await this.look(); // the person may have moved something while they spoke, and a page goes on by itself during a wait
       } else if (!this.failed.length && !this.extra.length && !this.waiting && !this.gaveUp) {
         this.failed.push('no command came');
       }
-      this.judge(before, waited || this.waiting || (this.extra.length > 0 && !this.dropped));
+      const drew = this.drew(before);
+      this.judge(before, drew || this.watching || waited || this.waiting || (this.extra.length > 0 && !this.dropped));
     }
   }
 
@@ -315,11 +300,12 @@ class Walk extends JobNext {
   /** What the model gets this time: what was not done, what it asked for, and what is new on the page. */
   private async content(head: string): Promise<string> {
     const { page, at, failed, extra, did, messages } = this;
+    const eyes = await this.eyes();
     const secretField = page.order.some((n) => isHidden(page, n));
     if (secretField) this.names = await this.wait(this.loginsHere());
     const offers = this.names.map((n) => `@${n}.user, @${n}.password (${this.logins?.about(n) ?? ''})`).join('; ');
     const offer = secretField ? `\nLOGINS: ${offers || 'none for this site'}` : '';
-    const given = extra.length && this.lastFull === at.last ? '' : pageText(at.last, this.lastFull, this.words);
+    const given = (extra.length || eyes) && this.lastFull === at.last ? '' : pageText(at.last, this.lastFull, this.words);
     this.lastFull = at.last;
     this.takeHeard();
     this.forWorker = false;
@@ -338,6 +324,7 @@ class Walk extends JobNext {
       meanwhile.length && messages.length ? `PRESSED MEANWHILE by the program for this JOB: ${meanwhile.join(', ')}. Go on from here.\n` : '',
       '\n',
       extra.length ? `${extra.join('\n')}\n` : '',
+      eyes,
       given,
       offer,
     ].join(''));
@@ -354,6 +341,11 @@ class Walk extends JobNext {
     this.went.clear();
     let chain = Promise.resolve();
     const broke: unknown[] = [];
+    /** The lines so far, and what they still draw. */
+    const ran = async (): Promise<void> => {
+      await chain;
+      await this.lift().catch((error: unknown) => { broke.push(error); });
+    };
     const onLine = (line: string): void => {
       chain = chain.then(() => (broke.length ? undefined : this.line(line))).catch((error: unknown) => {
         broke.push(error);
@@ -402,18 +394,18 @@ class Walk extends JobNext {
       if (!asked && await Promise.race([thinking.then(() => false), this.spoken().then(() => true)])) {
         // The person said more. The quick press is looked for meanwhile. What ran already is finished first.
         overtake();
-        await chain;
+        await ran();
         if (broke.length) throw broke[0];
-        this.unheard = !(this.acted || this.end || this.open || this.failed.length) && this.asked === null;
+        this.unheard = !(this.acted || this.end || this.open || this.failed.length || this.watching) && this.asked === null;
         return '';
       }
       text = await thinking;
     } catch (error) {
-      await chain;
+      await ran();
       // Cancelling the worker must not hide the gate's reason for stopping it.
       throw broke[0] instanceof MoonRefused ? broke[0] : error;
     }
-    await chain;
+    await ran();
     if (broke.length) throw broke[0];
     if (this.end && this.end === this.gaveUp) return ''; // nobody stronger is there: the worker's stop holds
     this.inRow = 0;
@@ -423,7 +415,7 @@ class Walk extends JobNext {
 
   /** Whether the answer brought nothing to do; the loop above tells the worker so. */
   private idle(): boolean {
-    return !(this.acted || this.end || this.open || this.waiting || this.gaveUp || this.failed.length || this.extra.length) && this.asked === null;
+    return !(this.acted || this.end || this.open || this.waiting || this.gaveUp || this.failed.length || this.extra.length || this.watching) && this.asked === null;
   }
 
   /** Asks the stronger model while the worker is stuck, else the worker. Without an answer of the stronger one the job goes on as before. */

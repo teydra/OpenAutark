@@ -141,13 +141,21 @@ export class MoonPointer {
     await this.tab.unlessHeld(down);
   }
 
-  /** Along these places with the button held. */
-  async trace(points: Place[]): Promise<void> {
-    if (!this.human) this.tab.seat.drawn?.([this.at, ...points].map(({ x, y }) => ({ x, y, t: 0 })), true);
-    for (const { x, y } of points) {
-      if (this.human) await this.travel(x, y, true);
-      else await this.tab.unlessHeld(this.mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }));
+  /** One finger of a drawing: down at the first place, along the others in `ms`, up. */
+  async draw(points: Place[], ms: number): Promise<void> {
+    const [first, ...rest] = points;
+    if (!first) return;
+    await this.travel(first.x, first.y);
+    this.tab.seat.drawn?.(points.map(({ x, y }) => ({ x, y, t: 0 })), true);
+    await this.hold();
+    const start = this.clock.now();
+    for (const [i, { x, y }] of rest.entries()) {
+      const wait = start + (ms * (i + 1)) / rest.length - this.clock.now();
+      if (wait > 4) await this.clock.sleep(wait);
+      await this.tab.unlessHeld(this.mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }));
     }
+    if (!rest.length) await this.clock.sleep(ms);
+    await this.drop();
   }
 
   async drop(): Promise<void> {

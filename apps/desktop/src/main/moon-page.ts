@@ -40,7 +40,6 @@ textarea::placeholder{color:var(--muted)}
 <body>
 <header><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>Moonwalk
 <span style="flex:1"></span><button id="fresh" title="Forget these orders and start afresh" hidden>New</button>
-<button id="setup" class="quiet" aria-label="Moonwalk settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
 <button id="close" class="quiet" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></header>
 <div id="result" hidden><div id="list" role="log"></div></div>
 <div id="now" hidden><div class="order" id="order"></div>
@@ -136,7 +135,7 @@ const newEar = () => moonEar({
   },
   live(words) {
     wordAt = Date.now();
-    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).catch(() => {});
+    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).then(({over}) => { if (over) ear.over(words,over); }).catch(() => {});
     live = words; now();
   },
   part(words, how) {
@@ -171,7 +170,7 @@ window.listen = async on => {
 // Stopped: what is half said counts no more either.
 window.halt = () => { window.listen(false); ear.close(); line.close(); ear = newEar(); live = sent = ''; now(); };
 setInterval(() => { if (wanted && !running() && !starting && !ear.speaking() && Date.now() - wordAt > QUIET_MS) window.listen(false); },5000);
-for (const act of ['show','close','setup','fresh']) $(act).onclick = () => ask(act);
+for (const act of ['show','close','fresh']) $(act).onclick = () => ask(act);
 $('stop').onclick = () => { window.halt(); ask('stop'); };
 $('mic').onclick = () => { window.listen(!wanted); field.focus(); };
 document.onkeydown = e => {

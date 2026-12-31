@@ -2,7 +2,7 @@
 // address, the menu with All tabs): the person's website tabs survive an app restart – same order, the chosen
 // tab selected again, the page loading only when shown; a blank tab keeps Back / Forward / Reload in place (disabled);
 // an agent's browser.show into the chat (where: 'chat'; without it the page goes to the pane of the person the agent works
-// for, owner 21.11.2026 – runtime/browser/show-tool.ts; the demo engine's scripted tool call) opens its page as a tab of that chat's area above the
+// for, owner 21.11.2026 – runtime/browser/show-tool.ts; the demo engine's scripted tool call) opens its page as a tab of that chat's area beside the
 // messages, opens the area and shows it at once; the global pane stays as it was, both pages on their slots. That tab is
 // the agent's preview (title in italics): its next page takes it over, a double-click keeps it, and the page after that
 // opens a new preview tab. Runs centrally with the other window tests (npm run test:ui); a local fixture server, a temp
@@ -133,9 +133,11 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   await shownIn('.chat-area', 'Third site', 30_000);
   assert.equal(await loaded3(), true, 'the page is shown');
   assert.equal(await page.locator('.chat-header [data-cell="browser"] button').getAttribute('aria-pressed'), 'true', 'the chat\'s cell shows its area open');
-  const shown = await tabTitles('.chat-area');
-  assert.deepEqual(shown.titles, ['Third site'], `the chat's own tab: ${shown.titles.join(', ')}`);
-  assert.equal(shown.current, 'Third site');
+  assert.deepEqual(await page.locator('.chat-area .browser-strip-title').allTextContents(), ['Third site'], 'the chat\'s own tab');
+  await page.locator('.chat-area').getByRole('button', { name: 'Browser menu' }).click();
+  await page.getByRole('menu', { name: 'Browser menu' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'All tabs' }).count(), 0, 'one tab needs no list');
+  await page.keyboard.press('Escape');
   // the global pane beside it stays as it was, and both pages lie on their slots at once (one shown tab per space)
   await shownIn('.global-pane', 'First site');
   const globalTabs = await tabTitles('.global-pane');

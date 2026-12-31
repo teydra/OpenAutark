@@ -22,17 +22,15 @@ let nextFailed: string[] = [];
   nextFailed = [];
   return { tasks: String(params.text).split('\n').filter((title) => !failed.includes(title)).map((title, index) => view(index + 1, title)), failed };
 };
-const { addEntry, moveRow, removeRow, sendLine, rename, setTime } = await import('../../../src/ui/tasks/page-actions.ts');
+const { addEntry, moveRow, removeRow, postLine, rename, setTime } = await import('../../../src/ui/tasks/page-actions.ts');
 
 const FILE = { fileId: 'f'.repeat(64), name: 'receipt.pdf', mime: 'application/pdf', size: 3 };
 const todo = { id: 'task_edit0001', rev: 7 } as Task;
-/** The PC's answer: without a queue to wait in, a line never answers 'waits'. */
-const answered = async (sent: ReturnType<typeof sendLine>) => { const result = await sent; assert.ok(result && result !== 'waits'); return result; };
 
 test('one tasks.addLine call for the whole text: raw text, the choice, the files – nobody named', async () => {
   calls.length = 0;
   const choice = { picked: 'morgen', dropped: new Set(['freitag']) };
-  const sent = await answered(sendLine('Milch kaufen\nAnna anrufen morgen', choice, [FILE]));
+  const sent = await postLine('up_1', 'Milch kaufen\nAnna anrufen morgen', choice, [FILE]);
   assert.deepEqual(sent.failed, []);
   assert.deepEqual(sent.tasks.map((task) => task.title), ['Milch kaufen', 'Anna anrufen morgen'], 'the tasks that stand (the field names who got them)');
   assert.deepEqual(calls.map((call) => call.method), ['tasks.addLine']);
@@ -40,16 +38,16 @@ test('one tasks.addLine call for the whole text: raw text, the choice, the files
   assert.deepEqual([only.text, only.quest, only.attachments, only.picked, only.dropped],
     ['Milch kaufen\nAnna anrufen morgen', undefined, [{ fileId: FILE.fileId, name: 'receipt.pdf' }], 'morgen', ['freitag']]);
   assert.equal('target' in only || 'private' in only, false, 'who gets it is the runtime\'s to say');
-  assert.match(String(only.clientId), /^up_/, 'one idempotency key for the send');
+  assert.equal(only.clientId, 'up_1', 'the key every try has');
 });
 
-test('the titles that did not stand are given back; a call that failed whole gives undefined', async () => {
+test('the titles that did not stand are given back; a call that failed whole says so to the queue', async () => {
   calls.length = 0;
   nextFailed = ['Zwei'];
-  assert.deepEqual((await answered(sendLine('Eins\nZwei\nDrei', NO_CHOICE))).failed, ['Zwei']);
+  assert.deepEqual((await postLine('up_1', 'Eins\nZwei\nDrei', NO_CHOICE, [])).failed, ['Zwei']);
   assert.equal('picked' in calls[0].params || 'dropped' in calls[0].params, false, 'no choice: nothing sent');
   refuse = 'Hin';
-  assert.equal(await sendLine('Hin', NO_CHOICE), undefined);
+  await assert.rejects(postLine('up_2', 'Hin', NO_CHOICE, []));
   refuse = '';
 });
 

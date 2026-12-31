@@ -49,7 +49,6 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.moonTab) { switchToTab(request.moonTab); return; }
-  if (request.moonSettings) { navigate({ view: 'settings', section: 'moonwalk' }); return; }
   if (request.hear) { await askForMoon(); return; }
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }

@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');

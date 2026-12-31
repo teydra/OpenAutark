@@ -29,7 +29,9 @@ import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
 import type { OwnWindows, StepCheck } from './own-windows.ts';
 import type { ScreenPointers } from './screen-pointers.ts';
-import { clickPath, dragPath, movePath, wheelPath, type Button, type PlannedPath } from './motion.ts';
+import { clickPath, dragPath, movePath, strokePath, wheelPath, type Button, type PlannedPath } from './motion.ts';
+import type { Shape } from '../moonwalk/shapes.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export interface PointerInputDeps {
   host: Host;
@@ -109,6 +111,29 @@ export class PointerInput {
     const pointer = style === 'instant' ? undefined : await this.cursor();
     const planned = dragPath(pointer, from, to, style, { button: options.button, durationMs: options.durationMs, pace: this.pace() });
     return this.finish(planned, to, 'drag', options, () => undefined); // a drop can open a window
+  }
+
+  /** Drawn strokes, one after another by their `t` – there is one mouse. Each is gated and sent as a drag is. */
+  async draw(strokes: readonly Shape[], options: StepOptions & { button?: Button }): Promise<PointerResult> {
+    const style = motionStyle(options.motion);
+    const started = this.deps.now();
+    let from: Point | undefined;
+    let result: PointerResult = { x: 0, y: 0 };
+    for (const [index, stroke] of [...strokes].sort((a, b) => a.t - b.t).entries()) {
+      try {
+        const wait = started + stroke.t - this.deps.now();
+        if (index && wait > 0) await sleep(wait, undefined, { signal: options.signal });
+        await this.gate(options);
+        if (!index && style !== 'instant') from = await this.cursor();
+        const planned = strokePath(from, stroke, style, { button: options.button, pace: this.pace() });
+        from = stroke.points.at(-1)!;
+        result = await this.finish(planned, from, 'drag', options, () => undefined);
+      } catch (error) {
+        if (!index || !(error instanceof WorkforceError)) throw error;
+        throw new WorkforceError(error.code, `Stopped after ${index} of ${strokes.length} strokes: ${error.message}`, { details: error.details, cause: error });
+      }
+    }
+    return result;
   }
 
   async scroll(point: Point | undefined, dx: number, dy: number, options: StepOptions): Promise<PointerResult | undefined> {

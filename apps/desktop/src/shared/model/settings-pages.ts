@@ -9,18 +9,19 @@ import type { MethodName } from '../api/methods.ts';
 
 /** The pages, in the order the list shows them (ui/lib/router.ts opens #/settings/<id>). */
 export const SETTINGS_PAGES = [
-  'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
-  'calendar', 'meetings', // this user
-  'team', 'models', 'moonwalk', 'skills', 'secrets', 'apps', 'plugins', // this company
+  'preferences', 'calendar', 'meetings', // this user
+  'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
+  'devices', // all devices
+  'general', 'pc', 'security', // the device in front of you; on a phone 'pc' and 'security' are the PC's
   'about', // the app itself
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 /**
- * Whose settings a page holds: the device's it is opened on, the PC's (also what a company keeps for that PC alone, such as its
- * security mode), the person's, or the company's (agents, AI, library).
+ * Whose settings a page holds: the person's, the company's (agents, AI, library), all devices' together (their list), the
+ * device's it is opened on, or the PC's (also what a company keeps for that PC alone, such as its security mode).
  */
-export type SettingsScope = 'device' | 'pc' | 'user' | 'company';
+export type SettingsScope = 'user' | 'company' | 'devices' | 'device' | 'pc';
 
 export interface SettingsPageInfo {
   title: string;
@@ -41,10 +42,13 @@ export interface SettingsPageInfo {
 const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as const;
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
+  preferences: {
+    title: 'Preferences', scope: 'user', about: 'the person\'s own theme, Enter key, notification sound, ringtone, what notifies and quiet hours, the same on every device (name and picture are changed in the profile menu)',
+    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'], methods: ['profiles.save'],
+  },
   general: {
-    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; your own theme, Enter key, notification sound, ringtone, what notifies and quiet hours (your name and picture are changed in the profile menu)',
-    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'],
-    screen: true, methods: ['screen.settings', 'profiles.save'],
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; in the PC\'s own window also everything of page pc',
+    file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
     title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, closing programs nobody uses, speech models on the PC, Audio Port (the key calls.audioPort turns it on or off; the command of the same name gives its address and token and stays the person\'s), window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
@@ -52,7 +56,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
       'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer', 'moonwalk',
     ],
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
@@ -62,10 +66,11 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     methods: [
       'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark', 'devices.setSecurity', // 2.1.83: a CEO sets a member's PC's mode
+      'myId.clipboard', // the shared clipboard switch of this PC
     ],
   },
   devices: {
-    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders; the Claude cloud machine',
+    title: 'Devices', scope: 'devices', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders; the Claude cloud machine',
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
       'devices.list', 'devices.rename', 'devices.revoke', 'devices.keep', 'devices.elsewhere', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
@@ -92,18 +97,14 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId', 'calls.roomDefaults'], methods: ['companies.list', 'spaces.save'],
   },
   models: {
-    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, voice and calls, how the AI works',
-    file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
+    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, Moonwalk\'s model, voice and calls, how the AI works',
+    file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'moonwalk.model', 'preferences.declinedLogins'],
     methods: [
       'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.cancelLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status', 'spend.list',
       'voice.claudeAccept', 'voice.claudeStart', 'voice.claudeStop', 'voice.claudeCancel', // dictation through Claude Code: the yes to its notice and the try
     ],
-  },
-  moonwalk: {
-    title: 'Moonwalk', scope: 'company', about: 'start Moonwalk and just talk, time limit per job, speed, own instructions and where its panel opens',
-    file: SETTINGS_FILE, keys: ['moonwalk'], methods: ['moonwalk.start'],
   },
   skills: {
     title: 'Skills & memory', scope: 'company', about: 'skills, modes, memory notes, sharing with the public library',

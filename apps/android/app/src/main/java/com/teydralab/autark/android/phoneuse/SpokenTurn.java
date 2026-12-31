@@ -15,11 +15,12 @@
 // ends. Anybody may be talking then: the PC first says whether the words go on with that line (`after`), and others end the turn
 // without a word. After a question back it need not: whether they answer it shows by itself.
 // The PC's model may also say where the words go ("tell Builder …", "send it to the task about the phone") and when ("remind
-// me tomorrow at nine"): both go along (Request). A locked phone writes to no person: an agent gets those words instead.
+// me tomorrow at nine"): both go along (Request).
 // On the lock screen (locked) a request without the end word is not sent: it waits in the bubble for the unlocked phone –
-// unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request. So does one the PC finds
-// strange or risky (`hold`), and every one when the owner chose to keep them (`keep`, BubbleLock.KEEP). A call from there starts at once
-// in Send, else once the phone is unlocked (BubbleLock.calls); either way the phone says so instead of a name. A phone that locks in the middle of a turn does not end it: from
+// unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request. So does one the PC did not
+// hear clearly (`hold`). Whether the phone acts from there at all is the one lock-screen setting (BubbleLock, Phone.works):
+// if not, a send, a call or Moonwalk stays in the bubble and the phone asks whether Autark may do it there too. If so it does all of
+// it from there; either way no name is said or shown. A phone that locks in the middle of a turn does not end it: from
 // then on it goes by these rules (lock), also once it is unlocked again; a name it is just saying or still shows goes (instead).
 // In doubt (the owner, 23.12.2026: as long as somebody speaks it goes on): the hearing found no "Hey Autark" in the take's
 // first seconds (WakeCheck). Until then that ended the take, also in the middle of his sentence. Now it goes on, but nothing acts and
@@ -68,10 +69,10 @@ final class SpokenTurn {
         /** The phone locked while its last line, which has a name in it, is being said or still shown: this one takes its place. */
         void instead(String line);
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
-         *  was dictated ahead of it and stays in the bubble's line, or null. */
+         *  was dictated ahead of it and stays in the bubble's line, or null. On a locked phone that may not (works) it asks first. */
         void call(String chat, String chatRef, String name, String before);
-        /** Asked for a call on the locked phone: whether it starts from there (BubbleLock.calls), else once unlocked. */
-        default boolean calls() { return false; }
+        /** Whether the lock-screen setting lets it act on the locked phone (BubbleLock.works). */
+        default boolean works() { return false; }
         /** "Stopp": the call it just started ends, also one that does not ring yet. */
         void hangUp();
         /** The doubt is over: these words are for Autark. */
@@ -89,7 +90,7 @@ final class SpokenTurn {
     }
 
     /** Words for the agents. `to`: the chat or task they are for, or null (the team's router finds who it is for); `at`: when
-     *  the person wants to be reminded (epoch ms), 0: not said; `hold`: it waits on the locked phone for the owner. */
+     *  the person wants to be reminded (epoch ms), 0: not said; `hold`: it is not sent but waits in the bubble for the owner. */
     static final class Request {
         final String text;
         final BubbleNow.Row to;
@@ -221,7 +222,7 @@ final class SpokenTurn {
 
     private final Phone phone;
     private final boolean german;
-    private boolean locked, keep; // lock() turns them on, nothing off
+    private boolean locked; // lock() turns it on, nothing off
     private Phase phase = Phase.OVER;
     private long since, looked, began;
     private long away; // since when no PC is in reach (0: one is)
@@ -257,14 +258,10 @@ final class SpokenTurn {
     private int swaps; // how often another order was read than the one before it, since somebody last paused
     private String unnamed; // what the last line is on a locked phone, when it has a name in it
 
-    SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
-
-    /** `keep`: on the locked phone nothing goes out, all of it waits for the owner (BubbleLock.KEEP). */
-    SpokenTurn(Phone phone, boolean german, boolean locked, boolean keep) {
+    SpokenTurn(Phone phone, boolean german, boolean locked) {
         this.phone = phone;
         this.german = german;
         this.locked = locked;
-        this.keep = keep;
     }
 
     /** The words "Hey Autark" were just heard. */
@@ -295,13 +292,12 @@ final class SpokenTurn {
         doubtAt = now;
     }
 
-    /** The phone locked in the middle of the turn: it goes on, and from now on whoever speaks may be anybody. `keep`: as in the constructor.
-     *  A reading from before that does not count, it would send what has to wait now: the words are read again. Older ones may still be
+    /** The phone locked in the middle of the turn: it goes on, and from now on whoever speaks may be anybody.
+     *  A reading from before that does not count, it could send what has to wait now: the words are read again. Older ones may still be
      *  out although the newest one came. */
-    void lock(boolean keep, long now, long spokeAt) {
+    void lock(long now, long spokeAt) {
         if (locked || phase == Phase.OVER) return;
         locked = true;
-        this.keep = keep;
         if (phase != Phase.STOPPABLE) stale = looks; // there only "stopp" is waited for, and one from before the lock is one too
         if (unnamed != null) phone.instead(unnamed);
         unnamed = null;
@@ -444,7 +440,7 @@ final class SpokenTurn {
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
         known |= !read.isEmpty();
-        boolean direct = !locked && open() && !unsure && !SpokenRead.holds(read);
+        boolean direct = open() && !unsure && !SpokenRead.holds(read);
         if (doubt) {
             if (!"yes".equals(read.get("meant"))) { doubted(look, read, kind, now, spokeAt); return; }
             if (limit) last = false; // only the time was up, the person may go on
@@ -490,14 +486,14 @@ final class SpokenTurn {
         }
         if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
-        if (last && !locked && Boolean.TRUE.equals(read.get("updateMoonwalk"))) {
+        if (last && (!locked || phone.works()) && Boolean.TRUE.equals(read.get("updateMoonwalk"))) {
             finish(line("Update Autark on your PC to use Moonwalk.", "Aktualisiere Autark am PC, um Moonwalk zu nutzen."), text);
             return;
         }
         if (kind.equals("moonwalk")) {
             if (direct && !cut) { // the name alone opens the session, which then listens
                 phone.moonwalk(text, Boolean.TRUE.equals(read.get("browser")));
-                finish(null, null);
+                finish(locked && !phone.works() ? question() : null, null);
             } else if (last) finish(null, text);
             return;
         }
@@ -514,12 +510,12 @@ final class SpokenTurn {
                 return;
             }
             boolean join = kind.equals("join");
-            boolean atOnce = locked && phone.calls();
+            boolean atOnce = locked && phone.works();
             called = true;
             about = ""; // the call has them
             phase = Phase.SAYING;
             if (atOnce) say(line("The call starts.", "Der Anruf startet."), null); // no name on a locked phone
-            else if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
+            else if (locked) say(question(), null); // Phone.call asks
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
             phone.call(chat, ref, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
@@ -533,7 +529,7 @@ final class SpokenTurn {
             if (action != null && !read.isEmpty()) miss(); // no answer to the question back
             else if (read.isEmpty()) unanswered();
             else if (text.isEmpty()) miss();
-            else finish(locked ? keep ? waiting() : line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
+            else finish(locked ? line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
         } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
     }
 
@@ -576,14 +572,10 @@ final class SpokenTurn {
         Map<?, ?> to = read.get("to") instanceof Map ? (Map<?, ?>) read.get("to") : Collections.emptyMap();
         String id = string(to.get("id")), name = string(to.get("name"));
         long at = read.get("at") instanceof Number ? ((Number) read.get("at")).longValue() : 0;
-        boolean hold = locked && (keep || SpokenRead.holds(read));
+        boolean hold = locked && SpokenRead.holds(read);
         if (Boolean.TRUE.equals(read.get("tasks"))) return new Request(text, null, at, hold, true);
         if (id == null || name == null) return new Request(text, null, at, hold);
         boolean people = Boolean.TRUE.equals(to.get("people"));
-        // anyone may be speaking, and the note for a locked phone's words is only read by agents (BubbleLock): one of them gets
-        // these, with the name when it was the answer to a question and stands nowhere in them
-        // – unless they wait: then the owner sends them himself
-        if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
         BubbleNow.Row row = new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
                 BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0);
         // Outbox sends nothing to a chat without its reference: it waits for the owner, and a locked phone must not say "Sent."
@@ -599,21 +591,28 @@ final class SpokenTurn {
 
     private boolean holds; // the request that was just given away waits for the owner
 
-    /** Only the PC can confirm a send. Saving the words on the locked phone is not a receipt. */
-    enum Delivery { DRAFT, HELD, QUEUED, UPDATE, SENT }
+    /** Only the PC can confirm a send. Saving the words on the locked phone is not a receipt. ASK: the locked phone may not send
+     *  them: they are in the bubble, and the question is on the screen. */
+    enum Delivery { DRAFT, HELD, ASK, QUEUED, UPDATE, SENT }
 
     void sent(Delivery result) {
         if (phase != Phase.SAYING || ends) return;
         String answer = waiting();
-        if (!holds) {
+        if (result == Delivery.ASK) answer = question();
+        else if (!holds) {
             if (result == Delivery.SENT) answer = line("Sent.", "Gesendet.");
             if (result == Delivery.UPDATE) answer = line("It will send when you update Autark on your computer.", "Es geht raus, sobald du Autark auf deinem PC aktualisierst.");
-            if (result == Delivery.QUEUED) answer = line("Saved in the bubble.", "In der Blase gespeichert.");
+            if (result == Delivery.QUEUED) answer = line("It will send once your computer is in reach.", "Es geht raus, sobald dein Computer erreichbar ist.");
         }
         finish(answer, result == Delivery.DRAFT ? "" : null);
     }
 
-    private String waiting() { return keep ? line("Kept. It waits in the bubble.", "Notiert. Es wartet in der Blase.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."); }
+    private String waiting() { return line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."); }
+
+    /** BubbleLock's question, aloud. No voice answers it: the setting changes only on the screen, unlocked. */
+    private String question() {
+        return line(BubbleLock.QUESTION + " " + BubbleLock.WARNING, "Soll Autark auch auf dem Sperrbildschirm arbeiten? Dann kann jeder, der dein Handy hält, Aufträge geben.");
+    }
 
     private void ask(Map<?, ?> read, long now) {
         if (string(read.get("text")) != null) about = (String) read.get("text");

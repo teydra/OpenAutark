@@ -28,6 +28,11 @@ export function warmMoon(s: RuntimeServices, rules: string, open: (s: RuntimeSer
   return true;
 }
 
+/** Whether a job could start here, as warmMoon says it, with nothing got ready. */
+export function canMoon(s: RuntimeServices): boolean {
+  try { pickSeat(s, 'work'); return true; } catch { return false; }
+}
+
 /** The line that waits, for the job that starts now; from here on it is that job's to close. The log says how long
  *  the program had been running by then: the first step does not wait for that part of its start. Claude's program does not say when
  *  it is up; on a PC it took 1.0 to 1.8 s (29.12.2026). */

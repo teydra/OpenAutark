@@ -7,7 +7,8 @@
 // Owns: the kept conversation of one job, and one engine call per try. Never: reads a sign-in, chooses the account, or sends a
 // failed question again (only a conversation whose program has ended meanwhile is told anew, once).
 
-import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
@@ -68,12 +69,24 @@ export function planLine(s: RuntimeServices): PlanLine {
     // Any other question needs its whole answer.
     const once = onceReader(feed);
     let size = 0;
+    // A picture of the screen goes in as a file, which is gone once the model has answered.
+    const shot = question.messages.at(-1)?.picture;
+    let file: string | undefined;
+    if (shot) {
+      const dir = path.join(s.paths.temp, HELPER_DIR);
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      file = path.join(dir, `screen-${randomUUID()}.${shot.mime === 'image/png' ? 'png' : 'jpg'}`);
+      await writeFile(file, Buffer.from(shot.data, 'base64'), { mode: 0o600 });
+    }
     const run = (one: Talk | undefined): Promise<EngineTurnResult> => {
       assertCurrent(s, seat);
       return runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
         system: systemFor(seat, question.system),
         finalResultOnly: true,
-        input: [{ type: 'text', text: asText(one?.said.length ? question.messages.slice(one.said.length + 1) : question.messages) }],
+        input: [
+          { type: 'text', text: asText(one?.said.length ? question.messages.slice(one.said.length + 1) : question.messages) },
+          ...(file ? [{ type: 'image' as const, path: file, mime: shot!.mime }] : []),
+        ],
         signal: AbortSignal.any([signal, full.signal]),
         onEvent: (event) => {
           if (event.type === 'text') {
@@ -86,6 +99,7 @@ export function planLine(s: RuntimeServices): PlanLine {
         },
         ...(kept ? { keep: true as const } : {}),
         ...(one ? { session: one.session } : {}),
+        ...(seat.fast ? { serviceTier: 'ultrafast' as const } : {}),
       });
     };
 
@@ -101,6 +115,8 @@ export function planLine(s: RuntimeServices): PlanLine {
     } catch (error) {
       drop(one); // refused before anything was sent (the paid lock), or the program could not start
       throw error;
+    } finally {
+      if (file) await rm(file, { force: true }).catch(() => {});
     }
     const cut = full.signal.aborted || result.text.length > most;
     const ended = result.stop === 'done' && !result.error && !cut && !signal.aborted;

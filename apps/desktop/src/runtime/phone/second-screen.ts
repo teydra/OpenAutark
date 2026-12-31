@@ -15,7 +15,6 @@
 //  - Autark's own app runs there as any other. The display's name says whose agent it is (companySign): the app shows that company only.
 // Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
 
-import { createHash } from 'node:crypto';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -29,7 +28,8 @@ import { OWN_APP } from './old-app.ts';
 import { secondOnly } from './second-only.ts';
 import { openEntry, type EntryOpened } from './second-screen-entry.ts';
 import { helperFile, PhoneDisplay } from './second-screen-helper.ts';
-import { keyThere, PHONE_KEYS, point } from './second-screen-input.ts';
+import { drawThere, keyThere, PHONE_KEYS, point } from './second-screen-input.ts';
+import { AGAIN, DISMISSED, NO_ADB, OLD_APP, PROTECTED, SECURE, SECURE_NOW, WHERE } from './second-screen-words.ts';
 import { parseDump, renderDump, screenOf } from './uiautomator.ts';
 
 /** Android 14: the first that can leave the person's screen on top and in focus (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the same
@@ -45,19 +45,6 @@ const SHOT_EDGE = 1600;
 const SHOT_EDGE_FAR = 1120;
 /** Ended screens whose reason nobody has read yet. */
 const KEPT = 100;
-
-const WHERE = 'the agent\'s second screen, not the one the person holds';
-const AGAIN = 'phone.open opens the app again.';
-const SECURE = 'In Secure mode an agent works only on the screen the person holds, where they see it and can stop it.';
-const SECURE_NOW = 'The second screen was closed: the company is in Secure mode now, and there an agent works only on the screen the person holds.';
-const OLD_APP = 'The Autark app on this phone needs its update first: from then on it runs on a second screen too.';
-const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
-const NO_ADB = 'A second screen needs ADB to this phone. The person switches on Full access in the settings of the Autark app on the phone, once; then it works from anywhere. This PC has no certain ADB link of its own to it either (USB or wireless debugging).';
-const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
-
-/** What a second screen's name says of the company whose agent works there: a hash of its own of the company key's public half. The Autark app
- *  knows its companies by it (Companies.java bySign; second-screen.test.ts and CompaniesTest.java hold the same example). */
-export const companySign = (pub: string): string => createHash('sha256').update(`autark-second-screen|${pub}`).digest('hex').slice(0, 16);
 
 type Phones = PhoneDriver & { adbLink?(serial?: string, open?: boolean): Promise<PhoneAdbLink> };
 type Over = { reason: string; dismissed: boolean; job?: string };
@@ -338,7 +325,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     return { opened: told.opened, ...(told.front ? { front: told.front } : {}), ...(told.stateUnknown ? { stateUnknown: true } : {}), screen: 'second' };
   }
 
-  const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
+  const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'gesture' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
     open, requireSecond: only.request,
     async onSecond(serial, step) {
       const seat = await find(serial, step);
@@ -391,6 +378,16 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       if (!seat) return phones.swipe(to, from, target, durationMs, step, via);
       const ms = Math.min(10_000, Math.max(50, Math.round(durationMs ?? 300)));
       await use(seat, 'act', (display) => display.call('swipe', { points: [from, ...(via ?? []), target].map((at) => point(display, at.x, at.y)), ms }, { signal: step?.signal, extraMs: ms }));
+    },
+    // One finger there: a drawing's lines in turn on the second screen, and never on the person's screen instead.
+    async gesture(serial, strokes, expect, step) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) {
+        if (!phones.gesture) throw new WorkforceError('unavailable', 'draw works through the Autark app with phone use on. Nothing was touched.');
+        return phones.gesture(to, strokes, expect, step);
+      }
+      await use(seat, 'act', (display) => drawThere(display, strokes, step?.signal));
+      return {};
     },
     async type(serial, value, step) {
       const { seat, serial: to } = await turn(serial, step, 'act');

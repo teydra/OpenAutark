@@ -191,7 +191,7 @@ const PAGE_SAYS = readFileSync(path.join(import.meta.dirname, '../../../src/shar
 
 test('whatever a phone, a PC or a page can refuse has its own code', () => {
   const hands = readFileSync(path.join(import.meta.dirname, '../../../src/runtime/phone/moon-run.ts'), 'utf8');
-  const own = new Map([...hands.matchAll(/^const ([A-Z_]+) = '((?:\\'|[^'])+)';/gm)].map(([, name, text]) => [name!, text!]));
+  const own = new Map([...`${hands}\n${PAGE_SAYS}`.matchAll(/^(?:export )?const ([A-Z_]+) = '((?:\\'|[^'])+)';/gm)].map(([, name, text]) => [name!, text!]));
   const said = [hands, /function whyNot[\s\S]*?\n}/.exec(PAGE_SAYS)![0]].flatMap((source) => [...source.matchAll(/return (?:'((?:\\'|[^'])* (?:\\'|[^'])*)'|`([^`]* [^`]*)`)/g)]
     .map(([, plain, filled]) => (plain ?? filled!).replaceAll('\\\'', '\'').replace(/\$\{(\w+)[^}]*\}/g, (_, name: string) => own.get(name) ?? '7')));
   for (const name of ['CHANGED', 'NO_MORE', 'NOT_HERE']) said.push(own.get(name)!.replaceAll('\\\'', '\''));
@@ -202,7 +202,7 @@ test('whatever a phone, a PC or a page can refuse has its own code', () => {
 
 test('every reason with a code is still said somewhere in these words', () => {
   const root = path.join(import.meta.dirname, '../../../src/runtime');
-  const said = ['moonwalk', 'phone', 'computer', 'browser'].flatMap((dir) => readdirSync(path.join(root, dir)).filter((name) => name.endsWith('.ts') && name !== 'job-why.ts').map((name) => readFileSync(path.join(root, dir, name), 'utf8'))).concat(PAGE_SAYS).join('\n').replaceAll('\\\'', '\'');
+  const said = ['moonwalk', 'phone', 'computer', 'browser'].flatMap((dir) => readdirSync(path.join(root, dir)).filter((name) => name.endsWith('.ts') && name !== 'job-why.ts').map((name) => readFileSync(path.join(root, dir, name), 'utf8'))).concat(PAGE_SAYS, readFileSync(path.join(root, '../shared/model/moon-draw.ts'), 'utf8')).join('\n').replaceAll('\\\'', '\'');
   for (const [code, sentence] of WHY_CODES) {
     for (const one of sentence.source.replace(/\(\?:([^)]*)\)/g, (_, inner: string) => `(?:${inner.replaceAll('|', '\0')})`).split('|')) {
       assert.match(said, new RegExp(one.replaceAll('\0', '|').replace('^', '')), `${code}: ${one}`);

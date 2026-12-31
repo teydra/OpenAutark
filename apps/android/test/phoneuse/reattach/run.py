@@ -78,9 +78,9 @@ stubs = {
         public static void tell() {}
         public static void allowMoon(Object context) { throw new AssertionError("no moon was tapped"); }
     """,
-    package + ".AppNotices": "public static void event(Object context, Object data) {}",
+    package + ".AppNotices": "public static void event(Object context, String company, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
-    package + ".CallWatch": "public static void linked(Object link) {} public static void request(Object context, Object request, Object reply) {}",
+    package + ".CallWatch": "public static void linked(Object link) {} public static void request(Object context, Object link, Object request, Object reply) {}",
     package + ".PhoneUseUpgrade": """
         public static void prompt(Object context) {}
         public static boolean offered(Object context) { return false; }
@@ -174,18 +174,21 @@ stubs = {
             java.util.Map<String,Object> login(String language, boolean fresh) throws Missed, InterruptedException;
             String place();
             String id();
+            default java.util.Map<String,Object> live(String language) throws Missed, InterruptedException { return null; }
         }
         static PlanHearing of(Pc pc, Object kept) { return new PlanHearing(); }
         void upToDate() throws InterruptedException {} // each attach asks for it; PlanHearingTest holds what it does
         static java.util.Map<String,Object> loginParams(Object... args) { throw new AssertionError(); }
+        static java.util.Map<String,Object> liveParams(Object... args) { throw new AssertionError(); }
     """,
+    package + ".phoneuse.FluxPass": "static final long ASK_MS = 1;",
 }
 
 with TemporaryDirectory() as out:
     sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
-                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
+                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder", "OneScreen"))
     for name, body in stubs.items():
         qualified, _, base = name.partition(" extends ")
         namespace, _, cls = qualified.rpartition(".")

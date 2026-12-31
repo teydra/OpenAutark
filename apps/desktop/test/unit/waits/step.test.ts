@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { SurfaceWatch, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { WaitSurface } from '../../../src/runtime/waits/condition.ts';
-import { fileProbe, processProbe } from '../../../src/runtime/waits/probes.ts';
+import { changedProbe, fileProbe, processProbe } from '../../../src/runtime/waits/probes.ts';
 import { ctxFor, setup, tool } from '../tools/helpers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -28,11 +28,14 @@ function rig() {
   const ran: Array<Record<string, unknown>> = [];
   const asked: Array<[WaitSurface, string, string]> = [];
   let effect: () => void = () => {};
+  const looked: number[] = [];
   let answer: ToolOutput = { content: [{ type: 'text', text: 'Done.' }] };
   const watch = (surface: WaitSurface): SurfaceWatch => ({
     surface,
     probe: ({ kind, value }) => {
       asked.push([surface, kind, value]);
+      // Each look notes how many steps had run by then.
+      if (kind === 'changed') return changedProbe(async () => { looked.push(ran.length); return shown.text; }, 10);
       const there = () => (kind === 'window' ? shown.windows : kind === 'url' ? shown.url : shown.text).includes(value);
       return { everyMs: 10, check: async () => (there() === (kind !== 'gone') ? '' : undefined) };
     },
@@ -52,7 +55,7 @@ function rig() {
     const out = await registry.call(name, args, ctxFor(h), `call_${++calls}`);
     return { out, text: textOf(out), ms: Date.now() - started };
   };
-  return { h, registry, shown, ran, asked, call, then: (next: () => void) => { effect = next; }, answers: (next: ToolOutput) => { answer = next; } };
+  return { h, registry, shown, ran, looked, asked, call, then: (next: () => void) => { effect = next; }, answers: (next: ToolOutput) => { answer = next; } };
 }
 
 const CAME = /^Done\.\nWaited \d+(\.\d)? s: it came\b/;
@@ -275,4 +278,11 @@ test('a batch that ran only in part is not waited for: the one place that decide
   assert.deepEqual([part.text, part.ms < 2_000, r.asked.length], ['Batch: 1 of 2 steps done.', true, 0]);
   r.answers({ content: [{ type: 'text', text: 'Batch: 2 of 2 steps done.' }], structured: { done: 2, total: 2 } });
   assert.match((await r.call('page.press', { waitFor: { text: 'Never', timeoutMs: 200 } })).text, LATE);
+});
+
+test('changed: the screen is read before the step, so a change the step makes at once still counts', BOUNDED, async () => {
+  const r = rig();
+  r.then(() => { r.shown.text = 'new'; });
+  assert.match((await r.call('screen.press', { waitFor: { changed: true, timeoutMs: 2000 } })).text, CAME);
+  assert.equal(r.looked[0], 0);
 });

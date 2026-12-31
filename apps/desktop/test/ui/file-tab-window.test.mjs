@@ -64,8 +64,10 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   const shownTitle = () => page.locator('.browser-strip-tab.selected .browser-strip-title').textContent();
   const newTab = async () => { await strip.getByRole('button', { name: 'New tab', exact: true }).click(); await page.locator('.new-tab-row').first().waitFor(); };
   const row = (name) => page.locator('.new-tab .new-tab-row', { has: page.locator('.new-tab-label', { hasText: new RegExp(`^${name.replace(/[.\\]/g, '\\$&')}$`) }) });
-  const openPath = async (target) => {
-    await bar.getByRole('button', { name: 'Path', exact: true }).click();
+  const openPath = async (target) => { // a folder's tab has the path field; an opened file has none: a new tab's Files has
+    const slot = bar.getByRole('button', { name: 'Path', exact: true });
+    if (!(await slot.count())) { await newTab(); await row('Files').click(); }
+    await slot.click();
     await bar.getByRole('textbox', { name: 'Path', exact: true }).fill(target);
     await page.keyboard.press('Enter');
   };
@@ -120,7 +122,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.equal(await mode.getByRole('button').textContent(), 'Edit');
   await shot('04a-markdown-read-light');
   await scheme('dark'); await shot('04b-markdown-read-dark'); await scheme('light');
-  await expectStable(page, ['.pane-file .file-dot', '.pane-file .file-mode', '.pane-file .pane-foot-action', '.browser-address-form'], async () => {
+  await expectStable(page, ['.pane-file .file-dot', '.pane-file .file-mode', '.pane-file .pane-foot-action'], async () => {
     await mode.getByRole('button', { name: 'Edit' }).click();
     await field.waitFor();
   });
@@ -223,7 +225,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await field.waitFor();
   assert.equal(await field.inputValue(), 'first line\nsecond line\n');
   assert.equal(await dirty(), 0);
-  const stableDuring = (action) => expectStable(page, ['.pane-file .file-dot', '.pane-file .pane-foot-action', '.pane-file .pane-foot-text', '.browser-address-form', 'textarea.file-field'], action);
+  const stableDuring = (action) => expectStable(page, ['.pane-file .file-dot', '.pane-file .pane-foot-action', '.pane-file .pane-foot-text', 'textarea.file-field'], action);
   await stableDuring(async () => {
     await field.click();
     await page.keyboard.press('Control+End');

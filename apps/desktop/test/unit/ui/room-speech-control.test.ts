@@ -9,7 +9,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const stubs: Record<string, string> = {
@@ -17,7 +18,7 @@ const stubs: Record<string, string> = {
     export const rpc = { status: signal('open'), call: (method, params) => pc.call(method, params) };
     export const dropThisLink = () => () => { pc.dropped++; };`,
   'lib/store.ts': `import { signal } from '@preact/signals';
-    export const shownConversationId = signal(null), conversationMap = signal(new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company', roomMatching: true } }]]));`,
+    export const isMobile = signal(false), shownConversationId = signal(null), conversationMap = signal(new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company', roomMatching: true } }]]));`,
   'lib/microphone.ts': 'export const openMicrophone = (listen, opts) => pc.open(listen, opts);',
   'chat/composer/device-speech.ts': 'export const deviceSpeech = { speaking: () => pc.speaking };',
   'lib/toasts.ts': 'export const toastError = () => {};',

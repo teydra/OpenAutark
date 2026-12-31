@@ -15,7 +15,7 @@ import { phone } from './step.ts';
 import { connectElsewhere } from './linked.ts';
 
 const ADDRESS = { type: 'string', minLength: 3, maxLength: 260, description: 'host:port shown on the phone.' };
-const NO_SHELL = 'ADB over its Autark app is not on for this phone. The person switches on Full access in the settings of the Autark app on the phone, once; after that it works from anywhere. Without it wireless debugging gives ADB on the same network (knowledge.open devices/adb).';
+const NO_SHELL = 'ADB over its Autark app is not on for this phone. The person switches on Full access in the settings of the Autark app on the phone (Settings, Meetings), once; after that it works from anywhere. Without it wireless debugging gives ADB on the same network (knowledge.open devices/adb).';
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 /** A phone's number in the device list, also written as text; no ADB serial is that short. */

@@ -186,10 +186,10 @@ const seen = new PeopleSeen();
 let ears: AudioContext | null = null;
 
 /** A level reader on a received stream (one context for all of them; none where audio cannot be read). */
-function meterOf(stream: MediaStream): (() => number) | null {
+function meterOf(stream: MediaStream, player?: HTMLAudioElement): (() => number) | null {
   try { ears ??= new AudioContext(); } catch { return null; }
   void ears.resume().catch(() => undefined);
-  return analyserMeter(ears, stream);
+  return analyserMeter(ears, stream, player);
 }
 
 /**
@@ -250,10 +250,10 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     },
     mic: () => { wanted = true; return quietHere(conversationId) ? Promise.reject(new Error('This person talks on another device.')) : openMicrophone(); },
     play: (peerId, stream) => {
-      players.play(peerId, stream);
+      const player = players.play(peerId, stream);
       soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
       seen.plays(key(peerId), stream && { callId, conversationId, personId: person(peerId), name: input.name(peerId), ...(input.guests ? { guest: true as const } : {}) });
-      seen.hear(key(peerId), person(peerId), stream && meterOf(stream));
+      seen.hear(key(peerId), person(peerId), stream && meterOf(stream, player));
     },
     media: (peerId, sent) => {
       const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false, seenBy: undefined } : sent;

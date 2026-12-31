@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fixture, route } from './fixture.ts';
 import { aroundSection, companySection, devicesLine, foldersLine, numbersLine, osName, peopleLine, signInLine, whereSection, type SystemFacts } from '../../../src/runtime/context/environment.ts';
+import { deleteZones, zoneRefusal } from '../../../src/runtime/files/delete-zones.ts';
 import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
@@ -176,7 +177,18 @@ test('folders: the company data with what lies inside it, and the CEO\'s own fil
   const data = path.resolve('/appdata/Acme');
   const line = foldersLine(f.services, f.vid, '/home/alex');
   assert.ok(line.startsWith(`Folders here: the company's data in ${data} (README.md maps it; workspace holds the team's work, `), line);
-  assert.ok(line.endsWith("my own files) and the CEO's own files in /home/alex, where what I make for them goes too, beside what it belongs to."), line);
+  assert.ok(line.endsWith("there I can delete it again) and the CEO's own files in /home/alex, where what I make for them goes too, beside what it belongs to."), line);
+});
+
+test('folders: what is needed only for a while has a place where files.delete lets it go, unlike the agent\'s own folder', () => {
+  const f = setup();
+  const data = path.resolve('/appdata/Acme');
+  const paths = { ...f.services.paths, temp: path.join(data, 'tmp') };
+  const line = foldersLine({ ...f.services, paths }, f.vid, '/home/alex');
+  assert.ok(line.includes(' my own files, tmp what I need only for a while, such as test runs, downloads and builds: there I can delete it again) and '), line);
+  const zones = deleteZones({ data, workspace: paths.workspace, temp: paths.temp });
+  assert.equal(zoneRefusal(path.join(paths.temp, 'run-1', 'log.zip'), zones), undefined);
+  assert.match(zoneRefusal(path.join(data, 'agents', '1.1.1', 'log.zip'), zones) ?? '', /lies inside this company's data folder/);
 });
 
 test('around: settings are files – changed there too in Trust AI, read there in Secure; then the mode\'s line', () => {

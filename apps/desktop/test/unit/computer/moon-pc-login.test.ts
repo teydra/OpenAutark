@@ -188,6 +188,22 @@ test('a whole job signs in and goes on, and no model, report or event holds the 
   assert.ok(USER);
 });
 
+test('the window is gone after the press on "Log in": the press may have closed it, so it is not repeated', async () => {
+  const r = pc(web('shop.test/login'));
+  const { act } = r.computer;
+  r.computer.act = async (step) => {
+    const done = await act(step);
+    if (step.action === 'invoke') { r.show(web('shop.test/login')); throw new WorkforceError('not_found', 'this element is gone'); }
+    return done;
+  };
+  const h = await company([entered('acc_key', 'anthropic')]);
+  Object.assign(h.services, { secrets: vault('https://shop.test').secrets, spend: { record() {} } });
+  await workPcMoon(h.services as RuntimeServices, {
+    job: 'How many orders are open in the shop?', computer: r.computer, caller: callerOf({ agent: { id: 'ag_ada', name: 'Ada' } }), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', window: 7, onStep: () => {},
+  } as unknown as Parameters<typeof workPcMoon>[1], { fetch: provider(() => answered('x "needs a login"')).fetch, pause: noPause });
+  assert.deepEqual([r.filled, r.did.filter((one) => one === 'invoke Log in').length], [[PASSWORD], 1]);
+});
+
 test('a browser asks whether to save the password: that is no sign-in that failed, and the job may go on pressing', async () => {
   const bubble: Node[] = [{ p: 0, role: 'pane', name: 'Save password?' }, secret(4, { value: '********' })];
   const r = pc(web('shop.test/login'), { after: (at) => [top, bar('shop.test/orders'), doc(), { p: 2, role: 'button', name: 'More', patterns: ['invoke'] }, ...bubble, { p: 2, role: 'text', name: `Page ${at + 1}` }] });
@@ -196,7 +212,7 @@ test('a browser asks whether to save the password: that is no sign-in that faile
   const mock = provider((sent) => {
     const { content } = sent.body.messages.at(-1);
     const page = JSON.stringify(content);
-    return answered(page.includes('Page 5') ? '= "Page five." "Page 5"' : `${/\[(\d{3}) More\]/.exec(page)?.[1] ?? 'x'}`);
+    return answered(page.includes('Page 5') ? '= "Page five." "Page 5"' : `${/\[(\d{3}) More\]/.exec(JSON.stringify(sent.body.messages))?.[1] ?? 'x'}`);
   });
   await workPcMoon(h.services as RuntimeServices, {
     job: 'Go to page 5 in the shop.', computer: r.computer, caller: callerOf({ agent: { id: 'ag_ada', name: 'Ada' } }), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', window: 7, onStep: () => {},

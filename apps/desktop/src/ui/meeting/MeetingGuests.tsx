@@ -15,6 +15,7 @@ import { Segmented } from '../settings/controls.tsx';
 import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
 import { MAX_GUEST_TEXT } from './guest-link.ts';
+import { awayAsk } from './guest-asks.ts';
 import { GUEST_HINT, guestChoices } from './MeetingSettings.tsx';
 import { canInvite, joinMeeting, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
 import { roomDoor, useRoomTopics } from './room-topics.ts';
@@ -63,6 +64,8 @@ export function MeetingLink(props: { chat: ConversationSummary }) {
 
 /** Lets a guest in, and joins the meeting first when this device is not in it: guests are never in there alone. */
 export function letIn(conversationId: string, id: string): void {
+  const away = awayAsk(id);
+  if (away?.live) return admitGuest(conversationId, id); // somebody is in there with the guest
   const chat = conversationMap.peek().get(conversationId);
   const { callId } = runningMeeting(conversationId);
   const joined = inCallHere(conversationId);
@@ -71,6 +74,8 @@ export function letIn(conversationId: string, id: string): void {
     pushToast({ title: 'Join the meeting before letting guests in.' });
     return;
   }
+  // another PC holds the link and is not in the meeting: the answer waits there
+  if (away && joined) pushToast({ title: ` comes in once the meeting is open on the PC that has the link.` });
   admitGuest(conversationId, id);
   if (!joined) void joinMeeting(conversationId, callId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
 }
@@ -115,7 +120,7 @@ export function GuestSheet(props: { conversationId: string; open: boolean; onClo
 export function GuestAsks(props: { conversationId: string }) {
   return (
     <>
-      {guestRoom(props.conversationId).asking.map((guest) => (
+      {guestsAsking.value.filter((guest) => guest.conversationId === props.conversationId).map((guest) => (
         <div key={guest.id} class="call-knock" role="group" aria-label={`${guest.name} (guest) wants to join`} data-guest={guest.id}>
           <Avatar name={guest.name} seed={guestKey(guest.id)} size={28} />
           <span class="call-knock-text"><strong>{guest.name}</strong> (guest) wants to join</span>

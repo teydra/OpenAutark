@@ -43,8 +43,8 @@ final class CallIdentity {
         return text.length() <= max ? text : text.substring(0, max);
     }
 
-    void load(Consumer<Bitmap> done) {
-        UseLink link = UseLink.linked();
+    /** The caller's picture over `link`, the ring's own company. */
+    void load(UseLink link, Consumer<Bitmap> done) {
         if (file == null || link == null) return;
         link.callAsync("files.read", Json.map("id", file, "maxBytes", MAX_BYTES), new UseLink.Answer() {
             @Override public void result(Object result) {

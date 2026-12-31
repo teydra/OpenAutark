@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { GuestDoors, type GuestDoorsDeps } from '../../src/runtime/devices/guest-doors.ts';
 import type { Finding } from '../../src/runtime/devices/finding.ts';
 import type { Way, WaySpec } from '../../src/shared/link/find/way.ts';
-import type { GuestLook, GuestOffer } from '../../src/shared/model/guest-door.ts';
+import type { GuestAnswer, GuestLook, GuestOffer } from '../../src/shared/model/guest-door.ts';
 import type { GuestRpc } from '../../src/ui/meeting/guest-endpoint.ts';
 import { Net, type Spec } from '../unit/link/find-net.ts';
 import { directPeers } from './guest-direct.ts';
@@ -38,7 +38,7 @@ export function guestNet(t: TestContext) {
     /** A PC with Autark; `turn(false)`: its Finder is off for a while; `disk`: what a restart keeps. */
     pc(spec?: Spec, through?: GuestDoorsDeps['through'], disk = guestDisk()) {
       const finder = net.finder(`pc${++made}`, spec);
-      const hears = new Set<(offer: GuestOffer | GuestLook) => void>();
+      const hears = new Set<(offer: GuestOffer | GuestLook | GuestAnswer) => void>();
       const changes = new Set<() => void>();
       const ways = new Set<Way>();
       let on = true;
@@ -49,7 +49,7 @@ export function guestNet(t: TestContext) {
       const own = guestLinks(doors, disk);
       const rpc = {
         call: async (method: string, params: never) => own.methods[method]!(params),
-        on: (_event: string, hear: (offer: GuestOffer | GuestLook) => void) => { hears.add(hear); return () => hears.delete(hear); },
+        on: (_event: string, hear: (offer: GuestOffer | GuestLook | GuestAnswer) => void) => { hears.add(hear); return () => hears.delete(hear); },
       } as unknown as GuestRpc;
       return { rpc, doors, disk, ...own, turn(to: boolean) { on = to; if (!on) for (const way of ways) way.close(); for (const run of changes) run(); } };
     },

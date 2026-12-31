@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import type { PluginBarThere, PluginDevice } from '../../../src/shared/api/methods-plugin-devices.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { code, desk, device, having, ID, kim, laptop, look, ordered, ownFolder, phone, standing, store, there, waiting } from '../../helpers/plugin-devices.ts';
 import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 

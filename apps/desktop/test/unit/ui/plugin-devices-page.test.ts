@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import type { PluginDevice, PluginStanding } from '../../../src/shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../../src/shared/api/methods-plugin-store.ts';
-import { test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
 import { code, desk, device, having, ID, kim, laptop, look, ordered, phone, REPO, standing, store, there } from '../../helpers/plugin-devices.ts';
 import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 

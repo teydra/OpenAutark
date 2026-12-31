@@ -61,7 +61,7 @@ Autark app (its own process, foreground service PhonePcService)
 ## The switch: this phone as one of your PCs
 
 **One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
-work on this phone", decides for the whole phone, its screen and apps with it; beneath it stand "Full access", the shared files, "Code from agents" and "Use this
+work on this phone", decides for the whole phone, its screen and apps with it; beneath it stand the shared files, "Code from agents" and "Use this
 phone as a PC", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
 still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
 step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)
@@ -147,7 +147,7 @@ chat says so: "… works on Office PC, and that PC can't be reached right now. Y
 The person can move them to the phone meanwhile. Nothing moves by itself.
 
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
-phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
+phone's screen with the PC off as well: the app's link for that company then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
 **Moonwalk runs in the phone.** A Moonwalk job from the bubble runs in the runtime inside the phone when that is on and has a plan or key
@@ -169,6 +169,11 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
 - **Ahead.** With an OpenAI key an app opens while its name is still being said. The app tells the names under its icons once (`moonwalk.warm`, `apps`) and
   the words as they come (`words`); Luna sees only the names that stand in those words, and `app` in the answer is one it is sure of. The app opens it itself
   (`UseService.openAhead`), never behind the lock, and the job begins in it (`runtime/phone/moon-ahead.ts`). Nothing but opening goes ahead of the whole sentence.
+- **Where a command ends.** While the live line is up, the app asks with each new word whether the command is complete (`moonwalk.warm`, `ends`). A small net of our
+  own in the runtime (`runtime/moonwalk/cut.ts`, `resources/moonwalk/cut.bin`) answers with `over`, the ms of silence that are enough then; `MoonEar.over` drops it
+  as soon as they speak on. Words alone tell it, no model is asked. The PC's ear asks the same runtime code, so both cut alike. Without the line, or while a job waits for an
+  answer, a pause ends the command as before. What nothing takes back (send, delete, a key) waits until they have been silent for 700 ms and the job has all their words
+  (`runtime/moonwalk/still-speaking.ts`).
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.

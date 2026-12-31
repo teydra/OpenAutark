@@ -57,7 +57,7 @@ public final class ShellWiringTest {
         check(chrome.contains("params.isCaptureEnabled()") && chrome.contains("Manifest.permission.CAMERA }, CAMERA_REQUEST"), "capture asks for the camera first");
         check(chrome.contains("MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE") && chrome.contains("MediaStore.EXTRA_OUTPUT, out"), "photo or video into a CaptureFiles file");
         String capture = source("CaptureFiles.java");
-        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
+        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4|png)\")"), "only capture names, never a path");
         // 25.12.2026 (task 11.1.21): the page's browser never reads a picked file whose date moved after it got the address.
         String picked = source("PickedFiles.java");
         check(manifest.contains("android:name=\".PickedFiles\"") && !manifest.substring(manifest.indexOf("android:name=\".PickedFiles\""), manifest.indexOf("/>", manifest.indexOf("android:name=\".PickedFiles\""))).contains("exported=\"true\""), "the provider of the picked copies is private");
@@ -96,7 +96,7 @@ public final class ShellWiringTest {
         check(capture.indexOf("sweep(context);") > 0 && capture.indexOf("sweep(context);") < capture.indexOf("file.createNewFile()")
                 && pick.indexOf("sweep(context);") > 0 && pick.indexOf("sweep(context);") < pick.indexOf("file.createNewFile()"), "and before the process' first own file");
         // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
-        check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
+        check(port.contains("case \"open\": openSaved(text(in, \"file\"), in.optBoolean(\"share\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
         check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")
                 && !downloads.contains("grantUriPermission(") && downloads.contains("No app on this phone can open this file."), "one read grant with the intent, a plain line when no app takes the file");
         check(manifest.contains("${applicationId}.saved\"\n            android:exported=\"false\" android:grantUriPermissions=\"true\""), "the saved files' provider is private with per-file grants");
@@ -161,12 +161,12 @@ public final class ShellWiringTest {
         check(!entrance.contains("android.widget.Button") && !entrance.contains("setOnClickListener"), "the entrance screen has no button");
         check(!port.contains("case \"pcs\"") && !main.contains("pickPc") && !source("CompanyLink.java").contains("AlertDialog"), "no PC picker anywhere in the shell");
         check(entrance.contains("form.postDelayed(again[0], RETRY_MS);") && entrance.contains("if (form.getParent() != content || !form.isAttachedToWindow()) return;"), "the screen retries by itself while it shows, and stops once it is gone");
-        check(main.contains("catch (IOException error) { entranceClosed(error.getMessage()); return; }") && main.contains("if (!paused && link == null && paired != null) open(paired);"), "a taken port shows the screen, whose retry opens the company again");
+        check(main.contains("catch (IOException error) { entranceClosed(error.getMessage()); others(); return; }") && main.contains("if (!paused && link == null && paired != null) open(paired);"), "a taken port shows the screen, whose retry opens the company again");
         String navigation = source("PhoneNavigation.java");
         check(!navigation.contains("offline") && !navigation.contains("onReceivedHttpError") && !main.contains("offline("), "a page load never swaps the page for a native screen");
         String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) { pageUp = false; web.reload(); } PhoneUi.resumed(this); });";
         check(!main.contains("version()") && main.indexOf("web.reload()") == main.indexOf(reload) + reload.indexOf("web.reload()") && main.indexOf("web.reload()") == main.lastIndexOf("web.reload()")
-                && main.contains("@Override public void linked() { on(shown -> shown.port.resume()); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
+                && main.contains("@Override public void linked(String company) { on(shown -> { if (link != null && company.equals(link.company)) shown.port.resume(); }); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
         check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), in.optBoolean(\"starting\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
         check(source("PhoneUi.java").contains("assets.open(\"ui/\" + path)") && link.contains("connection.start(port, gate, new UiFiles(PhoneUi.store(app)))"), "the entrance answers the interface from the app's store over the APK's assets/ui");
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
@@ -226,7 +226,7 @@ public final class ShellWiringTest {
                 && build.contains("(Join-Path $uiAssets 'ui')") && build.contains("'assets/ui/index.html'"), "build.ps1 bundles the interface as assets/ui and a release checks its index.html");
         // Round 19c: read or done elsewhere closes the notice here (the PC's 'notify' with clear); a chat's notice has a Reply field.
         String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
-        check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
+        check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, NoticeTag.of(company, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\"))));"), "a clear cancels that chat's or to-do's notice, of the company that says so (30.12.2026: every company is linked)");
         check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
         check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance, roomPublished));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("NoticeLine.send(link.pinned(),")
@@ -236,7 +236,7 @@ public final class ShellWiringTest {
                 && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)") && notices.contains("setRemoteInputHistory("), "it goes with the displayed chat and audience; not taken, the notice stays and shows the typed words");
         check(reply.contains("setAction(\"autark.reply.\" + instance)") && notices.contains("builder.getExtras().putString(NoticeReply.INSTANCE, instance)")
                 && notices.contains("!instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))")
-                && notices.contains("manager.notify(UUID.randomUUID().toString(), FAILED_REPLY,"),
+                && notices.contains("String id = UUID.randomUUID().toString();") && notices.contains("manager.notify(id, FAILED_REPLY,"),
                 "an old action cannot change targets or touch the new notice; failures have a separate home");
         // Volume up + down together on the page: feedback, one key alone the volume.
         check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");

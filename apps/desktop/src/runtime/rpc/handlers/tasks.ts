@@ -28,6 +28,7 @@ import { actorOf, readerDevice } from '../actor.ts';
 import { asPlugin, createAsPlugin, finishAsPlugin, giveAsPlugin, updateAsPlugin } from '../plugin-writes.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 import { allActivity } from '../../chat/live.ts';
+import { answerGuestNotice } from './guests.ts';
 import { stopShown } from './org.ts';
 import '../../../shared/api/methods-chat-work.ts'; // tasks.pause (module augmentation)
 
@@ -206,7 +207,7 @@ export function register(table: HandlerTable): void {
       note: { type: ['string', 'null'] },
       clientId: { type: ['string', 'null'] },
     },
-  } }, (params, ctx) => finish(params, ctx));
+  } }, (params, ctx) => answerGuestNotice(params, ctx) ?? finish(params, ctx));
   table.add('tasks.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };

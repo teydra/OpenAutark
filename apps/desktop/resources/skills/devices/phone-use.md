@@ -1,9 +1,9 @@
 ---
-description: "I open this before I operate the person's Android phone through the Autark app – ui_tree, taps, typing, opening apps, links, dialer codes and maps, a locked or dark phone, notifications and replies, sign-in codes, the bubble, Pause and ✕."
+description: "I open this before I operate the person's Android phone through the Autark app – ui_tree, taps, typing, drawing (also in computer.act and browser.act), opening apps, links, dialer codes and maps, a locked or dark phone, notifications and replies, sign-in codes, the bubble, Pause and ✕."
 ---
 
 <!--
-minApp: 0.3.77
+minApp: 0.3.78-beta.2
 -->
 
 # Phone use (Android): I operate the person's phone
@@ -19,7 +19,7 @@ minApp: 0.3.77
   the id as `shortcut` goes there. A shortcut that would call somebody is not in the list. `acts` means that opening it already
   does something, e.g. starts a recording. What no page and no tap gives me (where the phone is, a sensor, sorting photos) my own
   code in the app may: knowledge.open devices/phone-script.
-- Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
+- Full access is a switch in the settings of the Autark app on the phone (Settings, Meetings); the person sets it up once. With it I also
   install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
   so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
@@ -85,10 +85,30 @@ minApp: 0.3.77
   "May I have the phone?" with "Later"; without `ask` only my own answers show, for a choice that ✓ does not answer. When the phone is in use and my steps can
   wait, I wait for a free moment or say in the bubble that I need it for a minute; otherwise I go straight ahead. The line and the question need the app 0.3.15 or newer – an older app
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
-- I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.
+- I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked. Where the thing I want
+  has no words (a picture, a drawing area, an icon of its own), `full: true` also lists such places, each with its size and,
+  where it can be read, its rough colour.
+- Steps that depend on each other go into one call: `steps: [{action: "tap", …, waitFor: {changed: true}}, {action:
+  "tap", …}]` taps the second once the screen differs; `waitFor: {timeoutMs: 800}` only pauses.
 - Autark's bubble and the person's to-do button are left out of what I see, and my taps pass through them. Where the
   phone tools take `bubble` (check a bug in the bubble, see what the person sees): `bubble: true` keeps both in
   `phone.screenshot`, lists them first in `phone.ui_tree` under `AutarkOverlay` rows, and lets `phone.act` `tap` reach the
   to-do button and its panel – never the bubble with Pause and ✕. In the to-do field I type by tapping the keyboard's
   keys; `phone.act` `type` never writes there. The panel holds their own draft: I send nothing from it and leave the draft as
   I found it.
+
+## Drawing and free gestures: `action: "draw"`
+The same words work in `phone.act`, `computer.act` and `browser.act`, alone or as a step; points count in the screen's,
+`coords`' or the page's pixels. `value` holds one shape per line; lines run one after another, fingers joined by `&` at
+the same time (phone only: a PC and a browser have one mouse, so they run in turn; a second screen takes one finger).
+- A place is `x,y`. Points alone are one stroke through them (one point: a tap). `800ms` at the end sets how long it takes
+  (one point held that long is a long press), `+200` in front starts a finger later, a line `z 500` pauses.
+- Shapes: `circle x,y r` · `oval x,y rx ry` · `arc x,y r from to` (degrees, 0 right, 90 down) · `box x,y x,y` ·
+  `fill x,y x,y gap` · `curve` through points · a formula `x=… y=… t=a..b` (sin, cos, sqrt, pi, …), so I compute a shape
+  instead of naming every pixel.
+
+Pinch apart, two fingers at once: `500,900 300,700 400ms & 580,960 780,1160 400ms`
+A face: `circle 540,900 200`, `470,840` and `610,840` (two taps), `curve 450,960 540,1030 630,960` – four lines.
+A spiral: `x=540+20*t*cos(t) y=900+20*t*sin(t) t=0..6pi 3000ms`
+One draw holds 64 strokes, 400 points a stroke and 15 s; more goes into a further call. On a phone it needs the Autark
+app (ADB alone cannot), and I look afterwards: the list does not show what was drawn, a screenshot does.

@@ -46,7 +46,7 @@ export type RouteView = Route['view'];
 
 /** The Settings pages, in nav order (shared/model/settings-pages.ts says what each holds). */
 export { SETTINGS_PAGES, type SettingsPage };
-export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
+export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'preferences';
 
 /** Other Settings names (older sections, the one-page groups) → the page that holds those rows now. */
 const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
@@ -57,7 +57,7 @@ const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
   calls: 'models', 'audio-port': 'pc', library: 'skills',
-  appearance: 'general', customize: 'general', notifications: 'general', profile: 'general',
+  appearance: 'general', customize: 'general', notifications: 'preferences', profile: 'preferences',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
 

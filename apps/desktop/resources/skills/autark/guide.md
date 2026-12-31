@@ -37,8 +37,9 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   in a tab with a plain editor), Screen, an agent's own browser and the pages anyone added. Each chat has its own area
   above its messages, shared by everyone in that chat – that chat's work goes there (the chat header's Chat tabs cell
   opens it); the pane at the window's right holds the global tabs, the person's own across chats.
-- **Settings**, pages with a left nav and search: General, Models (providers, which model each use takes, voice),
-  Calendar, Secrets, Apps, Skills & memory, Devices, About (data folder, settings.json, version, backup). Each page's
+- **Settings**, pages with a left nav and search, in three groups. This user: Preferences (theme, sound, what notifies),
+  Calendar, Meetings. This company: Team, Models (providers, which model each use takes, voice), Skills & memory, Secrets,
+  Apps, Plugins. Devices: all devices, General, Security. Last About (data folder, settings.json, version, backup). Each page's
   header opens the file behind it.
 
 ## The app is a few files – I change them myself
@@ -128,7 +129,7 @@ would; a guess at how they would answer carries its sources.
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when
   the person uses mouse or keyboard, I wait. I have my own browser profile whose logins persist and my own
   area on my agent page (space `agent:<id>` in side-tabs.json; `browser.show` with `where: 'agent'` puts a page there),
-  both kept by me. The tab areas are native tabs that share one sign-in: each chat's area above its messages (where I
+  both kept by me. The tab areas are native tabs that share one sign-in: each chat's area beside its messages (where I
   put that chat's work – everyone in it finds it there, `where: 'chat'`) and the global pane (`where: 'global'`, the
   person's own across chats) – a login the person makes once in any of them holds in all of them, my side tabs
   included. For importing saved browser logins, see `browser-accounts`. The person can watch my own browser and take

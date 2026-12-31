@@ -148,6 +148,8 @@ export interface EngineTurnInput {
   exactModel?: true;
   /** Moonwalk: only complete results from Claude Code or Codex, never provisional output. With exactModel, reject a reported substitute. */
   finalResultOnly?: true;
+  /** Moonwalk, when the person chose it: OpenAI's Ultrafast, several times the list price. Only OpenAI's own API takes it (http/openai.ts); every other engine and server ignores it. */
+  serviceTier?: 'ultrafast';
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its
@@ -264,10 +266,15 @@ export interface Engine {
   dispose(): Promise<void>;
   /**
    * Deletes one native session the app started: Codex through its app-server (`thread/delete`; with `stale` only one that runs
-   * already), Claude Code by its files (claude/stale.ts – only with `stale`). 'missing' when the provider has it no more, 'kept'
+   * already, after staleFiles), Claude Code by its files (claude/stale.ts – only with `stale`). 'missing' when the provider has it no more, 'kept'
    * when it may not go now; its mark goes with it. An error with `answered: true` is about this session alone.
    */
   deleteSession?(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'>;
+  /**
+   * Codex (codex/stale.ts): one look at the session files in all its homes below `stores`, without a server. The answer deletes
+   * those of one session and gives their bytes (0: none was there); undefined when one has to stay.
+   */
+  staleFiles?(stores: readonly string[]): Promise<(ref: string, stale: StaleSession) => Promise<number | undefined>>;
   /**
    * 0.3.19 (managed shell, engines/managed-session.ts): whether `ref` may resume natively – this process opened or wrote it, or
    * its mark (managed_paths) still matches the native transcript exactly under a verified masker and CLI version. False: the
@@ -309,8 +316,6 @@ export interface StaleSession {
   folders: readonly string[];
   /** Recorded folders of parts. They may no longer exist; never follow links at their former paths. */
   worktrees?: readonly string[];
-  /** One sweep's bounded directory listings. Only to skip a search, never proof that a session is present or gone. */
-  rollouts?: { directories: Map<string, string[]>; remaining: number };
   /** Still true: ours to delete, no thread is bound to it and no part waits to fork it. */
   free(): boolean;
 }

@@ -15,7 +15,7 @@
 // (remote/own-logins.ts). Where a login cannot travel (providerSignIn), Use is an ordinary sign-in in ModelSetup.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
-import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
+import { KEY_GONE, foundHere, planLogin, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
@@ -295,7 +295,7 @@ export class Adoption {
     }
     for (const cli of report.clis) {
       const provider = cli.provider;
-      if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || rows.some((a) => a.provider === provider && foundHere(a)) || !this.deps.ownsDefault(provider)) continue;
+      if (!CLI_PROVIDERS.has(provider) || !planLogin(cli) || rows.some((a) => a.provider === provider && foundHere(a)) || !this.deps.ownsDefault(provider)) continue;
       const { email, who } = this.deps.defaultLogin(provider);
       add(provider, email, who);
     }
@@ -390,7 +390,7 @@ export class Adoption {
   async addAgain(provider: ProviderId, label: string): Promise<Account> {
     if (!CLI_PROVIDERS.has(provider)) throw new WorkforceError('bad_request', 'Only a sign-in found on this PC can be added again.');
     const { email, who } = this.deps.defaultLogin(provider);
-    const signedIn = (report: DetectionReport | undefined) => report?.clis.some((cli) => cli.provider === provider && cli.loggedIn) === true;
+    const signedIn = (report: DetectionReport | undefined) => report?.clis.some((cli) => cli.provider === provider && planLogin(cli)) === true;
     const report = signedIn(this.report) ? this.report! : await this.detect(true);
     if (!signedIn(report)) throw new WorkforceError('not_found', `No ${label} sign-in was found on this PC.`);
     const added = this.takeDefault(provider);

@@ -9,7 +9,7 @@
 
 import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts';
 import { codexRollout } from './rollout.ts';
-import { staleThread } from './stale.ts';
+import { dropRollouts, readRollouts } from './stale.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, StaleSession } from '../types.ts';
@@ -186,7 +186,7 @@ export class CodexEngine implements Engine {
   /** False before the turn started (no turn id yet: the dispatcher tries again); B-080: a refusal of Codex throws, so the caller logs why (it was silent). */
   steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return steerTurn(this.running.get(runId), text, taken); }
 
-  /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
+  /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it, a refusal throws). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }
 
   run(input: EngineTurnInput): Promise<EngineTurnResult> { return this.quiet.during(serverKey(input.account), (use) => this.turn(input, use)); }
@@ -344,22 +344,15 @@ export class CodexEngine implements Engine {
 
   /**
    * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete` (official protocol schema of the installed Codex; not marked experimental). Only an answer about the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws and leaves the mark. The mark goes only with the thread.
-   * The session sweep (agents/session-sweep.ts, `stale`) uses the open connection only, starts no server, and asks at the rollout itself (stale.ts), once more after the clean-up.
+   * The session sweep (agents/session-sweep.ts, `stale`) comes when the thread's files are gone (staleFiles): what Codex still holds of it goes over the open connection only; without one the mark stays until a server runs.
    */
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
     const key = serverKey(account);
     const rpc = stale ? this.servers.get(key)?.current : await this.server(account).rpc();
-    if (!rpc) return 'kept';
-    const check = async (): ReturnType<typeof staleThread> => stale
-      ? staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref })) : 'delete';
-    let action = await check();
+    const loaded = this.loaded.get(key)?.has(ref);
+    if (!rpc || (stale && (loaded || !stale.free()))) return 'kept';
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
-    if (action === 'delete' && this.loaded.get(key)?.has(ref)) {
-      if (stale && !stale.free()) return 'kept';
-      action = await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(check, check);
-    }
-    if (action === 'kept' || (stale && !stale.free())) return 'kept';
-    if (action === 'missing') { this.trust.forget(account, ref); return 'missing'; }
+    if (loaded) await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).catch(() => undefined);
     try { await rpc.request('thread/delete', { threadId: ref }, 30_000); } catch (error) {
       if (error instanceof RpcError && threadGone(error)) {
         if (!stale || stale.free()) this.trust.forget(account, ref);
@@ -373,6 +366,12 @@ export class CodexEngine implements Engine {
     this.quiet.forget(key, ref, 'deleted');
     this.loaded.get(key)?.delete(ref);
     return 'deleted';
+  }
+
+  /** The files of threads nothing resumes (stale.ts); one a server here has open stays until it leaves (quiet-threads.ts). */
+  async staleFiles(stores: readonly string[]): Promise<(ref: string, stale: StaleSession) => Promise<number | undefined>> {
+    const rollouts = await readRollouts(stores);
+    return async (ref, stale) => [...this.loaded.values()].some((threads) => threads.has(ref)) ? undefined : dropRollouts(rollouts, ref, stale);
   }
 
   /**

@@ -1,17 +1,20 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), in the group "This device": only what
-// belongs to the device it is opened on (the theme, Enter sends and the sound are the person's: PersonPrefs.tsx, on the same page). Here:
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), under the device it is opened on:
+// only what belongs to that device. The theme, the sound and the notifications are the person's (PersonPrefs.tsx, Settings ›
+// Preferences); one row leads there, because they stood here until 30.12.2026. Here:
 // appearance (21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts) and what the Android app
 // keeps itself, not settings.json: "Include phone audio" (28.11.2026, lib/phone-audio.ts), "Hey Autark" (16.12.2026,
-// lib/hotword.ts; only an app from before the switches moved into its bubble, 23.12.2026; the iPhone app: the way to its setup page) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
+// lib/hotword.ts; the way to its switches in the bubble; an app from before 23.12.2026 has them here; the iPhone app: the way to its setup page) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
 // PC's own window Settings.tsx puts that PC's rows under it (PcBehavior.tsx, the Audio Port, the speech models); on a phone or in a browser those are the page "PC settings" under "Your PC" (19.12.2026, place.ts).
 // The app is English only (CEO 14.12.2026) and sets no language for the AI (CEO 20.12.2026); the time zone comes from the PC;
 // agents answer in the language the person writes in and keep anything special in profile.notes (skill page autark/settings).
 // Owns: these rows. Never: a value of settings.json – each is the PC's or the company's –, or options without effect.
 
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
-import { setHotword, setHotwordAlways, setHotwordLocked, useHotword } from '../lib/hotword.ts';
+import { openBubbleGear, setHotword, setHotwordAlways, setHotwordLocked, useBubbleHey, useHotword } from '../lib/hotword.ts';
 import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { bridge, os } from '../lib/platform.ts';
+import { navigate } from '../lib/router.ts';
+import { can } from '../lib/session.ts';
 import { phoneStatus } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
@@ -20,6 +23,7 @@ import { Group, PxField, Row, Toggle } from './controls.tsx';
 export function GeneralPage() {
   const phoneAudio = usePhoneAudio();
   const wake = useHotword();
+  const hey = useBubbleHey();
   const usage = usePhoneUsage();
   const heySetup = phoneStatus.value !== null && nativeCan('heyAutark'); // the iPhone app: iOS listens for the name (Vocal Shortcuts), the app shows how to set it up
   return (
@@ -32,8 +36,13 @@ export function GeneralPage() {
         <Row label="Text size" hint={`Chats and long texts${bridge ? ` – also ${os === 'mac' ? '⌘' : 'Ctrl'} + and −` : ''}`}>
           <PxField label="Text size" value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
         </Row>
+        {can('settings.update') && (
+          <Row label={bridge ? 'Theme, sound and notifications' : 'Sound and notifications'} hint="The same on all your devices">
+            <button type="button" class="button ghost small" onClick={() => navigate({ view: 'settings', section: 'preferences' }, { replace: true })}>Preferences</button>
+          </Row>
+        )}
       </Group>
-      {(phoneAudio || wake || heySetup || usage) && (
+      {(phoneAudio || wake || hey !== undefined || heySetup || usage) && (
         <Group title="Behavior">
           {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
             <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
@@ -53,6 +62,11 @@ export function GeneralPage() {
           {wake?.on && wake.available && wake.locked && ( // owner 22.12.2026: also locked and with the screen off; the row says who else can use it then
             <Row label={wake.locked.title} hint={wake.locked.text}>
               <Toggle label={wake.locked.title} checked={wake.locked.on} onChange={(on) => { setHotwordLocked(on); }} />
+            </Row>
+          )}
+          {!wake && hey !== undefined && (
+            <Row label="Hey Autark" hint={hey ? 'Say it and speak, from any app. Its switches are in the floating bubble.' : 'Say it and speak, from any app. You turn it on in the floating bubble.'}>
+              <button type="button" class="button ghost small" onClick={openBubbleGear}>{hey ? 'Change' : 'Set up'}</button>
             </Row>
           )}
           {heySetup && (

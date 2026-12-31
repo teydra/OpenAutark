@@ -72,6 +72,8 @@ const UNMATCHED = 'Could not match this ADB serial to any attached Autark app ph
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
 const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (knowledge.open devices/input-recordings); this phone is reached over ADB only. Nothing was touched.';
 
+const NEEDS_APP_TOUCH = 'draw and input recordings work through the Autark app with phone use on (knowledge.open devices/phone-app); this phone is reached over ADB only. Nothing was touched.';
+
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
@@ -305,7 +307,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     say: async (serial, value, buttons, step) => { const to = await route(serial); return to.driver.say(to.serial, value, buttons, step); },
     // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
     record: async (serial, step) => { const to = await route(serial); if (!to.driver.record) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.record(to.serial, step); },
-    gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.gesture(to.serial, strokes, expect, step); },
+    gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP_TOUCH); return to.driver.gesture(to.serial, strokes, expect, step); },
     moon: async (serial, args, step) => { const to = await route(serial); if (!to.driver.moon) throw new WorkforceError('unavailable', NO_MOON); return to.driver.moon(to.serial, args, step); },
     // Messages (3.1.216): notifications and their actions exist only through the Autark app; an ADB-only phone is refused, nothing falls back.
     notices: async (serial, since, step) => {

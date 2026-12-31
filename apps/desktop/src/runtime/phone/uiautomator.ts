@@ -106,19 +106,33 @@ export function centreOf(bounds: [number, number, number, number]): { x: number;
 /** How an agent reads the lines of `renderDump`. */
 export const DUMP_FORMAT = 'Format: class "text" (description) #id (actions) @x,y';
 
+/** A picture or an area without words that is worth a line of its own (a box around other elements is not). */
+export function bareArea(node: Pick<PhoneNode, 'index' | 'cls' | 'clickable' | 'text' | 'desc'>, parents: ReadonlySet<number>): 'picture' | 'area' | undefined {
+  if (node.text || node.desc) return undefined;
+  if (/Image/.test(node.cls ?? '')) return 'picture';
+  return node.clickable || !parents.has(node.index) ? 'area' : undefined;
+}
+
+/** `full`: bare pictures and areas too, and every line with its size and, where a picture could be read, its rough colour. */
+export interface FullList { colour?(bounds: [number, number, number, number]): string | undefined }
+const BARE_LINES = 120;
+
 /** Indented outline: `- Button "Send" #send_button (tap) @540,1980 [disabled]`. Wrappers collapse. */
-export function renderDump(nodes: PhoneNode[], maxLines = 400): { text: string; count: number; truncated: boolean } {
+export function renderDump(nodes: PhoneNode[], maxLines = 400, full?: FullList): { text: string; count: number; truncated: boolean } {
+  const parents = new Set(full ? nodes.map((node) => node.parent) : []);
+  let bare = 0;
   const level: number[] = [];
   const kept: boolean[] = [];
   const lines: string[] = [];
   let truncated = false;
   for (const node of nodes) {
-    const isKept = keep(node);
+    const extra = Boolean(full && !keep(node) && node.bounds && bareArea(node, parents));
+    const isKept = keep(node) || extra;
     kept[node.index] = isKept;
     const parentLevel = node.parent >= 0 ? level[node.parent] : -1;
     level[node.index] = node.parent < 0 ? 0 : kept[node.parent] ? parentLevel + 1 : parentLevel;
     if (!isKept) continue;
-    if (lines.length >= maxLines) { truncated = true; continue; }
+    if (lines.length >= maxLines || (extra && ++bare > BARE_LINES)) { truncated = true; continue; }
     const parts = [`- ${node.cls ?? 'View'}`];
     if (node.text) parts.push(`"${node.text.replace(/\s+/g, ' ').slice(0, 200)}"`);
     if (node.desc && node.desc !== node.text) parts.push(`(${node.desc.replace(/\s+/g, ' ').slice(0, 200)})`);
@@ -126,6 +140,10 @@ export function renderDump(nodes: PhoneNode[], maxLines = 400): { text: string; 
     const actions = [node.clickable ? 'tap' : node.longClickable ? 'hold' : '', node.scrollable ? 'scroll' : '', node.checkable ? (node.checked ? 'checked' : 'unchecked') : ''].filter(Boolean);
     if (actions.length) parts.push(`(${actions.join(',')})`);
     if (node.bounds) { const c = centreOf(node.bounds); parts.push(`@${c.x},${c.y}`); }
+    if (full && node.bounds) {
+      const colour = full.colour?.(node.bounds);
+      parts.push(`${node.bounds[2] - node.bounds[0]}×${node.bounds[3] - node.bounds[1]}${colour ? ` ~${colour}` : ''}`);
+    }
     if (node.enabled === false) parts.push('[disabled]');
     if (node.focused) parts.push('[focused]');
     if (node.selected) parts.push('[selected]');

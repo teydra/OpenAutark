@@ -1,4 +1,4 @@
-// The chat's ways into its own area (ChatArea.tsx, the tabs above its messages; workspace/pages.ts opens the tab): the
+// The chat's ways into its own area (ChatArea.tsx, the tabs beside its messages; workspace/pages.ts opens the tab): the
 // chat's notes (Chat details › Notes), an image or file in a message (a media tab) and a video (its video tab). Each
 // opens the chat's tab and its area, on the desktop and the phone alike.
 // Owns: these three calls. Never: tab logic (pages.ts) or what a tab shows.

@@ -43,6 +43,8 @@ import { StoredPieces } from './long-text/StoredPieces.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
+import { PaneMenu } from './PaneMenu.tsx';
+import { PathFoot } from './PathFoot.tsx';
 import { PathMissing } from './PathMissing.tsx';
 import { PrintButton } from './PrintButton.tsx';
 import { SaveButton } from './SaveButton.tsx';
@@ -119,7 +121,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
     { label: 'Show in folder', onSelect: () => open(true) },
   ] }] : [], { touchByButton: true }); // a finger's long press marks the file's text, as everywhere; "Open" is a button below
 
-  if (near) return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path ?? ''} device={device} near={near} /></div></div>;
+  if (near) return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path ?? ''} device={device} near={near} /></div><PathFoot id={id} path={path ?? ''} /></div>;
   const kind = file ? viewKind(file.mime, file.name) : 'file';
   const text = file && kind === 'file' ? textKind(file.mime, file.name) : null;
   // Issue #1: on the desktop a PDF shows whole in Chromium's viewer (pages, zoom, search, print) from wf-file://; a phone draws its pages itself (file-view/pdf)
@@ -140,11 +142,12 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
     <div class={`pane-view pane-media kind-${viewed || long ? 'view' : text === 'html' ? 'html' : text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
       <div class="pane-stage" ref={stageRef}>{stage}</div>
       <div class="pane-foot">
-        <span class="pane-foot-text" title={file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>
+        <span class="pane-foot-text" title={path ?? file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>
         {desktop && file && text === 'html' && <PrintButton source={{ id: file.id }} disabled={file.size > TEXT_VIEW_MAX} />}
         {canOpen && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(false)}>Open</button>}
         {canOpen && !local && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(true)}>Save</button>}
         {!desktop && <SaveButton file={file} class="pane-foot-button" />}
+        <PaneMenu id={id} />
       </div>
     </div>
   );

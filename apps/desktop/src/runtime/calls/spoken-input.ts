@@ -20,7 +20,7 @@ export interface SpokenInput {
   called?: boolean;
   /** Never from a caller: the words as heard, where words lost the bent name at their start. */
   bent?: string;
-  /** Anybody may have spoken. */
+  /** A phone app from before the one lock-screen setting: it was locked, so what goes out waits for its owner. */
   locked?: boolean;
   /** Somebody still speaks: the phone did not wait for a pause to have an order read. */
   amid?: boolean;

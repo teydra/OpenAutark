@@ -10,7 +10,8 @@
 // 3.1.31: a later read that fails, a reset that fails, two saves at once and a page left as the connection goes lose no typed word either.
 // Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

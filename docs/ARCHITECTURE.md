@@ -1686,6 +1686,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
+  Several can be picked: they connect one after another, and a sign-in that waits for its browser goes on beside the next (`plan-queue.ts`).
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
   while an agent turn is queued or running and 2 min after; with no turn every 15 min – a quiet Claude read is one probe
   process of ~120 MB (`auth status` once an hour), a Codex read starts no lasting server –; a starting turn and the window
@@ -3394,13 +3395,13 @@ row, menus, panels – read the space from `space.ts`, and every command in `pag
   or the window may move the strip between the two places; a click never does. In the phone layout it is a pushed full-screen sheet (`phone-pane.ts`, `MobileShell` `PhonePane`, its
   own row with Close), opened by a way in that lands in global or, in the desktop app, the Browser cell of the phone row.
 * **A chat's area** (`chat/ChatArea.tsx`, space `chat:<id>`, shared by everyone in the chat – that chat's work, its
-  pages, files, folders and media, goes there): a fold-out part of the
-  chat directly above its messages, the first child of the chat column under the chat header; a fixed clamp height, so
-  header cells and composer never move; the chat's own surface colour, pill tabs and one 1 px line
-  (`styles/chat-area.css`) – visibly part of the chat, not like the global pane. The chat header's "Chat tabs" cell
-  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it takes
-  42 % of the chat column and gives way first when the keyboard is up, the messages stay readable under it; its menu's
-  Full view gives it the chat body above the composer, as on a computer. Chat details (`ChatPanel`) is details only.
+  pages, files, folders and media, goes there): two layouts, never a third (30.12.2026).
+  *Beside*: where the chat column has 860 px or more, the area stands at its right from the chat header to the window's
+  foot, messages and composer keep their readable width at its left (`styles/chat-area.css` `--area-w`). *Over*: in a
+  narrower column and on the phone it takes the messages' place above the composer, and Back, the cell or on the phone a
+  swipe to the right brings them back. The chat header's "Chat tabs" cell toggles it (pressed state and a dot), open per
+  chat (`lib/shell-state.ts` `wf.chatAreas`; `areaCovers` says which layout holds); leaving a chat closes an area that
+  lies over its messages, so a chat opens on its messages. The menu's Full view gives it the chat body on a wide window too. Chat details (`ChatPanel`) is details only.
 * **An agent's own area** (space `agent:<id>`, kept by the agent): the lower half of the agent page's Browser view
   (`team/AgentBrowser.tsx`, two fixed halves), under the live view of the agent's own browser.
 
@@ -3413,7 +3414,7 @@ desktop the Pin button (below), the address slot (the address alone at rest – 
 only where a global pane exists – and history on click, Ctrl+L or a new tab, `Omnibox.tsx`; the find field on Ctrl+F;
 the path on a file or folder tab) and
 one menu cell (`PaneMenu.tsx`: find, zoom, mute, Mark a region into the composer, DevTools, copy address, system
-browser, send page to chat, History, Reopen closed tab, Full view, on a path tab with a linked PC "Open on" – per
+browser, send page to chat, History, Reopen closed tab, Full view (not on the phone), on a path tab with a linked PC "Open on" – per
 surface). Back/Forward/Reload are only faint on
 a blank or app tab – nothing shifts. Tab rules are pure in `browser-model.ts`. A native page hides only under what
 lies over its slot (`native-surface.ts`: a dialog, popover, menu or toast; for a chat's or an agent's area also the
@@ -3572,8 +3573,8 @@ area). On the phone, files open with the system app.
 * **Settings pages** (`ui/settings/Settings.tsx` with `SettingsNav.tsx`, `sections.ts`; `#/settings/<page>`), each a view
   on a file the AI edits through a skill, with a cell that opens that file in the file tab. `settings.json` lies on the PC, so a phone or browser lists a PC's values
   under "Your PC" (pages **PC settings** and **Security**) and only what it keeps itself under "This phone" / "This browser";
-  in the PC's own window they are "This device" (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
-  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **General**, **Models**
+  in the PC's own window they are "This PC"; before them stand "This user", "This company" and "Devices" (the list of all) (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
+  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **Preferences** (what follows the person), **General** (what one screen keeps), **Models**
   (`ModelSetup.tsx`, shared with the first run: plans found on this PC, connected accounts and one connection form;
   `ModelUses.tsx`: one row per use with a provider select and a separate model cell, "Other…" takes a free name, and
   only "Model choice" below them; both write the `providers` and `routing` sections of `settings.json`,
@@ -3591,7 +3592,7 @@ area). On the phone, files open with the system app.
   (`ui/settings/search-marks.ts`, colour only, so nothing moves; Enter goes to the next hit), and the nav and Ctrl+K find
   pages by what they hold – names of secrets, apps, skills, models and devices, never a value
   (`ui/settings/settings-words.ts`, loaded at the first search and on their change events).
-* **Browser surfaces**: the global pane, each chat's area above its messages and each agent's area on its page, with
+* **Browser surfaces**: the global pane, each chat's area beside its messages and each agent's area on its page, with
   Chrome-like tabs for pages and panels – §10.
 * **"Set up with AI"** (`team/set-up-with-ai.ts`): for anything without a screen of its own, a menu item opens the
   Manager's 1:1 with a prepared request in the composer; the person adds the detail and sends.
@@ -3880,8 +3881,9 @@ named in `ui/styles/index.css`.
   how I fix), and `runtime/system/update-note.ts` – at the first start of a newer version (kv `system/version`, read
   before `recordStart` stores the new one; semver order, a `-local.N` build before its release), the personal manager
   (`managerAgent`) gets one wake on its home PC with a lead in its own voice and every section since; fresh installs and
-  folders before their first run get none. The release kit's step `update-note` (`scripts/update-note.mjs --check`)
-  refuses a release without its section.
+  folders before their first run get none. Until a release each note is a file of its own in
+  `resources/updates/`; `scripts/update-note.mjs --join` puts them into the section, and the release kit's step
+  `update-note` (`--check`) refuses a release without its section or with a note still waiting.
 * **Contracts**: service shapes in `runtime/contracts.ts` and `runtime/contracts/*` (later additions by module
   augmentation). The RPC contract: core methods in `shared/api/methods.ts`, every other area in its own
   `shared/api/methods-<area>.ts` (augmenting `Methods`); events in `shared/api/events.ts`. A new method goes into its

@@ -12,12 +12,10 @@ import type { MoonLine } from './words.ts';
 import { quote } from '../../shared/model/moon-look.ts';
 import type { JobState } from './job-state.ts';
 
-const ROUND = Array.from({ length: 25 }, (_, i): [number, number] => [Math.cos((i / 24) * 2 * Math.PI), Math.sin((i / 24) * 2 * Math.PI)]);
-
 /** What the hands get of a line. */
 function commandOf(c: MoonLine): MoonCommand {
-  const { n, text, old, enter, submit, keys, to, side, up, points, whole } = c;
-  return { do: c.do as MoonCommand['do'], n, text, old, enter, submit, keys, to, side, up, points, whole };
+  const { n, text, old, enter, submit, keys, to, side, up, whole } = c;
+  return { do: c.do as MoonCommand['do'], n, text, old, enter, submit, keys, to, side, up, whole };
 }
 
 const LOCKS = 'and the site did not take it, a third try may lock the account: stop with x';
@@ -42,11 +40,6 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     if (!command.open && walk.tries.fills(host, ref) >= TRIES) return `this password went in here twice already ${LOCKS}`;
     command.text = v.value;
     command.host = host;
-  }
-  if (c.circle && c.n !== undefined) {
-    const { w, h } = await walk.wait(page.size(c.n));
-    const r = 35 * Math.min(w, h);
-    command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   const place = walk.place();
   const by = walk.loginStands() ? senderOf(page, c) : null;
@@ -116,7 +109,8 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   if (c.do === 'address' && page.apps) walk.opened(c.text ?? '');
   if (writes && n !== undefined) walk.written.add(n);
   if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) walk.wrote = true;
-  walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));
+  const done = didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to));
+  if (done !== DREW || walk.did.at(-1) !== DREW) walk.did.push(done); // a drawing of many gestures is told once
 }
 
 /** The user name of a login: everybody may read it. Every other value belongs into a password field. */
@@ -125,6 +119,7 @@ const isUser = (ref: string): boolean => /\.user$/.test(ref);
 export const WENT_BACK = 'went back';
 export const WENT_HOME = 'went to the home screen';
 export const SCROLLED = 'scrolled ';
+const DREW = 'touched or drew on the screen';
 
 /** What was done, in words for the agent. */
 export function didOf(c: MoonLine, label: string, onto: string): string {
@@ -137,7 +132,7 @@ export function didOf(c: MoonLine, label: string, onto: string): string {
     case 'change': return `changed ${quote(c.old)} to ${quote(c.text)} in ${thing}`;
     case 'secret': return `put ${c.ref} into ${thing}`;
     case 'drag': return `dragged ${thing} ${c.side ?? 'onto'} ${quote(onto)}`;
-    case 'path': return `drew in ${thing}`;
+    case 'touch': return DREW;
     case 'upload': return `put ${text} into ${thing}`;
     case 'address': return `went to ${quote(c.text)}`;
     case 'back': return WENT_BACK;

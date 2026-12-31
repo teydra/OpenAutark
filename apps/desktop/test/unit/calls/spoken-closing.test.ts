@@ -185,18 +185,9 @@ test('nobody is asked while somebody still speaks, or for the answer to a questi
   assert.equal(asked.length, 1);
 });
 
-test('a locked phone holds what an order would send, unless every reading calls it harmless', async () => {
+test('from a locked phone of an older app, what an order would send is held', async () => {
   const input = { words: `${TEXT} Send it.`, final: true, locked: true };
-  assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk: 'none' })), { kind: 'note', done: true, text: TEXT });
-  assert.ok(read.length && read.every((ask) => ask.locked));
-  for (const risk of ['money', undefined] as const) assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk })), { kind: 'note', done: true, text: TEXT, hold: true }, String(risk));
-});
-
-test('a locked phone keeps a message when the whole dictation including its order was too long for the risk check', async () => {
-  const text = 'x'.repeat(5995);
-  const input = { words: `${text} Send it to Thomas.`, final: true, locked: true };
-  const got = await said(input, hears('tell', 'Send it to Thomas.', 'c-thomas'), says('note', { risk: 'none' }));
-  assert.deepEqual(got, { kind: 'note', done: true, text, to: THOMAS, hold: true });
+  assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note')), { kind: 'note', done: true, text: TEXT, hold: true });
 });
 
 test('a smaller model cannot turn a quoted order into a call or a post after a stronger model declined', async () => {

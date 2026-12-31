@@ -15,7 +15,8 @@ import type { Task } from '../../../src/shared/model/tasks.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { todoActions } from '../../../src/ui/tasks/todo-actions.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = new RegExp(`(${[
@@ -39,7 +40,7 @@ const STUBS: Record<string, string> = {
   'message-keys.ts': 'export const keysIn = () => [], canSaveFrom = () => false, keysLine = () => "", maskedBody = (body) => body, saveAsSecret = async () => {};',
   'context-menu.tsx': 'export const useContextMenu = () => ({}), openContextMenu = () => {};',
   'task-cache.ts': `import { taskViews } from '../lib/task-map.ts'; export const useTask = (id) => taskViews.value.get(id);`,
-  'overview.ts': 'export const overviewOf = () => "";',
+  'overview.ts': 'export const overviewOf = () => "", waitText = (why) => why;',
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
 const nothing = (file: string) => {

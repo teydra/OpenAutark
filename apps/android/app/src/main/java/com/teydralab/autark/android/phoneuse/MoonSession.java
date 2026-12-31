@@ -160,6 +160,8 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         if (ran && !over && !talk.running()) link.moonOpens(); // for the next words
     }
 
+    @Override public void over(String words, long ms) { if (ear != null) ear.over(words, ms); }
+
     // ---- MoonEar.Words, on the ear's thread ----
 
     @Override public void live(String words) { main.post(() -> talk.live(words)); }

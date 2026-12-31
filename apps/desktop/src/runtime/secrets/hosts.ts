@@ -1,6 +1,8 @@
 // Owns: host parsing, registrable domains and source ranking for the secret catalog.
 // These helpers describe provenance and never authorize use of a secret.
 
+import { WorkforceError } from '../../shared/errors.ts';
+
 /** Second-level labels under which registrations sit one level deeper (example.co.uk). */
 const SECOND_LEVEL: ReadonlySet<string> = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gv', 'mil']);
 /** Shared hosting whose subdomains belong to different people: treated like public suffixes. */
@@ -51,6 +53,18 @@ export function secretHostRank(host: string, source?: string): number {
   const labels = saved.split('.');
   const publicSuffix = SHARED_SUFFIXES.includes(saved) || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
   return !publicSuffix && host.endsWith(`.${saved}`) && registrableDomain(host) === saved ? 1 : 0;
+}
+
+/** An app as password managers note it (android://<signature>@<package>/), and as an import keeps it ("android app <package>"). */
+const ANDROID_APP = /^android(?::\/\/(?:[^@/\s]*@)?| app )[\w.]+\/?$/;
+
+/** What a person or an agent gives as an entry's site, as it is saved: a web address as its host, an Android app as it stands, '' for none. */
+export function siteToSave(value: string): string {
+  const raw = value.trim();
+  if (!raw || ANDROID_APP.test(raw)) return raw;
+  const host = secretWebHost(raw);
+  if (!host || !/[.:]|^localhost$/.test(host)) throw new WorkforceError('bad_request', 'The website is an address such as shop.example.com.');
+  return host;
 }
 
 export function secretWebHost(value: string): string | undefined {

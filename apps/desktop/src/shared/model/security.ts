@@ -104,7 +104,7 @@ export interface SecretGroupInput {
   label?: string;
   kind?: SecretGroupKind;
   description?: string;
-  /** 29.10.2026: the site it comes from (set by the app's tools only – the RPC never passes it); kept on edits. */
+  /** The site it is for, where Moonwalk fills it in (30.12.2026: also set in Settings › Secrets). Absent: kept; '': taken off. */
   source?: string;
   /** The catalog route; absent: kept, or chosen automatically for a new group (autoSecretRoute). */
   route?: string;

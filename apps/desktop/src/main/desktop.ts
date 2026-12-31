@@ -211,8 +211,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   // B-076: a side tab watched from another PC or a phone – its picture goes to the runtime, its input comes back
   const caster = new SideCaster({
-    tab: id => sideDriver.side(id), keep: id => workspaceBrowser?.sideKeep(id), release: id => workspaceBrowser?.sideRelease(id), send: update => link.sideView(update),
-    size: (id, box) => workspaceBrowser?.sideSize(id, box) ?? false, // B-081: the watched page takes the watcher's box
+    tab: id => sideDriver.side(id), keep: id => workspaceBrowser?.sideKeep(id), release: id => workspaceBrowser?.sideRelease(id), send: update => link.sideView(update), here: () => ({ idleMs: powerMonitor.getSystemIdleTime() * 1000, focused: appWindow?.focused ?? false }),
+    size: (id, box) => workspaceBrowser?.sideSize(id, box) ?? false, lend: (id, on) => workspaceBrowser?.sideLend(id, on) ?? false, // B-081: the watched page takes the watcher's box
   });
   const memoryTrail = new MemoryTrail(() => process.getSystemMemoryInfo()); // 22.12.2026: the line about a runtime that died names the memory before it
   const host = new HostServices({

@@ -60,7 +60,7 @@ const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
   'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible',
   'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', // PR8 (B-044: Kimi Code; #28: Grok Build): plan CLIs on the ACP engine
-  'groq', 'elevenlabs', 'fal', // B-058
+  'groq', 'elevenlabs', 'fal', 'deepgram', // B-058
   'decision-api',
 ];
 /** B-044: providers an endpoint test can reach (the HTTP engines' providers – the API form's and the local servers' "Test"). */

@@ -23,13 +23,13 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
-import { MoonwalkSettings } from './Moonwalk.tsx';
 import { PersonPrefs } from './PersonPrefs.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
 import { MeetingsPage } from './MeetingsPage.tsx';
+import { MoonwalkRows } from './MoonwalkFaster.tsx';
 import { PluginsPage } from './PluginsPage.tsx';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
@@ -49,7 +49,7 @@ const AREAS: ReadonlyArray<{ id: string; title: string; uses: readonly ModelUse[
   { id: 'settings-images', title: 'Images', uses: ['image'], abilities: ['see-images'] },
   { id: 'settings-video', title: 'Video', uses: ['video'], abilities: ['see-video'] },
   { id: 'settings-sounds', title: 'Music and sounds', uses: ['music', 'sound'], abilities: [] },
-  { id: 'settings-using', title: 'Websites and this PC', uses: [], abilities: ['use-web', 'use-pc'] },
+  { id: 'settings-using', title: 'Websites and this PC', uses: [], Own: MoonwalkRows, abilities: ['use-web', 'use-pc'] },
 ];
 
 /**
@@ -87,9 +87,10 @@ function PcPage() {
   return <><PcBehavior />{can('calls.audioPort') && <AudioPortGroup />}<SpeechModelRows /></>;
 }
 
-// CEO 17.12.2026: this device, this user, this company (sections.ts). The PC's rows are General's in its own window, a page of their own elsewhere.
+// CEO 30.12.2026: this user, this company, devices (sections.ts). The PC's rows are General's in its own window, a page of their own elsewhere.
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
-  general: () => <><GeneralPage /><PersonPrefs />{PLACE === 'pc' && <PcPage />}</>,
+  preferences: PersonPrefs,
+  general: () => <><GeneralPage />{PLACE === 'pc' && <PcPage />}</>,
   pc: PcPage,
   security: SecurityPage,
   devices: DevicesGroup,
@@ -97,7 +98,6 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   meetings: MeetingsPage,
   team: TeamSettingsPage,
   models: ModelsPage,
-  moonwalk: MoonwalkSettings,
   skills: SkillsPage,
   secrets: SecretsPage,
   apps: AppsPage,

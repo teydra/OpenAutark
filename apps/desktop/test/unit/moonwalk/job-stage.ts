@@ -163,7 +163,7 @@ export class StagePage implements MoonPage {
       i = this.index[c.n];
     }
     switch (c.do) {
-      case 'press': case 'right': case 'path': this.press(i!); return null;
+      case 'press': case 'right': case 'touch': this.press(i!); return null;
       case 'double': this.press(i!); this.press(i!); return null;
       case 'hover': case 'scroll': case 'home': return null;
       case 'type': case 'add': case 'change': case 'secret': return this.write(c, i!);
@@ -339,6 +339,7 @@ export interface Play {
   /** The person speaks into the running job; `parts`: also its first words may break off. */
   listen?: MoonJob['listen'];
   parts?: boolean;
+  silence?: MoonJob['silence'];
   /** Which login the model picks. */
   small?: string;
   /** What the stronger model answers when the worker is stuck. Without it none is connected. */
@@ -412,8 +413,8 @@ export interface Played extends MoonResult {
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, worker, strong } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts, quick } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts, quick });
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts, silence, quick } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts, silence, quick });
   return { ...r, asked, worker: worker(), strong: strong(), done: site.done };
 }
 

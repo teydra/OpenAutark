@@ -3,9 +3,12 @@
 // Owns: which step a command becomes, what the phone's answer means, and the reading a step brings back for the next look.
 // Never: touches by itself. The app finds the thing again right before the touch (MoonScreen.java) and says no when the
 // screen moved on. Never: judges a press (the worker does), knows whose phone it is (moon-tool.ts).
-import type { MoonAnswer, MoonCall, MoonHidden, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
+import type { MoonAnswer, MoonCall, MoonHidden, MoonPicture, MoonStep, MoonStroke, MoonView } from '../../shared/model/moon-call.ts';
+import { fit } from '../../shared/model/moon-draw.ts';
+import { colours } from './fuller.ts';
+import { freeArea, places, unit } from './moon-places.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
-import { MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
+import { CHANGED, MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
@@ -52,9 +55,12 @@ export interface MoonPhoneSide {
   home?(): Promise<unknown>;
   /** The program of a PC, read as a screen (computer/moon-side.ts): it takes every key and a double press. */
   pc?: true;
+  /** Fingers on the screen itself, in its own pixels; a sentence when it touched nothing. Without it: no free touch here. */
+  gesture?(strokes: MoonStroke[], screen: MoonScreen): Promise<string | void>;
+  /** The screen as a picture, `unit` wide (moon-places.ts). */
+  picture?(): Promise<MoonPicture>;
 }
 
-const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
 const SECRET = 'a secret field: only a saved login goes in there, with p. Without one stop with x and say so';
 /** In a field of one line a break is Enter, and nobody weighed that. */
@@ -133,10 +139,17 @@ export class MoonPhone {
       case 'aim': return { target: null };
       case 'go': return { why: 'a phone opens apps, not addresses' };
       case 'find': return { found: null };
-      case 'size': {
+      case 'place': {
         const bounds = this.node(call.n)?.bounds;
-        return bounds ? { size: { w: bounds[2] - bounds[0], h: bounds[3] - bounds[1] } } : {};
+        if (!bounds || !this.now) return {};
+        const k = unit(this.now.screen, this.side.pc);
+        return { place: { x: Math.round((bounds[0] + bounds[2]) / 2 * k), y: Math.round((bounds[1] + bounds[3]) / 2 * k) } };
       }
+      case 'picture': {
+        const got = await this.picture();
+        return typeof got === 'string' ? { why: got } : { picture: got };
+      }
+      case 'full': return { lines: await this.full() };
       default: throw new Error('unknown Moonwalk call');
     }
   };
@@ -177,6 +190,12 @@ export class MoonPhone {
     const closed = this.side.closed?.(screen.pkg);
     const read = readScreen(closed ? { ...screen, nodes: [], title: '' } : screen);
     if (closed) read.read.lines = [[closed]];
+    else if (this.side.gesture) {
+      const k = unit(screen, this.side.pc);
+      read.read.screen = { w: Math.round(screen.width * k), h: Math.round(screen.height * k) };
+      const free = freeArea(screen, k);
+      if (free) read.read.lines.push([`(empty area ${free}: m draws there)`]);
+    }
     this.now = { screen, read };
     if (this.last) this.last.looked = true;
     return { ...this.looks.view(read.read, null, NOTHING, { pending: false }), site: this.siteOf(screen) };
@@ -218,6 +237,8 @@ export class MoonPhone {
       this.typed = undefined;
       return null;
     }
+    // Fingers go where the model says, whatever stands there by now: no new look between the lines of one drawing.
+    if (step.do === 'touch') return this.draw(step.strokes ?? [], screen);
     const n = step.n;
     // Keys and written words go where the cursor is; everything with a number needs the reading the number is from.
     const free = step.do === 'write' || step.do === 'key';
@@ -233,6 +254,34 @@ export class MoonPhone {
       return ask.secret && reply.why === 'text' && !this.side.pc ? `${why}, perhaps the Autark app on this phone is too old to fill a login` : why;
     }
     return ask.act === 'scroll' && reply.screen && !reply.changed ? NO_MORE : null;
+  }
+
+  private async draw(strokes: MoonStroke[], screen: MoonScreen): Promise<string | null> {
+    if (!this.side.gesture) return NOT_HERE;
+    const k = unit(screen, this.side.pc);
+    const fitted = fit(strokes, Math.round(screen.width * k), Math.round(screen.height * k));
+    if (typeof fitted === 'string') return fitted;
+    this.last = null; // the fingers bring no screen along
+    this.typed = undefined;
+    const real = (value: number, size: number): number => Math.min(size - 1, Math.round(value / k));
+    return await this.side.gesture(fitted.map((stroke) => ({ ...stroke, points: stroke.points.map(({ x, y }) => ({ x: real(x, screen.width), y: real(y, screen.height) })) })), screen) ?? null;
+  }
+
+  /** e: everything with its place; a picture, where there is one, gives the areas without words their rough colour. */
+  private async full(): Promise<string[]> {
+    const now = this.now;
+    if (!now) return [];
+    const got = await this.picture().catch(() => '');
+    const colour = typeof got === 'string' ? undefined : colours({ data: Buffer.from(got.data, 'base64'), scale: now.screen.width / got.width });
+    return places(now.screen, now.read, this.looks.all(), unit(now.screen, this.side.pc), colour);
+  }
+
+  private async picture(): Promise<MoonPicture | string> {
+    if (!this.side.picture) return `${this.side.pc ? 'a program' : 'this phone'} gives no picture: e names what is there`;
+    const screen = this.last?.screen ?? this.now?.screen;
+    if (screen?.locked) return this.locked;
+    // A place no job works in is not pictured either.
+    return (screen && this.side.closed?.(screen.pkg)) || this.side.picture();
   }
 
   private async open(address: string): Promise<string | null> {
@@ -370,7 +419,8 @@ export class MoonPhone {
       case 'agent': return 'another agent has the mouse and the keyboard: look again, or stop with x';
       case 'forbidden': return NOT_HERE;
       case 'locked': return this.locked;
-      default: return CHANGED;
+      case 'changed': return CHANGED;
+      default: return 'the step was refused without a reason known here: look where it stands now'; // never CHANGED: a sign-in repeats after that one
     }
   }
 }

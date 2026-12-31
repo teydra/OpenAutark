@@ -5,7 +5,8 @@
 // link itself, the call and the stores are stubbed.
 // Owns: these assertions. Never: what the link lets through (guest-link.test.ts), sound or pictures.
 
-import { build, test } from '../../helpers/esbuild-gate.ts';
+import { test } from 'node:test';
+import { build } from '../../../scripts/esbuild-api.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -30,7 +31,7 @@ const STUBS: Record<string, string> = {
     export const session = lab.session = signal({ kind: 'owner' });
     export const negotiated = session, sessionConfirmed = () => true;
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
-  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { if (method === "guests.links") return { doors: [] }; lab.requests.push([method, params]); return {}; } };',
+  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { if (method === "guests.links") return { doors: [] }; if (method === "guests.waiting") return { asks: [] }; lab.requests.push([method, params]); return {}; }, on: () => () => {}, onOpen: () => () => {} };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
