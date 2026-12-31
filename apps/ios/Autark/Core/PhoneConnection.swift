@@ -75,7 +75,7 @@ public final class PhoneConnection: RelayEvents {
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
     private var leftKept = false
     private var turnedAwayHandler: ((_ pc: String) -> Void)?
-    private var channelHandlers = [(_ pc: String, _ channel: PeerChannel) -> Void]()
+    private var channelHandlers = [(String, PeerChannel) -> Void]()
     /// What the answer {t:'leftHeard'} gets to go out before its channel may end.
     public static let leftFlushMs = 500
     /// P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one).
