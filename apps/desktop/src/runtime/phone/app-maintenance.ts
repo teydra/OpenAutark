@@ -23,7 +23,7 @@ const OLD_APP = (what: string) => `This Autark app version cannot ${what} yet â€
 
 /** Says in one line what is true for a tool with no link route: it needs ADB, and what gives it. */
 export const noLinkRoute = (kind: Maintenance['kind']) => new WorkforceError('unavailable',
-  `phone.${kind} needs ADB. The person switches on Full access in the settings of the Autark app on the phone, once; after that it works from anywhere. Else pass the ADB serial from phone.status as device: no ADB phone here is surely this one (knowledge.open devices/adb). No command was sent.`);
+  `phone.${kind} needs ADB. The person switches on Full access in the settings of the Autark app on the phone (Settings, Meetings), once; after that it works from anywhere. Else pass the ADB serial from phone.status as device: no ADB phone here is surely this one (knowledge.open devices/adb). No command was sent.`);
 
 /** What the link itself can answer; everything else needs ADB. */
 export const overLink = (kind: Maintenance['kind']): boolean => kind === 'status' || kind === 'logcat';
