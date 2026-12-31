@@ -1175,6 +1175,13 @@
     "people.list"
    ]
   },
+  "skills/tour/iphone-native.md": {
+   "v": 1,
+   "sha256": "4abbd7b8fae752383e093f0bbec989258eab8cf3a1951f31b37a1e44d5304891",
+   "uses": [
+    "phone.ui_tree"
+   ]
+  },
   "skills/tour/meetings.md": {
    "v": 20,
    "sha256": "a90359f00c2062ee764d20464c9811f19b448974eafc5811968736a69030a15d",

@@ -1,6 +1,7 @@
-// Native iPhone control on the PC, separate from the app's optional test runner.
+// iPhone control from this PC, with nothing of ours on the phone.
 // Owns: setup steps and the settings RPC contract. Never: credentials or a control port.
-export type IphoneSetupStep = 'install' | 'connect' | 'developer' | 'prepare' | 'ready';
+/** `missing`: this build carries no iPhone program (not Windows, or built without it). */
+export type IphoneSetupStep = 'missing' | 'connect' | 'prepare' | 'ready';
 export interface IphoneNativeView {
   step: IphoneSetupStep;
   enabled: boolean;
@@ -9,7 +10,7 @@ export interface IphoneNativeView {
   phone?: { udid: string; name: string; version: string };
   candidates: Array<{ udid: string; name: string; version: string }>;
 }
-export type IphoneSetupAction = 'install' | 'check' | 'select' | 'prepare' | 'enable' | 'disable' | 'wifi' | 'remove';
+export type IphoneSetupAction = 'check' | 'select' | 'enable' | 'disable' | 'wifi' | 'remove';
 declare module './methods.ts' {
   interface Methods {
     'iphoneNative.state': { params: { device: string }; result: IphoneNativeView };

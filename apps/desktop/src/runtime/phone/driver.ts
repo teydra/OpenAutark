@@ -86,7 +86,7 @@ export interface PhoneApp { pkg: string; label?: string; home?: true }
 
 /** What a touch tells besides being done. `woke` (also of a picture): the display was off, and the phone turned it on for this step under
  *  its black cover (the Autark app). */
-export type PhoneTouched = { woke?: boolean } | void;
+export type PhoneTouched = { woke?: boolean; /** It went out, but no change was seen after it (an iPhone controlled from this PC). */ sent?: true } | void;
 
 /** A key, with what the phone tells about it. `dark`: the display is on, but black to whoever stands there. Of lock – `already`: the phone
  *  was locked and dark before; `noCode`: it has no PIN or pattern, so whoever wakes it is in; `open`: its display is off, but it is not locked.

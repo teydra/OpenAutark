@@ -1,0 +1,68 @@
+# Builds iph.exe, the program behind iPhone control on Windows (github.com/HyunSeob/iphone-cli, MIT), from one pinned commit.
+# The release calls this and packs the result into the app folder, where the signing step finds it like every other program.
+# A new version: read what changed in its source, then change IPH_COMMIT and IPH_VERSION here. Nothing else names them.
+# Never: signs, publishes, or takes a finished program from somebody else.
+name: iPhone helper
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/iphone-helper.yml
+      - apps/desktop/scripts/iphone-licences.mjs
+      - apps/desktop/src/runtime/iphone-native/**
+      - apps/desktop/test/unit/phone/iphone-native.test.ts
+
+permissions:
+  contents: read
+
+env:
+  IPH_COMMIT: 24d341b43e2ea3683b4fd17d8d446475801a2a1b
+  IPH_VERSION: 0.1.21
+  RUST_VERSION: 1.93.0
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: HyunSeob/iphone-cli
+          ref: ${{ env.IPH_COMMIT }}
+          path: iph-source
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build from the pinned source and its lock file
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git -C iph-source rev-parse HEAD) -cne $env:IPH_COMMIT) { throw 'Not the pinned commit' }
+          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          cargo "+$env:RUST_VERSION" build --release --locked --manifest-path iph-source/Cargo.toml
+          $out = New-Item -ItemType Directory -Force apps/desktop/resources/iphone
+          Copy-Item iph-source/target/release/iph.exe $out
+          $said = & "$out/iph.exe" --version
+          if ($said -notmatch [regex]::Escape($env:IPH_VERSION)) { throw "Unexpected version: $said" }
+          $env:RUSTUP_TOOLCHAIN = $env:RUST_VERSION
+          node apps/desktop/scripts/iphone-licences.mjs iph-source "$out/LICENCES.txt"
+          "$said, $((Get-Item "$out/iph.exe").Length) bytes, sha256 $((Get-FileHash "$out/iph.exe").Hash.ToLowerInvariant())" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - run: npm ci --no-fund --no-audit
+        working-directory: apps/desktop
+      - name: Autark's own entrance talks to the real program (no iPhone here)
+        working-directory: apps/desktop
+        run: node --test test/unit/phone/iphone-native.test.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: iphone-helper
+          path: apps/desktop/resources/iphone/
+          if-no-files-found: error
+          retention-days: 3

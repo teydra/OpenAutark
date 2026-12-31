@@ -1,17 +1,23 @@
 # iPhone control from a Windows PC (preview)
 
-Settings → Devices → the iPhone’s own row → iPhone control. The person installs the
-separate GPL-3.0 helper with one button; Autark keeps a pinned Python and packages in
-its own folder. No Apple login, runner or seven-day signature. Needs iOS 27+, USB
-Trust and Developer Mode; the person answers the phone’s prompts. Wi-Fi on the same
-network is optional after USB setup.
+An iPhone on iOS 27 or newer, seen and touched from this PC over Apple's own developer
+connection. Nothing of ours is installed on the phone, no Apple login, no weekly renewal.
 
-Never tried on a real iPhone. Show a screenshot first with the usual phone tools,
-explicitly naming its device number. Then one harmless tap, in portrait. No second
-screen: the person sees the actions. Do not use it during a call or while camera or
-microphone are in use. Typing supports printable ASCII, tabs and newlines only.
+Setup, by the person at the PC: Settings → Devices → the iPhone's own row → iPhone control.
+1. Install "Apple Devices" from the Microsoft Store, connect USB, unlock, tap Trust.
+2. Find iPhone, choose it, Turn on control. Autark names the one thing still to do on the
+   phone, usually Developer Mode: Settings → Privacy & Security → Developer Mode, restart,
+   confirm with the passcode. The check opens Settings on the phone for a moment.
+3. Optional: Allow same-network Wi-Fi, then it also works without the cable.
 
-`phone.ui_tree` separately asks for accessibility captions and moves inspector
-focus; it is not automatic with a picture, may take seconds, and returns no bounds.
-Use screenshot coordinates, not imagined element positions. Unlock on the phone.
-Turn control off in its device row; Remove helper removes only this helper’s files.
+Not yet tried on a real iPhone: I say so, and begin with one phone.screenshot and one
+harmless tap, naming the device number.
+
+What is different from Android:
+- Elements in phone.ui_tree have their place, as on Android. Hold the phone upright; sideways
+  it can only be looked at.
+- "Sent a tap" means it went out and no change was seen: look before the next step.
+- Typing takes any text (ä, ß, emoji) through the phone's clipboard, which is put back after.
+  An app can refuse pasting: iPhone Settings → Apps → the app → Paste from Other Apps.
+- The person sees every step on their screen. There is no second screen and no bubble.
+- A locked iPhone is unlocked by the person.

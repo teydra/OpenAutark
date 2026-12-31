@@ -28,4 +28,4 @@
 - `runtime/spend` - spend table ledger: writes model cost entries and formats money
 - `runtime/bus.ts` - in-process typed event bus with synchronous fan-out and error isolation
 
-- `runtime/iphone-native/`: native iOS 27 control via a separately installed, pinned CLI; PC-only setup, exact device matching, no Apple account. Hardware unproved; portrait and ASCII limits.
+- `runtime/iphone-native/`: an iPhone (iOS 27+) controlled from a Windows PC over Apple's developer services, behind the same PhoneDriver as Android. The program is iph (MIT), built from a pinned commit by `.github/workflows/iphone-helper.yml` and shipped in the app. Unproved on a phone; upright only.

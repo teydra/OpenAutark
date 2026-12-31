@@ -14,7 +14,7 @@ const device = { type: 'string', minLength: 1, maxLength: 128 };
 export function register(table: HandlerTable): void {
   table.add('iphoneNative.state', { agent: 'person', secure: true, desktopOnly: true, params: { type: 'object', properties: { device }, required: ['device'], additionalProperties: false } }, (params, ctx) => service(ctx).view(params.device));
   table.add('iphoneNative.setup', { agent: 'person', secure: true, desktopOnly: true, params: { type: 'object', properties: { device,
-    action: { type: 'string', enum: ['install', 'check', 'select', 'prepare', 'enable', 'disable', 'wifi', 'remove'] }, udid: { type: 'string', maxLength: 64 } }, required: ['device', 'action'], additionalProperties: false } }, (params, ctx) => {
+    action: { type: 'string', enum: ['check', 'select', 'enable', 'disable', 'wifi', 'remove'] }, udid: { type: 'string', maxLength: 64 } }, required: ['device', 'action'], additionalProperties: false } }, (params, ctx) => {
     const p = input(params);
     return service(ctx).setup(text(p, 'device', { max: 128 }), text(p, 'action', { max: 20 }) as IphoneSetupAction, optText(p, 'udid', { max: 64 }), ctx.signal);
   });

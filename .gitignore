@@ -28,4 +28,5 @@ apps/desktop/fake-data/
 apps/desktop/legacy/
 apps/website/dist/
 apps/desktop/resources/computer/darwin/
+apps/desktop/resources/iphone/
 apps/mac-steuerung/.build/

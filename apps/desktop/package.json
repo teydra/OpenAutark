@@ -93,6 +93,7 @@
       "resources/**/*.py",
       "resources/clipboard/*.js",
       "resources/broker/*.exe",
+      "resources/iphone/*",
       "resources/broker/schedule/AutarkWakeHelper.exe",
       "resources/phone-display/*.jar",
       "resources/computer/darwin/*",
