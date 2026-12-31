@@ -1,0 +1,45 @@
+// Owns: packaging the control add-on: one small APK of its own, signed with the app's key, that holds the two switches Android gives to
+// no ordinary app (accessibility, notification access) and passes them on to Autark. It is built once and then stays as it is: a file
+// Google has looked at once is known, and nobody has to install or allow a second one. What is new goes into the app. Never: a rule, words of its own, an icon, code that fetches something.
+plugins { id 'com.android.application' }
+def releaseKeystore = System.getenv('AUTARK_ANDROID_KEYSTORE')
+def app = 'com.teydralab.autark.android'
+android {
+    namespace = 'com.teydralab.autark.hand'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+    defaultConfig {
+        applicationId = 'com.teydralab.autark.hand'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1'
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        release {
+            if (releaseKeystore) {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv('AUTARK_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('AUTARK_ANDROID_KEY_ALIAS') ?: 'autark'
+                keyPassword = System.getenv('AUTARK_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    // Beside each kind of the app its own add-on: the same suffix, the same key.
+    buildTypes {
+        debug { applicationIdSuffix = '.preview' }
+        release { if (releaseKeystore) signingConfig = signingConfigs.release }
+        phonepc { initWith release; applicationIdSuffix = '.phonepc'; signingConfig = signingConfigs.debug }
+        configureEach {
+            def of = app + (applicationIdSuffix ?: '')
+            buildConfigField 'String', 'APP', "\"$of\""
+            manifestPlaceholders['autark'] = of
+        }
+    }
+    sourceSets { main { java.srcDir 'src/shared/java' } }
+}

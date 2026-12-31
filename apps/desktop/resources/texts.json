@@ -11,9 +11,9 @@
    ]
   },
   "prompts/chat-tool.md": {
-   "v": 1,
-   "sha256": "04f8427ec3e224095087e3fd349b1d2438563d21b742e99c87687496b48d258e",
-   "minApp": "0.3.71",
+   "v": 2,
+   "sha256": "0d1dad400340b6c1ad24f4176803fab3e9e4ca12440e15de10c11ab723663aec",
+   "minApp": "0.3.78-beta.3",
    "uses": [
     "chat.send"
    ]
