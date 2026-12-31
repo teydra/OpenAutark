@@ -142,15 +142,29 @@ def draw():
     else:
         keep("04-drawing", screen()[0])
         raise RuntimeError("the drawing page did not open")
-    if "View Bookmarks" in json.dumps(screen()[0]):
-        call("tap", x=402, y=702)  # Safari's first-start tip takes the first touch away from the page
-        if "View Bookmarks" in json.dumps(screen()[0]):
-            raise RuntimeError("Safari's tip did not close")
+    # Safari's first-start tip slides in some seconds after the page, and its invisible layer takes every touch.
+    quiet, closed = 0, 0
+    for _ in range(40):
+        if "PopoverDismissRegion" in json.dumps(screen()[0]):
+            call("tap", x=402, y=702)
+            quiet, closed = 0, closed + 1
+        else:
+            quiet += 1
+        if quiet >= (4 if closed else 12):
+            break
+        time.sleep(1)
+    else:
+        keep("04-drawing", screen()[0])
+        raise RuntimeError("Safari's tip did not close")
     points = [{"x": round(220 + 90 * math.cos(a * math.pi / 12)), "y": round(420 + 90 * math.sin(a * math.pi / 12))}
               for a in range(25)]
     _, ms = call("drag", points=points, duration=1)
-    text = json.dumps(screen()[0])
-    m = re.search(r"strokes (\d+) moves (\d+) width (\d+) height (\d+)", text)
+    m = None
+    for _ in range(8):  # the call can return before the stroke has ended
+        m = re.search(r"strokes (\d+) moves (\d+) width (\d+) height (\d+)", json.dumps(screen()[0]))
+        if m:
+            break
+        time.sleep(0.5)
     if not m:
         keep("04-drawing", screen()[0])
         raise RuntimeError("the page got no finished stroke")
