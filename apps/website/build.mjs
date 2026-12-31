@@ -119,7 +119,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-29', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-31', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';
@@ -170,7 +170,7 @@ ${PLUGINS_OPEN ? `- [Plugins](${site.url}/plugins/): what a plugin is, having an
 ${platforms.map((p) => `- [${site.name} for ${p.os}](${site.url}/download/${p.id}/): ${p.detail}; ${p.file ? 'the download and the install steps' : 'how to add it and join with a code'}.`).join('\n')}
 - [Changelog](${site.url}/changelog/): every public release.
 - [About](${site.url}/about/): ${maker.company}, ${maker.founder}, why it exists.
-- [Privacy](${site.url}/privacy/): what the meeting server sees, connected calendars (kept only on your PC), voluntary encrypted feedback, anonymous counts, this website.
+- [Privacy](${site.url}/privacy/): what goes to your AI providers, what the meeting server sees, connected calendars (kept only on your PC), voluntary encrypted feedback, anonymous counts, this website.
 - [Terms](${site.url}/terms/): the short terms of use: open source, your accounts, no warranty, the disclaimer for Microsoft, your legal rights.
 - [Full facts for AI readers](${site.url}/llms-full.txt) · [Machine-readable facts](${site.url}/facts.json)
 
