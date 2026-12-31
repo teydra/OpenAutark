@@ -19,7 +19,6 @@ import { LineSync } from './line-engine.ts';
 import { LineOutbox } from './line-outbox.ts';
 import { clearLineTakes, keepLineTake } from './line-takes.ts';
 import { clearLine, lineOf, micKey, waitingLines, type Line } from './page-state.ts';
-import { sendingLine, startBubbleTasks } from './unsent-tasks.ts';
 import { joinSaid } from './when-text.ts';
 
 export { isKeptLine, type KeptLine } from './line-drafts.ts';
@@ -48,7 +47,6 @@ export function startLineSync(): void {
   };
   keepTakes(micKey('main'), keep);
   keepTakes(micKey('pane'), keep);
-  startBubbleTasks(() => sync);
   rpc.on('task.draft', () => sync?.news());
   rpc.onOpen(() => sync?.news());
   globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) sync?.seen(); });
@@ -64,7 +62,7 @@ export function startLineSync(): void {
       sync.stop();
       sync = undefined;
       clearLineTakes();
-      batch(() => { clearLine(line); line.aside.value = undefined; line.onPc.value = undefined; line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
+      batch(() => { clearLine(line); line.aside.value = undefined; line.onPc.value = undefined; line.giving.value = false; waitingLines.value = []; });
     }
     identity = next;
     if (!allowed) return;
@@ -91,7 +89,6 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
     empty: ({ store, rev }) => rpc.call('tasks.saveDraft', { store, rev, text: '', attachments: [], save: newId('up') }),
     open: () => rpc.status.peek() === 'open' && sessionConfirmed() && pickedScope() === scope && can('tasks.addLine'),
     id: () => newId('up'), zone: () => dayZone.peek(),
-    sending: (id) => { if (sync === own) sendingLine.value = id; },
   });
   return own;
 }

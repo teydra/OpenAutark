@@ -7,7 +7,7 @@
 // slider, it never closes the area). One passive listener set on the phone frame's main
 // element (shell/MobileShell.tsx); no animation of its own, so nothing else moves.
 // F30 (owner 16.11.2026: "auf dem Handy … zur Seite schweifen", to reply): a swipe towards the right that starts on a
-// message replies to that message (chatSwipe), also while the area is open above it (1.10.5) – the composer's reply
+// message replies to that message (chatSwipe) – the composer's reply
 // quote and its field's focus are the feedback. A start beside a message (a status line, a task card, empty room) is no
 // reply: it closes the area; a swipe towards the left still opens the area.
 // 17.11.2026 (the owner: copying text on the phone): a touch that selects text – a long press that began a selection, or a drag of its handles – is never a

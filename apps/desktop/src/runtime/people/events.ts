@@ -94,7 +94,7 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
     return readsTask(s.db, self, data as TaskView);
   }
   // A CEO's agent page reads SYSTEM.md again when it changed (agents.instructions – the agent itself no longer brings it).
-  if (topic === 'system') return event === 'tabs.changed' || (event === 'agentCore.changed' && isCeo(s.db, self));
+  if (topic === 'system') return event === 'tabs.changed' || event === 'guests.asks' || (event === 'agentCore.changed' && isCeo(s.db, self));
   if (topic === 'org') {
     if (!ORG_EVENTS.has(event)) return false;
     if (event !== 'agent.upserted' && event !== 'space.upserted') return true; // ids only, the directory, activity (filtered in personView)

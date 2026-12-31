@@ -1,4 +1,4 @@
-// Agents in the person's browser – the person's pane, each chat's area above its messages and each agent's area (host op `sideBrowser`,
+// Agents in the person's browser – the person's pane, each chat's area beside its messages and each agent's area (host op `sideBrowser`,
 // shared/model/side-browser.ts). The person works there with the AI all day, so an agent works like a careful colleague:
 // it reads the page as an accessibility snapshot and then only what changed, finds elements by words, acts in batches
 // that stop at the first failure, debugs with console, network and eval, and waits on page events. Its mouse moves along

@@ -150,7 +150,7 @@ export class JobEnds extends JobState {
       dollars: this.spent(),
       calls: paid.length,
       bill: paid,
-      messages: this.messages,
+      messages: this.messages.map(({ role, content }) => ({ role, content })),
     };
   }
 }

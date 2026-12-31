@@ -31,6 +31,7 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
 - Their unlock, an approval on the phone or an authenticator code: knowledge.open devices/waiting-for-the-person. A lock
   pattern, PIN or tap-only keypad they record once for me: knowledge.open devices/input-recordings.
 - Photos or files between phone and PC: knowledge.open devices/shared-files.
+- Something they copied ("my clipboard", Zwischenablage), on this PC or their phone: `clipboard.read`, when they ask in our own 1:1.
 - What no tool of mine does on their Android phone (where it is, a sensor, Bluetooth, sorting or deleting photos), with my
   own code in the Autark app, and where a PC gets its location: knowledge.open devices/phone-script.
 - Another PC into the company, devices in different networks, our own meeting server: knowledge.open

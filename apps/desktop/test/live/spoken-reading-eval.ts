@@ -5,11 +5,11 @@
 // All names, chats and tasks are made up. Nothing is called, posted or created: only the reading is measured.
 //
 //   node apps/desktop/test/live/spoken-reading-eval.ts [--model gpt-6-luna] [--effort low] [--home ~/.codex] [--gap 300]
-//        [--set <file.json>] [--only de,en] [--times 1] [--locked yes] [--doubt yes]
+//        [--set <file.json>] [--only de,en] [--times 1] [--doubt yes]
 //   … --stand-in <CLAUDE_CONFIG_DIR> [--model claude-haiku-5-5] [--cold <ms>]
 //
 // --set: other sentences of the same shape (a set the instructions were not tuned on), as a JSON array of Case.
-// --locked, --doubt: with the form such a phone gets (what it says besides is measured by spoken-judged-eval.ts).
+// --doubt: with the form such a phone gets (what it says besides is measured by spoken-judged-eval.ts).
 // --times: each sentence so often. Once is not enough for a rule: "Remind me tomorrow at nine" lost its time in 4 of 28 readings, the
 // same in Italian in 26 of 28, and no single run had shown it (23.12.2026).
 // --stand-in: asks the conversations the app has on Claude Code while the plan cannot (calls/spoken-stand-in.ts), on that signed-in login:
@@ -42,7 +42,7 @@ const modelName = arg('model', standInHome ? 'claude-haiku-5-5' : 'gpt-6-luna');
 const effort = arg('effort', 'low');
 const home = arg('home', path.join(homedir(), '.codex'));
 const gap = Number(arg('gap', '300'));
-const judged = { locked: arg('locked', '') === 'yes', doubt: arg('doubt', '') === 'yes' };
+const judged = { doubt: arg('doubt', '') === 'yes' };
 const only = arg('only', '').split(',').filter(Boolean);
 const times = Math.max(1, Number(arg('times', '1')) || 1);
 const SURE = 0.55; // decision/service.ts SURE_CONFIDENCE: below it the phone asks back

@@ -36,8 +36,7 @@ test('while parking a draft, no edit, deletion or Send can slip in after its sna
   assert.ok(entry?.refused);
   assert.equal(entry.text, 'With picture');
   assert.equal(here.field.text.peek(), 'New');
-  await here.sync.removeFile(entry.id, 'a');
-  assert.deepEqual((await here.entries())[0]?.attachments, []);
+  assert.deepEqual(entry.attachments.map((file) => file.fileId), ['a']);
   here.crash();
 });
 

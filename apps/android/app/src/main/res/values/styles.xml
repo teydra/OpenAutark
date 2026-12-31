@@ -17,4 +17,5 @@
     <style name="AppTheme" parent="AppThemeBase" />
     <string name="app_name" translatable="false">Autark</string>
     <string name="app_label" translatable="false">Autark</string>
+    <string name="clipboard_label" translatable="false">My clipboard</string>
 </resources>

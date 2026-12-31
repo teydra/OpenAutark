@@ -161,7 +161,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
         version: s.host.app.version, platform: process.platform, arch: process.arch, dataDir: s.paths.data,
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), ...diskAccessInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
-        ...(takesCompanyCard(s.db) ? { seat: true as const } : {}),
+        ...(takesCompanyCard(s.db) ? { seat: true as const } : {}), ...(s.host.noScreen ? { onPhone: true as const } : {}),
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
         ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),

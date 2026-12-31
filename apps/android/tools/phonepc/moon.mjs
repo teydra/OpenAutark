@@ -45,6 +45,7 @@ function shownTo(messages) {
   };
   return {
     now: shown[0],
+    last: number,
     thing: (name) => number(new RegExp(`\\[(?:\\w+ )?(\\d{3,4}) ${name}`)),
     inRow: (row, name) => number(new RegExp(`${row}[^\\[\\n]*\\[(?:\\w+ )?(\\d{3,4}) ${name}`)),
   };
@@ -52,14 +53,17 @@ function shownTo(messages) {
 const tea = (screen) => screen.inRow('Tea', 'Add');
 const one = () => '= "One thing is in the basket now." "Basket: 1"';
 /** A press that was refused, because the page still slid as the app opened, is made anew; one that went is never made twice. */
-const paid = (screen) => (/NOT DONE: (?:\d+ is not on the page any more|the screen changed)/.test(screen.now) ? screen.thing('Pay') : '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"');
+const refused = (screen) => /NOT DONE: (?:\d+ is not on the page any more|the screen changed)/.test(screen.now);
+const paid = (screen) => (refused(screen) ? screen.thing('Pay') : '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"');
 /** While the model thinks the phone goes on: what `what` does stands on the screen before the answer comes. */
 const meanwhile = (what, answer) => async (screen) => { const line = answer(screen); await steer(what); await sleep(1500); return line; };
 
 /** Settings as it comes: the switch where it shows, else the page it is on, else further down. */
 function darkTheme(screen) {
   if (/Dark theme[^\]\n]* on\]/.test(screen.now)) return '= "Dark theme is on now." "Dark theme"';
-  return (/\[box (\d{3,4}) Dark theme/.exec(screen.now) ?? /\[(?:\w+ )?(\d{3,4}) Display/.exec(screen.now))?.[1] ?? 'v';
+  const here = /\[box (\d{3,4}) Dark theme/.exec(screen.now) ?? /\[(?:\w+ )?(\d{3,4}) Display/.exec(screen.now);
+  // a refused press comes back as "nothing changed": what it was about stands in an earlier screen
+  return here?.[1] ?? (refused(screen) ? screen.last(/\[(?:\w+ )?(\d{3,4}) (?:Dark theme o|Display(?: &|\]))/) : 'v');
 }
 
 let sites; // the two of two-sites.mjs

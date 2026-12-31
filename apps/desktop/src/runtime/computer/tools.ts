@@ -38,6 +38,7 @@ import type { Screenshot } from './capture.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, labelWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
 import { actTool } from './act-tool.ts';
+import { drawing } from '../tools/draw.ts';
 import { elementTool } from './element-tool.ts';
 import { ANCHOR_SCHEMA, dragPoints, OFFSET_SCHEMA, resolveAnchor, type Anchor, type Offset, type Spot } from './anchors.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
@@ -376,10 +377,27 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
   });
 
+  const draw = defineTool<{ shapes: string; coords?: 'screen' | 'screenshot'; motion?: MotionStyle }>({
+    name: 'computer.draw', hidden: 'computer.act',
+    description: 'Strokes with the mouse button held, in the words of tools/draw.ts. One mouse: fingers joined by & run in turn.',
+    inputSchema: { type: 'object', properties: { shapes: { type: 'string', minLength: 1, maxLength: 10_000 }, coords: COORDS, motion: MOTION_ARG }, required: ['shapes'], additionalProperties: false },
+    category: 'device', remote: true, waitsOn: 'screen',
+    needs: { gate: 'computer', app: true }, // as a drag
+    describe: (args, ctx) => device(`Draw with the mouse: ${args.shapes.replace(/\s+/g, ' ').slice(0, 120)}`, ctx, false, inFront()),
+    async run(args, ctx) {
+      const strokes = drawing(args.shapes);
+      if (typeof strokes === 'string') return failure(`${strokes} Nothing was touched.`);
+      forgetFront();
+      ctx.status('drawing');
+      const result = await computer.draw({ strokes, coords: args.coords, agentId: ctx.agent.id, signal: ctx.signal, caller: callerOf(ctx), motion: args.motion });
+      return withNotes(text(`Drawn: ${strokes.length} ${strokes.length === 1 ? 'stroke' : 'strokes'}, one after another. Verify the result.`), result.shared);
+    },
+  });
+
   const wait = waitTool(computer, refLabels, apps);
   const batch = batchTool([element, click, type, key, scroll, drag, wait]);
-  const act = actTool(computer, refLabels, apps, { act: element, click, type, key, scroll, drag });
-  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, wait, batch, memoryTool(computer), limitMemoryTool()], (caller) => computer.othersLine?.(caller) ?? '');
+  const act = actTool(computer, refLabels, apps, { act: element, click, type, key, scroll, drag, draw });
+  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, draw, wait, batch, memoryTool(computer), limitMemoryTool()], (caller) => computer.othersLine?.(caller) ?? '');
 }
 
 function round(value: number): number {

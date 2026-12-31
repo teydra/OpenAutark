@@ -6,6 +6,8 @@ import Foundation
 @testable import AutarkCore
 
 struct RawWebSocketConnector: WebSocketConnector {
+    /// The harness's port for introduced data channels (BridgeLink.swift).
+    let rtc: Int
     func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink {
         guard let parts = URLComponents(string: url), parts.scheme == "ws", parts.host == "127.0.0.1", let port = parts.port else { throw AutarkError("ws://127.0.0.1:<port> only") }
         let path = parts.path.isEmpty ? "/" : parts.path
@@ -19,15 +21,16 @@ struct RawWebSocketConnector: WebSocketConnector {
             if let end = RawWebSocket.find(head, [13, 10, 13, 10]) {
                 let text = Crypto.string(Bytes(head[0..<end]))
                 if !text.hasPrefix("HTTP/1.1 101") { throw AutarkError("The meeting server refused the upgrade.") }
-                return RawWebSocket(tcp: tcp, listener: listener, leftover: Bytes(head[(end + 4)...]))
+                return RawWebSocket(tcp: tcp, rtc: rtc, listener: listener, leftover: Bytes(head[(end + 4)...]))
             }
             if head.count > 16 * 1024 { throw AutarkError("The meeting server did not answer.") }
         }
     }
 }
 
-final class RawWebSocket: WebSocketLink {
+final class RawWebSocket: WebSocketLink, DirectDialer {
     private let tcp: TcpConnection
+    private let rtc: Int
     private weak var listener: WebSocketListener?
     private let lock = NSLock()
     private let sendLock = NSLock()
@@ -37,10 +40,17 @@ final class RawWebSocket: WebSocketLink {
     private var last = Date().timeIntervalSince1970
     private var count = 0
 
-    init(tcp: TcpConnection, listener: WebSocketListener, leftover: Bytes) {
+    init(tcp: TcpConnection, rtc: Int, listener: WebSocketListener, leftover: Bytes) {
         self.tcp = tcp
+        self.rtc = rtc
         self.listener = listener
         self.buffer = leftover
+    }
+
+    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+        let pipe = try BridgeLink(port: rtc, pairing: pairing)
+        do { try pipe.open(exchange) } catch { pipe.close(); throw error }
+        return pipe
     }
 
     static func find(_ data: Bytes, _ needle: Bytes) -> Int? {

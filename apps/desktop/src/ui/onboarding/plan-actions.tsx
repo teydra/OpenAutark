@@ -2,6 +2,7 @@
 // Settings › Models), each adding an account through plan-setup.ts (install if needed, sign in). The flow
 // and its line live in a module signal, not in the component, so a remount (the window crossing the phone layout)
 // keeps a sign-in the person is finishing in the browser; a finished flow asks the mounted setup to scan again.
+// Several plans can be picked at once: plan-queue.ts runs them one after another, and none cancels another.
 // Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and Start again.
 // Never: the flow's steps or texts (plan-setup.ts) or settings writes.
 
@@ -11,7 +12,8 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, forgetSignInFailure, signInFailures } from '../lib/store.ts';
 import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
-import { startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
+import { planQueue } from './plan-queue.ts';
+import { startPlanSetup, type PlanEnv, type PlanProvider } from './plan-setup.ts';
 import { awayAsk } from '../settings/away-sign-in.ts';
 import { getCli } from '../settings/phone-clis.ts';
 import { planFlow } from './plan-status.ts';
@@ -28,11 +30,16 @@ const focus: PlanEnv['focus'] = (fire) => {
   return () => window.removeEventListener('focus', onFocus);
 };
 
-let flow: PlanFlow | null = null;
 /** The mounted setup's forced scan, called when a flow finished. */
 let rescan: (() => void) | null = null;
 /** The mounted setup's latest scan, which a flow reads. */
 let setupReport: () => DetectionReport | null = () => null;
+
+const queue = planQueue({
+  state: planFlow,
+  start: (provider, show) => startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report: () => setupReport(), fetch: getCli, deadline, focus, show }),
+  finished: () => rescan?.(),
+});
 
 /**
  * The person opened the sign-in page again (Vera 08.12.2026): the runtime starts the sign-in's wait over and hands back
@@ -40,22 +47,12 @@ let setupReport: () => DetectionReport | null = () => null;
  * itself opened it already (null, 2.1.110).
  */
 export function reopenPlan(shown: string): void {
-  void (flow?.again() ?? Promise.resolve(undefined)).then((page) => { if (page !== null) openExternal(page ?? shown); });
+  void queue.again().then((page) => { if (page !== null) openExternal(page ?? shown); });
 }
 
-/** Starts the flow for `provider` (a running one is replaced) – a tile, or Start again. */
+/** Starts the flow for `provider`, or lets it wait behind the one that installs now – a tile, or Start again. */
 export function signInPlan(provider: PlanProvider): void {
-  flow?.cancel();
-  planFlow.value = { running: provider };
-  const report = () => setupReport();
-  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report, fetch: getCli, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
-  flow = handle;
-  void handle.done.then((result) => {
-    if (flow !== handle) return; // replaced by a newer flow
-    flow = null;
-    planFlow.value = { ...planFlow.value, running: null };
-    if (result.ok || result.reason !== 'cancelled') rescan?.();
-  });
+  queue.pick(provider);
 }
 
 /** Registers the mounted setup's scan and report for plan flows. */

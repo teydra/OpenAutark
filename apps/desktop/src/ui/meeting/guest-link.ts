@@ -91,6 +91,8 @@ export interface HostEvents {
   guests(guests: readonly HostedGuest[]): void;
   /** A signal of a guest who is in for somebody who is no guest. */
   signal(from: string, to: string, signal: CallSignal): void;
+  /** Another device answered whether the guest \id\ comes in. */
+  answered?(id: string, accept: boolean): void;
   line(line: GuestLine): void;
   /** The login its guests have at the media relay, for the host's own connections with them. */
   relay(login: MediaRelayLogin): void;
@@ -112,7 +114,7 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc, at: { door: 
   let people: readonly GuestPerson[] = [];
   let direct = false;
   let within = false; // this window is in the call
-  let asked = ''; // the names the runtime was last told
+  let asked = ''; // the guests the runtime was last told of
   let reached = true;
   let over = false;
   let recorder = ''; // who records the meeting
@@ -120,13 +122,13 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc, at: { door: 
   const tell = (peer: Peer, frame: object) => { if (!peer.gone) peer.wire.send(JSON.stringify(frame)); };
   const inside = () => [...peers.values()].filter((peer) => peer.state === 'in' && !peer.gone);
   const find = (id: string) => [...peers.values()].find((peer) => peer.id === id && !peer.gone);
-  /** Who waits for an answer: the runtime tells the person of each. */
-  const asking = () => [...new Set([...peers.values()].filter((peer) => peer.state === 'asking' && !peer.gone && !peer.coming).map(({ name }) => name))];
+  /** Who waits for an answer: the runtime tells everyone it concerns. */
+  const asking = () => [...peers.values()].filter((peer) => peer.state === 'asking' && !peer.gone && !peer.coming).map(({ id, name }) => ({ id, name }));
   const changed = () => {
     if (over) return;
     events.guests([...peers.values()].filter((peer) => !peer.gone).map(({ id, name, state }) => ({ id, name, state })));
-    const names = asking().join('\n');
-    if (names !== asked) { asked = names; door.look(); }
+    const ids = asking().map(({ id }) => id).join();
+    if (ids !== asked) { asked = ids; door.look(); }
   };
   function roster(): void {
     const guests = inside();
@@ -222,6 +224,7 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc, at: { door: 
       if (on !== reached) { reached = on; events.reach?.(on); }
     },
     now: () => ({ inCall: within, asking: asking() }),
+    answered: (id, accept) => events.answered?.(id, accept),
     down() { void close(); },
     left: forget,
     allow: free,

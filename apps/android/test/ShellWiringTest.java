@@ -57,7 +57,7 @@ public final class ShellWiringTest {
         check(chrome.contains("params.isCaptureEnabled()") && chrome.contains("Manifest.permission.CAMERA }, CAMERA_REQUEST"), "capture asks for the camera first");
         check(chrome.contains("MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE") && chrome.contains("MediaStore.EXTRA_OUTPUT, out"), "photo or video into a CaptureFiles file");
         String capture = source("CaptureFiles.java");
-        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
+        check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4|png)\")"), "only capture names, never a path");
         // 25.12.2026 (task 11.1.21): the page's browser never reads a picked file whose date moved after it got the address.
         String picked = source("PickedFiles.java");
         check(manifest.contains("android:name=\".PickedFiles\"") && !manifest.substring(manifest.indexOf("android:name=\".PickedFiles\""), manifest.indexOf("/>", manifest.indexOf("android:name=\".PickedFiles\""))).contains("exported=\"true\""), "the provider of the picked copies is private");
@@ -96,7 +96,7 @@ public final class ShellWiringTest {
         check(capture.indexOf("sweep(context);") > 0 && capture.indexOf("sweep(context);") < capture.indexOf("file.createNewFile()")
                 && pick.indexOf("sweep(context);") > 0 && pick.indexOf("sweep(context);") < pick.indexOf("file.createNewFile()"), "and before the process' first own file");
         // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
-        check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
+        check(port.contains("case \"open\": openSaved(text(in, \"file\"), in.optBoolean(\"share\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
         check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")
                 && !downloads.contains("grantUriPermission(") && downloads.contains("No app on this phone can open this file."), "one read grant with the intent, a plain line when no app takes the file");
         check(manifest.contains("${applicationId}.saved\"\n            android:exported=\"false\" android:grantUriPermissions=\"true\""), "the saved files' provider is private with per-file grants");

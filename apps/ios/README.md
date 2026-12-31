@@ -26,7 +26,7 @@ sind **nur gelesen, nicht kompiliert** (kein Mac hier): sie müssen auf einem Ma
 | `Autark/App/` | SwiftUI: `AutarkApp`, `AppModel`, `Views` (Verbinden · Scanner · Code · Warten · Seite · Eingang belegt · KI-Einwilligung), `QRScanner` (AVFoundation), `QRPicture` (QR-Code aus einem Foto, „Choose from gallery“), `PageBridge` (WKWebView, Gate-Cookie, `NativePort`-Kanal, Rahmen der Seite zum Link, Teilen-Dialog für „Save to phone“), `Notifier` (lokale Benachrichtigungen über `UNUserNotificationCenter`) |
 | `Tests/CoreTests/` | XCTest des Kerns (läuft auch unter Linux) inkl. `DesktopVectors.swift`, `CompanyVectors.swift`, `ProofVectors.swift` und `PersonVectors.swift` (vom echten Desktop-Code erzeugt) und den Prozess-internen Gegenstellen (`TestSupport.swift`: Firma, PC-Seite von Handshake, Rahmen und Kopplung, Treffpunkt Protokoll 2) |
 | `Tests/AppTests/` | XCTest nur im Simulator: echte `WKWebView` gegen den lokalen Eingang und den Link, `AppModel`, Keychain |
-| `Tools/` | `build-ui.sh` (die eigene Oberfläche ins Bündel), `embed-vectors.mjs` (Firmen-, Rahmen-, Ziffern- und Personenvektoren des Desktops nach Swift), `link-pc.mjs` + `interop-linux.sh` (Lauf gegen einen echten Desktop), `check-linux.sh`, Simulator-Lauf (`e2e-pc.mjs`, `pc-up.sh`, `e2e-sim.sh`), Runner- und TestFlight-Werkzeuge |
+| `Tools/` | `build-ui.sh` (die eigene Oberfläche ins Bündel), `embed-vectors.mjs` (Firmen-, Rahmen-, Ziffern- und Personenvektoren des Desktops nach Swift), `check-linux.sh`, Lauf gegen einen echten Desktop und im Simulator (`e2e-pc.mjs`, `pc-up.sh`, `e2e-sim.sh`), Runner- und TestFlight-Werkzeuge |
 | `project.yml` | XcodeGen-Projekt (`Autark.xcodeproj` wird erzeugt, nie eingecheckt) |
 | `Package.swift` | derselbe Kern als Swift-Paket, damit seine Tests auch ohne Xcode laufen (Linux/WSL: `swift-crypto` ersetzt CryptoKit) |
 
@@ -136,7 +136,7 @@ Die App liefert die Handy-Oberfläche **selbst**; sie kommt weder vom PC noch oh
 - **Kalter Start:** die App startet ihre Oberfläche immer, mit oder ohne Gerät; die Seite zeigt ihren Verbindungszustand selbst. Kein nativer „Can't reach“-Bildschirm (lädt ein Dokument nicht, lädt die App es nach 3 s still neu), keine PC-Auswahl; `refused` geht weiter zum nächsten Gerät der Firma.
 - **Aktualisierung:** `UiUpdate` – beim Zurückkehren in die App höchstens einmal je Minute (`PhoneUi.resumed()`, nicht im Hauptthread) `ui.json` + `ui.json.sig` holen, Ed25519 über die exakten Bytes von `ui.json` gegen die **Schlüsselliste** `UiUpdate.publicKeys` (aktiv `LdtL…`, Reserve `Haes…`), `n` über der neuesten Liste, `shell` höchstens `UiUpdate.shell` – **2 seit dem Link** (die Seite braucht `{t:'link'}`, `{t:'link.state'}`, `{t:'frame'}`; vorher 1, damit die alte App keine Oberfläche nahm, die sie nicht bedienen konnte) –, nur fehlende Dateien über `<sha256>.part` → `<sha256>`, die Liste `lists/<n>.json` zuletzt; eine Seite bekommt beim Dokument-Request die neueste fertige Liste und behält sie; Neuladen beim nächsten Zurückkehren, nicht während `voice.live`. Der Ort: `UiUpdate.base` = `https://github.com/teydra/OpenAutark/releases/latest/download/` (dieselbe Adresse wie Androids `UiUpdate.BASE`).
 - **App-Store-Build (Konrad 28.11.2026):** lädt die Oberfläche **nicht** nach (Apple-Richtlinie 2.5.2: kein ausführbarer Code aus dem Netz). `project.yml` setzt für die Konfiguration Release das Compile-Flag `APP_STORE`; darunter ist `UiUpdate.publicKeys` leer, `UiUpdate.base` fehlt, `UiUpdate.updatesEnabled` ist `false`, `PhoneUi.resumed()` tut nichts und ein von einer älteren Version geladener Stand in `AutarkUi` wird nie gelesen (und gelöscht). Debug (Simulator, E2E) behält das Nachladen. `Tools/verify-archive.sh` prüft im Archiv, dass weder Adresse noch Schlüssel in den Binärdateien stehen; der Linux-Lauf testet zusätzlich mit `-Xswiftc -DAPP_STORE`.
-- **Tests:** `Tests/CoreTests/UiTests.swift` (Linux und Simulator): Dateien aus dem Bundle, der Eingang (`EntranceTests`: Gate-Cookie, eigene Oberfläche, kein Datenpfad, ```app-Rahmen mit Richtlinie und die neuesten 16, fester Port), `UiUpdate` (Signatur, `n`, `shell`, Pfade, Größen, `.part`, fertig-Liste, Reihenfolge, Schlüsselliste mit Reserve). Der Simulator-Lauf (`ios-e2e.yml`, `[e2e-macos]`) koppelt die App jetzt mit der My ID des Headless-PCs (`e2e-pc.mjs` schreibt `code` nach `pc.json`), öffnet den Chat, sendet „Hallo“ und startet die App kalt ohne PC – **noch nicht mit dem neuen Link gelaufen**.
+- **Tests:** `Tests/CoreTests/UiTests.swift` (Linux und Simulator): Dateien aus dem Bundle, der Eingang (`EntranceTests`: Gate-Cookie, eigene Oberfläche, kein Datenpfad, ```app-Rahmen mit Richtlinie und die neuesten 16, fester Port), `UiUpdate` (Signatur, `n`, `shell`, Pfade, Größen, `.part`, fertig-Liste, Reihenfolge, Schlüsselliste mit Reserve). Der Simulator-Lauf (`ios-e2e.yml`, `[e2e-macos]`) koppelt die App jetzt mit der My ID des Headless-PCs (`e2e-pc.mjs` schreibt `code` nach `pc.json`), öffnet den Chat, sendet „Hallo“ und startet die App kalt ohne PC.
 
 ## Direktweg Handy → PC (F29, aus `relay/Route.java`, `DirectPipe.java`)
 
@@ -333,7 +333,7 @@ RTCLink nutzt nur STUN und eine vollständige Beschreibung pro Seite. DirectSDP 
 Für jede versiegelte Anfrage (auch Wecken) gibt es einen eigenen geordneten Kanal; weitere Schritte suchen dasselbe Gerät erneut.
 Bestehende Pins, lokale Adressen und QR-Prüfungen bleiben. Alte Server ohne directOnly liefern keine Internetverbindung.
 
-Frühere Tunnel- und Linux-Interop-Ergebnisse unten gelten nicht für diesen Wechsel: das Linux-Socket hat keine native RTC-Implementierung.
+Unter Linux läuft der Datenkanal des Swift-Kerns im Harness (unten: „Gegen den echten Desktop“); die native Implementierung prüft nur der Simulator-Lauf.
 Vor Umstellung Swift-Tests inkl. DirectIntroTests und CompanyNumberTests, Xcode-App und echtes iPhone gegen aktualisierten PC prüfen: Ziffern/QR, erneutes Verbinden,
 große Dateien, WLAN ↔ Mobilfunk, Schlafen/Aufwachen, blockiertes UDP ohne erreichbare Adresse und Weiterbetrieb ohne Treffpunkt.
 
@@ -368,19 +368,12 @@ Stand 02.12.2026 (WSL, Ubuntu 24.04, Swift 6.4.3): `swift build` ohne Fehler (nu
 
 **Testvektoren neu erzeugen** (nach Änderungen am Desktop-Protokoll): aus `apps/desktop` `node test/link-vectors/make.ts` (schreibt `link-v1.json` und `apps/ios/Tests/CoreTests/DesktopVectors.swift`), `node test/link-vectors/company.ts`, `node test/link-vectors/frames.ts`, `node test/link-vectors/proof.ts` und `node test/link-vectors/person.ts`, dann `node apps/ios/Tools/embed-vectors.mjs` (bettet `company-v1.json` und `frames-v1.json` in `Tests/CoreTests/CompanyVectors.swift`, `proof-v1.json` in `Tests/CoreTests/ProofVectors.swift` und `person-v1.json` in `Tests/CoreTests/PersonVectors.swift` ein – dieselben Bytes, die Desktop und Android prüfen).
 
-## Gegen den echten Desktop (Linux/WSL, nicht im CI)
+## Gegen den echten Desktop (Linux, `ios-e2e.yml`)
 
-`Tools/link-pc.mjs` startet den echten Treffpunkt (`services/remote-relay`) und eine echte Headless-Runtime aus `apps/desktop` (`app/runtime-cli.mjs` mit der
-Fake-Engine; vorher `node scripts/build.mjs --only cli,ui`), genau wie `test/e2e/hosted-iphone.test.mjs` für die iPhone-Web-App: sie nennt die My ID der Person,
-nimmt die Anfrage des Handys an wie eine Person (`remote.decide`) und protokolliert, was die Runtime sieht. `RealPcInteropTests` (übersprungen ohne
-`AUTARK_REAL_RELAY`, `AUTARK_REAL_CODE`, `AUTARK_REAL_LOG`) koppelt den Swift-Kern per Code, tippt die 4 Ziffern des PCs, prüft die Zusage (Company ID der Runtime),
-verbindet über einen echten Tunnel und den echten `PhoneBridge` (Link-Protokoll 3, die Zeile des Handys im Hello), meldet sich mit `phoneUse.attach` an und
-ruft über den Link `chats.list` und `messages.send` auf (die Nachricht steht danach im Chat der Runtime); ein Aufruf der Seite (`{id:1, method:'chats.list'}`)
-geht über denselben Kanal. Unter Linux hat URLSession keinen WebSocket (libcurl ohne WS): der Test nutzt `RawWebSocket.swift` (nur Tests).
-WSL (NAT) erreicht den Windows-Rechner nicht, der Rechner aber WSL: `link-pc.mjs --bridge 47991` hält dafür ein paar leere Verbindungen zu WSL offen, und
-`Tools/interop-linux.sh` reicht die Sockets des Handys darüber an den Treffpunkt weiter.
-
-**Lauf vom 02.12.2026** (Windows: `link-pc.mjs` mit der Runtime aus diesem Stand, `node scripts/build.mjs --only cli,ui`; WSL: `interop-linux.sh`, Swift 6.4.3): `RealPcInteropTests` **bestanden** (1 Test, 0 Fehler, 1,5 s). Die Runtime sah die Anfrage (`kind: personal`, die My ID der Person, 4 Ziffern `9947` = die Ziffern des Handys), nahm an und listete „Linux test phone“ unter ihren Geräten; über den Tunnel und den echten `PhoneBridge` beantwortete sie `phoneUse.attach`, `chats.list` und `messages.send` – die Nachricht „Hallo vom Linux-Telefon“ stand im Chat, und die Fake-Engine antwortete „Echo: …“; der Aufruf der Seite auf demselben Kanal kam zurück. `phoneUse.attach` listete **0 PCs** (`myPcs` der Runtime nimmt keinen PC mit `personId` – auf einer frischen Runtime ist das ihr einziger PC): das Handy behält die Pins der Zusage (1 PC), wie Android bei leerer Liste. Der Direktweg lief in diesem Aufbau nicht (WSL erreicht die LAN-Adressen des Rechners nicht, der Test-Socket wählt nur 127.0.0.1) – der Tunnel diente.
+`Tools/e2e-pc.mjs` startet den echten Treffpunkt (`services/remote-relay`) und eine echte Headless-Runtime aus `apps/desktop` mit der Fake-Engine; der Job
+`pc` koppelt damit den Swift-Kern (`RealPcInteropTests`), bevor der teure Simulator-Lauf beginnt. Der Treffpunkt stellt beide nur vor, die Bytes gehen über
+einen WebRTC-Datenkanal. Den bringt nur die App mit (`RTCLink.swift`): unter Linux läuft er im Harness (`BridgeLink.swift`, nur Tests), Vorstellung, Rahmen
+und Handshake bleiben die des Kerns. Der WebSocket ist dort `RawWebSocket.swift` (URLSession hat unter Linux keinen).
 
 ## Was die Tests belegen – und was nicht
 
@@ -397,7 +390,7 @@ Belegt (Linux):
   Geräteausfall, Probe bei toter Leitung, Wechsel bei `refused`, Rückfall auf ein ungepinntes Gerät der Firma, Gerät unter Protokoll 3, Nachholen des
   Zertifikats, Direktweg (zuerst, Rückfall, Hochstufen ohne dass die Seite etwas hört, Adressen aus `phoneUse.attach`), der lokale Eingang mit echten
   TCP-Clients.
-- **Gegen den echten Desktop** (siehe oben): Kopplung per Code, Tunnel, `PhoneBridge`, RPC über den Link.
+- **Gegen den echten Desktop** (siehe oben): Kopplung per Code, vorgestellter Datenkanal, `PhoneBridge`, RPC über den Link.
 
 **Nicht geprüft (nur ein Mac, ein echtes Gerät oder der echte Treffpunkt belegen es):**
 

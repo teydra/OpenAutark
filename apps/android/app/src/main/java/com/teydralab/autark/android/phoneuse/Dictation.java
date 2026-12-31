@@ -142,7 +142,7 @@ final class Dictation {
     }
 
     /** Who hears and judges a hit the ear was not certain of (WakeProof), as a take's first seconds (WakeCheck) and a take in doubt are; null: nobody. */
-    static WakeProof.Help looks(String language, boolean locked) {
+    static WakeProof.Help looks(String language) {
         UseLink link = UseLink.linked();
         if (link == null) return null;
         HeldAudio.Hearer alone = alone(link, language);
@@ -152,7 +152,7 @@ final class Dictation {
             @Override public Boolean named(String text) throws Exception { return Dictation.named(link, text); }
 
             @Override public String meant(String text) throws Exception {
-                return link.reachable() ? WakeProof.meant(link.request("calls.said", WakeProof.question(text, locked), WakeProof.JUDGE_MS)) : null;
+                return link.reachable() ? WakeProof.meant(link.request("calls.said", WakeProof.question(text), WakeProof.JUDGE_MS)) : null;
             }
 
             @Override public boolean reachable() { return link.reachable(); }

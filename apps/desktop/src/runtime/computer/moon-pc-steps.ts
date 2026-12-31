@@ -1,5 +1,5 @@
-// Small answers a step on a Windows program needs: what a press is for this element, how a key is called here, and the one word for
-// what went wrong. No state and no window of its own.
+// Small answers a step on a Windows program needs: what a press is for this element, how a key is called here, the one word for
+// what went wrong, and how long a step waits. No state and no window of its own.
 // Owns: those words. Never: reads the screen or does a step (moon-side.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -11,6 +11,30 @@ import type { UiNode } from './tree.ts';
 
 /** What a step answers: whether it was done, else why not, and the screen after it. */
 export interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
+
+/** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
+export const OWN = 'autark (its own window)';
+export const ASKS = new Set(['consent', 'credentialuibroker', 'logonui', 'lockapp']);
+
+export const STEP_MS = 120;
+export const STILL_MS = 2500;
+/** So long after a step showed what it did and then stood still, that reading is the screen: the next look takes it as it is. */
+export const FRESH_MS = 300;
+/** A look that took so long has waited out what a step sets going: when it shows a change, it needs no second one. */
+export const LONG_LOOK_MS = 400;
+/** A browser glides to where it scrolls and tells the new places late: two equal looks before that are the page from before. */
+export const GLIDE_MS = 900;
+/** So old may a glance be when the job begins: the words are heard to their end in that time. */
+export const EARLY_MS = 1500;
+/** A program that starts shows its window late, and its content later still. */
+export const OPEN_MS = 12_000;
+/** The person's hand on the mouse mostly rests again soon; a job waits so long before it says so. */
+export const YIELD_MS = 10_000;
+export const YIELD_STEP_MS = 500;
+export const TYPE_MAX = 4000;
+/** The helper clips a longer value: a piece of it can't be exchanged without losing the rest. */
+export const WHOLE_VALUE = 3900;
+export const KEPT = 4;
 
 export class Refused extends Error { readonly why: string; constructor(why: string) { super(why); this.why = why; } }
 

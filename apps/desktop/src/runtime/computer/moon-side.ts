@@ -6,19 +6,22 @@
 // or works in Autark's own windows and in Windows' questions about rights and passwords.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { MoonPicture, MoonStroke } from '../../shared/model/moon-call.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
+import type { MoonScreen } from '../phone/moon-touch.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
 import { fillPassword, withFilled, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
-import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer } from './moon-pc-steps.ts';
+import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer, OWN, ASKS, STEP_MS, STILL_MS, FRESH_MS, LONG_LOOK_MS, GLIDE_MS, EARLY_MS, OPEN_MS, YIELD_MS, YIELD_STEP_MS, TYPE_MAX, WHOLE_VALUE, KEPT } from './moon-pc-steps.ts';
+import { pcGesture, pcPicture, type PcDrawHands } from './moon-pc-draw.ts';
 import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
 
-export type PcHands = Pick<ComputerService, 'windows' | 'focusWindow' | 'act' | 'click' | 'drag' | 'type' | 'key' | 'nodes' | 'refTo'>;
+export type PcHands = Pick<ComputerService, 'windows' | 'focusWindow' | 'act' | 'click' | 'drag' | 'draw' | 'screenshot' | 'type' | 'key' | 'nodes' | 'refTo'>;
 
 export interface PcSideDeps {
   computer: PcHands;
@@ -31,8 +34,6 @@ export interface PcSideDeps {
   motion?: MotionStyle;
   /** The person gave this job, so a window it was told to close may be one they opened. */
   asked?: boolean;
-  /** 'mine': the person wants to see their own pointer go to each press. Else an element is pressed by itself where Windows can. */
-  pointer?: 'own' | 'mine';
   /** Hears where the next step lands, in physical pixels, just before it does (moon-work.ts draws a mark there). */
   mark?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** The window in front as it was read while the person still spoke (moon-early.ts), for the first look of a job. */
@@ -42,30 +43,6 @@ export interface PcSideDeps {
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
-
-/** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
-const OWN = 'autark (its own window)';
-const ASKS = new Set(['consent', 'credentialuibroker', 'logonui', 'lockapp']);
-
-const STEP_MS = 120;
-const STILL_MS = 2500;
-/** So long after a step showed what it did and then stood still, that reading is the screen: the next look takes it as it is. */
-const FRESH_MS = 300;
-/** A look that took so long has waited out what a step sets going: when it shows a change, it needs no second one. */
-const LONG_LOOK_MS = 400;
-/** A browser glides to where it scrolls and tells the new places late: two equal looks before that are the page from before. */
-const GLIDE_MS = 900;
-/** So old may a glance be when the job begins: the words are heard to their end in that time. */
-const EARLY_MS = 1500;
-/** A program that starts shows its window late, and its content later still. */
-const OPEN_MS = 12_000;
-/** The person's hand on the mouse mostly rests again soon; a job waits so long before it says so. */
-const YIELD_MS = 10_000;
-const YIELD_STEP_MS = 500;
-const TYPE_MAX = 4000;
-/** The helper clips a longer value: a piece of it can't be exchanged without losing the rest. */
-const WHOLE_VALUE = 3900;
-const KEPT = 4;
 
 export class MoonPcSide implements MoonPhoneSide {
   readonly pc = true as const;
@@ -134,6 +111,18 @@ export class MoonPcSide implements MoonPhoneSide {
     const { reading, changed } = await this.settle(before, STILL_MS, step.act === 'scroll' ? GLIDE_MS : 0);
     if (!changed) this.calm = -Infinity; // what it did may still be on its way, a dialog above all
     return { done: true, changed, screen: reading.screen };
+  }
+
+  /** Free touches and shapes, and the window as a picture (moon-pc-draw.ts). */
+  gesture(strokes: MoonStroke[], screen: MoonScreen): Promise<string | void> {
+    this.calm = -Infinity;
+    return pcGesture(this.drawHands(), this.readings.get(screen.id ?? -1), strokes);
+  }
+
+  picture(): Promise<MoonPicture> { return pcPicture(this.drawHands(), this.readings.get(this.count)); }
+
+  private drawHands(): PcDrawHands {
+    return { computer: this.deps.computer, signal: this.deps.signal, how: () => this.how(), front: () => this.front(), politely: (go) => this.politely(go) };
   }
 
   /** Reads the window in front for a job that may come; presses nothing. */
@@ -323,7 +312,7 @@ export class MoonPcSide implements MoonPhoneSide {
   }
 
   private async press(row: PcRow, at: { x: number; y: number }, menu: boolean): Promise<void> {
-    const quiet = this.deps.pointer === 'mine' && row.node.rid && row.node.rect ? undefined : quietPress(row.node);
+    const quiet = quietPress(row.node); // an element is pressed by itself where Windows can, so the person's pointer stays free
     if (quiet) {
       try {
         const after = await this.element(row, quiet);

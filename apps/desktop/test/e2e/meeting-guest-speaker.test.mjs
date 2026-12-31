@@ -28,15 +28,21 @@ const shots = process.env.SCREENSHOTS || process.env.WORKFORCE_SHOTS;
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const slider = (page) => page.getByRole('slider', { name: 'Speaker volume', exact: true });
 
+async function sound(page) {
+  await page.locator('.meeting-grid').waitFor();
+  if (!await slider(page).isVisible()) await button(page, 'More').click();
+}
+
 async function layout(page, stage) {
-  await page.getByText('Speaker', { exact: true }).waitFor();
+  if (stage !== 'join') await sound(page);
   await slider(page).waitFor();
   const width = page.viewportSize().width;
   const boxes = await page.locator('.meeting-controls button, input[type=range]').evaluateAll((controls) =>
-    controls.map(el => ({ name: el.getAttribute('aria-label'), ...el.getBoundingClientRect().toJSON() })));
+    controls.map(el => ({ name: el.getAttribute('aria-label'), pair: el.closest('.meeting-mute')?.querySelector('button')?.getAttribute('aria-label'), ...el.getBoundingClientRect().toJSON() })));
   for (const [i, a] of boxes.entries()) {
     assert.ok(a.width && a.height && a.left >= 0 && a.right <= width && a.top >= 0 && a.bottom <= page.viewportSize().height, stage + ' ' + width + ': ' + JSON.stringify(a));
     for (const b of boxes.slice(i + 1)) {
+      if (a.pair && a.pair === b.pair) continue; // device carets sit on their own mic or camera button
       assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, width + ': ' + a.name + ' overlaps ' + b.name);
     }
   }
@@ -44,6 +50,7 @@ async function layout(page, stage) {
 }
 
 async function playback(page, level) {
+  await sound(page);
   await button(page, level ? 'Turn speaker off' : 'Turn speaker on').waitFor();
   assert.equal(await slider(page).inputValue(), String(level));
   await until('live player at ' + level, () => page.evaluate(() => window.testPlayers.filter(p => p.srcObject).map(p => ({

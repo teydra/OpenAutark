@@ -40,6 +40,8 @@ const STUBS: Record<string, string> = {
   'workspace/file-tabs.ts': 'export const onPc = () => ({});',
   'workspace/HtmlPage.tsx': nothing('HtmlPage'),
   'workspace/pages.ts': nothing('nameTab'),
+  'workspace/PaneMenu.tsx': nothing('PaneMenu'),
+  'workspace/PathFoot.tsx': nothing('PathFoot'),
   'workspace/PathMissing.tsx': nothing('PathMissing'),
   'workspace/PrintButton.tsx': nothing('PrintButton'),
   'workspace/SaveButton.tsx': nothing('SaveButton', 'saveLabel'),

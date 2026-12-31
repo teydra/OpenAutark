@@ -78,7 +78,7 @@ export function LongPage(props: { here?: boolean; way?: string; open?: Component
   return (
     <div class="long-text">
       {drawn || <div class="long-text-first">{first}</div>}
-      {(cut || (less && !empty) || props.note || props.reload) && (
+      {(cut || (less && !empty) || props.note || props.reload || props.children) && (
         <div class="pane-foot" {...props.menu}>
           <span class="pane-foot-text">{words}</span>
           <div class="long-text-buttons">

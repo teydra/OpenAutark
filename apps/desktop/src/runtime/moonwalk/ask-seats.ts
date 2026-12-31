@@ -3,7 +3,7 @@
 // answer right now, best first, and its first entry answers.
 //   work, pick-login: Claude Haiku 5.5, then GPT Luna, then the fastest other model that is connected.
 //   help: Claude Sonnet 5.6, then the next model stronger than the worker. Without one the worker goes on alone (job.ts).
-// A model chosen in Settings › Moonwalk goes before all of them for work and pick-login; while it cannot run, the list is as above.
+// A model chosen in Settings › Models goes before all of them for work and pick-login; while it cannot run, the list is as above.
 // Haiku works, because every press is a question and a plan has to last for all of them; Sonnet is asked only where it is stuck.
 // Right now: signed in, not cooling, not at its limit or at the share its owner keeps, not locked by the switch for paid use, not
 // a model the company avoids. The list is made anew for each question, so an account that drops out makes room for the next.

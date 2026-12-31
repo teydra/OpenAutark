@@ -106,7 +106,7 @@ export interface BrowserTarget {
 
 export type BrowserAction =
   | 'click' | 'double_click' | 'right_click' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck' | 'hover'
-  | 'scroll_into_view' | 'upload' | 'scroll' | 'back' | 'forward' | 'reload' | 'drag';
+  | 'scroll_into_view' | 'upload' | 'scroll' | 'back' | 'forward' | 'reload' | 'drag' | 'draw';
 
 /** Actions that need an element target (the rest work on the page). */
 export const ELEMENT_ACTIONS: ReadonlySet<BrowserAction> = new Set<BrowserAction>([

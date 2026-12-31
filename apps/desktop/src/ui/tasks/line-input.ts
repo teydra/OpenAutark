@@ -1,6 +1,6 @@
 // Actions on the Tasks field and the drafts beneath it. The line of before becomes a separate entry as soon as the person
 // starts a new one; giving a task keeps the bytes and the outgoing task before clearing the field.
-// Owns: moving the line into the queue, editing, removing and handing off entries. Never: the rounds with the PC (line-engine.ts).
+// Owns: moving the line into the queue, and a waiting entry back into the field. Never: the rounds with the PC (line-engine.ts).
 
 import { batch, signal } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
@@ -9,15 +9,12 @@ import { withPickedLock } from '../lib/local-file-store.ts';
 import { saveLocalFile } from '../lib/local-files.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { agreedId, blank, given, idOfLine } from './line-base.ts';
-import { source, type PendingLine } from './line-delivery.ts';
+import { source, storable, type PendingLine } from './line-delivery.ts';
 import { dropLineTakes } from './line-takes.ts';
-import { editEntry, leaveEntry, removeEntry, sendEntry } from './line-entries.ts';
 import { LineShared } from './line-shared.ts';
 
 export abstract class LineInput extends LineShared {
   protected checkQueue = true;
-  /** Entries the person is writing in: they wait until he is done. */
-  protected readonly writingIn = new Set<string>();
   protected started?: Promise<void>;
   protected handingOff = false;
   protected ready = false;
@@ -100,57 +97,38 @@ export abstract class LineInput extends LineShared {
     }
   }
 
-  /** The person's steps on one entry (line-entries.ts). `edit` answers the id the words have now. */
-  async edit(id: string, text: string): Promise<string> {
-    await this.take(id); // gone there meanwhile: what he wrote is an entry of its own
-    return editEntry(this.d, id, text);
-  }
-
-  /** False: the entry is not here any more. */
-  async send(id: string): Promise<boolean> {
-    this.writingIn.delete(id);
-    const there = await this.take(id) && await sendEntry(this.d, id);
-    this.checkQueue = true;
-    void this.round();
-    return there;
-  }
-
-  /** A draft already under the field keeps the rest of its files and words. */
-  async removeFile(id: string, fileId: string): Promise<void> {
-    if (!await this.take(id)) return;
+  /** A tap on a row that waits for him, or words the PC refused: they go into the field, below what is there, with their
+   *  files. The PC's line becomes an entry of this device first. The entry goes only once the field is stored. */
+  async recall(id: string): Promise<void> {
+    if (this.stopped || !this.ready || this.moving.peek() || this.d.line.giving.peek() || !await this.take(id)) return;
+    const left = this.d.line.onPc.peek();
+    if (left && idOfLine(left) === id) return; // the PC has not said it is empty: the row stays, the next contact settles it
+    if (this.d.line.aside.peek()) await this.asideToEntry(); // the draft below is an entry of its own now
+    await this.writing;
     await withPickedLock(async () => {
       const row = await this.d.queue.get(id);
-      if (!row?.refused || row.tried || this.stopped) return;
-      const keep = (file: Attachment) => file.fileId !== fileId;
-      const attachments = row.attachments.filter(keep);
-      const files = row.sound.files.filter(keep);
-      const sound = files.length === row.sound.files.length ? row.sound : { files };
-      if (!row.text.trim() && !attachments.length && !files.length) await this.d.queue.change([], [id]);
-      else await this.d.queue.put({ ...row, edited: true, attachments, sound });
+      if (!row?.refused || this.stopped || this.d.line.aside.peek()) return;
+      const { text, choice, files } = this.d.line;
+      const words = text.peek();
+      const whole = [words, row.text].filter((part) => part.trim()).join('\n');
+      const more = [...row.attachments, ...row.sound.files].filter((file, at, all) =>
+        ![...files.peek(), ...all.slice(0, at)].some((one) => one.fileId === file.fileId));
+      batch(() => {
+        choice.value = words.trim() ? choiceAfterEdit(words, whole, choice.peek(), Date.now(), this.d.zone()) : { picked: row.picked, dropped: new Set(row.dropped) };
+        text.value = whole;
+        files.value = [...files.peek(), ...more];
+      });
+      const { held, lost } = await storable(this.field());
+      await this.d.box.write(this.kept(held, this.choice()));
+      if (!lost) await this.d.queue.change([], [id]); // a file only in memory: the entry stays, too
       await this.d.queue.list();
-      const gone = row.attachments.find((file) => !keep(file));
-      const key = gone && source(gone);
-      if (key) await this.release([key]);
     });
   }
 
-  async remove(id: string): Promise<void> {
-    const line = this.d.line.onPc.peek();
-    if (line && idOfLine(line) === id && !await this.emptyLine(line)) return; // changed there: the next reading shows what it is now
-    await this.dropFiles(await removeEntry(this.d, id));
-  }
-
-  /** The bubble has the same task, sent by itself: it is that one now, if `may` still says so when it goes. */
-  async leave(id: string, may: () => boolean): Promise<void> {
-    await this.dropFiles(await leaveEntry(this.d, id, () => !this.writingIn.has(id) && may()));
-  }
-
-  /** While he writes in an entry it does not leave; `on` false: it may. */
-  hold(id: string, on: boolean): void {
-    if (on) { this.writingIn.add(id); return; }
-    if (!this.writingIn.delete(id) || this.stopped) return;
-    this.checkQueue = true;
-    void this.round();
+  /** What the PC just refused comes back into the field while that is free; else each stays a row. */
+  protected async returnRows(rows: readonly PendingLine[]): Promise<void> {
+    if (this.d.line.aside.peek() || !blank(this.field())) return;
+    for (const { id } of rows) await this.recall(id);
   }
 
   /** Keep the bytes, then the Give, THEN clear the field. No memory-only "queued" on a full device: false says the page may

@@ -7,7 +7,7 @@
 // Ctrl+L, or a new tab; Omnibox.tsx, with its suggestions – the open tabs of this space and, where the frame has a global
 // pane, of global); Enter opens an address or a search, Escape puts the page's address back. On Ctrl+F
 // the same slot is the find field (FindField.tsx); on an app tab (Tasks, Notes …) it names the kind, on a
-// file or folder tab it is the path (PathField.tsx).
+// folder tab it is the path (PathField.tsx). An opened file has no such row: its foot holds the path and the menu (PathFoot.tsx).
 // While a page loads the loader stands in Reload's place. An agent's browser brings its own toolbar in this place
 // (BrowserLive.tsx).
 // Owns: the row and the address field. Never: opens pages itself (pages.ts) or touches page content.
@@ -101,7 +101,7 @@ export function BrowserHeader(props: { id: string | undefined }) {
           const on = page?.picking !== true;
           if (id && armPin(id, on)) void command({ action: 'pick', id, on });
         }} />}
-      {app?.kind === 'file' || app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
+      {app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
         : app
         ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{tabWord(app)}</span></div></div>
         : finding ? <FindField id={id!} page={page} /> : <Address id={id} page={page} blank={blank} />}

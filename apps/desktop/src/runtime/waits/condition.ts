@@ -11,7 +11,7 @@ import path from 'node:path';
 export const WAIT_ARG = 'waitFor';
 export const WAIT_DEFAULT_MS = 15_000;
 export const WAIT_MAX_MS = 120_000;
-export const WAIT_KINDS = ['text', 'gone', 'window', 'url', 'file', 'process', 'reply'] as const;
+export const WAIT_KINDS = ['text', 'gone', 'window', 'url', 'file', 'process', 'reply', 'changed'] as const;
 
 /** Where a tool's step shows: text and gone are looked for there ('none': it has no screen). */
 export type WaitSurface = 'phone' | 'screen' | 'page';
@@ -24,10 +24,11 @@ const STRING = { type: 'string' };
 /** The argument as every agent reads it – short, because it stands on every acting tool. */
 export const WAIT_FOR_PROPERTY: JsonSchema = Object.freeze({
   type: 'object',
-  description: 'After the step, waits in this same call for one thing: {text} or {gone} (it shows on, or leaves, the screen or page), {window} (words of a title), {url}, {file} (it appears or changes), {process} (it ends) or {reply: true} (an answer in the chat I wrote to). timeoutMs up to 120000, default 15000. The answer says whether it came and after how long.',
+  description: 'After the step, waits in this same call for one thing: {text} or {gone} (it shows on, or leaves, the screen or page), {window} (words of a title), {url}, {file} (it appears or changes), {process} (it ends), {reply: true} (an answer in the chat I wrote to) or {changed: true} (the screen or page differs from before). timeoutMs up to 120000, default 15000; alone it only pauses. The answer says whether it came and after how long.',
   properties: {
     text: STRING, gone: STRING, window: STRING, url: STRING, file: STRING, process: STRING,
     reply: { anyOf: [{ type: 'boolean' }, STRING] },
+    changed: { type: 'boolean' },
     timeoutMs: { type: 'integer', minimum: 100, maximum: WAIT_MAX_MS },
   },
   additionalProperties: false,
@@ -42,10 +43,10 @@ export function conditionOf(wanted: Record<string, unknown>, on: WaitsOn, tool: 
   const kind = named[0];
   if (!kind) return { value: '', timeoutMs };
   const raw = wanted[kind];
-  const value = kind === 'reply' && (raw === true || raw === 'true') ? '' : String(raw).trim();
-  if (!value && !(kind === 'reply' && raw !== '')) throw bad(`${WAIT_ARG}.${kind} is empty.`);
+  const value = kind === 'changed' || (kind === 'reply' && (raw === true || raw === 'true')) ? '' : String(raw).trim();
+  if (!value && kind !== 'changed' && !(kind === 'reply' && raw !== '')) throw bad(`${WAIT_ARG}.${kind} is empty.`);
   if (kind === 'file' && !path.isAbsolute(value)) throw bad(`${WAIT_ARG}.file needs a full path.`);
-  if ((kind === 'text' || kind === 'gone') && on === 'none') throw bad(`${tool} has no screen, so ${WAIT_ARG}.${kind} has nothing to look at. window, file, process, reply or timeoutMs work here.`);
+  if ((kind === 'text' || kind === 'gone' || kind === 'changed') && on === 'none') throw bad(`${tool} has no screen, so ${WAIT_ARG}.${kind} has nothing to look at. window, file, process, reply or timeoutMs work here.`);
   if (kind === 'url' && on !== 'page') throw bad(`${WAIT_ARG}.url reads a browser page's address: it works on browser.* steps.`);
   return { kind, value, timeoutMs };
 }
@@ -59,7 +60,7 @@ export function waitNeeds(args: Record<string, unknown>, gate: SecuritySwitch | 
   if (!wanted || typeof wanted !== 'object') return [];
   const needs: Need[] = [];
   if (typeof wanted.file === 'string') needs.push(fileNeed(wanted.file));
-  const screen = (wanted.window !== undefined && on !== 'phone') || (on === 'screen' && (wanted.text !== undefined || wanted.gone !== undefined));
+  const screen = (wanted.window !== undefined && on !== 'phone') || (on === 'screen' && (wanted.text !== undefined || wanted.gone !== undefined || wanted.changed === true));
   if (screen && gate !== 'computer') needs.push({ capability: 'computer' });
   return needs;
 }
