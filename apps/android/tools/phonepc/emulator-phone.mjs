@@ -116,14 +116,18 @@ export class EmulatorPhone {
   /** The words on that screen, for a proof that misses one. */
   words(seen) { return [...seen.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(([, word]) => word).join(' | '); }
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
-  /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
+  /** A button outside the page, by its text, once it stands still: Android's list of services still moved, and the tap opened its neighbour
+   *  (31.12.2026). One further down is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {
     const [width, height] = await screenSize();
+    let last;
     await this.press(await this.until(async () => {
       const seen = await this.onScreen(), [at] = this.middles(seen, `text="${text}"`);
       if (seen && !at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
-      return at;
-    }, (at) => at?.x > 0, `"${text}" on the screen`, ms, 1000));
+      const still = at && last?.x === at.x && last.y === at.y;
+      last = at;
+      return still ? at : at && 'still moving';
+    }, (at) => at?.x > 0, `"${text}" on the screen`, ms, 300));
   }
   /** The same page in the phone's light and dark look; Android starts the app's window anew for each. */
   async bothLooks(name, shows) {
