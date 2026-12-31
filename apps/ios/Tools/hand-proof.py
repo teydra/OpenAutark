@@ -100,7 +100,7 @@ def find(nodes, *names, exact=True, cls=None):
     return None
 
 
-def until(look, what, tries=12):
+def until(look, what, tries=30):
     for _ in range(tries):
         got = look()
         if got:
@@ -157,7 +157,7 @@ def settings(app):
 
 def safari(app, port):
     app.ask("open", {"url": "http://127.0.0.1:%d/" % port}, note="page in Safari")
-    until(lambda: page(app, "Safari"), "the page")
+    until(lambda: page(app, "Safari"), "the page", tries=120)  # a fresh Simulator took over 9 s to start Safari's web part (run 52972378365)
     app.ask("tap", middle(find(app.nodes(), "Count up")), note="button")
     until(lambda: (page(app) or {}).get("count") == "1", "count 1")
     app.ask("tap", middle(find(app.nodes(), "Your name")), note="field")
