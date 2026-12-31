@@ -2,7 +2,8 @@
 // profile and a local page:
 //   * the tab takes the messages' place (the owner, 30.12.2026: "so it is the whole chat"), the composer stays where it
 //     was and sends; Full view is not in its menu, as it always is;
-//   * with little height (a keyboard up) the composer is whole; Back brings the messages back with all their room;
+//   * with little height (a keyboard up) the composer is whole; the header's cell brings the messages back with all their room
+//     (a phone's own Back, window.autarkBack, exists only on a phone's page: test/unit/ui/phone-b078.test.ts);
 //   * a chat opens on its messages, also when its tab was open when the person left;
 //   * on a computer the tab stands beside the messages; where the chat's column is too narrow for both it covers them, with Back.
 // Run: npm run build && node --test test/ui/phone-chat-tabs-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
@@ -22,7 +23,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('phone: the browser tab of a chat is the whole chat, the composer works beside it and Back brings the messages back', { timeout: 300_000 }, async (t) => {
+test('phone: the browser tab of a chat is the whole chat, the composer works beside it and its cell brings the messages back', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-phone-tabs-'));
   const out = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(out, { recursive: true });
@@ -115,12 +116,12 @@ test('phone: the browser tab of a chat is the whole chat, the composer works bes
   assert.ok(low.composer.y + low.composer.height <= 480, 'the composer is whole');
   await size(412, 892);
 
-  // ---- the composer sends beside the page; Back shows the line among the messages
+  // ---- the composer sends beside the page; closing the tab shows the line among the messages
   await page.locator('.composer-input').fill('Is the door open at nine?');
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('.composer-input').value);
   assert.equal(await area.count(), 1, 'the page stays');
-  assert.equal(await page.evaluate(() => window.autarkBack()), true, 'Back');
+  await page.locator('.mobile-shell [data-cell="workspace"] button').click();
   await area.waitFor({ state: 'detached' });
   await list.waitFor();
   await page.locator('article.message', { hasText: 'Is the door open at nine?' }).first().waitFor();
