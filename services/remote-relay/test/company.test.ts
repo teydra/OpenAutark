@@ -5,7 +5,7 @@
 // or signed by a stranger proves nothing. The challenge says `max: 2`; protocol 1 is served as before.
 // Owns: these assertions only.
 
-import { offer } from './sdp.ts';
+import { answer, offer } from './sdp.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay, remoteIdOf, fingerprintOf } from '../src/relay.ts';
@@ -153,4 +153,40 @@ test('only registration gets extra space; even an update stays bounded', async (
     assert.equal(await client.closed, 1009, kind);
   }
   assert.equal(relay.stats().introductions, 0);
+});
+
+test('a phone that found a PC and is joining goes on when a person is added, and is cut when one goes or the PC hides', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { findsPerMinute: 1000, registrationsPerMinute: 1000 } });
+  t.after(() => relay.close());
+  const changes = [
+    { name: 'added', update: { users: [1, 2, 3] }, cut: false },
+    { name: 'other order', update: { users: [2, 1] }, cut: false },
+    { name: 'removed', update: { users: [1] }, cut: true },
+    { name: 'hidden', update: { users: [1, 2], findable: false }, cut: true },
+  ];
+  for (const { name, update, cut } of changes) for (const offered of [false, true]) {
+    const [company, key] = [device(), device()];
+    const cert = certOf(company, key, 1, 1);
+    const pc = await v2(relay.port, key, cert, { users: [1, 2] });
+    await pc.next('ready');
+    const phone = await connect(relay.port, {});
+    await phone.next('ready');
+    phone.send({ t: 'find', id: personalIdOf(company.pub, 1), ref: 1 });
+    assert.equal((await phone.next('found')).entries.length, 1);
+    const change = async () => {
+      pc.send({ t: 'update', peers: [], findable: true, cert, removed: [], ...update });
+      pc.send({ t: 'find', id: personalIdOf(company.pub, 9), ref: 2 });
+      await pc.next('found'); // the server has read the update
+    };
+    if (!offered) await change();
+    phone.send(offer(key.fp, 7));
+    if (offered || !cut) {
+      const { ref } = await pc.next('intro');
+      if (offered) await change();
+      pc.send(answer(ref));
+    }
+    if (cut) assert.equal((await phone.next('error', (frame) => frame.ref === 7)).code, 'unavailable', name);
+    else assert.equal((await phone.next('intro', (frame) => frame.ref === 7)).op, 'answer', name);
+    phone.ws.close(); pc.ws.close();
+  }
 });

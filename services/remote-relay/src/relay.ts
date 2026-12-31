@@ -190,11 +190,13 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   }
 
   /** The IDs a findable device is found under: a person's device their number alone; protocol 1 its Remote ID and chain codes; P5 a company device its Company ID and Personal IDs. */
-  function index(conn: Conn): void {
-    conn.listing = Symbol();
-    for (const id of conn.pending) {
-      const p = pairs.get(id)!;
-      if (p.to === conn && p.listing) finish(id, p, 'unavailable');
+  function index(conn: Conn, more = false): void {
+    if (!more) { // `more`: it still answers for all it did, so whoever found it and is joining goes on
+      conn.listing = Symbol();
+      for (const id of conn.pending) {
+        const p = pairs.get(id)!;
+        if (p.to === conn && p.listing) finish(id, p, 'unavailable');
+      }
     }
     for (const id of conn.ids) { const set = byRemoteId.get(id); set?.delete(conn); if (set && !set.size) { byRemoteId.delete(id); searchesOf.delete(id); } }
     const ids = conn.person ? [conn.person.number] : conn.member ? [conn.companyNumber ?? conn.member.companyId, ...conn.member.answers.keys()] : conn.fp ? [remoteIdOf(conn.fp), ...conn.codes.map((proven) => proven.code)] : [];
@@ -484,12 +486,15 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
         // P5: a protocol-2 device's update carries its certificate, users and removed list again (absent: as it was)
         const member = conn.person ? undefined : frame.cert !== undefined ? membershipOf(frame, Buffer.from(conn.pub!, 'base64url')) : conn.member;
         const codes = member ? [] : chainCodes(frame, conn.fp);
-        const ids = (value: Pick<Conn, 'member' | 'codes'>) => [value.member?.companyId, ...(value.member?.answers.keys() ?? []), ...value.codes.map((proven) => proven.code)].join();
-        const moved = findable !== conn.findable || member?.company !== conn.member?.company || ids({ member, codes }) !== ids(conn);
+        const ids = (value: Pick<Conn, 'member' | 'codes'>) => [value.member?.companyId, ...(value.member?.answers.keys() ?? []), ...value.codes.map((proven) => proven.code)];
+        const [before, after] = [ids(conn), ids({ member, codes })];
+        const same = findable === conn.findable && member?.company === conn.member?.company;
+        const moved = !same || after.join() !== before.join();
+        const more = same && before.every((id) => after.includes(id)); // e.g. one more person in the company
         conn.findable = findable;
         conn.codes = codes;
         if (member || conn.member) setMember(conn, member, frame.removed !== undefined ? removedOf(frame.removed) : conn.removed);
-        if (moved) index(conn);
+        if (moved) index(conn, more);
         const port = portOf(frame.port);
         if (port !== conn.port) {
           conn.port = port; // the devices that see it learn the new address
