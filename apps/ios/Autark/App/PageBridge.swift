@@ -82,6 +82,12 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     #if APP_STORE
     /// Until when the page may open the microphone: it says 'call.mic' right before it does so for a call (lib/microphone.ts).
     private var callMicUntil = Date.distantPast
+
+    /// One 'call.mic' opens the microphone once: whatever else asks in the same minute (a recording block) is refused.
+    private func takeCallMic() -> Bool {
+        defer { callMicUntil = .distantPast }
+        return Date() < callMicUntil
+    }
     #endif
 
     /// What the page asks of the app (main thread).
@@ -464,9 +470,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #if APP_STORE
         // The microphone opens for a call only, never for dictation or an audio attachment (those are refused in StoreVoicePolicy too).
         // The page's word travels another way than this question and may come just after it.
-        if own, type != .camera, Date() >= callMicUntil {
+        if own, type != .camera {
+            if takeCallMic() { decisionHandler(.grant); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                decisionHandler(self.map { Date() < $0.callMicUntil } == true ? .grant : .deny)
+                decisionHandler(self?.takeCallMic() == true ? .grant : .deny)
             }
             return
         }
