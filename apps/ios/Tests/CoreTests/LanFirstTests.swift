@@ -308,12 +308,34 @@ final class LanFirstTests: XCTestCase {
         phone.connection.check()
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(socket.isClosed, "three seconds of silence end nothing")
-        socket.answerPings = true
-        XCTAssertEqual(phone.ping(), "Studio PC", "the answer comes now")
+        socket.answerPings = true // the server's own late answer: the PC's words come on another way and say nothing about the server
+        XCTAssertEqual(phone.ping(), "Studio PC")
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(socket.isClosed, "the link stayed")
         XCTAssertEqual(r.relay.peers.count, 1, "with its tunnel")
         XCTAssertEqual(phone.page.states.count, states, "and the page heard nothing")
+    }
+
+    func testAServerThatStaysSilentIsReplacedAndTheDirectChannelStays() throws {
+        let r = DirectRig(addresses: [])
+        r.relay.rtcStatus = true // the channel is its own connection, as in the app (RTCLink): it does not end with the server's socket
+        let phone = try start(r)
+        defer { phone.connection.stop() }
+        eventually(10, "connected directly") { phone.said(self.directly) }
+        eventually(5, "the enrolment asked and answered") { r.relay.frameSides.first?.enrolAsked == 1 }
+        Thread.sleep(forTimeInterval: 0.3)
+        let states = phone.page.states.count, resumed = phone.resumed.value, lines = phone.statuses.value.count
+        let socket = try XCTUnwrap(r.relay.lastSocket)
+        socket.answerPings = false
+        phone.connection.check()
+        eventually(8, "a new server link took the silent one's place") { socket.isClosed && r.relay.helloCount == 2 }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(r.relay.peers.count, 1, "over all of it one and the same channel")
+        XCTAssertEqual(phone.connection.linkedCount, 1)
+        XCTAssertEqual(phone.ping(), "Studio PC")
+        XCTAssertEqual(phone.page.states.count, states, "and the page heard nothing")
+        XCTAssertEqual(phone.resumed.value, resumed)
+        XCTAssertFalse(phone.statuses.value.dropFirst(lines).contains { $0.hasPrefix("-") }, "no line says that the connection is gone")
     }
 
     // MARK: Wi-Fi to mobile data and back
