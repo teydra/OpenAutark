@@ -682,8 +682,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 6,
-   "sha256": "ad1b7ba87becc16fe230d1bc0a9c05931aba9ef9f469d9a60e3bc281d135b870",
+   "v": 7,
+   "sha256": "672f41cbfb987a0885d97f66c49299a9bf16b78f576a886fca4e622af3995ccd",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",

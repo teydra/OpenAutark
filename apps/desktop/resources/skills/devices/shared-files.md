@@ -21,7 +21,7 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
   existing parent folder and a new filename; I cannot replace a file or
   read app-private folders. Autark verifies SHA-256.
 - If files are off, I ask the person to tap **Let the AI access shared files**
-  or open **Settings › Devices › Shared files**. They turn the switch on
+  or open **Settings › Devices › Shared files**. They turn on **Agents may copy files**
   there, and Android asks once for its file permission. That approval is theirs, not mine.
 - If the link drops, I reconnect the devices and run the same copy again
   with the same phone, path and local filename. For large videos I use the
