@@ -1,3 +1,11 @@
+---
+description: "I open this before I see or touch the person's iPhone (iOS 27 or newer) from their Windows PC – how it is set up, what they do by hand, and what is different from Android."
+---
+
+<!--
+minApp: 0.3.78-beta.4
+-->
+
 # iPhone control from a Windows PC (preview)
 
 An iPhone on iOS 27 or newer, seen and touched from this PC over Apple's own developer

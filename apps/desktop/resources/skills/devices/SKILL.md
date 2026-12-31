@@ -9,21 +9,22 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.77
+minApp: 0.3.78-beta.4
 -->
 
 # Devices: phones, other PCs, phone calls
 
 A company's devices are its PCs and the phones that joined it. Every device knows the others (`devices.list`), and a
 phone belongs to the company, not to one PC. What I can do on a phone depends on how it is reached: through the Autark
-app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications, the microphone, and opening an app or a settings page, no phone use) or over
-ADB (any Android phone with debugging on). `phone.status` shows each phone and its way. Device settings live in
+app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications, the microphone, and opening an app or a settings page, no phone use), over
+ADB (any Android phone with debugging on), or, for an iPhone on iOS 27 or newer, from the Windows PC it is connected to. `phone.status` shows each phone and its way. Device settings live in
 `settings.json` (knowledge.open autark/settings).
 
 ## Which page answers my case
 - Autark onto the person's phone, a phone that does not connect, a phone to remove: knowledge.open devices/phone-app.
 - A step on their Android phone through the app – look, tap, type, open an app, a link, a dialer code, a route, reply
   to a notification, a sign-in code: knowledge.open devices/phone-use.
+- The same on their iPhone, from a Windows PC (preview): knowledge.open devices/iphone-control.
 - Working on their phone while they use it or while it is locked, on a second screen of my own (Trust AI, Android 14+,
   Full access in the app or an ADB link): knowledge.open devices/second-screen.
 - A phone without the app, my own adb commands, or maintenance (install an APK, a setting, an app, the full logcat, an

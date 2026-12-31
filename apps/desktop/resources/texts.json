@@ -528,9 +528,9 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 12,
-   "sha256": "2ad4aae6ce20d4033641dc1b3b95ec9f6b9bbe253147882aedcde17e88b0802a",
-   "minApp": "0.3.77",
+   "v": 13,
+   "sha256": "9e2bf9e8388ddcac6218ceb7cfea59292909fee90be32544576a1629bb6d631b",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "clipboard.read",
     "cloud.run",
@@ -595,6 +595,15 @@
     "secrets.save"
    ]
   },
+  "skills/devices/iphone-control.md": {
+   "v": 1,
+   "sha256": "2e9bfa94c8b71471da25c3609909da0e306e8d81d68842b06a1d7e503033302b",
+   "minApp": "0.3.78-beta.4",
+   "uses": [
+    "phone.screenshot",
+    "phone.ui_tree"
+   ]
+  },
   "skills/devices/linking-pcs.md": {
    "v": 13,
    "sha256": "119da966b80133b5c549e6b43ab8524650c1ff191c67768d508c9da2f13b846d",
@@ -609,9 +618,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 19,
-   "sha256": "b6f26154ed0edc7f1125a724e1ed08d0c69318b5c843c0d6199441f338d1bab2",
-   "minApp": "0.3.77-beta.6",
+   "v": 20,
+   "sha256": "243ff2fd694de2d15759129bd759615a83aa95ff503da672821e5dcbde8b51ac",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -1175,14 +1184,6 @@
     "people.list"
    ]
   },
-  "skills/tour/iphone-native.md": {
-   "v": 2,
-   "sha256": "c282cd513c9dedea715268c14fdf8241674fccafa607e1bb177ca662aaef9548",
-   "uses": [
-    "phone.screenshot",
-    "phone.ui_tree"
-   ]
-  },
   "skills/tour/meetings.md": {
    "v": 20,
    "sha256": "a90359f00c2062ee764d20464c9811f19b448974eafc5811968736a69030a15d",
@@ -1232,9 +1233,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 19,
-   "sha256": "ec7abf5640c76e8bf2e432069641bb3399147df93ff55ff66d3ce1093a60a3d2",
-   "minApp": "0.3.78-beta.2",
+   "v": 20,
+   "sha256": "f1db6fd354b4a84bd059b5dcb7ddbf758d5b03414fd2192aa1cf7d0c50b5e532",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "devices.list",
     "devices.remove",
