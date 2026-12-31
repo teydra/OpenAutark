@@ -183,6 +183,7 @@ const answered = new Set();
 let sent = false;
 let restarted = false;
 let serverOff = false;
+let memberChat, memberAsked = false;
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
   if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
@@ -223,9 +224,18 @@ while (!stopping) {
         // AUTARK_E2E_MEMBER_CHAT: a new person sees no chat of the company until someone adds them to one, as its owner would
         if (request.kind === 'company' && process.env.AUTARK_E2E_MEMBER_CHAT) {
           const person = await until(async () => (await owner.call('people.list')).find((one) => one.name === request.proposedName && one.id !== 'human'), 'the new person');
-          await owner.call('chats.create', { title: process.env.AUTARK_E2E_MEMBER_CHAT, agentIds: [agent.id], people: [person.id] });
+          memberChat = { person: person.id, id: (await owner.call('chats.create', { title: process.env.AUTARK_E2E_MEMBER_CHAT, agentIds: [agent.id], people: [person.id] })).id };
           say('member-chat');
         }
+      }
+    }
+    // the fake engine writes into a chat only for the owner (fake.ts OWNER_LINE): once the new person's question is here, the owner asks it too
+    if (memberChat && !memberAsked) {
+      const asked = (await owner.call('messages.list', { conversationId: memberChat.id, limit: 30 })).find((one) => one.authorId === memberChat.person && one.kind === 'text');
+      if (asked) {
+        memberAsked = true;
+        say('member-asked');
+        await owner.call('messages.send', { conversationId: memberChat.id, body: asked.body, clientId: 'e2e-member-question' });
       }
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone' && device.id !== runtime.phoneId);
