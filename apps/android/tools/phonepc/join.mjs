@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { clip, cutOff, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
 const relayDir = arg('relay') && path.resolve(arg('relay'));
@@ -217,6 +217,8 @@ async function main() {
     await phone.screenUse(true);
     try {
       await until(() => there('devices.list'), (devices) => devices.some?.((device) => device.self && device.caps?.appPhones?.includes(screen.id)), 'the app’s phone use at the phone’s own PC', 60_000);
+      // that list names the phone also while its phone use is off: the app says itself when Android runs it, and tells the runtime at once
+      await until(() => phone.agents(), (state) => state?.screen === 'on', 'the app to say that agents may use its screen', 40_000);
       const seconds = await wholeTurn(there, 'mobile', 'screen', { device: screen.n, ms: 180_000 }).finally(() => phone.picture('agent-at-the-screen'));
       fact(`PC off, an agent on the phone opened Android's settings on the phone's screen and read them (${seconds} s): ${clip(turnsAbout('screen')[0].results[2], 260)}`);
     } finally { await phone.screenUse(false); }
@@ -258,7 +260,7 @@ async function main() {
     const wrong = [];
     for (const about of [...sent, ...tasks]) {
       // only a turn that something cut off is taken up again; no message was on its way when that happened, a task may have been
-      const cut = tasks.has(about) ? turnsAbout(about).filter((turn) => !turn.ended).length : 0;
+      const cut = tasks.has(about) ? cutOff(turnsAbout(about), phone.ends).length : 0;
       if (cut) fact(`${about}: cut off ${cut} time(s) and taken up again`);
       if (turnsAbout(about).length - cut !== 1) wrong.push(`${about} started ${turnsAbout(about).length} turns, ${cut} of them cut off`);
     }

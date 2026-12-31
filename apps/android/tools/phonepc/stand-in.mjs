@@ -80,7 +80,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined,
       if (about) {
         const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
         if (!results.length) { seen.turns.push({ about: key, at: Date.now() }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
-        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step, ...(pictures?.length ? { pictures } : {}) });
+        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step, ...(step ? {} : { endedAt: Date.now() }), ...(pictures?.length ? { pictures } : {}) });
         if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
       }
       log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${tool ? `${tool.name} ${clip(JSON.stringify(args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
@@ -95,6 +95,13 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined,
     server.once('error', reject);
     server.listen(port, host, () => resolve({ port, seen, close: () => { server.close(); server.closeAllConnections(); } }));
   }));
+}
+
+/** Which of the turns about one thing were cut off, so that the app takes them up again: those that never came to the model's last words, and
+ *  those whose last words fell so close to a sudden end of the app (`ends`: from when to when it was ended) that nothing had kept them
+ *  yet, with the next turn after that end. Two turns with no such end between them are never excused. */
+export function cutOff(turns, ends = [], keepsMs = 5000) {
+  return turns.filter((turn, at) => !turn.ended || ends.some(({ from, to }) => turn.at < to && turn.endedAt > from - keepsMs && turn.endedAt < to && turns[at + 1]?.at > from));
 }
 
 /** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */
