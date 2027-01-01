@@ -110,6 +110,10 @@ async function meetingWithGuest(t, access) {
     const other = await member(momo);
     await other.locator('.app-frame').waitFor();
     await other.evaluate(() => { location.hash = '#/calls'; });
+    if (access === 'restricted') { // a restricted meeting asks first, also a member
+      await other.getByRole('button', { name: 'Request ' + title, exact: true }).click();
+      await host.getByRole('group', { name: 'Momo wants to join' }).getByRole('button', { name: 'Let in' }).click();
+    }
     await other.getByRole('button', { name: 'Join ' + title, exact: true }).click();
     for (const page of [host, other, jo]) await until('three people', () => page.locator('.meeting-tile').count(), (count) => count >= 3);
 

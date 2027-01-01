@@ -117,10 +117,15 @@ export async function checkTabSound(jo, host, mia, shot) {
 
   const volume = (value) => until('Mia sets both players to ' + value, () => read(mia),
     (rows) => rows.length === 2 && rows.every((row) => Math.abs(row.volume - value) < 0.001));
-  await mia.getByRole('slider', { name: 'Speaker volume' }).fill('35');
+  const slider = mia.getByRole('slider', { name: 'Speaker volume' });
+  // on a phone the speaker is in More, and a choice there closes it
+  const speaker = async () => { if (!await slider.isVisible()) await mia.getByRole('button', { name: 'More', exact: true }).click(); };
+  await speaker();
+  await slider.fill('35');
   await volume(0.35);
   await mia.getByRole('button', { name: 'Turn speaker off' }).click();
   await volume(0);
+  await speaker();
   await mia.getByRole('button', { name: 'Turn speaker on' }).click();
   await volume(0.35);
 

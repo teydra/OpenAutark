@@ -123,6 +123,8 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
   phone.on('pageerror', (error) => errors.push(error.message));
   phone.on('console', (message) => { if (message.type() === 'error' && !/^Banner not shown/.test(message.text())) errors.push(message.text()); });
   await phone.goto(ownPageUrl(runtime)); // localhost: a secure context, as over adb reverse
+  // the page takes its login out of the address itself: a new address before that would take the login with it
+  await phone.waitForFunction(() => !location.hash.includes('token='));
   // Tasks (Needs you): a tap on the to-do's question opens the task as its chat (04.12.2026), the ask's line in it with
   // "Open browser" under it (22.12.2026, 2.1.103: there is no other place a task opens to).
   await phone.evaluate(() => { location.hash = '#/tasks'; });

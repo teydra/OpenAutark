@@ -27,6 +27,7 @@ import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/med
 import { guestReadingSide } from '../chat/call/guest-reading.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
+import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { session } from '../lib/session.ts';
@@ -418,8 +419,16 @@ export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking:
     message(line, text) { const wire = wires.get(wireKey(line)); if (wire) fromMember(wire, text); },
   });
   let inCalls = new Set<string>();
-  // The links this PC answers, from before this window opened. One made here is there already.
-  void rpc.call('guests.links', {}).then(({ doors }) => { for (const id of doors) linked.add(id); bump(); }).catch(() => undefined);
+  // The links this PC answers, from before this window opened. One made here is there already. Only the PC's own window and a
+  // paired device over a secure link hold any: the PC's page in a browser would be refused at every start. Who asks is known
+  // only once connected.
+  let asked = false;
+  const earlier = effect(() => {
+    const who = session.value;
+    if (asked || !(platform === 'desktop' || (who?.kind === 'device' && who.secure))) return;
+    asked = true;
+    void rpc.call('guests.links', {}).then(({ doors }) => { for (const id of doors) linked.add(id); bump(); }).catch(() => undefined);
+  });
   const stop = effect(() => {
     void changed.value;
     const now = peopleCalls(calls.value, talking);
@@ -431,5 +440,5 @@ export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking:
     untracked(() => { for (const id of inCalls) if (!next.has(id)) patch(id, { lines: [], seen: 0, inside: [] }); });
     inCalls = next;
   });
-  return () => { stop(); unwatch(); };
+  return () => { earlier(); stop(); unwatch(); };
 }
