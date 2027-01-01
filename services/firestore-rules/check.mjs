@@ -2,7 +2,7 @@
 // Firestore emulator: the feedback mailbox must behave as before and the anonymous counters (dl/, use/) must accept
 // exactly "+1 on a field named in the rules, for today and – for use/ – the current UTC hour" and nothing else.
 // 04.12.2026 (DESIGN-2): the library's two collections libsig/ and libshare/ – a signed row is created (with the server's
-// time as `at`), read and listed by anyone, never changed or deleted; a wrong or extra field, a time out of range, a client's
+// time as `at`), never read, listed, changed or deleted through the rules, by the owner neither; a wrong or extra field, a time out of range, a client's
 // own `at`, a short id or a signed-in writer is refused. The rows carry the shapes of services/library/test/fixtures/signal.json.
 // Needs Java 21+ and the Firebase CLI; run it through `node services/firestore-rules/run.mjs`.
 // Prints one PASS/FAIL line per case.
@@ -173,12 +173,14 @@ const cases = [
   ['admin: the owner cannot change the list', () => patch('admin/owners', { emails: { arrayValue: { values: [{ stringValue: 'x@example.test' }] } } }, { authorization: `Bearer ${ownerToken}` }), 403],
   ['admin: anonymous cannot read the list', () => get('admin/owners'), 403],
 
-  // ── library: ratings and uses (create only, public read) ──
+  // ── library: ratings and uses (create only, nobody reads) ──
   ['libsig: a rating is created', () => libWrite(`libsig/${SIG_ROW}`, rateRow()), 200],
   ['libsig: a rating without a note', () => libWrite(`libsig/${rowId()}`, without(rateRow(), 'note')), 200],
   ['libsig: a use is created', () => libWrite(`libsig/${rowId()}`, useRow()), 200],
-  ['libsig: anyone reads a row', () => get(`libsig/${SIG_ROW}`), 200],
-  ['libsig: anyone lists the rows', () => get('libsig'), 200],
+  ['libsig: nobody reads a row without a sign-in', () => get(`libsig/${SIG_ROW}`), 403],
+  ['libsig: nobody lists the rows without a sign-in', () => get('libsig'), 403],
+  ['libsig: a signed-in stranger cannot list', () => get('libsig', as({ email: 'someone@example.com', email_verified: true })), 403],
+  ['libsig: the owner cannot list either', () => get('libsig', { authorization: `Bearer ${ownerToken}` }), 403],
   ['libsig: a row is never changed', () => libWrite(`libsig/${SIG_ROW}`, rateRow({ stars: 1 }), { create: false }), 403],
   ['libsig: a row is never deleted', () => del(`libsig/${SIG_ROW}`), 403],
   ['libsig: an extra field is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ place: 'x' })), 403],
@@ -197,11 +199,13 @@ const cases = [
   ['libsig: an id of 8 characters is refused', () => libWrite('libsig/short-id', rateRow()), 403],
   ['libsig: a signed-in writer is refused', () => libWrite(`libsig/${rowId()}`, rateRow(), { headers: as({ email: 'someone@example.com', email_verified: true }) }), 403],
 
-  // ── library: shared entries (create only, public read) ──
+  // ── library: shared entries (create only, nobody reads) ──
   ['libshare: an entry is created', () => libWrite(`libshare/${SHARE_ROW}`, shareRow()), 200],
   ['libshare: an entry without files', () => libWrite(`libshare/${rowId()}`, without(shareRow(), 'files')), 200],
-  ['libshare: anyone reads a row', () => get(`libshare/${SHARE_ROW}`), 200],
-  ['libshare: anyone lists the rows', () => get('libshare'), 200],
+  ['libshare: nobody reads a row without a sign-in', () => get(`libshare/${SHARE_ROW}`), 403],
+  ['libshare: nobody lists the rows without a sign-in', () => get('libshare'), 403],
+  ['libshare: a signed-in stranger cannot read a row', () => get(`libshare/${SHARE_ROW}`, as({ email: 'someone@example.com', email_verified: true })), 403],
+  ['libshare: the owner cannot list either', () => get('libshare', { authorization: `Bearer ${ownerToken}` }), 403],
   ['libshare: a row is never changed', () => libWrite(`libshare/${SHARE_ROW}`, shareRow({ body: 'x'.repeat(40) }), { create: false }), 403],
   ['libshare: a row is never deleted', () => del(`libshare/${SHARE_ROW}`), 403],
   ['libshare: an extra field is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ license: 'MIT' })), 403],
