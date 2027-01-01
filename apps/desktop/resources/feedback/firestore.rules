@@ -89,6 +89,9 @@ service cloud.firestore {
     // Usage: use/2026-11-25-windows-13 { n, dev, d1 … d7 } (hour 13 UTC). d<k> (08.12.2026): of the `dev` devices, how many
     // said they were used on k of the last 7 days – so at most one of them grows in a write, and only together with `dev`.
     // Apps from before send n and dev alone and are accepted as they were.
+    // Room for error reports (01.01.2027): all of this shares 20,000 free writes a day, and a refused write costs none. So a
+    // document takes 25 counts from devices already counted that day (n - dev), then only a device's first one (dev).
+    // On a busy day n is therefore too low, dev and d1 … d7 stay right. An app drops a refused count.
     match /use/{id} {
       allow create, update: if id.matches(today() + '-(windows|mac|linux|android|ios)-' + pad(request.time.hours()))
         && request.resource.data.keys().hasOnly(['n', 'dev', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'])
@@ -96,6 +99,7 @@ service cloud.firestore {
         && request.resource.data.n is int
         && request.resource.data.n == before('n') + 1
         && staysOrOne('dev')
+        && (added('dev') == 1 || before('n') - before('dev') < 25)
         && staysOrOne('d1') && staysOrOne('d2') && staysOrOne('d3') && staysOrOne('d4')
         && staysOrOne('d5') && staysOrOne('d6') && staysOrOne('d7')
         && added('d1') + added('d2') + added('d3') + added('d4') + added('d5') + added('d6') + added('d7') <= added('dev');
