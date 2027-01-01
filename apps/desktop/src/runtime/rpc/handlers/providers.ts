@@ -182,7 +182,11 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
-  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, async (params, ctx) => offersFor(ctx, await ctx.services.accounts.detect(optBool(input(params), 'force') ?? false)));
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] }, local: { type: ['boolean', 'null'], description: 'Only look again for local model servers on this PC' } } } }, async (params, ctx) => {
+    const { accounts } = ctx.services;
+    const local = optBool(input(params), 'local') && accounts.detectLocal;
+    return offersFor(ctx, await (local ? accounts.detectLocal!() : accounts.detect(optBool(input(params), 'force') ?? false)));
+  });
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',

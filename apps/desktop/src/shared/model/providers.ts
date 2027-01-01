@@ -105,6 +105,8 @@ export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disable
 export const KEY_GONE = 'The saved key is gone.';
 /** The same for a connection whose check found no key at all (engines/http/base.ts). */
 export const KEY_MISSING = 'Add an API key for this connection.';
+/** And of a server that answers without a single model: running, nothing loaded (engines/http/base.ts). */
+export const SERVER_HAS_NO_MODEL = 'The server is reachable, but no models are available.';
 
 /** Switched off in Settings, or by itself after the provider refused the plan: no new work goes to it. */
 export const switchedOff = (account: Pick<Account, 'enabled' | 'state'>): boolean => !account.enabled || account.state === 'disabled';

@@ -162,7 +162,8 @@ function ids(value: unknown, key: 'data' | 'models', field: 'id' | 'name'): stri
   return list.map((m) => (isRecord(m) ? m[field] : undefined)).filter((id): id is string => typeof id === 'string' && id.length <= 200).slice(0, 200);
 }
 
-async function probeLocal(deps: DetectDeps): Promise<Local[]> {
+/** The local servers that answer on this PC now: also asked alone, for one started after the scan (adoption.ts servers). */
+export async function probeLocal(deps: DetectDeps): Promise<Local[]> {
   const base = (port: number) => `http://127.0.0.1:${port}`;
   const probes: Array<Promise<Local | undefined>> = [
     (async () => {

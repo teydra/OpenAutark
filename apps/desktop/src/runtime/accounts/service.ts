@@ -25,7 +25,7 @@ import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type PhoneCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { keySwapped, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
-import { detect as scan, programsChanged } from './detect.ts';
+import { detect as scan, probeLocal, programsChanged, type DetectDeps } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
@@ -118,10 +118,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, active: (logins) => activeShared(deps.app, logins, this.removed.list()),
       db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), reusable: (account) => reusable(account, deps.numbers), lastRemoval: (provider) => this.removed.lastRemoval(provider), mkdir: deps.mkdir, });
+    const scanDeps = (): DetectDeps => ({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), log: deps.log, checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs, bring: () => plansToBring(deps), starts: () => companyStarts(deps) !== undefined,
       whose: (provider, home) => planWho({ provider, home }), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
-      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
+      scan: () => scan(scanDeps()), servers: () => probeLocal(scanDeps()),
     });
     if (!deps.demo) { this.signers.recover(this.repo.list()); for (const account of ownAtFirst(deps, this.repo.list())) this.repo.save(account); } // whose alone the plans from before are
     this.removed = new RemovedLogins({
@@ -214,6 +215,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (await this.removed.settle()) void this.otherPcs?.tellRemoved();
     return this.adoption.detect(force);
   }
+
+  /** Only the local servers looked at again (an open model page asks every few seconds). */
+  detectLocal(): Promise<DetectionReport> { return this.adoption.servers(); }
 
   /** 17.11.2026: "Use" for a plan login on offer (DetectionReport.found) – only now it is an account here. */
   async useFound(key: string, everyone = false): Promise<Account> {
