@@ -4,6 +4,8 @@ Issues and pull requests are welcome on GitHub. For a larger change, open an iss
 change, so the work fits the direction of the app. Security problems go privately through [SECURITY.md](SECURITY.md),
 never into a public issue.
 
+Everyone who takes part here follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Licence
 
 The code is licensed under the Apache License 2.0 ([LICENSE](LICENSE)). Unless you state otherwise, a contribution you
