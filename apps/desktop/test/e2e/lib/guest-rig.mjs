@@ -125,12 +125,20 @@ export async function until(what, read, good, ms = 30_000, more = () => '') {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
-/** Sound and pictures go on arriving over `count` connections. */
+const refused = (page) => page.evaluate(() => window.testRefused ?? []);
+/** Sound and pictures go on arriving over `count` connections. Where the browser refused a voice that came long after the guest's last click, the guest clicks, as a person would. */
 export async function hearsAndSees(name, page, count) {
-  const before = await until(name + ' is connected', () => received(page), (all) => all.length === count);
-  return until(name + ' hears and sees everyone', () => received(page), (all) => all.length === count
+  const guest = page.url().startsWith('https://openautark.com/meet/');
+  let clicked = 0;
+  const read = async () => {
+    const no = guest ? (await refused(page)).filter(([why]) => why === 'NotAllowedError').length : 0;
+    if (no > clicked) { clicked = no; await page.locator('.meeting-tile').first().click(); }
+    return received(page);
+  };
+  const before = await until(name + ' is connected', read, (all) => all.length === count);
+  return until(name + ' hears and sees everyone', read, (all) => all.length === count
     && all.every((one, at) => one.audio > (before[at]?.audio ?? 0) + 20 && one.energy > 0 && one.frames > (before[at]?.frames ?? 0) + 10),
-  30_000, async () => ', sound or picture not started: ' + JSON.stringify(await page.evaluate(() => window.testRefused ?? [])));
+  30_000, async () => ', refused by the browser: ' + JSON.stringify(await refused(page)));
 }
 
 export const guestBrowser = () => chromium.launch({ channel, headless: true, args: ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=user-gesture-required'] });
