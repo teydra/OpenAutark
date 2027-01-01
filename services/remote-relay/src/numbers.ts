@@ -1,7 +1,7 @@
 // Numbers of people ("My ID", 23.12.2026): nine digits that belong to one person on all their devices. A number is an address
 // for a request, never a proof of anything. It comes from the person's root key R, a key made once whose private half signs the
-// person's first device and is then deleted. This server keeps one thing for good: that a number is taken, by which R (its
-// fingerprint, the "long form") and whether the device finished setting it up (NumberStore). No name, no device, no address.
+// person's first device and is then deleted. This server keeps one thing for good: that a number is taken, and by which R
+// (its fingerprint, the "long form", NumberStore). No name, no device, no address.
 //   take  "I take this number"        yes: it was free, or it was taken with this same R (a lost answer locks nobody out)
 //                                     no:  another R has it
 //   have  "I have it, I am set up"    yes: taken with this R; from then on this connection answers for the number

@@ -19,7 +19,7 @@ const identity = (k: Key) => ({
 });
 
 async function session(t: TestContext, numbersOnly: boolean) {
-  const relay = await startRelay(0, { numbers: { get: async () => undefined, create: async () => true, setUp: async () => {} } });
+  const relay = await startRelay(0, { numbers: { get: async () => undefined, create: async () => true } });
   const frames: string[] = [];
   const socket = (url: string) => {
     const ws = new WebSocket(url);
