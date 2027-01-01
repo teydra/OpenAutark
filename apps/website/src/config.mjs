@@ -120,7 +120,7 @@ export const stores = {
 // data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
 export const IPHONE_COMPANY_ID = false;
 // Until Apple has approved the iPhone app that goes with 0.3.78: the App Store still has 0.3.65. Then '' and the sentence
-// leaves /download/ and /download/iphone/.
+// leaves /download/, /download/iphone/, the FAQ, the llms texts and facts.json.
 export const iphoneStoreNote = 'The iPhone app in the App Store today can’t reach a computer with version 0.3.78 over the internet. The new iPhone version comes as soon as Apple has approved it.';
 
 // Every platform, in the order the site shows them: PC first, then phone.

@@ -27,7 +27,7 @@ export default function faqPage(rel) {
     description: `Answers about ${site.name}: what it is, what it costs, which ChatGPT and Claude plans it uses, what agents can do on your PC, where your data lives, how agents handle money, phone access, updates and more.`,
     ld: [{ '@type': 'FAQPage', '@id': `${site.url}/faq/#faq`, mainEntity: faq.map((f) => ({ '@type': 'Question', name: named(f.q), acceptedAnswer: { '@type': 'Answer', text: named(f.a) } })) }],
     body: (root) => `
-${pageHero({ root, crumb: 'FAQ', title: 'Questions, <em>answered.</em>', lead: `Everything people ask before they let an AI company work for them. Missing something? <a href="${maker.feedbackUrl}" rel="noopener">Ask on GitHub</a> or <a href="${maker.contactUrl}" rel="noopener">contact ${maker.company}</a>.` })}
+${pageHero({ root, crumb: 'FAQ', title: 'Questions, <em>answered.</em>', lead: `Everything people ask before they let an AI company work for them. Missing something? <a href="${maker.feedbackUrl}" rel="noopener">Ask on Discord</a> or <a href="${maker.contactUrl}" rel="noopener">contact ${maker.company}</a>.` })}
 <section class="section">
   <div class="wrap layout-doc">
     <nav class="toc" aria-label="Topics"><b>Topics</b>${all.map((t) => `<a href="#${t.id}">${t.title}</a>`).join('')}</nav>
