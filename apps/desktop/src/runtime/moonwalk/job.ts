@@ -87,10 +87,7 @@ class Walk extends JobDraw {
     }
     if (c.tail && !repeatsName(c.tail, nameOf(page, c.n))) {
       const words = quotedOnly(c.tail);
-      if (words === null) {
-        this.note({ talk: line });
-        return;
-      }
+      if (words === null) return this.passOver(c, line);
       // Its letter is missing. Passed over as talk, the Send right behind it would send an empty mail (seen with Haiku, 29.12.2026).
       if (page.kinds[c.n ?? 0] !== 'field') {
         this.failed.push(`"${line.slice(0, 80)}" is no command`);
@@ -193,6 +190,7 @@ class Walk extends JobDraw {
     }
     if (await this.spokeOn(c)) return; // the worker reads that first
     this.went.add(line.trim());
+    this.goes(c);
     if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);
     if (c.do === 'touch') return this.sketch(c.text!);
@@ -339,6 +337,7 @@ class Walk extends JobDraw {
     this.blind = false;
     this.dropped = false;
     this.went.clear();
+    this.newAnswer();
     let chain = Promise.resolve();
     const broke: unknown[] = [];
     /** The lines so far, and what they still draw. */
