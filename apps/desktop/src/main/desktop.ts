@@ -65,6 +65,7 @@ import { SideCaster } from './side-driver/caster.ts'; // B-076
 import { OWNER_ALIAS } from '../shared/model/people.ts';
 import { companyLabel } from '../shared/model/companies.ts';
 import { offersBetas } from '../shared/model/autark-releases.ts';
+import { closeQuits } from '../shared/model/repair.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
 import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
@@ -345,8 +346,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     renderer,
     state: await loadWindowState(paths.windowState),
     saveState: state => { void saveWindowState(paths.windowState, state); },
-    // Close ≠ quit: the picker, tray and runtime keep running until Quit.
-    onClosed: () => media.disarm(),
+    // Close ≠ quit: the picker, tray and runtime keep running until Quit. Only over the start notice it is: the next open is then a new start.
+    onClosed: () => { media.disarm(); void link.rpc.call('repair.state').then(state => { if (closeQuits(state) && !mainWindow.browserWindow && !stop.closing()) stop.requestStop(); }, () => undefined); },
     onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); offerRights(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
     log: line => log.line(line),
   });
