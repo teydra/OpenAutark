@@ -23,7 +23,7 @@ Keep the ZIP private. Use the separate redacted diagnostics report for support.
 
 One page with five groups: **Models** (the plans found on this PC, plus four fixed buttons: Claude plan, Codex plan, API key, Local server), **Abilities** (what the AI can see, hear and make, each with a one-line explanation and "Set up with AI"), **Voice**, **Devices** (Remote ID, phone QR code, PCs on the network, connect by Remote ID or address as CEO or employee) and **Advanced** (open the data folder or `settings.json`, version and update, back up and restore, start with Windows). Everything else is done by telling the AI.
 
-Codex and Claude Code use their installed official CLIs: sign-in goes through `codex login` / `claude auth login`, and the app never reads or copies their tokens. Missing CLIs are installed by the first-run flow or by the AI.
+Codex and Claude Code use their installed official CLIs: sign-in goes through `codex login` / `claude auth login`. Autark reads Codex's access token for a few direct calls to OpenAI and copies the sign-in files to your linked PCs ([details](../../SECURITY.md#sign-ins-to-ai-plans)). Missing CLIs are installed by the first-run flow or by the AI.
 
 ## Run and verify
 
@@ -52,7 +52,7 @@ Public binaries: https://github.com/teydra/OpenAutark. Stable links use GitHub's
 - Android: `.../releases/latest/download/autark-android.apk` (its version: `latest-android.json`; the same file lies there once more as `autark-android-lite.apk` with `latest-android-lite.json`, from which the ended Lite app updates to it). Phone use needs Autark Control, an add-on with a release of its own (tag `autark-control-N`), which the app fetches
 - Version: `.../releases/latest/download/release.json`
 
-GitHub decides which release is latest; installed apps check through `electron-updater` from it (with Settings > About > Beta versions on, also GitHub prereleases `X.Y.Z-beta.N`; how to publish one: [release-ci](../../.github/release-ci/README.md#beta-versions)), one company for the whole PC (`src/main/updates/update-share.ts`; on a Mac each company for itself). The install itself is the app's own: on Windows and Linux a small relaunch helper (`src/main/updates/install-helper.ts`) waits for the app to end, installs (NSIS silently / the AppImage swapped in place) and starts the new version, with one line per step in `<data>/logs/update-helper.log`; on a Mac `mac-self-update.ts` swaps the bundle. The release scripts are in `scripts/desktop-release/`. Production signing (Windows certificate, Apple notarization) and native ARM64 packaging are open.
+GitHub decides which release is latest; installed apps check through `electron-updater` from it (with Settings > About > Beta versions on, also GitHub prereleases `X.Y.Z-beta.N`; how to publish one: [release-ci](../../.github/release-ci/README.md#beta-versions)), one company for the whole PC (`src/main/updates/update-share.ts`; on a Mac each company for itself). The install itself is the app's own: on Windows and Linux a small relaunch helper (`src/main/updates/install-helper.ts`) waits for the app to end, installs (NSIS silently / the AppImage swapped in place) and starts the new version, with one line per step in `<data>/logs/update-helper.log`; on a Mac `mac-self-update.ts` swaps the bundle. The release scripts are in `scripts/desktop-release/`. Windows builds are signed and Mac builds notarized ([Signing](../../SECURITY.md#signing)); native ARM64 packaging is open.
 
 ## Documentation
 

@@ -90,7 +90,7 @@ ${pageHero({
         <h2 id="coding-agents">${site.name} vs. coding agents</h2>
         <p>OpenAI Codex and Claude Code are excellent at one focused job: reading a code base, changing it, running commands and checking the result. They come from the model providers themselves and improve quickly.</p>
         <h3>Where ${site.name} is different</h3>
-        <p>${site.name} does not compete with them. It uses them as engines. Every agent’s work runs through the official Codex or Claude Code tool, signed in with your own account, each account in its own folder. With a ChatGPT plan the app also uses that sign-in itself for small decisions, dictation and live voice (<a href="${root}access/#accounts">how</a>). Around them it adds what a single coding session lacks:</p>
+        <p>${site.name} does not compete with them. It uses them as engines. With a ChatGPT or Claude plan, an agent’s work runs through the official Codex or Claude Code tool, signed in with your own account, each account in its own folder; API keys and local models run in Autark’s own loop. With a ChatGPT plan the app also uses that sign-in itself for small decisions, dictation and live voice (<a href="${root}access/#accounts">how</a>). Around them it adds what a single coding session lacks:</p>
         <ul>
           <li>a persistent team with names, roles and delegation, and not only for code: research, marketing, finance and a private secretary;</li>
           <li>one inbox for tasks, your own to-dos and a calendar, and wake-ups on schedules and events;</li>

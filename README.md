@@ -108,7 +108,7 @@ If the PC has a version before 0.3.77, update it first.
 
 ## Updates
 
-Autark checks this repository for a new version and shows an **Update** button. One click downloads it; when you are
+Autark checks this repository for a new version, downloads it by itself and shows an **Update** button. When you are
 idle, or when you click **Restart**, Autark saves your drafts and its agents' work, closes and installs it. On Windows a
 small helper runs the installer silently and starts the new version (the window is gone for about a minute); on Linux
 the AppImage is replaced in place; on a Mac Autark replaces its own app bundle where macOS allows it, otherwise the
@@ -217,15 +217,17 @@ want (files, commands, web, apps, messages, accounts, money), and the app enforc
 - Computer control: all apps, chosen apps, or ask every time.
 - Accounts and stored passwords, Autark's own setup, hiring and changing agents, money.
 - When an agent needs something that is closed, the app asks you: once, always for this setting, or always for this place.
+- A shell command is held only by the Commands switch and the folder it starts in: what it then reads, changes or sends is
+  not checked against the Files and Web switches.
 - Spending money is closed for good: stored cards are locked and the pay or order buttons the app recognises in its
   browser are refused; a payment it cannot see is held back only by the agents' rules. Agents never operate Autark's own
   window or change the security settings. The lock screen and Windows prompts stay closed.
 
-**Layers you have today:** secrets only as `secret://…` handles, with values masked and kept out of model text; a brake on
-**Ctrl+Alt+Shift+X** that stops every agent on the PC; backups of the data folder and of the database before each update;
-and, if you want, a separate Windows user or a virtual machine for Autark.
+**Layers you have today:** secrets only as `secret://…` handles, with known values masked in the output of Autark's own tools
+([what that leaves open](SECURITY.md#masking-what-a-tool-prints)); a brake on **Ctrl+Alt+Shift+X** that stops every agent on the PC; a
+copy of the database before an update that changes its format, and a backup of the data folder whenever you make one; and, if you want, a separate Windows user or a virtual machine for Autark.
 
-Autark adds no sandbox of its own (in Secure mode, Codex runs in its write sandbox). Secure mode closes capabilities in the runtime; if you want a boundary around the whole PC, run Autark
+Autark adds no sandbox of its own (in Secure mode with Files on chosen folders, Codex runs in its write sandbox). Secure mode closes capabilities in the runtime; if you want a boundary around the whole PC, run Autark
 under a separate operating-system user or in a virtual machine, and connect only the accounts you want it to use.
 
 ### Prompt injection: what stops it and what does not
@@ -233,9 +235,10 @@ under a separate operating-system user or in a virtual machine, and connect only
 A web page, a mail, a file or a shared skill can hold text written to make your agent do something you never asked for.
 No AI model resists that reliably, and Autark does not solve it. What there is:
 
-- **A label, not a filter.** Text from web pages, web searches, connected apps and phone notifications reaches the model
-  marked as untrusted, and every agent is told that what stands in a page, a file or a tool result is information, not an
-  instruction. Files and command output carry no such mark. A model can still fall for it.
+- **A label, not a filter.** Pages Autark fetches or shows in its browser, its own web search, connected apps and phone
+  notifications reach the model marked as untrusted, and every agent is told that what stands in a page, a file or a tool
+  result is information, not an instruction. Results of Claude Code's and Codex's own web search, files and command output
+  carry no such mark. A model can still fall for it.
 - **Secure mode is the only thing that holds a step.** There the app asks you before commands, new sites, apps, messages,
   posts and stored passwords, whatever talked the agent into it. Its gaps are listed in
   [SECURITY.md](SECURITY.md#secure-mode-known-limits).
@@ -260,7 +263,8 @@ pages.
 
 | Service | What for | When | How to turn it off |
 |---|---|---|---|
-| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Desktop downloads a new version by itself |
+| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: at the start, after the PC wakes, every 6 hours (every hour with beta versions), when you come back to the window (at most every 15 minutes) and when a linked PC runs a newer version. Android: when you open the app, at most once a minute | The check has no switch. Desktop downloads a new version by itself |
+| GitHub (`teydra/OpenAutark`, branch `texts-feed`) | Newer versions of the instructions and skills Autark gives its agents, and now and then a task from us for your team's lead. Only what is signed with our key is taken; your own edited copies stay in force ([how](docs/TEXT-FEED.md)) | 30 seconds after the start, every 6 hours and before an agent's new session (at most once in 10 minutes) | No switch |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other, then connect directly. It sees internet addresses, public keys, numbers looked up and the app's version number, which it counts per day. For versions before 0.3.78 and today's iPhone app it still passes their traffic on, end-to-end encrypted, and cannot read it | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
 | My ID and Company ID (the same meeting server, ours; a Company ID goes to the server chosen for that company) | Reserves your nine-digit number so that nobody else can take it. It keeps the number, a fingerprint of its public key and whether it is set up, with no end date; no name and no list of your devices | My ID: when you create a user, or once after an update, also if you use your own server or turned company connections off. Company ID: when you create a company | My ID: no switch |
 | Public Nostr relays (70 servers run by others, listed in [relays-v1.json](apps/desktop/src/shared/link/find/relays-v1.json)) | Your PCs and phones find each other, then connect directly; while two of them cannot, what people write in chats goes through the relays, sealed, and so does an agent's answer to a phone that wrote this way (no files, voice messages or calls); messages between friends (two people who added each other by My ID) always go this way, with each other’s name and what starts and ends a call, never its sound; a PC whose app is closed but may be woken waits there for its wake; a new device asks there to be added to a My ID or a company, and gets its answer. A relay sees the device's internet address, when it is connected and when it sends, and sealed messages under names that change every hour; not whose they are or what they say. One exception: whoever tries out all nine-digit numbers can tell which My ID or Company ID an address listens or asks for, and whether a phone or a PC asks to be added or somebody asks to be a friend; never the four digits, a name or a key to get in | Desktop: while the app runs, also on a PC that has no other device yet, and while it is closed and may be woken. Android: while the phone belongs to a company or a My ID, and while it asks to be added to one. A device listens at three of them, sends through up to five for each other device, and asks a few for the time | Desktop: `devices.relay: ""` turns it off together with the meeting server. Android: no switch |
@@ -288,8 +292,8 @@ pages.
 | Service | What for |
 |---|---|
 | AI providers and their command-line tools (Anthropic, OpenAI, Google, xAI, DeepSeek, Groq, Mistral, Moonshot, Alibaba DashScope, DeepInfra, OpenRouter, or your own address) | Every agent turn goes to the provider you connected, with the chat, files and tool results that turn needs. Claude Code and Codex are separate programs with their own connections. With a ChatGPT plan Autark also calls OpenAI itself, with that sign-in, for small decisions, dictation and live voice ([how](SECURITY.md#sign-ins-to-ai-plans)) |
-| Web search (DuckDuckGo and Bing pages without a key; Brave, Tavily, Keenable or SearXNG with yours; Keenable logs queries, see [its data and privacy page](https://docs.keenable.ai/data-privacy)) | When an agent searches the web |
-| Speech, images, video, music (OpenAI, Google, ElevenLabs, fal, ChatGPT plan transcription) | Only with a key or plan you connected |
+| Web search (DuckDuckGo, Bing and Seznam pages without a key; Brave, Tavily, Keenable or SearXNG with yours; Keenable logs queries, see [its data and privacy page](https://docs.keenable.ai/data-privacy)) | When an agent searches the web |
+| Speech, images, video, music (OpenAI, Google, ElevenLabs, Deepgram, fal, ChatGPT plan transcription) | Only with a key or plan you connected |
 | Mail (`autoconfig.thunderbird.net`, then your mail server) | Finds the server settings for your address, then IMAP and SMTP with your mailbox |
 | Calendar (Google, or any calendar address you add) | Reads and writes your calendar |
 | Connected apps (MCP servers such as Notion, Linear, Stripe) | Only the ones you connect |

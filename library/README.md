@@ -33,7 +33,7 @@ derived-from: ["anthropics/skills/…"]
 in the first run of a new company. Turn it off there, in Settings › Skills & memory, or with `library.publish: false` in
 Autark's settings.json. In Secure mode the app asks you before each share, in Trust AI mode it does not:
 
-1. Autark checks the text first: nothing the secret redaction would change, no path, e-mail address or host of the PC,
+1. Autark checks the text first: nothing the secret redaction would change, no drive, home or network-share path, no e-mail address or private network address,
    and the decision model finds no person, company, customer or account name in it. A text that fails a check is not
    sent.
 2. The text goes as one create-only row (collection `libshare`) in our Firestore project, signed with this

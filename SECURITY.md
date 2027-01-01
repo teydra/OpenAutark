@@ -26,6 +26,9 @@ by themselves.
   Agents see a secret's ID, never its value; logs and prompts carry no secret values.
 - Every download the website offers is listed with its SHA-256 in [`SHA256SUMS.txt`](https://openautark.com/get/checksums), and the updater checks the SHA-512 of each update file
   before it installs it.
+- Between versions Autark also fetches newer agent instructions, skills and tasks that we publish on GitHub (branch
+  `texts-feed`). It takes only what is signed with our key, and never a text about security. There is no switch for it
+  ([how it works](docs/TEXT-FEED.md)).
 - Autark's own access values are masked like stored secrets (see "Masking what a tool prints" below): the owner token of
   the running app, the owner tokens in the `runtime.json` of every company on the PC and the wake key in `wake.json`.
 
@@ -37,14 +40,16 @@ own folder. What Autark itself does with those sign-ins:
 - **It uses the ChatGPT sign-in directly.** For small decisions, dictation and live voice, Autark reads the access token
   that Codex keeps and calls OpenAI with it itself, without starting Codex. Codex alone renews it. Autark uses no other
   provider's plan sign-in this way; Claude's goes only through Claude Code.
-- **Two of these addresses are not documented by OpenAI:** small decisions go to
-  `chatgpt.com/backend-api/codex/responses`, dictation to `chatgpt.com/backend-api/transcribe`. What goes there is the text
-  to decide on and the recording to write down. OpenAI can change or close them at any time. Live voice uses
-  `api.openai.com`.
+- **Three of these addresses are not documented by OpenAI:** small decisions go to
+  `chatgpt.com/backend-api/codex/responses`, dictation to `chatgpt.com/backend-api/transcribe`, and live voice is set up
+  at `chatgpt.com/backend-api/codex/realtime/calls` (its control connection uses `api.openai.com`). What goes there is the
+  text to decide on, the recording to write down and the call itself. OpenAI can change or close them at any time.
 - **It copies sign-ins between PCs.** If you link another PC of your own, the sign-in files go there so that the plan works on
   both. PCs of other people in your company get them only if you choose to share that plan with them; whoever has the
   copy can use your plan. Sign-ins that macOS keeps in its Keychain are not copied.
-- **Your paired Android phone** gets the short-lived ChatGPT access token for dictation, never the token that renews it.
+- **Your Android phone.** A paired phone that only shows your PC gets the short-lived ChatGPT access token for dictation,
+  never the token that renews it. A company that runs on the phone itself is like another PC of yours: the sign-in files
+  are copied to it, renewal token included.
 - **On the way it is end-to-end encrypted.** Your devices check each other's keys when you pair them, so our meeting server
   cannot read a sign-in. Nothing sends one to us.
 - **On disk** these files lie as the providers' tools leave them, readable for programs that run under your user account,
@@ -58,8 +63,10 @@ The code: [`login-token.ts`](apps/desktop/src/runtime/calls/voice/login-token.ts
 
 ## Masking what a tool prints
 
-Everything an agent's tool prints – `shell.exec` (stdout and stderr), `files.read`, every other tool result – passes one
-redactor (`SecretVault.redact`) before it goes to the model provider, the run journal, a chat or the log. The redactor
+Everything Autark's own tools print – `shell.exec` (stdout and stderr), `files.read`, every other tool result – passes one
+redactor (`SecretVault.redact`) before it goes to the model provider, the run journal, a chat or the log. The providers'
+command-line programs also have tools of their own: Claude Code reads and searches files with them, some others also run
+commands. What those read goes to the provider unmasked. The redactor
 knows the stored secrets (shown as `secret://<id>`), the shape of common API keys (`‹secret:stripe-live›` …) and, since
 0.3.23, Autark's own access values:
 
@@ -112,6 +119,8 @@ redirect. "Allow once" opens a site for that one call. Some ways out remain, and
   itself: allowing `www.example.com` opens `*.example.com`.
 - **Codex with files open everywhere.** With Files set to all folders, Codex turns run without its sandbox (full
   access): a command that runs reaches the network without the per-site question. Keep Files on chosen folders to keep the sandbox.
+- **What a command does.** A shell command is held only by the Commands switch and the folder it starts in: what it then
+  reads, changes or sends is not checked against the Files and Web switches.
 - **Your own Chrome.** An agent that works in your own Chrome or Edge window does so through the screen (the Computer
   switch). The web guard does not see that window; what an agent does there is limited only by the Computer switch.
 
