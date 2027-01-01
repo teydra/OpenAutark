@@ -1,6 +1,6 @@
 // Moonwalk's ear on the PC: hears the person while they speak. The live line hears them without a break, pauses too, and only its text is cut
 // into parts: sound cut at a pause loses the words around the cut and the sense that makes them clear. A pause ends a part once the words
-// stand still; a short one is enough where they are a finished command (runtime moonwalk/cut.ts says so).
+// stand still: how long that takes the ear learns from how late the line's last words came.
 // Without the line, or where it has no words for what was said, the sound since the last part is read with the sound before it in front,
 // and only the words that are new count. The phone does the same (MoonEar.java).
 // Owns: where a part begins and ends. Never: the microphone (moon-page.ts), the connection (runtime voice/live-hearing.ts), what the words mean (moon-talk.ts).
@@ -15,8 +15,9 @@ export interface MoonLine {
   dead(): void;
 }
 
-/** How words came, for the job's log (moonwalk.heard): never the words. `firm`: ms from the end of the speech until they stood. */
-export interface MoonHow { way: 'line' | 'pieces' | 'typed'; read?: 'whole' | 'line'; firm?: number }
+/** How words came, for the job's log (moonwalk.heard): never the words. `firm`: ms from the end of the speech until they stood;
+ *  `late`: until the line's last word came (0: it was there already). */
+export interface MoonHow { way: 'line' | 'pieces' | 'typed'; read?: 'whole' | 'line'; firm?: number; late?: number }
 
 export interface MoonEarDeps {
   line?: MoonLine;
@@ -29,6 +30,8 @@ export interface MoonEarDeps {
   /** A finished part could not be read. */
   unheard(): void;
   wait?(ms: number): Promise<void>;
+  /** How late the line's last words came lately, in ms, newest last. The ear fills it; whoever keeps it hands it to the next ear. */
+  lags?: number[];
 }
 
 export interface MoonEar {
@@ -36,8 +39,6 @@ export interface MoonEar {
   sound(samples: Float32Array): void;
   /** The line's words for its nth piece (from 0 since it was opened): all of them so far. */
   heard(piece: number, words: string): void;
-  /** The words `live` told are a finished command once they fall silent for so many ms. Void as soon as they speak on. */
-  over(words: string, ms: number): void;
   /** The line is gone; the next one counts from 0. */
   lost(): void;
   /** Someone speaks, or a part of theirs is not out yet. */
@@ -54,8 +55,10 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   const HINT = 128 * MS, OPEN = 1000 * MS, LATE_MS = 2000;
   // On the line. SETTLE: so long without a new word, and the words stand. STALL: they spoke for so long and no word came. LATE: a word so long
   // after the last voice was never said. HUSH: so much silence ends a piece; BREAK is enough once the piece holds FULL.
-  // LAST_WORD: so long a silence after the voice before the line's words stand; the line's last word can arrive this late (Deepgram ~200 ms, OpenAI 400-500 ms).
-  const LAST_WORD = 750 * MS;
+  // How long a silence after the voice before the line's words stand (lastWord): its last word comes late, Deepgram's by 200-365 ms, OpenAI's by 400-500 ms.
+  // So: the second highest lateness of the last ORDERS, one outlier aside, and SPARE. It starts at 750 ms, as if each had come after USUAL.
+  // Never under SOONEST: a shorter pause is a breath within a sentence. Never over LATEST: a line gone bad must not hold up every order, and STALL is near.
+  const ORDERS = 8, USUAL = 500, SPARE = 250, SOONEST = 600, LATEST = 1250;
   const SETTLE = 250 * MS, STALL = 1500 * MS, LATE = 2000 * MS, HUSH = 8000 * MS, BREAK = 1500 * MS, FULL = 60_000 * MS;
   const NEAR = 8000 * MS, APART = 3000 * MS; // a reading holds up to NEAR of sound, the part itself included; after APART something new begins
   // Words that end like this go on after a breath.
@@ -73,14 +76,16 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   type Said = { raw: string; joined: boolean }; // joined: with the words of the sound in front
   // say: the line's words, final; without it the sound is read, and words (the line's so far) stand in when that fails.
   // piece, given: where those words stand on the line, -1 when no more come. alone: nothing was said just before.
-  type Part = { say?: string; words: string; take: number; to: number; sound: Float32Array; front: Float32Array; alone: boolean; piece: number; given: string; up: boolean; spoken: number };
+  type Part = { say?: string; words: string; take: number; to: number; sound: Float32Array; front: Float32Array; alone: boolean; piece: number; given: string; up: boolean; spoken: number; late?: number };
   let seen: { take: number; to: number; said: Said } | undefined; // the last reading of a sentence so far
   const parts: Part[] = [], reads: Array<{ take: number; to: number; done: Promise<Said | undefined> }> = [];
-  let shown = '', done: { text: string; pause: number } | undefined; // done: after this pause the line's words are a finished command
   let near: Float32Array = NONE, old = '', ended = 0; // the sound of the parts before, the words in it, and when the last of them ended
   let piece = 0, open = false, sent = 0, poured = 0, mute = 0;
   let flow = '', given = '', text = ''; // the line's words in this piece, those a part has already, and the rest
-  let clock = 0, fell = 0, spoke = 0; // samples heard in all, until the newest word, until the last voice
+  let clock = 0, fell = 0, spoke = 0; // samples heard in all, until the line's words last changed, until the last voice
+  const lags = deps.lags ?? [];
+  while (lags.length < ORDERS) lags.push(USUAL);
+  let worded = 0, learned = -1; // until its newest word (a comma set later is none), and the last voice the newest lag was taken for
 
   const level = (from: number): number => {
     let sum = 0;
@@ -128,6 +133,18 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     return /[\p{L}\p{N}]/u.test(left) ? left.replace(/^[\s.,;:!?…]+/u, '').trim() : '';
   };
 
+  const lastWord = (): number => Math.max(SOONEST, Math.min(LATEST, [...lags].sort((a, b) => b - a)[1]! + SPARE)) * MS;
+  /** Keeps how late the last word came, once for each time they fall silent: a word that comes after the cut corrects it. */
+  const learn = (): number | undefined => {
+    if (worded - spoke > LATE) return undefined;
+    const late = Math.round(Math.max(0, worded - spoke) / MS);
+    if (learned === spoke) lags.pop(); else lags.shift();
+    lags.push(late);
+    learned = spoke;
+    return late;
+  };
+  const letters = (words: string): string => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
   const join = (a: Float32Array, b: Float32Array): Float32Array => {
     const both = new Float32Array(a.length + b.length);
     both.set(a);
@@ -146,12 +163,11 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     take++;
   };
   /** Everything held up to `end` is a part. */
-  const cut = (end: number, part: Pick<Part, 'say' | 'words' | 'to' | 'piece' | 'spoken'>): void => {
+  const cut = (end: number, part: Pick<Part, 'say' | 'words' | 'to' | 'piece' | 'spoken' | 'late'>): void => {
     const sound = held.slice(0, end), first = alone(), toRead = part.say === undefined;
     parts.push({ ...part, take, sound: toRead ? sound : NONE, front: toRead ? front(end) : NONE, alone: first, given, up: open });
     near = join(first ? NONE : near, sound).slice(-NEAR);
     ended = clock - framed + end;
-    done = undefined;
     drop(end);
   };
   /** The piece on the line ends; the next voice begins a new one. */
@@ -163,8 +179,8 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     if (open) shut();
   };
   /** The line's words are a part, up to `upto`; the line hears on. */
-  const tell = (words: string, upto: string, end: number): void => {
-    cut(end, { say: words, words, to: end, piece: -1, spoken: Date.now() - (clock - spoke) / MS });
+  const tell = (words: string, upto: string, end: number, late?: number): void => {
+    cut(end, { say: words, words, to: end, piece: -1, spoken: Date.now() - (clock - spoke) / MS, late });
     given = upto;
     text = rest(given, flow);
     mute = 0;
@@ -179,7 +195,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   /** What is said and not finished yet: a part still being read stays in sight while the next one begins. */
   const show = (now: string): void => {
     const all = [...parts.map((part) => part.words.trim()), now.trim()].filter(Boolean).join(' ');
-    if (all) deps.live(shown = all);
+    if (all) deps.live(all);
   };
   const readTo = (at: number, to: number): Said | undefined => (seen?.take === at && seen.to >= to + HINT / 2 ? seen.said : undefined);
   /** The quietest moment of the last two seconds: there a long sentence is cut. */
@@ -201,9 +217,8 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
       if (framed >= 2 * LONG) finish(quietest(), Infinity);
       else if (quiet >= STALL) finish(last + TAIL, last);
     } else if (text) {
-      const pause = GOES_ON.test(text) ? OPEN : done?.text === text && fell >= spoke - HINT ? done.pause : PAUSE; // spoken on after the newest word: more is on its way
-      const still = clock - fell >= SETTLE && quiet >= LAST_WORD;
-      if (still && (quiet >= pause || (framed >= LONG && quiet >= TAIL))) tell(text, flow, said ? last + TAIL : Math.max(0, framed - LEAD));
+      const still = clock - fell >= SETTLE && quiet >= lastWord();
+      if (still && (quiet >= OPEN || framed >= LONG || !GOES_ON.test(text))) tell(text, flow, said ? last + TAIL : Math.max(0, framed - LEAD), learn());
       else if (framed >= 2 * LONG) { // not one pause: the newest word may be half of one
         const upto = flow.slice(0, Math.max(0, flow.trimEnd().lastIndexOf(' '))), words = rest(given, upto);
         tell(words || text, words ? upto : flow, quietest());
@@ -272,7 +287,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     }
     if (own) old = `${old} ${words}`.slice(-BEFORE);
     if (words) before = `${before} ${words}`.trim().slice(-BEFORE);
-    deps.part(words, { way: part.up ? 'line' : 'pieces', read: own ? 'line' : 'whole', firm: Math.max(0, Math.round(Date.now() - part.spoken)) });
+    deps.part(words, { way: part.up ? 'line' : 'pieces', read: own ? 'line' : 'whole', firm: Math.max(0, Math.round(Date.now() - part.spoken)), late: part.late });
   };
   const work = async (): Promise<void> => {
     if (busy) return;
@@ -306,10 +321,14 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
       const told = parts.find((part) => part.piece === n);
       if (told) told.words = rest(told.given, words);
       else if (!open || n !== piece || words === flow) return;
-      else { flow = words; text = rest(given, flow); fell = clock; }
+      else {
+        if (letters(words) !== letters(flow)) { worded = clock; if (learned === spoke) learn(); }
+        flow = words;
+        text = rest(given, flow);
+        fell = clock;
+      }
       show(text);
     },
-    over(words, ms) { if (!closed && open && text && words === shown) done = { text, pause: Math.max(TAIL, Math.min(PAUSE, ms * MS)) }; },
     lost() {
       if (closed) return;
       for (const part of parts) if (part.say === undefined) { part.piece = -1; part.up = false; }

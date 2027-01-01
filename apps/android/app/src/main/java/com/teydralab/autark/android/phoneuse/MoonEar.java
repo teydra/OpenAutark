@@ -1,6 +1,6 @@
 // Moonwalk's ear on the phone: hears the person while they speak. The live line hears them without a break, pauses too, and only its text is
 // cut into parts: sound cut at a pause loses the words around the cut and the sense that makes them clear. A pause ends a part once the words
-// stand still; a short one is enough where they are a finished command (moonwalk.warm `ends` says so).
+// stand still: how long that takes the ear learns from how late the line's last words came (Lags).
 // Without the line, or where it has no words for what was said, the sound since the last part is read with the sound before it in front,
 // and only the words that are new count (NewWords). The PC does the same (main/moon-ear.ts), with the same times.
 // Owns: where a part begins and ends, and the last seconds of sound while the session is open. Pure Java: the microphone, the voice net,
@@ -11,6 +11,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,14 +37,38 @@ final class MoonEar {
 
     /** How a finished part came to its words, for the job's log on the machine that runs it (moonwalk.heard). Never the words. */
     static final class How {
-        static final How TYPED = new How("typed", null, -1);
+        static final How TYPED = new How("typed", null, -1, -1);
         /** "line": the live line was up. "pieces": without it. */
         final String way;
         /** Whose words counted: "whole", the recording's, or "line", the line's own. */
         final String read;
         /** ms from the end of the speech until the words stood; -1: there was none. */
         final int firm;
-        private How(String way, String read, int firm) { this.way = way; this.read = read; this.firm = firm; }
+        /** ms from the end of the speech until the line's last word came, 0 when it was there already; -1: not known. */
+        final int late;
+        private How(String way, String read, int firm, int late) { this.way = way; this.read = read; this.firm = firm; this.late = late; }
+    }
+
+    /**
+     * How late the line's last words came lately, and so how long a silence after the voice before its words stand. Deepgram's last word
+     * comes 200-365 ms late, OpenAI's 400-500 ms. The wait is the second highest lateness of the last ORDERS, one outlier aside, and SPARE.
+     * It starts at 750 ms, as if each had come after USUAL. Never under SOONEST: a shorter pause is a breath within a sentence. Never over
+     * LATEST: a line gone bad must not hold up every order, and STALL is near. One holder outlives the ears of its sessions.
+     */
+    static final class Lags {
+        private static final int ORDERS = 8, USUAL = 500, SPARE = 250, SOONEST = 600, LATEST = 1250;
+        private final int[] last = new int[ORDERS];
+        Lags() { Arrays.fill(last, USUAL); }
+        /** `again`: the newest one, corrected. */
+        private synchronized void add(int ms, boolean again) {
+            if (!again) System.arraycopy(last, 1, last, 0, ORDERS - 1);
+            last[ORDERS - 1] = ms;
+        }
+        synchronized int waitMs() {
+            int[] sorted = last.clone();
+            Arrays.sort(sorted);
+            return Math.max(SOONEST, Math.min(LATEST, sorted[ORDERS - 2] + SPARE));
+        }
     }
 
     /** The live line as the ear sees it (MoonLine). Its words come back through heard() and lost(). None of these blocks. */
@@ -62,7 +87,7 @@ final class MoonEar {
     private static final int EVERY = SpokenAudio.samples(1000), SOON = SpokenAudio.samples(500);
     /** After the last voice so much sound belongs to its word; before the first one so much may. */
     private static final int TAIL = SpokenAudio.samples(200), LEAD = SpokenAudio.samples(SpokenAudio.PRE_ROLL_MS);
-    /** A word the line gives so long before the voice ends may still be the last one. */
+    /** A reading that goes on for half of this after the last voice holds its word whole. */
     private static final int HINT = SpokenAudio.samples(128);
     /** Less voice than this is a knock or a breath, no word. */
     private static final int WORD = SpokenAudio.samples(160);
@@ -70,8 +95,6 @@ final class MoonEar {
     private static final int CUT_MS = 2000;
     /** On the line. So long without a new word, and the words stand. */
     private static final int SETTLE = SpokenAudio.samples(250);
-    /** On the line. So long a silence after the voice before its words stand: the line's last word can arrive this late (Deepgram ~200 ms, OpenAI 400-500 ms). */
-    private static final int LAST_WORD = SpokenAudio.samples(750);
     /** They spoke for so long and no word came; and a word so long after the last voice was never said. */
     private static final int STALL = SpokenAudio.samples(1500), LATE = SpokenAudio.samples(2000);
     /** So much silence ends a piece; BREAK is enough once the piece holds FULL. */
@@ -125,14 +148,16 @@ final class MoonEar {
         boolean up;
         /** A reading that knows it already. */
         Said read;
-        /** When the speech in it ended (System.nanoTime). */
+        /** When the speech in it ended (System.nanoTime), and how many ms later the line's last word came; -1: not known. */
         long spoken;
+        int late = -1;
     }
 
     private final Voice voice;
     private final HeldAudio.Hearer hearer;
     private final Words words;
     private final Line line;
+    private final Lags lags;
     private final Object lock = new Object();
     private final Thread worker = new Thread(this::work, "autark-moon-ear");
     private final ExecutorService readers = Executors.newCachedThreadPool(run -> {
@@ -158,26 +183,26 @@ final class MoonEar {
     private short[] near = NONE;
     private String old = "";
     private long ended;
-    /** Samples heard in all; until the line's newest word; until the last voice. */
+    /** Samples heard in all; until the line's words last changed; until the last voice. */
     private long clock, fell, spoke;
+    /** Until the line's newest word (a comma set later is none); and the last voice the newest of the lags was taken for. */
+    private long worded, learned = -1;
     // ---- the line, under lock too ----
     private int piece, sent, mute;
     private long poured;
     private boolean pours;
     /** Its words in this piece, those a part has already, and the rest. */
     private String flow = "", given = "", text = "";
-    /** What was shown last; and the words that are a finished command after the pause `overAt`. */
-    private String shown = "", over;
-    private int overAt;
 
-    MoonEar(Voice voice, HeldAudio.Hearer hearer, Words words) { this(voice, hearer, words, null); }
+    MoonEar(Voice voice, HeldAudio.Hearer hearer, Words words) { this(voice, hearer, words, null, new Lags()); }
 
     /** `line`: null, and the ear reads by itself. */
-    MoonEar(Voice voice, HeldAudio.Hearer hearer, Words words, Line line) {
+    MoonEar(Voice voice, HeldAudio.Hearer hearer, Words words, Line line, Lags lags) {
         this.voice = voice;
         this.hearer = hearer;
         this.words = words;
         this.line = line;
+        this.lags = lags;
         worker.setDaemon(true);
     }
 
@@ -231,6 +256,10 @@ final class MoonEar {
             if (told != null) told.words = NewWords.rest(told.given, said);
             else if (!pours || n != piece || said.equals(flow)) return;
             else {
+                if (!letters(said).equals(letters(flow))) {
+                    worded = clock;
+                    if (learned == spoke) learn(); // it came after the cut
+                }
                 flow = said;
                 text = NewWords.rest(given, flow);
                 fell = clock;
@@ -239,21 +268,12 @@ final class MoonEar {
         }
     }
 
-    /** The words live() told are a finished command once they fall silent for so many ms. Void as soon as they speak on. */
-    void over(String words, long ms) {
-        synchronized (lock) {
-            if (!open || !pours || text.isEmpty() || !words.equals(shown)) return;
-            over = text;
-            overAt = Math.max(TAIL, Math.min(PAUSE, SpokenAudio.samples((int) Math.min(ms, 1000))));
-        }
-    }
-
     /** The line is gone; the next one counts from 0. */
     void lost() {
         synchronized (lock) {
             if (!open) return;
             for (Part part : parts) if (part.say == null) { part.piece = -1; part.up = false; }
-            if (!text.isEmpty() && voiced < WORD) tell(text, flow, Math.max(0, length - LEAD)); // nothing is left to read it from
+            if (!text.isEmpty() && voiced < WORD) tell(text, flow, Math.max(0, length - LEAD), -1); // nothing is left to read it from
             piece = 0;
             fresh();
         }
@@ -310,7 +330,6 @@ final class MoonEar {
         parts.add(part);
         near = tail(join(part.alone ? NONE : near, own), NEAR);
         ended = clock - length + end;
-        over = null;
         drop(end);
         lock.notifyAll();
     }
@@ -341,16 +360,28 @@ final class MoonEar {
         if (pours) shut();
     }
 
-    /** The line's words are a part, up to `upto`; the line hears on. */
-    private void tell(String words, String upto, int end) {
+    /** The line's words are a part, up to `upto`; the line hears on. `late`: of its last word, -1 when nobody fell silent. */
+    private void tell(String words, String upto, int end, int late) {
         Part part = new Part();
         part.say = part.words = words;
         part.spoken = System.nanoTime() - ms(clock - spoke) * 1_000_000L;
+        part.late = late;
         cut(end, part);
         given = upto;
         text = NewWords.rest(given, flow);
         mute = 0;
     }
+
+    /** Keeps how late the last word came, once for each time they fall silent: a word that comes after the cut corrects it. */
+    private int learn() {
+        if (worded - spoke > LATE) return -1;
+        int late = (int) ms(Math.max(0, worded - spoke));
+        lags.add(late, learned == spoke);
+        learned = spoke;
+        return late;
+    }
+
+    private static String letters(String words) { return words.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", ""); }
 
     private static long ms(long samples) { return samples / SpokenAudio.samples(1); }
 
@@ -388,21 +419,18 @@ final class MoonEar {
             if (length >= 2 * LONG) finish(SpokenAudio.quietCut(sound, length, CUT_MS), PAST);
             else if (quiet >= STALL) finish(last + TAIL, last);
         } else if (!text.isEmpty()) {
-            boolean still = clock - fell >= SETTLE && quiet >= LAST_WORD;
-            if (still && (quiet >= pause() || (length >= LONG && quiet >= TAIL))) tell(text, flow, said ? last + TAIL : Math.max(0, length - LEAD));
+            boolean still = clock - fell >= SETTLE && quiet >= SpokenAudio.samples(lags.waitMs());
+            if (still && (quiet >= OPEN || length >= LONG || !goesOn(text))) tell(text, flow, said ? last + TAIL : Math.max(0, length - LEAD), learn());
             else if (length >= 2 * LONG) { // not one pause: the newest word may be half of one
                 String upto = flow.substring(0, Math.max(0, flow.replaceAll("\\s+$", "").lastIndexOf(' ')));
                 String whole = NewWords.rest(given, upto);
-                tell(whole.isEmpty() ? text : whole, whole.isEmpty() ? flow : upto, SpokenAudio.quietCut(sound, length, CUT_MS));
+                tell(whole.isEmpty() ? text : whole, whole.isEmpty() ? flow : upto, SpokenAudio.quietCut(sound, length, CUT_MS), -1);
             }
         } else {
             if (voiced == 0 || length - last >= PAUSE) breath();
             if (quiet >= HUSH || (quiet >= BREAK && poured >= FULL)) shut();
         }
     }
-
-    /** The pause that ends the line's words. Spoken on after the newest one: more is on its way. */
-    private int pause() { return goesOn(text) ? OPEN : text.equals(over) && fell >= spoke - HINT ? overAt : PAUSE; }
 
     private static boolean goesOn(String words) { return GOES_ON.matcher(words).find(); }
 
@@ -430,7 +458,7 @@ final class MoonEar {
         String all = "";
         for (Part part : parts) all = SpokenAudio.join(all, part.words.trim());
         all = SpokenAudio.join(all, now.trim());
-        if (!all.isEmpty()) words.live(shown = all);
+        if (!all.isEmpty()) words.live(all);
     }
 
     // ---- the readers' threads ----
@@ -506,7 +534,7 @@ final class MoonEar {
                     before = kept(before, now);
                     parts.remove();
                     if (unheard) words.unheard();
-                    else words.part(now, new How(part.up ? "line" : "pieces", own ? "line" : "whole", (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000)));
+                    else words.part(now, new How(part.up ? "line" : "pieces", own ? "line" : "whole", (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000), part.late));
                     show(text); // what was said since
                 }
                 if (silent) line.dead();

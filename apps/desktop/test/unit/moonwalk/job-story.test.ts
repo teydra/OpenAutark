@@ -89,7 +89,7 @@ test('a job that ends badly tells the whole story in order, and none of its word
   const r = await rig({ worker: STUCK, luna: /^(?:Mail|New mail)/ });
   const done = r.start();
   const { id } = r.live.mine()!;
-  r.live.heard({ id, way: 'line', read: 'whole', firm: 420, ago: 600 });
+  r.live.heard({ id, way: 'line', read: 'whole', firm: 420, late: 180, ago: 600 });
   await done;
   const story = r.story();
   for (const { msg, data } of story) t.diagnostic(`${msg} ${JSON.stringify(data)}`);
@@ -98,7 +98,7 @@ test('a job that ends badly tells the whole story in order, and none of its word
   assert.deepEqual(story.slice(0, 2).map(({ msg }) => msg), ['moonwalk start', 'moonwalk heard']);
   assert.deepEqual(story[0]!.data, { job: id.slice(0, 8), on: 'phone', who: 'person', ran: 'pc', device: 'teydra-server' });
   const heard = story[1]!.data;
-  assert.deepEqual([heard.way, heard.read, heard.firm], ['line', 'whole', 420]);
+  assert.deepEqual([heard.way, heard.read, heard.firm, heard.late], ['line', 'whole', 420, 180]);
   assert.ok((heard.start as number) >= 500, 'from the end of their speech to the start of the job');
   const quick = story.filter(({ msg }) => msg === 'moonwalk quick press').map(({ data }) => data);
   assert.deepEqual(quick.filter(({ went }) => went).map(({ model }) => model), ['gpt-6-luna', 'gpt-6-luna']);

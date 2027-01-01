@@ -38,6 +38,7 @@ final class BubbleMoon implements MoonTalk.Calls {
         Map<String, Object> told = Json.map("id", id, "way", how.way, "ago", Math.min(ago, HEARD_MAX));
         if (how.read != null) told.put("read", how.read);
         if (how.firm >= 0) told.put("firm", Math.min(how.firm, HEARD_MAX));
+        if (how.late >= 0) told.put("late", how.late);
         call("moonwalk.heard", told, NOBODY);
     }
 

@@ -120,17 +120,17 @@ export interface MoonwalkStart { job: string; phone?: true; pc?: true; earlier?:
 /**
  * How the person's words for the job `id` were heard, for its log: never the words. `way`: over the live line, in pieces sent one
  * by one (the older way, where the line is not up), or typed. `read`: whose words counted, the whole recording's or the line's own.
- * `firm`: ms from the end of their speech until the words stood; `ago`: until this call.
+ * `firm`: ms from the end of their speech until the words stood; `late`: until the line's last word came; `ago`: until this call.
  */
-export interface MoonwalkHeard { id: string; way: 'line' | 'pieces' | 'typed'; read?: 'whole' | 'line'; firm?: number; ago?: number }
+export interface MoonwalkHeard { id: string; way: 'line' | 'pieces' | 'typed'; read?: 'whole' | 'line'; firm?: number; late?: number; ago?: number }
 
 declare module '../api/methods.ts' {
   interface Methods {
     'moonwalk.state': { params: void; result: MoonwalkState };
     /** The person's own job. Comes back once it runs; how it goes on stands in 'moonwalk.state'. */
     'moonwalk.start': { params: MoonwalkStart; result: MoonwalkState };
-    /** The person opened the moon, on a phone or with `pc` on the PC: the model of their next job gets ready. `look`, with `pc`: they pause, so the window in front is read ahead too. `words`: what they said so far of a sentence that may go on; with `pc` a program it surely asks for is opened already (empty: they put the moon away, so nothing opens any more), a phone gets it as `app` and opens it itself. `apps`: the names under this phone's icons, told once before its words. `ends`: only asks whether the command in `words` is finished, also while a job runs; `over` is then the ms of silence after which it is, and without it only the ear's own longer pause ends it. ready false: no account here can work. */
-    'moonwalk.warm': { params: void | { pc?: boolean; look?: boolean; words?: string; apps?: string[]; ends?: boolean }; result: { ready: boolean; app?: string; over?: number } };
+    /** The person opened the moon, on a phone or with `pc` on the PC: the model of their next job gets ready. `look`, with `pc`: they pause, so the window in front is read ahead too. `words`: what they said so far of a sentence that may go on; with `pc` a program it surely asks for is opened already (empty: they put the moon away, so nothing opens any more), a phone gets it as `app` and opens it itself. `apps`: the names under this phone's icons, told once before its words. `ends`: only tells that a word fell, also while a job runs, so that no step that can't be undone is taken over the person's voice (runtime moonwalk/still-speaking.ts). ready false: no account here can work. */
+    'moonwalk.warm': { params: void | { pc?: boolean; look?: boolean; words?: string; apps?: string[]; ends?: boolean }; result: { ready: boolean; app?: string } };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
     /** Words the person adds to a running job that `hears`. */

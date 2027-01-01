@@ -71,10 +71,10 @@ test('how words were heard goes to the log of its job, with codes and times only
   const { run, live } = rig({ log: { info: (message: string, data: unknown) => { lines.push([message, data]); } } });
   const { id } = live.begin({ job: 'How many?', step: 'reading' });
   lines.length = 0;
-  await run('moonwalk.heard', { id, way: 'line', read: 'line', firm: 700, ago: 800 }, PHONE);
-  assert.deepEqual(lines, [['moonwalk heard', { job: id.slice(0, 8), way: 'line', read: 'line', firm: 700, start: 800 }]]);
+  await run('moonwalk.heard', { id, way: 'line', read: 'line', firm: 700, late: 0, ago: 800 }, PHONE);
+  assert.deepEqual(lines, [['moonwalk heard', { job: id.slice(0, 8), way: 'line', read: 'line', firm: 700, late: 0, start: 800 }]]);
   await run('moonwalk.heard', { id: 'long gone', way: 'typed' });
-  for (const wrong of [{ way: 'How many?' }, { way: 'line', read: 'How many?' }, { way: 'line', words: 'How many?' }, { way: 'line', firm: -1 }, { way: 'line', ago: 'now' }]) {
+  for (const wrong of [{ way: 'How many?' }, { way: 'line', read: 'How many?' }, { way: 'line', words: 'How many?' }, { way: 'line', firm: -1 }, { way: 'line', late: 'a word' }, { way: 'line', ago: 'now' }]) {
     await assert.rejects(run('moonwalk.heard', { id, ...wrong }), { code: 'bad_request' }, JSON.stringify(wrong));
   }
   assert.equal(lines.length, 1);
