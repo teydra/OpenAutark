@@ -239,11 +239,11 @@ export const MOON_EYES = String.raw`(() => {
     }
     return over ? { over } : { off: true };
   }
-  /** A standalone key must still go where the look found focus; a fill must go to that exact field. */
+  /** A key for a thing must go to that thing, also when the hands put the focus there after the look; one without goes where the look found it. */
   function holds(i, site, expected) {
-    const el = i === null ? lookedAt : items[i]?.el;
+    const el = i === null && expected === undefined ? lookedAt : items[i ?? expected]?.el;
     if (!el?.isConnected || el !== hand() || el.tagName === 'IFRAME') return false;
-    if (i === null) return expected === undefined || el === items[expected]?.el;
+    if (i === null) return true;
     return shown(el) && !el.disabled && !el.readOnly && (!site || (location.hostname === site && el.type === 'password'));
   }
   /** Puts the cursor into field i: all = its text is marked and will be replaced, else the cursor stands at the end. */

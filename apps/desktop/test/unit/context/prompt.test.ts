@@ -184,7 +184,7 @@ test('every shipped text speaks in the first person, gives no orders and names n
     const text = shipped(name);
     assert.doesNotMatch(text.replace('"you"', ''), /\byou\b|\byour\b|yourself|\bmust\b|not allowed|\bNEVER\b/, name);
     assert.doesNotMatch(text, /\bthe (human|user)\b/i, `${name}: a person or the CEO`);
-    assert.doesNotMatch(text, /Valentin|Teydra|studio-server|Builder/, name);
+    assert.doesNotMatch(text, /Stanislaus|[Tt]eydra|Builder/, name);
   }
   assert.doesNotMatch(shipped('onboarding'), /\bmay\b|allowed|allows|only if|\bmust\b|\bnever\b/i, 'onboarding');
 });

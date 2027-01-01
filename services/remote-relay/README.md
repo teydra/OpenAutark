@@ -40,7 +40,7 @@ that and stop trying to route through this server.
   1003; an oversized frame closes with 1009. Health reports `directOnly`, connections, devices,
   in-flight introductions and whether numbers are enabled.
 - **My ID.** The challenge advertises `numbers: 1` with a configured store. `take` and `have`
-  reserve and confirm a number after verification of the device proof. **What is stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
+  reserve and confirm a number after verification of the device proof. **What is stored** is the number and the hash of the root key it belongs to (records from before January 2027 also say whether it was set up) – no device, no address, no name; the addresses that the limits count stay in
   memory. Beside the numbers the same database keeps how often the server was used (below). The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.

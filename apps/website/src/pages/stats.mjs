@@ -34,7 +34,7 @@ export default function stats(rel) {
         <p class="muted small">Average over the active devices of each day: on how many of the last 7 days they were used (1–7). Only newer versions send it, and a device knows only the days since its update, so the first week starts low. A gap or – means no numbers, not zero.</p>
         <div class="stats__chart" id="chart-days"></div>
         <h2 class="stats__h2">When Autark is used</h2>
-        <p class="muted small">Average number of devices in use per hour of the day, Vienna time (one signal per device and hour).</p>
+        <p class="muted small">Average number of devices in use per hour of the day, Vienna time (one signal per device and hour). Busy hours read too low: after a device's first count of the day, the database takes at most 25 further counts per platform and hour. Devices per day stay right.</p>
         <div class="stats__chart" id="chart-hour"></div>
       </div>
     </div>

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { formatReport, intake, keyOf, LIMITS, main, readCollection, shareText, signalText, verifyRow } from '../intake.mjs';
-import { readShared, readSignals, sha256, textHash } from '../index-store.mjs';
+import { readShared, readSignals, sha256, shareMark, takenOutText, textHash } from '../index-store.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/signal.json', import.meta.url), 'utf8'));
 const roots = [];
@@ -207,4 +207,13 @@ test('main: reads both collections with the receiver\'s project and key and appl
   assert.deepEqual(signals.uses.pdf, [fixture.key16]);
   assert.deepEqual(readShared(dir).map((entry) => [entry.id, entry.owner, entry.files]), [['csv-cleanup', fixture.key16, ['checklist.txt', 'templates/report.md']]]);
   assert.equal(signals.cursor.libshare.doc, answers.libshare[0].document.name);
+});
+
+test('what was taken out does not come back: not from the same key under that name; another key\'s share gets another id', () => {
+  const dir = checkout();
+  const [a, b] = [keyPair(), keyPair()];
+  writeFileSync(path.join(dir, 'state/taken-out.json'), takenOutText({ entries: { 'csv-cleanup': { at: iso(DAY) } }, shares: { [shareMark(a.key16, 'csv-cleanup')]: { at: iso(DAY) } } }));
+  const report = intake(dir, { libshare: [share(a, DAY), share(a, DAY + 1, { name: 'dates' }), share(b, DAY + 2)] }, { now: DAY });
+  assert.equal(report.skipped['taken out'], 1);
+  assert.deepEqual(readShared(dir).map((entry) => entry.id).sort(), [`csv-cleanup--${b.key16.slice(0, 8)}`, 'dates']);
 });

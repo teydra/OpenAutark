@@ -37,7 +37,8 @@ const SWEEP_MS = 15_000;
 /** How long the first ask waits for the router; later ones get what came meanwhile. */
 const ROUTER_MS = 4_000;
 const UNREACHABLE_MS = 10 * 60_000;
-/** Where the port cannot stay open, that is tried again after this, or in another network; an ask tries it sooner. */
+/** Where no router lets the port through, that is tried again after this, or in another network; an ask tries it sooner. A
+ *  refusal, such as a firewall rule still missing, is looked at again after UNREACHABLE_MS: an answer on the screen changes it. */
 const KEEP_AGAIN_MS = 60 * 60_000;
 /** A PC somebody reached from outside counts as proven for this long, while it is in the same network. */
 const PROVEN_MS = 30 * 24 * 60 * 60_000;
@@ -176,7 +177,7 @@ export class RelayHost {
   private async keep(): Promise<void> {
     if (!this.kept || this.open || this.now() < this.keepAgain) return;
     this.keepAgain = this.now() + KEEP_AGAIN_MS;
-    if (await this.refusal()) return;
+    if (await this.refusal()) { this.keepAgain = this.now() + UNREACHABLE_MS; return; }
     const open = await this.begin().catch(() => undefined);
     if (open && !this.outside(open).length) await this.close();
   }

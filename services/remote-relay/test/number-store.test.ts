@@ -25,14 +25,14 @@ function google(...answers: Array<[status: number, body?: unknown]>) {
 const login = { token: async () => 'token', forget: () => undefined };
 const at = 'projects/p/databases/(default)/documents';
 
-test('taking a number creates its document only when there is none, with number, long form and state', async () => {
+test('taking a number creates its document only when there is none, with number and long form', async () => {
   const { ask, calls } = google([200], [409], [503]);
   const store = firestoreNumbers({ project: 'p', login, ask });
   assert.equal(await store.create('123456785', LONG), true);
   assert.deepEqual(calls[0], {
     url: `https://firestore.googleapis.com/v1/${at}/numbers?documentId=123456785`, method: 'POST',
     headers: { authorization: 'Bearer token', 'content-type': 'application/json' },
-    body: { fields: { number: { stringValue: '123456785' }, long: { stringValue: LONG }, state: { stringValue: 'taken' } } },
+    body: { fields: { number: { stringValue: '123456785' }, long: { stringValue: LONG } } },
   });
   assert.equal(await store.create('123456785', LONG), false);
   await assert.rejects(store.create('123456785', LONG), (error: Error) => /503/.test(error.message) && !error.message.includes('123456785'));
@@ -47,17 +47,8 @@ test('reading tells "there is none" from "no answer"', async () => {
   const store = firestoreNumbers({ project: 'p', login, ask });
   assert.equal(await store.get('1'), undefined);
   assert.deepEqual(calls[0].body, { documents: [`${at}/numbers/1`] });
-  assert.deepEqual(await store.get('1'), { long: LONG, state: 'set up' });
+  assert.deepEqual(await store.get('1'), { long: LONG }, 'a record from before still carries a state');
   for (const what of ['a wrong database', 'an empty answer', 'a broken record']) await assert.rejects(store.get('1'), what);
-});
-
-test('"set up" changes the state alone and never makes a document', async () => {
-  const { ask, calls } = google([200], [404]);
-  const store = firestoreNumbers({ project: 'p', login, ask });
-  await store.setUp('1');
-  assert.equal(calls[0].url, `https://firestore.googleapis.com/v1/${at}/numbers/1?updateMask.fieldPaths=state&currentDocument.exists=true`);
-  assert.deepEqual([calls[0].method, calls[0].body], ['PATCH', { fields: { state: { stringValue: 'set up' } } }]);
-  await assert.rejects(store.setUp('1'));
 });
 
 test('one login serves until shortly before it ends, a refused one is replaced, a failed one is asked for again', async () => {
@@ -111,12 +102,7 @@ test('the same calls against the Firestore emulator', { skip: !emulator && 'FIRE
   const store = firestoreNumbers({ project: 'demo-autark', base: `http://${emulator}/v1`, login: { token: async () => 'owner', forget: () => undefined } });
   const number = String(randomInt(1e8, 1e9));
   assert.equal(await store.get(number), undefined);
-  await assert.rejects(store.setUp(number), 'there is none to set up');
-  assert.equal(await store.get(number), undefined, 'and none was made');
   const both = await Promise.all([store.create(number, LONG), store.create(number, 'cd'.repeat(32))]);
   assert.deepEqual([...both].sort(), [false, true], 'two at once: one yes');
-  const { long } = (await store.get(number))!;
-  assert.equal(long, both[0] ? LONG : 'cd'.repeat(32));
-  await store.setUp(number);
-  assert.deepEqual(await store.get(number), { long, state: 'set up' });
+  assert.deepEqual(await store.get(number), { long: both[0] ? LONG : 'cd'.repeat(32) });
 });

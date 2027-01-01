@@ -1,7 +1,7 @@
 // Numbers of people ("My ID", 23.12.2026): nine digits that belong to one person on all their devices. A number is an address
 // for a request, never a proof of anything. It comes from the person's root key R, a key made once whose private half signs the
-// person's first device and is then deleted. This server keeps one thing for good: that a number is taken, by which R (its
-// fingerprint, the "long form") and whether the device finished setting it up (NumberStore). No name, no device, no address.
+// person's first device and is then deleted. This server keeps one thing for good: that a number is taken, and by which R
+// (its fingerprint, the "long form", NumberStore). No name, no device, no address.
 //   take  "I take this number"        yes: it was free, or it was taken with this same R (a lost answer locks nobody out)
 //                                     no:  another R has it
 //   have  "I have it, I am set up"    yes: taken with this R; from then on this connection answers for the number
@@ -28,8 +28,10 @@ const NEW_COMPANY_SHIFT = 2;
 export const MAX_PERSON_LINKS = 32;
 /** Numbers remembered as taken, so that a device that comes back needs no database. */
 const MAX_KNOWN = 50_000;
-/** After the database did not answer it is left alone this long. */
+/** After the database did not answer it is left alone this long, and twice as long each time it still does not. */
 const REST_MS = 5_000;
+/** The longest rest. Devices are told up to twice as much, so all of them are back within five minutes after the database is. */
+const MAX_REST_MS = 150_000;
 
 const shifted = (digit: string, shift = SHIFT): string => String((Number(digit) + shift) % 10);
 
@@ -108,15 +110,14 @@ export function personOf(value: unknown, fp: string): PersonProof | undefined {
 }
 
 /** What is stored of a number, whole. */
-export interface NumberRecord { long: string; state: 'taken' | 'set up' }
+export interface NumberRecord { long: string }
 type Reservation = { number: string; long: string };
 
 /** Where taken numbers are kept. Every call throws when the database did not answer; none of them ever frees a number. */
 export interface NumberStore {
   get(number: string): Promise<NumberRecord | undefined>;
-  /** Creates the record as "taken" only when there is none, in one step (two servers at once: one yes). False: there was one. */
+  /** Creates the record only when there is none, in one step (two servers at once: one yes). False: there was one. */
   create(number: string, long: string): Promise<boolean>;
-  setUp(number: string): Promise<void>;
   /** Where the server's counts of its own use go, if the database keeps them too (counts.ts). */
   add?: CountStore['add'];
 }
@@ -140,8 +141,8 @@ export interface Numbers {
   sweep(): void;
 }
 
-export function createNumbers(options: { store: NumberStore; limits: Limits; now: () => number; log: (message: string, data?: Record<string, number | string>) => void }): Numbers {
-  const { store, limits, now, log } = options;
+export function createNumbers(options: { store: NumberStore; limits: Limits; now: () => number; random?: () => number; log: (message: string, data?: Record<string, number | string>) => void }): Numbers {
+  const { store, limits, now, log, random = Math.random } = options;
   const known = new Map<string, NumberRecord>();
   const taken = new Recent(HOUR, now);
   const misses = new Recent(HOUR, now);
@@ -150,8 +151,9 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   const searches = new Recent(60_000, now);
   let today = '';
   let count = 0;
-  let restUntil = 0;
-  let setUpFrom = 0;
+  // Each rests on its own: the reads of a day can be used up while a new number can still be written.
+  const reads = patient();
+  const writes = patient();
 
   const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
   const blocked = (ms: number): NumberRefusal => ({ error: 'blocked', wait: seconds(ms) });
@@ -164,24 +166,30 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
   }
 
-  /** The database did not answer: a word in the log at most once per rest, and nobody asks it again until then. */
-  function failed(error: unknown): NumberRefusal {
-    if (now() >= restUntil) log('numbers: the database did not answer', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
-    restUntil = now() + REST_MS;
-    return { error: 'busy', wait: seconds(REST_MS) };
-  }
-  const rests = (): NumberRefusal | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
-
-  /** Writes "set up". It decides nothing, so a failure takes no yes back and holds nobody up; a later `have` tries again. */
-  async function setUp(proof: Reservation): Promise<void> {
-    if (now() < Math.max(restUntil, setUpFrom)) return;
-    try {
-      await store.setUp(proof.number);
-      remember(proof.number, { long: proof.long, state: 'set up' });
-    } catch (error) {
-      if (now() >= setUpFrom) log('numbers: "set up" was not written', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
-      setUpFrom = now() + REST_MS;
-    }
+  /**
+   * Asks the database, and leaves it alone for a while after it did not answer: one word in the log per rest. After a longer
+   * rest the devices are spread over as much time again, so that thousands of them do not all come back in the same second.
+   */
+  function patient(): <T>(call: () => Promise<T>) => Promise<{ value: T } | NumberRefusal> {
+    let until = 0;
+    let length = 0;
+    const busy = (): NumberRefusal => ({ error: 'busy', wait: seconds(until - now() + random() * (length - REST_MS)) });
+    return async (call) => {
+      const began = now();
+      if (began < until) return busy();
+      try {
+        const value = await call();
+        if (began >= until) length = 0;
+        return { value };
+      } catch (error) {
+        if (began >= until) { // else it was asked before this rest began: no news
+          log('numbers: the database did not answer', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
+          length = Math.min(MAX_REST_MS, length * 2 || REST_MS);
+          until = now() + length;
+        }
+        return busy();
+      }
+    };
   }
 
   function missed(address: string): void {
@@ -196,33 +204,29 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (count >= limits.numbersPerDayTotal) return blocked(Date.parse(`${today}T00:00:00Z`) + 24 * HOUR - now());
     const wait = taken.wait(address, limits.numbersPerHour);
     if (wait) return blocked(wait);
-    const pause = held ? undefined : rests();
-    if (pause) return pause;
     // Counted before the database is asked, so a burst cannot run past the limits; given back when it took no number.
     const giveBack = taken.add(address);
     const startedOn = today;
     count++;
-    let counted = true;
-    const uncount = () => { if (counted && startedOn === today) count--; counted = false; }; // once: the way through `catch` may come here again
+    const uncount = () => { if (startedOn === today) count--; };
     if (held) { uncount(); return { yes: false }; } // a try at another person's number stays counted for this address
-    try {
-      if (await store.create(proof.number, proof.long)) {
-        remember(proof.number, { long: proof.long, state: 'taken' });
-        if (count === limits.numbersPerDayTotal) log('numbers of the day used up', { count });
-        return { yes: true };
-      }
-      uncount();
+    const created = await writes(() => store.create(proof.number, proof.long));
+    if ('value' in created && created.value) {
+      remember(proof.number, { long: proof.long });
+      if (count === limits.numbersPerDayTotal) log('numbers of the day used up', { count });
+      return { yes: true };
+    }
+    uncount();
+    const found = 'error' in created ? created : await reads(async () => {
       const record = await store.get(proof.number);
       if (!record) throw new Error('a number is there and not there');
-      remember(proof.number, record);
-      if (record.long !== proof.long) return { yes: false };
-      giveBack();
-      return { yes: true };
-    } catch (error) {
-      uncount();
-      giveBack();
-      return failed(error);
-    }
+      return record;
+    });
+    if ('error' in found) { giveBack(); return found; }
+    remember(proof.number, found.value);
+    if (found.value.long !== proof.long) return { yes: false };
+    giveBack();
+    return { yes: true };
   }
 
   async function have(proof: Reservation, address: string): Promise<NumberAnswer> {
@@ -230,13 +234,14 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (record?.long !== proof.long) {
       const rest = resting.wait(address, 1);
       if (rest) return blocked(rest);
-      const pause = rests();
-      if (pause) return pause;
-      try { record ??= await store.get(proof.number); } catch (error) { return failed(error); }
-      if (record) remember(proof.number, record);
+      if (!record) {
+        const found = await reads(() => store.get(proof.number));
+        if ('error' in found) return found;
+        record = found.value;
+        if (record) remember(proof.number, record);
+      }
       if (record?.long !== proof.long) { missed(address); return { yes: false }; }
     }
-    if (record.state !== 'set up') await setUp(proof);
     return { yes: true };
   }
 
