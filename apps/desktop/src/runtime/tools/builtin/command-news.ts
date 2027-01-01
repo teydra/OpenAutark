@@ -74,10 +74,13 @@ export function wordText(word: Word): string {
   return `shows no sign of work: for ${minutes(ms)} no output, next to no processor time${data ? ', next to no data read, written or sent' : ''} and no new process (${processes === 1 ? 'its one process was' : `all its ${processes} processes were`} looked at). Nothing was stopped. It may hang: on a question it asks, a lock, a connection that is gone. If it asks something, nobody answers it here: I stop it and run it again so that it asks nothing, with a flag such as -y or its input given. Leaving it is right for a server, a watcher or a place in a line, and when its work runs where this PC cannot see it (WSL, SSH, a container). This is the only word of it until it ends, or works again and then falls silent for twice as long.`;
 }
 
+/** Where a command runs whose agent sits elsewhere, and the argument that leads a call there. */
+export const AWAY = { pc: { where: 'on that PC', arg: 'device' }, company: { where: 'in that company', arg: 'company' } } as const;
+
 /** When its limit ends a command a call waits on, in the question of command.ts. `most`: nobody chose that limit, so it goes on while it works. */
-export function limitText(left: number, most: number | undefined, fromPc: boolean): string {
+export function limitText(left: number, most: number | undefined, from?: keyof typeof AWAY): string {
   const ends = most === undefined ? `Its time limit ends it in ${left} s` : `Its time limit comes in ${left} s; if it still works then, it goes on, up to ${most} s in all`;
-  if (fromPc) return `${ends}. It runs on that PC: wait and stop go there with the same device.`;
+  if (from) return `${ends}. It runs ${AWAY[from].where}: wait and stop go there with the same ${AWAY[from].arg}.`;
   return `${ends}${most === undefined ? '; so does the end of my turn' : '. The end of my turn ends it'}. In the background it outlasts both.`;
 }
 

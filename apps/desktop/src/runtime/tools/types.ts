@@ -143,6 +143,13 @@ export function localAgentId(ctx: ToolContext): string | undefined {
   return agent?.id === id && agent.archivedAt === undefined ? id : undefined;
 }
 
+/** Under whom what a call leaves behind here is kept (its run, a command that runs on). Ids are unique only within one
+ *  company, so the agent of another company counts under that company's name, never as the agent here that has its id. */
+export function ownerKey(ctx: Pick<ToolContext, 'agent' | 'fromCompany'>): string {
+  const id = ctx.agent?.id ?? '';
+  return ctx.fromCompany === undefined ? id : `company:${ctx.fromCompany}:${id}`;
+}
+
 /** B-054: longest ToolContext.wakeNote. */
 export const WAKE_NOTE_MAX = 200;
 
