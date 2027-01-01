@@ -434,7 +434,7 @@ test('the model setup keeps one tile per provider and the reserved sign-in link 
   const link = read('onboarding/sign-in-link.tsx');
   assert.ok(link.includes('class={`first-run-link inert${extra}`} aria-hidden="true">{OPEN_SIGN_IN}'), 'the placeholder holds the same text');
   const card = read('onboarding/AiCard.tsx');
-  assert.ok(card.includes('disabled={silent || busy !== null}') && !card.includes('Skip'), 'Continue waits for a usable model');
+  assert.ok(card.includes('disabled={busy !== null}') && card.includes('{without ? CONTINUE_WITHOUT_AI : ') && !card.includes('Skip'), 'no dead end without a usable model: the button says so and goes on');
   assert.ok(card.includes('<ModelSetup connections />'), 'first run and Settings share the setup');
   assert.doesNotMatch(setup, /uses=|\bdecision\b|\bembeddings\b/i);
   assert.ok(setup.includes('<ConnectionForm '));
