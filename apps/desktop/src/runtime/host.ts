@@ -90,6 +90,8 @@ export interface Host {
   picture?(ask: HostOps['picture']['args']): Promise<HostOps['picture']['result']>;
   /** 22.12.2026, macOS: a step needs a right macOS has not given (host op 'mac.rights'). Missing headless. */
   macRights?(need: HostOps['mac.rights']['args']['need']): Promise<unknown>;
+  /** Moonwalk's panel stays out of the picture it is about to take (host op 'moon.aside'). Missing headless. */
+  moonAside?(on: boolean): Promise<unknown>;
   /** 25.12.2026: a plugin's dashboard drawn out of sight, as pictures (host op 'plugin.look'). Missing headless. */
   lookPlugin?(ask: HostOps['plugin.look']['args']): Promise<HostOps['plugin.look']['result']>;
   /**

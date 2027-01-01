@@ -213,6 +213,16 @@ test('mac.rights: only a known right reaches the window; without one (another sy
   assert.deepEqual(await harness().call('mac.rights', { need: 'files' }), { ok: true });
 });
 
+test('moon.aside: the panel has stepped aside before the answer; without a panel nothing happens', async () => {
+  const did: unknown[] = [];
+  const h = harness({ moonAside: async on => { await null; did.push(on); } });
+  assert.deepEqual(await h.call('moon.aside', { on: true }), { ok: true });
+  assert.deepEqual(did, [true]);
+  await h.call('moon.aside', { on: false });
+  assert.deepEqual(did, [true, false]);
+  assert.deepEqual(await harness().call('moon.aside', { on: true }), { ok: true });
+});
+
 test('keepAwake blockers are tracked and released with the runtime', async () => {
   const kinds: string[] = [];
   const stopped: number[] = [];

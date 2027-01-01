@@ -16,6 +16,8 @@ export interface PcDrawHands {
   /** Brings the job's window to the front, else another one would be touched or be in the picture. */
   front: () => Promise<void>;
   politely: <T>(go: () => Promise<T>) => Promise<T>;
+  /** Keeps Moonwalk's own panel out of a picture, where the person lets recordings show it (on: before it, off: after it). */
+  aside?: (on: boolean) => Promise<unknown>;
 }
 
 /** Free touches and shapes: the PC has one mouse, so the fingers go one after another. A string says why not. */
@@ -39,6 +41,9 @@ export async function pcPicture(hands: PcDrawHands, reading: PcReading | undefin
   if (!reading) throw new WorkforceError('unavailable', 'Nothing was looked at yet.');
   await hands.front();
   const { origin: { x, y }, screen: { width, height } } = reading;
-  const shot = await hands.computer.screenshot({ region: { x, y, width, height }, maxEdge: PC_PICTURE, format: 'jpeg', signal: hands.signal });
+  // No answer holds no job: the worst is its own panel in the picture.
+  await hands.aside?.(true).catch(() => {});
+  const shot = await hands.computer.screenshot({ region: { x, y, width, height }, maxEdge: PC_PICTURE, format: 'jpeg', signal: hands.signal })
+    .finally(() => { void hands.aside?.(false).catch(() => {}); });
   return { data: Buffer.from(shot.data).toString('base64'), mime: shot.mime, width: shot.width, height: shot.height };
 }
