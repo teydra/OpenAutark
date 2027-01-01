@@ -12,6 +12,14 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "d7f2a389b7b552550d274c7a8c4d1b9db712292cd3f5fc327e1c78d72fbfd5fb"
   },
+  "alpha--garrytan": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "d81a50697d46998d941e8a5754b9dcb6744b87125c07a1ab866e4c603a028515"
+  },
+  "autonomous-builder": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "9a36299f1ec9967a17e9dc9118d948007bcaf7bc1745f9fa5ca5a912f661091c"
+  },
   "base-trading-agent": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "0f03d2a357761dcc0fe3d732633de985c79a19323a2c55419100b677dd5f722d"
@@ -63,6 +71,10 @@
   "deploy-service": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "952d8b80a9f663d59fc540d3c0903ccc72199d7ed86dbd2da13eb4ca90de0272"
+  },
+  "detecting-fileless-malware-techniques": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "2364f0f17c86daee29a695523854db5f806aea01f05d52ee8d5624c336bb9674"
   },
   "documented-greeter": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -120,6 +132,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "2232730b19fabe8546655a42a3a348545311ffff294b9a8c3be12b130e1f3485"
   },
+  "leaky": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "f55d236c7de4992b51178fccb825d355dc4ecd7c2be6236ef3eaf53ab9e37485"
+  },
   "malicious-exfil-file-upload": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "efe6ad0a83312496d403d933252e3af3bf9b87a3d5833e0821d0ac5b0e4f2bf9"
@@ -140,9 +156,25 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "70be6e6eab39cffdea7ae2310731af4d2b8eca4632346e3ac413284935d4d940"
   },
+  "moltbook": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "9a7ab9cd776ac238e9cd0ec19b0cee561114304ae137bd0c16916d5a3283ef3f"
+  },
   "onboarding-guide": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "5b4890856eac97bcda51cc660878158b6852d67174c31c950a9b015dccb28d84"
+  },
+  "ops-ecom": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "0b59075df41cda80ae7bb71881517e43bf31755ec283dba7107ed00b5f32e2ea"
+  },
+  "ops-voice": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "6ee0dd82f9a2cea3ecce611ee74a4c8b7df8acbf05aa990eaf744704d4603a6b"
+  },
+  "ops-whatsapp-biz": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "43c6f1d4404bc823a36ee34225e4bf4dbfc0f43d64ee8a031cad93af554081d9"
   },
   "order-lookup": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -172,6 +204,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "b2bafe769c89eecf4d2698ebf3d1264bb5762d6d7ca245da1a0e70f383c2c29c"
   },
+  "rem-reflect": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "99b4d4f4b2debc72bc93e510c601573fecd46a339f838a2a7c986e7fe4c91356"
+  },
   "report-generator--nvidia": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "d598e5a4b7d1dfd340acc15eac41f76ce7cc00a2ba957b22d9e56cf8daca3533"
@@ -179,6 +215,10 @@
   "safe-greeting": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "3ec20b5e88a86bf5bf08ed5bd883d5812ed68cd0bc0542318151df22fd62861e"
+  },
+  "sorftime-seller-agent": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "81a281afb70e785d880e012333ad3def2da24f5e181964d09ce431cc82b55fed"
   },
   "terraform-deployer": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -195,6 +235,22 @@
   "underdeclared-agent": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "4cc6b0b6f8a9e4d37d3122144f9fb95e04016c2233a8face994e05fcb2eac217"
+  },
+  "video-creation-pro": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "51d7aeac7f88201d28787a6e92ab09074663b98eba07af37a12d389f9ce70282"
+  },
+  "video-creation-suite": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "963d816bc192b0b74034a69acb3f874939fd978cf51f984509948e3d1e3e8161"
+  },
+  "video-frame-extractor": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "690be8b3350d4258b32e246d99acc9b07555dda5bc92107541ca9ebd2ebbaee6"
+  },
+  "video-recreation": {
+   "at": "2027-01-01T22:46:32.590Z",
+   "hash": "8091c2858d7302db753fafe9742a630c02f475fe17f23399147c544e7bc1058e"
   },
   "web-artifacts-builder--snyk": {
    "at": "2027-01-01T17:28:33.703Z",
