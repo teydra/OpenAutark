@@ -27,3 +27,5 @@
 - `runtime/idle` - derives agent presence (paused/working/open/idle) on demand and the lead's team-now section | worth a look: name "idle" is misleading; overlaps work-presence/ (service.ts:1) and chat/live presence
 - `runtime/spend` - spend table ledger: writes model cost entries and formats money
 - `runtime/bus.ts` - in-process typed event bus with synchronous fan-out and error isolation
+
+- `runtime/iphone-native/`: an iPhone (iOS 27+) controlled from a Windows PC over Apple's developer services, behind the same PhoneDriver as Android. The program is iph (MIT), built from a pinned commit by `.github/workflows/iphone-helper.yml` and shipped in the app. Unproved on a phone; upright only.

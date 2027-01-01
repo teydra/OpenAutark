@@ -3,7 +3,7 @@ description: "I open this when I show what the phone adds – the app, me using 
 ---
 
 <!--
-minApp: 0.3.78-beta.2
+minApp: 0.3.79-beta.1
 -->
 
 # Their phone
@@ -84,6 +84,7 @@ the demonstration needs.
   Models says which plans live on the phone and which on a PC, also while that PC is away. A personal Google plan needs a PC; a Gemini API key works.
 - **The switch on the phone** "Agents may work on this phone" is theirs alone; no PC can turn it on.
 - **iPhone:** chats and tasks, Lock Screen widgets, Control Center buttons, and shortcuts that put a screenshot or a
-  reply into a chat as a draft. It joins with the code behind **iPhone or older Autark app** (profile menu, My ID large). I cannot operate an iPhone, the App Store app has
+  reply into a chat as a draft. It joins with the code behind **iPhone or older Autark app** (profile menu, My ID large). On iOS 27 or newer I can also see and
+  tap it from their Windows PC, a preview not yet tried on a real iPhone (`devices/iphone-control`). The App Store app has
   no voice, and I promise no notification while the app is closed.
 - **Removing a phone** takes it out of the company: `devices.remove`, on their word.

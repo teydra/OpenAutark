@@ -6,7 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
+  iphone-helper:
+    if: github.repository == 'teydra/OpenAutark'
+    uses: ./.github/workflows/iphone-helper.yml
   unpacked:
+    needs: iphone-helper
     if: github.repository == 'teydra/OpenAutark'
     runs-on: windows-2025
     timeout-minutes: 45
@@ -56,6 +60,11 @@ jobs:
         with:
           google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
           google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
+      # iPhone control, built from its pinned source in the job above; unsigned like the rest until the folder is signed.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: iphone-helper
+          path: apps/desktop/resources/iphone
       - name: Package the unsigned app folder
         working-directory: apps/desktop
         shell: pwsh
@@ -72,7 +81,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dir = 'apps/desktop/dist/win-unpacked'
-          foreach ($name in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/schedule/AutarkWakeHelper.exe') {
+          foreach ($name in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/schedule/AutarkWakeHelper.exe','resources/app.asar.unpacked/resources/iphone/iph.exe','resources/app.asar.unpacked/resources/iphone/LICENCES.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) { throw "Missing payload: $name" }
           }
           if ((Get-AuthenticodeSignature -LiteralPath "$dir/Autark.exe").Status -ne 'NotSigned') { throw 'Unexpected signature' }

@@ -67,6 +67,7 @@ import '../contracts/phone-ring.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
+import { nativeIphone } from '../iphone-native/wire.ts';
 import { appShell, shellDoors } from '../phone/app-shell.ts';
 import { promptOverAdb } from '../phone/prompt-over-adb.ts';
 import { secondScreens } from '../phone/second-screen.ts';
@@ -415,7 +416,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
   const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id), ...(s.host.noScreen ? { here: adbHere({ adb: adbPhone, supervisor: input.adb.supervisor, log: s.log, awake: () => s.host.keepAwake('adb for this phone is fetched') }) } : {}) });
   const screens = secondScreens({
-    phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus,
+    phones: nativeIphone(s, mergedPhones(adbPhone, appPhones, shell)), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus,
     trust: () => modeOf(s.security) === 'trust', sign: () => { const pub = company.keys.pub(); return pub === undefined ? undefined : companySign(pub); },
   });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.

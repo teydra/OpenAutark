@@ -53,6 +53,7 @@ import { apart, countDevices, devicePeople, type DeviceNode, type DevicePerson }
 import { START, STARTING, startPc, startView, useWaiting } from './device-start.ts';
 import { keepDevices, keptDevices, unreachableView } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
+import { IphoneNativeRow } from './IphoneNativeRow.tsx';
 import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-phone.ts';
 import { PhoneAgentsGroup, SharedFilesRow } from './PhoneAgentsGroup.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
@@ -169,6 +170,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
           onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
       )}
     </Row>
+    {!props.under && !held && device.status !== 'revoked' && device.kind === 'phone' && /ios|iphone/i.test(device.caps.os ?? device.name) && platform === 'desktop' && can('iphoneNative.state') && <IphoneNativeRow device={device.id} />}
     {givable && <BelongsTo device={device} open={giving} onClose={() => setGiving(false)} />}
     {props.node.inside.map((node) => <DeviceRow key={node.device.id} node={node} ceo={props.ceo} under />)}
   </>);

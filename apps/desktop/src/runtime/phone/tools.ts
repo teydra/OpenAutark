@@ -61,6 +61,7 @@ type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone 
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
+const SENT = 'No change was seen on the screen after it.';
 /** The answer names another app as `front`. */
 const ELSEWHERE = 'The app in "front" shows instead: it led on there, the page closed itself, as developer options do while they are off, or it is still starting.';
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
@@ -180,7 +181,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       ctx.status('tapping on the phone');
       const touched = await adb.tap(args.serial, args.x, args.y, withBubble(ctx, args.bubble));
-      return text(`Tapped ${Math.round(args.x)},${Math.round(args.y)}. ${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
+      return text(`${touched?.sent ? 'Sent a tap to' : 'Tapped'} ${Math.round(args.x)},${Math.round(args.y)}. ${touched?.sent ? `${SENT} ` : ''}${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
     },
   });
 
@@ -198,7 +199,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (args, ctx) => phone(`Swipe on the phone from ${args.x1},${args.y1} to ${args.x2},${args.y2}`, ctx, false), // swipe-to-delete, swipe-to-confirm
     async run(args, ctx) {
       const touched = await adb.swipe(args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.durationMs, step(ctx), args.via);
-      return text(`Swiped. ${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
+      return text(`${touched?.sent ? `Sent a swipe. ${SENT}` : 'Swiped.'} ${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
     },
   });
 
@@ -224,7 +225,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const type = defineTool<{ text: string; box?: Area; serial?: string }>({
     name: 'phone.type',
-    description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
+    description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app or on an iPhone any text.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' }, box: BOX_SCHEMA }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone' }, waitsOn: 'phone',

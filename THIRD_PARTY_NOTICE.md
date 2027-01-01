@@ -68,6 +68,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## iph (iphone-cli)
+
+The program that lets agents see and touch an iPhone connected to a Windows PC, over Apple's own developer services (apps/desktop, src/runtime/iphone-native). `.github/workflows/iphone-helper.yml` builds it unmodified from a pinned commit; `iph.exe` ships in the Windows package (`resources/iphone`). Its source: https://github.com/HyunSeob/iphone-cli
+It includes code adapted from idevice and jktcp, Copyright (c) 2026 Jackson Coxson, MIT License (https://github.com/jkcoxson). The licence texts of all Rust crates built into it are in `LICENCES.txt` beside the program.
+
+MIT License
+
+Copyright (c) 2026 HyunSeob
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## WebRTC (libwebrtc, Android app)
 
 The Android app's direct connection to the PC (a WebRTC data channel, apps/android `relay/rtc/WebRtc.java`) runs on libwebrtc as built by Threema AG: Maven `ch.threema:webrtc-android` 149.0.0 (https://github.com/threema-ch/webrtc-android), from WebRTC commit 28311abc149a9bb7e6761a3d54f362a8d77e6793 with Threema's patches; shipped in the APK as `libjingle_peerconnection_so.so` (arm64-v8a, armeabi-v7a, x86, x86_64) and the `org.webrtc` Java classes. The APK carries the licence texts in `assets/licenses/webrtc.txt`.

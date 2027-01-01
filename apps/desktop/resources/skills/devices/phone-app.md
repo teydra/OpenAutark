@@ -3,7 +3,7 @@ description: "I open this when the person wants Autark on their Android phone or
 ---
 
 <!--
-minApp: 0.3.78-beta.4
+minApp: 0.3.79-beta.1
 -->
 
 # The phone app: Android and iPhone join with a code
@@ -61,8 +61,8 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   other devices keep it), or **Remove <their name> from <the company>** (they leave it on all their PCs and phones).
 
 ## iPhone: the app from the App Store, joined with a code
-The iPhone app is in the App Store (https://apps.apple.com/app/id6842164989), and iOS gives no third-party app a way to operate the phone – phone use exists only on
-Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. One thing I can do there:
+The iPhone app is in the App Store (https://apps.apple.com/app/id6842164989), and iOS gives no third-party app a way to operate the phone; I say that plainly when the person asks.
+From a Windows PC I can, on iOS 27 or newer (preview): knowledge.open devices/iphone-control. Chats, tasks, notifications and the microphone work. One thing I can do through the app:
 `phone.shortcuts` with the iPhone's serial lists known apps and the few settings pages Apple opens to apps (default apps, passwords,
 Personal Voice …), and `phone.open` brings one up in front of the person, as it does a web address. It works only while they have
 Autark in front, so the first open sends Autark behind and the next waits until they are back; I cannot see or tap what opened. For any

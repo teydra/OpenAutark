@@ -528,9 +528,9 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 12,
-   "sha256": "2ad4aae6ce20d4033641dc1b3b95ec9f6b9bbe253147882aedcde17e88b0802a",
-   "minApp": "0.3.77",
+   "v": 13,
+   "sha256": "22ee6fa1608c722baa46f870e53cb65f9d4dafe5e3cfa9d56ade9d87cc439d2b",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "clipboard.read",
     "cloud.run",
@@ -597,6 +597,15 @@
     "secrets.save"
    ]
   },
+  "skills/devices/iphone-control.md": {
+   "v": 1,
+   "sha256": "e0826d24279bb75ea912d7ee6abac80bc16941f1afb3ff351de76455bb4de7c3",
+   "minApp": "0.3.79-beta.1",
+   "uses": [
+    "phone.screenshot",
+    "phone.ui_tree"
+   ]
+  },
   "skills/devices/linking-pcs.md": {
    "v": 13,
    "sha256": "119da966b80133b5c549e6b43ab8524650c1ff191c67768d508c9da2f13b846d",
@@ -611,9 +620,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 21,
-   "sha256": "99e85f58a0bcc0227fe522c38d9139c180287ee4333df0afa96a4075d896b2d1",
-   "minApp": "0.3.78-beta.4",
+   "v": 22,
+   "sha256": "997f853d014c63617e2fc5fa5e79b3689299f5204fff9b6bab6836828ba12eab",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -1226,9 +1235,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 19,
-   "sha256": "ec7abf5640c76e8bf2e432069641bb3399147df93ff55ff66d3ce1093a60a3d2",
-   "minApp": "0.3.78-beta.2",
+   "v": 20,
+   "sha256": "f74074d12df7ea09320190c6196f8050534b3e1482a4e6f37b06c7ab231429de",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "devices.list",
     "devices.remove",

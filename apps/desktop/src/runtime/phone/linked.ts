@@ -30,12 +30,15 @@ const otherPcs = (services: Pick<RuntimeServices, 'devices'>) =>
   safe(() => services.devices.list(), []).filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.status !== 'offline' && !device.self);
 const phonesHere = (services: Pick<RuntimeServices, 'phones'>) => safe(() => services.phones?.here?.(), undefined) ?? { app: [], adb: [] };
 
+/** An iPhone this PC controls itself (iphone-native/): it is held here also while its Autark app is away, its usual case. */
+const nativeHere = (services: Pick<RuntimeServices, 'iphoneNative'>, phone: string) => safe(() => services.iphoneNative?.enabled(phone), undefined) === true;
+
 /** The PC that holds a phone now – an app phone by its device id, an ADB one by its serial; undefined while none does.
  *  `home` goes first: two PCs may each run an emulator of the same serial. */
-export function holdingPc(services: Pick<RuntimeServices, 'devices' | 'phones'>, phone: string, home?: string): { id?: string; name: string; self: boolean } | undefined {
+export function holdingPc(services: Pick<RuntimeServices, 'devices' | 'phones' | 'iphoneNative'>, phone: string, home?: string): { id?: string; name: string; self: boolean } | undefined {
   const mine = phonesHere(services);
   const self = safe(() => services.devices.self(), undefined);
-  const here = mine.app.includes(phone) || mine.adb.includes(phone) ? { id: self?.id, name: self?.name ?? 'this PC', self: true } : undefined;
+  const here = mine.app.includes(phone) || mine.adb.includes(phone) || nativeHere(services, phone) ? { id: self?.id, name: self?.name ?? 'this PC', self: true } : undefined;
   const others = otherPcs(services).filter((pc) => pc.caps?.appPhones?.includes(phone) || pc.caps?.adbPhones?.includes(phone));
   const there = others.find((pc) => pc.id === home) ?? (here ? undefined : others[0]);
   return there ? { id: there.id, name: there.name, self: false } : here;
@@ -52,10 +55,11 @@ export function connectElsewhere(ctx: ToolContext, phone: Device): string | unde
   return `${where} · for Android with Full access: phone.connect {phone: ${phone.n}, device: ${pc.n}}`;
 }
 
-export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 'phones'>): LinkedPhone[] {
+export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 'phones' | 'iphoneNative'>): LinkedPhone[] {
   const others = otherPcs(services);
   const mine = phonesHere(services);
   const app = safe(() => new DevicesRepo(services.db).list({ kinds: ['phone'] }).filter(relayPhone), []).map((phone): LinkedPhone => {
+    if (nativeHere(services, phone.id)) return { id: phone.id, name: phone.name, via: 'app', use: 'on' };
     const pc = mine.app.includes(phone.id) ? undefined : others.find((device) => (device.caps?.appPhones ?? []).includes(phone.id));
     if (pc) return { id: phone.id, name: phone.name, via: 'app', pc: pc.name };
     return { id: phone.id, name: phone.name, via: 'app', use: safe(() => services.phones?.useOf(phone.id), undefined) ?? 'away' };
