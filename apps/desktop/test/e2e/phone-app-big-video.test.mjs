@@ -1,7 +1,7 @@
 // A video too big for the page to load by itself, inside the phone app: the built interface with the Android app's user
 // agent, a stand-in for the app's port that carries the link's frames to a headless runtime (demo engine, temp profile),
-// and a real browser at phone size. The chat's video tab offers to load it and plays it; "Save to phone" hands the app
-// every byte of the original. Regression: the tab showed a file icon and nothing else.
+// and a real browser at phone size. The viewer it opens in offers to load it and plays it; "Save to phone" hands the app
+// every byte of the original. Regression: it showed a file icon and nothing else.
 // Uses an installed Chrome or Edge through playwright-core and skips when neither exists.
 // Owns: this flow. Never: a real phone or app, real data, a printed token.
 // Run: npm run build && node --test test/e2e/phone-app-big-video.test.mjs
@@ -91,17 +91,17 @@ test('phone app: a big video in a chat loads, plays and saves to the phone', {
   await page.locator('.file-chip-open').first().waitFor({ timeout: 30_000 });
   await shot('0-chat');
   await page.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) }).first().tap({ timeout: 30_000 });
-  const pane = page.locator('.pane-video');
+  const pane = page.locator('.viewer');
   const load = pane.getByRole('button', { name: /^Load video · / });
   await load.waitFor({ timeout: 30_000 });
-  await shot('1-video-tab');
+  await shot('1-viewer');
   await load.tap();
   const player = pane.locator('video.b-media-video');
   await player.waitFor({ timeout: 90_000 });
-  await page.waitForFunction(() => (document.querySelector('.pane-video video')?.readyState ?? 0) >= 2, undefined, { timeout: 60_000 });
+  await page.waitForFunction(() => (document.querySelector('.viewer-room video')?.readyState ?? 0) >= 2, undefined, { timeout: 60_000 });
   assert.match(await player.getAttribute('src') ?? '', /^blob:/);
   await player.evaluate((el) => { el.muted = true; return el.play(); });
-  await page.waitForFunction(() => document.querySelector('.pane-video video').currentTime > 0, undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => document.querySelector('.viewer-room video').currentTime > 0, undefined, { timeout: 20_000 });
   await player.evaluate((el) => el.pause());
   await shot('2-playing');
 

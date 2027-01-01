@@ -170,6 +170,8 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   const member = await opened;
   member.on('pageerror', (error) => errors.push(`phone page: ${error.message}`));
   await member.waitForSelector('.mobile-shell', { timeout: 60_000 });
+  // the page takes its login out of the address itself: a new address before that would take the login with it
+  await member.waitForFunction(() => !location.hash.includes('token='));
   await member.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
   await until('the member\'s page shows the meeting', () => member.evaluate(() => document.body.innerText), (text) => text.includes('until you join'), 90_000);
 
