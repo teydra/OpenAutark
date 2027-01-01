@@ -16,7 +16,7 @@ import { fillPassword, withFilled, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer, OWN, asksIn, STEP_MS, STILL_MS, FRESH_MS, LONG_LOOK_MS, GLIDE_MS, EARLY_MS, OPEN_MS, YIELD_MS, YIELD_STEP_MS, TYPE_MAX, WHOLE_VALUE, KEPT } from './moon-pc-steps.ts';
 import { pcGesture, pcPicture, type PcDrawHands } from './moon-pc-draw.ts';
-import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
+import { besides, pageOf, plain, windowNamed, withBesides, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -52,6 +52,7 @@ export class MoonPcSide implements MoonPhoneSide {
   private readonly readings = new Map<number, PcReading>();
   private count = 0;
   private window: WindowInfo | undefined;
+  private small: WindowInfo[] = []; // a browser's questions over the page in that window
   private wanted: number | undefined;
   /** The windows that stood there before the job or that it has seen: a new one in front belongs to what it just did. */
   private known: Set<number> | undefined;
@@ -59,8 +60,7 @@ export class MoonPcSide implements MoonPhoneSide {
   private readonly over = new Set<number>();
   /** The window the job was in when Windows asked something: it goes on there once the question is gone. */
   private back: number | undefined;
-  /** When the newest reading was seen to stand still. */
-  private calm = -Infinity;
+  private calm = -Infinity; // when the newest reading was seen to stand still
   /** The field in which the step before this one marked everything: what is written there now takes its place. */
   private marked: string | undefined;
   /** For the first `open` only: a program that never came or was closed again is started like any other. */
@@ -187,8 +187,8 @@ export class MoonPcSide implements MoonPhoneSide {
     const windows = await this.deps.computer.windows(this.deps.signal);
     const first = !this.known;
     this.known ??= new Set(windows.map((w) => w.hwnd));
-    const front = windows.find((w) => w.foreground);
-    const mine = windows.find((w) => w.hwnd === (this.wanted ?? this.window?.hwnd));
+    const front = pageOf(windows, windows.find((w) => w.foreground));
+    const mine = pageOf(windows, windows.find((w) => w.hwnd === (this.wanted ?? this.window?.hwnd)));
     const asks = front && !front.app && asksIn(front.process);
     let next = mine;
     if (asks && mine && !asksIn(mine.process)) this.back = mine.hwnd;
@@ -198,7 +198,7 @@ export class MoonPcSide implements MoonPhoneSide {
     else if (!mine) next = windows.find((w) => worked(w) && !w.minimized && w.pid === this.window?.pid) ?? this.behind(windows, front);
     if (next && mine && next !== mine && !asks && next.pid === mine.pid && !this.known.has(next.hwnd)) this.over.add(next.hwnd);
     for (const w of windows) this.known.add(w.hwnd);
-    if (next) { this.window = next; this.wanted = next.hwnd; }
+    if (next) { this.window = next; this.wanted = next.hwnd; this.small = besides(windows, next); }
     return next;
   }
 
@@ -217,7 +217,7 @@ export class MoonPcSide implements MoonPhoneSide {
       const process = !window ? '' : window.app ? OWN : window.process;
       if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
-        const reading = this.keep(pcScreen(await this.hands.nodes(window.hwnd), { process, rect: window.rect }, 0));
+        const reading = this.keep(pcScreen(await withBesides(await this.hands.nodes(window.hwnd), this.small, this.hands.nodes), { process, rect: window.rect }, 0));
         if (this.over.has(window.hwnd)) reading.screen.front = true;
         return reading;
       } catch (error) {
@@ -278,7 +278,7 @@ export class MoonPcSide implements MoonPhoneSide {
     const how = this.how();
     const row = step.row === undefined ? undefined : before.rows[step.row];
     const point = (x = 0, y = 0): { x: number; y: number } => ({ x: x + before.origin.x, y: y + before.origin.y });
-    const menu = !!before.screen.covers?.length;
+    const menu = !!before.screen.front && !!before.screen.covers?.length;
     const rect = row?.node.rect;
     if (rect) this.deps.mark?.({ x: rect[0], y: rect[1], width: rect[2], height: rect[3] });
     switch (step.act) {

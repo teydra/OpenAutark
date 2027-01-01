@@ -15,10 +15,13 @@ export interface WindowInfo {
   foreground: boolean;
   /** A window of the Workforce app itself. */
   app: boolean;
+  /** The kind of window, as its program calls it. */
+  cls?: string;
 }
 
-/** A window as a Moonwalk job reads it. The rows of a menu or a list that dropped down follow the window's own, from `from` on. */
-export interface WindowNodes { hwnd: number; title: string; nodes: UiNode[]; popups: { hwnd: number; from: number }[]; truncated: boolean }
+/** A window as a Moonwalk job reads it. The rows of a menu or a list that dropped down follow the window's own, from `from` on.
+ *  `beside`: a small window of a browser over its page (moon-windows.ts); the page goes on working next to it. */
+export interface WindowNodes { hwnd: number; title: string; nodes: UiNode[]; popups: { hwnd: number; from: number; beside?: string }[]; truncated: boolean }
 
 /** The window a tree/search answer belongs to (refs are keyed by it). */
 export function windowId(answered: unknown, asked: number | undefined): number {
@@ -41,6 +44,7 @@ export function parseWindow(value: unknown): WindowInfo | undefined {
   return {
     hwnd: item.hwnd, title: String(item.title ?? ''), process: String(item.process ?? ''), pid: Number(item.pid ?? 0), rect,
     minimized: item.minimized === true, foreground: item.foreground === true, app: item.app === true,
+    ...(typeof item.cls === 'string' && item.cls ? { cls: item.cls } : {}),
   };
 }
 
