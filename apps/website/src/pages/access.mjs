@@ -175,7 +175,7 @@ ${pageHero({
         ${release.renamed ? '' : `<p>The data folder still carries the working name. The rename release is built to move it once, in place, so there is no second app and no second folder ${statusPill('next')}. That move has been tested in code, not yet through a real update.</p>`}
 
         ${h2('leaves')}
-        <p>Chats, tasks and memory live on your own devices, not on a ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
+        <p>Chats, tasks and memory live on your own devices, not on an ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
           <dt>Device connections and My ID</dt><dd>In the direct-only version the meeting server reserves IDs and introduces devices. It does not carry chats, files or calls. New companies can register a Company ID with their chosen server; existing IDs stay the same. The desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely, even if you use your own company server. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
           <dt>Public relays</dt><dd>Your devices also find each other over public servers run by others. While two of them have no direct connection, text messages go that way too, sealed; messages between friends always do. <a href="/privacy/#meeting-server">What a relay can see.</a></dd>
