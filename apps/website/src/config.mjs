@@ -118,10 +118,10 @@ export const stores = {
 };
 // false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
 // data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
-export const IPHONE_COMPANY_ID = false;
+export const IPHONE_COMPANY_ID = true;
 // Until Apple has approved the iPhone app that goes with 0.3.78: the App Store still has 0.3.65. Then '' and the sentence
 // leaves /download/, /download/iphone/, the FAQ, the llms texts and facts.json.
-export const iphoneStoreNote = 'The iPhone app in the App Store today can’t reach a computer with version 0.3.78 over the internet. The new iPhone version comes as soon as Apple has approved it.';
+export const iphoneStoreNote = '';
 
 // Every platform, in the order the site shows them: PC first, then phone.
 // Each gets its own page at /download/<id>/ with one big button and the install steps (build.mjs).
