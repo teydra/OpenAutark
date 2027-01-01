@@ -1,6 +1,6 @@
-// Whose window is which on this PC: an agent closes only windows its own steps opened, never one the person opened or
-// uses; another one only when the person asked for it (`asked: true`). The same rule as for browser tabs
-// (main/side-driver/own-tabs.ts). Only a launch with the new window's handle and the live child
+// Whose window is which on this PC. In Trust AI mode an agent closes any window, and the record only informs ([yours] in
+// computer.windows). In Secure mode an agent closes only windows its own steps opened; another one only when the person asked for it (`asked: true`). The same rule as for
+// browser tabs (main/side-driver/own-tabs.ts). Only a launch with the new window's handle and the live child
 // process id can establish ownership. A click, a shortcut or timing alone never can. Unknown windows are the person's.
 // Owns: that in-memory record (opener, taken over by the person, other agents who worked there), the close routes it
 // knows (window_close, the close shortcuts, the title bar's close box) and the refusal. Never: closes, stores, or guesses
@@ -35,7 +35,7 @@ export class OwnWindows {
   private lookedAt = 0;
   /** When the person last gave input, as far as the looks saw it. */
   private personAt = Number.NEGATIVE_INFINITY;
-  private readonly deps: { now: () => number; helper: () => HelperClient; platform: () => NodeJS.Platform };
+  private readonly deps: { now: () => number; helper: () => HelperClient; platform: () => NodeJS.Platform; trust?: () => boolean };
 
   constructor(deps: OwnWindows['deps']) {
     this.deps = deps;
@@ -84,11 +84,16 @@ export class OwnWindows {
     return (seen) => this.worked(caller, front(seen));
   }
 
-  /** A shortcut goes to the window in front; a close shortcut only to the caller's own, once per step. */
+  /** Whether nothing is judged for this step: the mode is Trust AI now (read at each step, so a long job follows a switch), the person asked, or no agent is behind it. */
+  free(caller: ComputerCaller | undefined, asked: boolean | undefined): boolean {
+    return !caller || Boolean(asked) || this.deps.trust?.() === true;
+  }
+
+  /** A shortcut goes to the window in front; where windows are judged, a close shortcut only to the caller's own, once per step. */
   keys(caller: ComputerCaller | undefined, vks: number[], repeat: number, asked: boolean | undefined): StepCheck {
     return (seen) => {
       if (closesByKeys(vks, this.deps.platform())) {
-        if (repeat > 1) throw new WorkforceError('bad_request', 'A close shortcut goes once per step, without repeat: the next window may not be yours.');
+        if (repeat > 1 && !this.deps.trust?.()) throw new WorkforceError('bad_request', 'A close shortcut goes once per step, without repeat: the next window may not be yours.');
         const ahead = seen?.visible.find((window) => window.foreground);
         // Ctrl+Q / Cmd+Q quits the program: every window of it closes, not only the one in front.
         const quits = vks[vks.length - 1] === 0x51 && ahead?.pid !== undefined;
@@ -125,7 +130,7 @@ export class OwnWindows {
     if (owned && owned.opener.key !== caller!.key) owned.others.set(caller!.key, caller!.name);
   }
 
-  /** Whether `caller` may close this window without being asked. */
+  /** Whether `caller` opened this window and nobody else took it over. */
   mine(caller: ComputerCaller | undefined, hwnd: number): boolean {
     return Boolean(caller) && !this.why(caller!, hwnd);
   }
@@ -151,7 +156,7 @@ export class OwnWindows {
   }
 
   private requireOwn(caller: ComputerCaller | undefined, hwnd: number | undefined, asked: boolean | undefined): void {
-    const why = caller && !asked ? this.why(caller, hwnd) : undefined;
+    const why = this.free(caller, asked) ? undefined : this.why(caller!, hwnd);
     if (why) throw new WorkforceError('forbidden', `${why} It stays open. If the person asked you to close it, close it with asked: true.`);
   }
 

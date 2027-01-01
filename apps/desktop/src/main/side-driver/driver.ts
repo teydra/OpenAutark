@@ -294,7 +294,7 @@ export class SideDriver {
     return { url: clean(maskUrl(page.url, undefined, 2000)), title: clean(page.title) };
   }
 
-  /** An agent closes its own tabs; another one only when the person asked for that (call.asked). */
+  /** An agent closes its own tabs; another one in Trust AI mode, else only when the person asked for that (both: call.asked). */
   private close(call: SideBrowserCall): SideBrowserResult {
     const browser = this.deps.browser();
     if (!browser) throw new SideError(NO_BROWSER);

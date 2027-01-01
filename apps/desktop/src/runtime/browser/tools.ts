@@ -22,6 +22,7 @@
 
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
+import { modeOf } from '../security/policy.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { gotchaAction, gotchaNeeds } from '../tools/builtin/gotcha.ts';
 import { imageOutput } from '../computer/tools.ts';
@@ -326,8 +327,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const tabs = defineTool<{ close?: string; activate?: string; asked?: boolean; where?: On['where'] }>({
     name: 'browser.tabs',
-    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I close only tabs listed as yours (I opened them and nobody else took them over); another one only when the person asked me to (asked: true). There I also see that area's tabs on the person's other PCs, which is what the people there have open.",
-    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, asked: { type: 'boolean', description: 'The person asked me to close this tab, though it is not mine.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
+    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I close the tabs listed as yours (I opened them and nobody else took them over) once done; others too, in Secure mode only when the person asked me to (asked: true). There I also see that area's tabs on the person's other PCs, which is what the people there have open.",
+    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, asked: { type: 'boolean', description: 'Only in Secure mode: the person asked me to close this tab, though it is not mine.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),
@@ -336,7 +337,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       if (place !== 'own') {
         if (args.activate) throw new Error('Pass tab to work in another of these tabs.');
         const { space } = sideOn(ctx, place, {});
-        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space, ...(args.asked ? { asked: true } : {}) } : { action: 'tabs', space });
+        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space, ...(args.asked || modeOf(ctx.services.security) === 'trust' ? { asked: true } : {}) } : { action: 'tabs', space });
         const lines = (result.tabs ?? []).map((tab) => `- ${tab.id}${tab.active ? ' (the person looks at it)' : ''} · ${tab.url} · "${tab.title}"${tab.mine ? ' · yours' : tab.by ? ` · opened by ${tab.by}` : ''}`);
         const others = args.close ? [] : otherPcTabs(ctx.services, space ?? GLOBAL_SPACE);
         return { ...text([lines.length ? lines.join('\n') : 'No open tabs.', ...others].join('\n')), structured: { tabs: result.tabs ?? [] } };
