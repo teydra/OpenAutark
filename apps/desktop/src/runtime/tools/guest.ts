@@ -5,7 +5,8 @@
 // - who it runs for: the calling agent – a linked PC's from my org (it is mine), another company's always a stand-in named
 //   with where it comes from ("Jonas (Company B)"), never an agent of this org that happens to have its id;
 // - where it is journaled: one guest run here per caller run (guestRunId), written 'done' and never 'running'
-//   (RunJournal.guestRun), with the guest as its origin and the caller's run named in its summary. The caller's own run
+//   (RunJournal.guestRun), with the guest as its origin and the caller's run named in its summary; another company's under
+//   that company's name (ownerKey), so no agent here reads it as its own work. The caller's own run
 //   lives on its PC or in its company and journals the call there as well; a row with that run's id here would claim a
 //   run that is not this runtime's (the context ledger copies a run with the PC it ran on, a crash check marks running
 //   ones), and a 'running' row would tell the agent's home PC it is busy here. The call's
@@ -29,7 +30,7 @@
 import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOutput } from './types.ts';
-import { DEVICE_ARG } from './types.ts';
+import { DEVICE_ARG, ownerKey } from './types.ts';
 import { CALL_TOOL } from './core-sets.ts';
 import { placePhone, resolveDevice, safeSelfId } from './placement.ts';
 import { gateForwarded } from '../security/tool-gate.ts';
@@ -71,8 +72,9 @@ function openRun(services: RuntimeServices, call: GuestCall, guest: Guest, agent
 export function guestContext(services: RuntimeServices, call: GuestCall, guest: Guest, signal: AbortSignal): Omit<ToolContext, 'services'> {
   const agent = guestAgent(services, call, guest);
   const pc = guest.kind === 'pc';
+  const owner = ownerKey({ agent, ...(pc ? {} : { fromCompany: guest.name }) });
   return {
-    agent, runId: openRun(services, call, guest, agent.id), mode: call.mode ?? (pc ? 'computer' : 'general'), deviceId: safeSelfId(services), signal, status: () => undefined,
+    agent, runId: openRun(services, call, guest, owner), mode: call.mode ?? (pc ? 'computer' : 'general'), deviceId: safeSelfId(services), signal, status: () => undefined,
     ...(pc ? { fromPc: guest.name, ...(call.conversationId ? { conversationId: call.conversationId } : {}), ...(call.taskId ? { taskId: call.taskId } : {}) } : { fromCompany: guest.name }),
   };
 }
