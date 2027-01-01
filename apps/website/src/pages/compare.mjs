@@ -99,6 +99,9 @@ ${pageHero({
         </ul>
         <p>An agent can also move between Codex and Claude Code without losing context. Their own approval modes are not offered as such: in Trust AI mode ${site.name} runs them with approvals off, and in Secure mode their permission requests go to ${site.name}’s own gate, which asks you.</p>
         <p>Some setups, such as OpenAI Symphony, feed a ticket queue to coding agents. ${site.name} needs no ticket system: you write or dictate into one inbox, and the work finds its owner.</p>
+        <h3 id="openhands">The closest neighbour: OpenHands</h3>
+        <p><a href="https://github.com/OpenHands/OpenHands" rel="noopener">OpenHands</a> is an open-source control center for coding agents that you host yourself. It runs its own agent, Claude Code, Codex and others, also on a plan you are already signed in with, and it starts work on a schedule or on an event, for example from GitHub or Slack. Much of that overlaps with ${site.name}.</p>
+        <p>It is ahead of us in two things. Each conversation can run in its own Docker container, while ${site.name}’s agents work directly on your computer. And it is made to run on a server too, so work goes on while your laptop is shut. The difference is who it is for: OpenHands is built around developers and their repositories, installed with npm or Docker and used in the browser. ${site.name} is an installed app for all kinds of work, with a team that has roles, and your own to-dos and calendar beside it.</p>
         <h3>When to pick a coding agent alone</h3>
         <p>If you are a developer with one clear coding job, use Codex or Claude Code directly. You get the most direct control in your terminal or editor, and nothing sits between you and the tool.</p>
 
@@ -149,13 +152,14 @@ ${pageHero({
         <ul>
           <li><strong>Talk, write or think something through:</strong> a chat app.</li>
           <li><strong>One coding job in one repository:</strong> Codex or Claude Code on its own.</li>
+          <li><strong>Several coding agents in containers or on your own server:</strong> OpenHands.</li>
           <li><strong>One assistant you want to shape yourself:</strong> a personal assistant such as Hermes Agent, OpenClaw or Letta.</li>
           <li><strong>Many people and agents in shared channels, in the cloud:</strong> Genspark GenTeam.</li>
           <li><strong>Fixed steps that must run the same way every time:</strong> an automation tool.</li>
           <li><strong>Agents inside your own product:</strong> a framework.</li>
           <li><strong>A team of agents that takes work off your plate on its own, on your own PC and your own plans, with the access you choose and open files:</strong> ${site.name}.</li>
         </ul>
-        <div class="callout">${icon('refresh')}<div><strong>Based on public product descriptions, November 2026.</strong> Products change quickly; <a href="${maker.feedbackUrl}" rel="noopener">tell us if something here is out of date</a>. Product names belong to their owners; naming them implies no endorsement.</div></div>
+        <div class="callout">${icon('refresh')}<div><strong>Based on public product descriptions, November 2026; OpenHands: January 2027.</strong> Products change quickly; <a href="${maker.feedbackUrl}" rel="noopener">tell us if something here is out of date</a>. Product names belong to their owners; naming them implies no endorsement.</div></div>
       </div>
     </div>
   </div>
