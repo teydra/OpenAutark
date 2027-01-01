@@ -10,6 +10,13 @@ The code is licensed under the Apache License 2.0 ([LICENSE](LICENSE)). Unless y
 intentionally submit for inclusion is licensed under the same terms (section 5 of the licence). Contributions to
 `library/` are published under CC BY 4.0 ([LICENSE.md](LICENSE.md)).
 
+## Sharing a skill or note
+
+An entry for the public library is one new file, `library/skill/<name>/SKILL.md` or `library/note/<name>/SKILL.md`
+([format](library/README.md)). Open a pull request with it. A check looks for keys and passwords left in the text, then a
+maintainer reads the entry and merges it or answers you there. Nothing merges by itself, because people's agents will read
+what you wrote. Once merged, it joins the library's index with the next daily run.
+
 ## Build and test
 
 The desktop app lives in `apps/desktop` and needs Node.js 24.
