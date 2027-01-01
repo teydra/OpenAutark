@@ -1,0 +1,1 @@
+- **Work from another company stays apart.** When an agent of one of your companies ran a command in another company on the same PC, an agent there with the same number saw it, with its output, as its own work. Now it belongs only to the agent who started it. A long command started this way also runs on instead of ending with its first answer. Nothing has to be set up.
