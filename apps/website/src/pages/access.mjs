@@ -255,7 +255,7 @@ ${pageHero({
         </ul>
 
         ${h2('report')}
-        <p>For a bug that puts no one at risk, <a href="${maker.feedbackUrl}" rel="noopener">open an issue on GitHub</a>. For anything sensitive, such as a secret that leaks or a problem with updates, please do not post it publicly. Report it <a href="https://github.com/teydra/OpenAutark/security/advisories/new" rel="noopener">privately on GitHub</a> or write to <a href="mailto:hello@teydralab.com">hello@teydralab.com</a>, and give us time to fix it.</p>
+        <p>For a bug that puts no one at risk, <a href="${release.repoUrl}/issues" rel="noopener">open an issue on GitHub</a>. For anything sensitive, such as a secret that leaks or a problem with updates, please do not post it publicly. Report it <a href="https://github.com/teydra/OpenAutark/security/advisories/new" rel="noopener">privately on GitHub</a> or write to <a href="mailto:hello@teydralab.com">hello@teydralab.com</a>, and give us time to fix it.</p>
       </div>
 
       <div class="btns" style="margin-top:56px">

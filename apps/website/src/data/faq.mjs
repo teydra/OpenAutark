@@ -2,7 +2,7 @@
 // (shown on the home page until 26.11.2026; the short home page links to /faq/ instead).
 // `id` = the answer's own address, /faq/#<id>; a browser opens the closed question it points into.
 // Never: markup; answers are plain text so they work in HTML, JSON-LD and llms.txt alike.
-import { release } from '../config.mjs';
+import { release, iphoneStoreNote } from '../config.mjs';
 import { iphoneCodeNote } from './install.mjs';
 
 const { app } = release;
@@ -51,7 +51,7 @@ export const faq = [
   { q: 'What is My ID?',
     a: 'My ID is a nine-digit number for finding your own Autark devices when they are online. The number alone does not sign you in, approve a device or grant access to a company. When you use My ID to link another device, you confirm the request with the two numbers shown on that device.' },
   { q: 'Can I use it from my phone?',
-    a: 'Yes. On Android, get the app from the download page; it joins the company on your computer, or runs one on the phone by itself. On iPhone, install Autark from the App Store. On your computer, open the profile menu: My ID is the small QR code beside your name (before version 0.3.77 in Settings › Devices). Follow the steps on the download page for your phone and confirm the connection on your computer. If the My ID menu on that device has an iPhone or older Autark app option, use the code shown there for iPhone or older apps. On Android, agents can use the phone screen with the small add-on Autark Control, if you allow it. In the direct-only version the meeting server introduces devices but cannot carry their traffic. If you cannot connect, update both devices and try the same local network. Older apps may not be able to link.' },
+    a: 'Yes. On Android, get the app from the download page; it joins the company on your computer, or runs one on the phone by itself. On iPhone, install Autark from the App Store. ' + (iphoneStoreNote && `${iphoneStoreNote} `) + 'On your computer, open the profile menu: My ID is the small QR code beside your name (before version 0.3.77 in Settings › Devices). Follow the steps on the download page for your phone and confirm the connection on your computer. If the My ID menu on that device has an iPhone or older Autark app option, use the code shown there for iPhone or older apps. On Android, agents can use the phone screen with the small add-on Autark Control, if you allow it. In the direct-only version the meeting server introduces devices but cannot carry their traffic. If you cannot connect, update both devices and try the same local network. Older apps may not be able to link.' },
   { q: 'Can colleagues join my company?',
     a: 'Yes. A colleague enters your Company ID on their own device. You find it in Settings › Team under Add a person (before version 0.3.77 in Settings › Devices). On your signed-in PC, type the code their device shows and accept them as a new person.' + (iphoneCodeNote && ` ${iphoneCodeNote}`) + ' They work in the chats and tasks they belong to, next to your agents, and the data stays on your company’s devices. This is early: it is built for one person first.' },
   { q: 'What hardware do I need?',

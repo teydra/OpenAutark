@@ -317,6 +317,24 @@ test('while the App Store app is behind, the iPhone page and the download page e
   for (const html of [iphone, download(rel)]) assert.equal(html.split(iphoneStoreNote).length, 2);
 });
 
+test('the FAQ answer about the phone carries the same iPhone note, and only while it holds', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
+  assert.equal(phone.split('The iPhone app in the App Store today').length, iphoneStoreNote ? 2 : 1);
+  assert.match(phone, /from the App Store\. \S/);
+});
+
+test('a link that names GitHub or Discord leads there', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
+  const pages = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/changelog/.test(f));
+  for (const f of pages) {
+    for (const [, href, text] of readFileSync(join(root, 'dist', f), 'utf8').matchAll(/<a\b[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+      if (/discord\.gg/.test(href)) assert.doesNotMatch(text, /GitHub/, f);
+      if (/github\.com/.test(href)) assert.doesNotMatch(text, /Discord/, f);
+    }
+  }
+});
+
 test('no built page or text sends anyone to TestFlight; the changelog keeps its history', () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
   const texts = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|txt|json)$/.test(f) && !/changelog/.test(f));
