@@ -2,7 +2,7 @@
 // Firestore emulator: the feedback mailbox must behave as before and the anonymous counters (dl/, use/) must accept
 // exactly "+1 on a field named in the rules, for today and – for use/ – the current UTC hour" and nothing else.
 // 04.12.2026 (DESIGN-2): the library's two collections libsig/ and libshare/ – a signed row is created (with the server's
-// time as `at`), read and listed by anyone, never changed or deleted; a wrong or extra field, a time out of range, a client's
+// time as `at`), never read, listed, changed or deleted through the rules, by the owner neither; a wrong or extra field, a time out of range, a client's
 // own `at`, a short id or a signed-in writer is refused. The rows carry the shapes of services/library/test/fixtures/signal.json.
 // Needs Java 21+ and the Firebase CLI; run it through `node services/firestore-rules/run.mjs`.
 // Prints one PASS/FAIL line per case.
@@ -38,12 +38,13 @@ const addEach = async (path, byField, headers = {}) => {
 };
 const add = (path, fields, by = 1, headers = {}) => addEach(path, Object.fromEntries(fields.map((f) => [f, by])), headers);
 const get = async (path, headers = {}) => (await fetch(`${base}/${path}`, { headers })).status;
-// The emulator accepts "Bearer owner" as its admin, which bypasses the rules: used only to read back values.
+// The emulator accepts "Bearer owner" as its admin, which bypasses the rules: used only to read back values and to start a counter high (seedUse).
 const value = async (path, field) => {
   const res = await fetch(`${base}/${path}`, { headers: { authorization: 'Bearer owner' } });
   const j = await res.json();
   return Number(j.fields?.[field]?.integerValue ?? 0);
 };
+const seedUse = async (path, fields) => (await fetch(`${base}/${path}`, { method: 'PATCH', headers: { ...json, authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([name, n]) => [name, { integerValue: String(n) }])) }) })).status;
 const create = async (id, fields) => (await fetch(`${base}/feedback?documentId=${encodeURIComponent(id)}&mask.fieldPaths=at`, { method: 'POST', headers: json, body: JSON.stringify({ fields }) })).status;
 const patch = async (path, fields, headers = {}) => (await fetch(`${base}/${path}?${Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join('&')}`, { method: 'PATCH', headers: { ...json, ...headers }, body: JSON.stringify({ fields }) })).status;
 const del = async (path) => (await fetch(`${base}/${path}`, { method: 'DELETE' })).status;
@@ -153,6 +154,14 @@ const cases = [
   ['use: another platform takes its own number', () => add(use('mac'), ['n', 'dev', 'd2']), 200],
   ['use: a number without dev on another platform is refused', () => add(use('ios'), ['n', 'd2']), 403],
   ['use: setting a number to 40 is refused, even with a correct n', () => patch(use('windows'), { n: { integerValue: '9' }, d3: { integerValue: '40' } }), 403],
+  // 01.01.2027: 25 counts an hour from devices already counted that day, then only first ones. 'ios' starts here at n 64, dev 40.
+  ['use: many first counts take no room from later ones (the 25th is accepted)', async () => [await seedUse(use('ios'), { n: 64, dev: 40 }), await add(use('ios'), ['n'])].join(','), '200,200'],
+  ['use: the 26th later count is refused', () => add(use('ios'), ['n']), 403],
+  ['use: a first count of the day still gets in, old and new shape', async () => [await add(use('ios'), ['n', 'dev']), await add(use('ios'), ['n', 'dev', 'd3'])].join(','), '200,200'],
+  ['use: and makes no room for a later one', () => add(use('ios'), ['n']), 403],
+  ['use: n = 67, dev = 42', async () => `${await value(use('ios'), 'n')},${await value(use('ios'), 'dev')}`, '67,42'],
+  ['use: another platform still has room', () => add(use('mac'), ['n']), 200],
+  ['feedback: an error report gets in meanwhile', () => create('88888888-8888-4888-8888-888888888888', report()), 200],
   ['use: overwrite is refused', () => patch(use('windows'), { n: { integerValue: '50' } }), 403],
   ['use: delete is refused', () => del(use('windows')), 403],
   ['use: anonymous get is refused', () => get(use('windows')), 403],
@@ -164,12 +173,14 @@ const cases = [
   ['admin: the owner cannot change the list', () => patch('admin/owners', { emails: { arrayValue: { values: [{ stringValue: 'x@example.test' }] } } }, { authorization: `Bearer ${ownerToken}` }), 403],
   ['admin: anonymous cannot read the list', () => get('admin/owners'), 403],
 
-  // ── library: ratings and uses (create only, public read) ──
+  // ── library: ratings and uses (create only, nobody reads) ──
   ['libsig: a rating is created', () => libWrite(`libsig/${SIG_ROW}`, rateRow()), 200],
   ['libsig: a rating without a note', () => libWrite(`libsig/${rowId()}`, without(rateRow(), 'note')), 200],
   ['libsig: a use is created', () => libWrite(`libsig/${rowId()}`, useRow()), 200],
-  ['libsig: anyone reads a row', () => get(`libsig/${SIG_ROW}`), 200],
-  ['libsig: anyone lists the rows', () => get('libsig'), 200],
+  ['libsig: nobody reads a row without a sign-in', () => get(`libsig/${SIG_ROW}`), 403],
+  ['libsig: nobody lists the rows without a sign-in', () => get('libsig'), 403],
+  ['libsig: a signed-in stranger cannot list', () => get('libsig', as({ email: 'someone@example.com', email_verified: true })), 403],
+  ['libsig: the owner cannot list either', () => get('libsig', { authorization: `Bearer ${ownerToken}` }), 403],
   ['libsig: a row is never changed', () => libWrite(`libsig/${SIG_ROW}`, rateRow({ stars: 1 }), { create: false }), 403],
   ['libsig: a row is never deleted', () => del(`libsig/${SIG_ROW}`), 403],
   ['libsig: an extra field is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ place: 'x' })), 403],
@@ -188,11 +199,13 @@ const cases = [
   ['libsig: an id of 8 characters is refused', () => libWrite('libsig/short-id', rateRow()), 403],
   ['libsig: a signed-in writer is refused', () => libWrite(`libsig/${rowId()}`, rateRow(), { headers: as({ email: 'someone@example.com', email_verified: true }) }), 403],
 
-  // ── library: shared entries (create only, public read) ──
+  // ── library: shared entries (create only, nobody reads) ──
   ['libshare: an entry is created', () => libWrite(`libshare/${SHARE_ROW}`, shareRow()), 200],
   ['libshare: an entry without files', () => libWrite(`libshare/${rowId()}`, without(shareRow(), 'files')), 200],
-  ['libshare: anyone reads a row', () => get(`libshare/${SHARE_ROW}`), 200],
-  ['libshare: anyone lists the rows', () => get('libshare'), 200],
+  ['libshare: nobody reads a row without a sign-in', () => get(`libshare/${SHARE_ROW}`), 403],
+  ['libshare: nobody lists the rows without a sign-in', () => get('libshare'), 403],
+  ['libshare: a signed-in stranger cannot read a row', () => get(`libshare/${SHARE_ROW}`, as({ email: 'someone@example.com', email_verified: true })), 403],
+  ['libshare: the owner cannot list either', () => get('libshare', { authorization: `Bearer ${ownerToken}` }), 403],
   ['libshare: a row is never changed', () => libWrite(`libshare/${SHARE_ROW}`, shareRow({ body: 'x'.repeat(40) }), { create: false }), 403],
   ['libshare: a row is never deleted', () => del(`libshare/${SHARE_ROW}`), 403],
   ['libshare: an extra field is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ license: 'MIT' })), 403],
