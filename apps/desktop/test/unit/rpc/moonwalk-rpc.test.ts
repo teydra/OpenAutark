@@ -48,7 +48,7 @@ test('the owner and their phone on a secure line reach every method; in Secure m
 });
 
 test('in Trust AI an agent sees the jobs and stops one; a guest and a plugin still do not', async () => {
-  const { run, live } = rig({ security: {}, settings: { get: () => ({ security: { mode: 'trust' } }) }, org: { get: () => ({ id: 'ag_bo', name: 'Bo' }) } });
+  const { run, live } = rig({ security: { current: () => ({ mode: 'trust' }) }, settings: { get: () => ({ security: { mode: 'trust' } }) }, org: { get: () => ({ id: 'ag_bo', name: 'Bo' }) } });
   const job = live.begin({ job: 'How many?', step: 'reading a.example' });
   assert.deepEqual((await run('moonwalk.state', undefined, AGENT)).jobs.map((x) => x.id), [job.id]);
   for (const scope of [{ ...AGENT, guest: true }, { kind: 'owner', plugin: 'day' }] as ClientScope[]) await assert.rejects(run('moonwalk.stop', { id: job.id }, scope), { code: 'forbidden' });
