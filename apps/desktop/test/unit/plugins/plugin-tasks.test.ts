@@ -160,7 +160,7 @@ test('a person\'s hand on a quest covers every to-do in it', async (t) => {
       assert.deepEqual(f.tasks.get(id), before);
     }
     await assert.rejects(f.weather.call('tasks.update', { id: loose.id, patch: { parentId: quest.id } }), THEIRS, how);
-    assert.equal((await f.weather.call<Message>('messages.send', { conversationId: todo.id, body: 'It is dry now' })).conversationId, quest.id);
+    assert.equal((await f.weather.call<Message>('messages.send', { conversationId: todo.id, body: 'It is dry now' })).conversationId, todo.id);
     assert.equal((await f.weather.call<TaskView>('tasks.finish', { id: loose.id, status: 'done' })).status, 'done');
   }
 });

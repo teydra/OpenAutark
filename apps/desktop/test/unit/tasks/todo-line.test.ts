@@ -69,11 +69,11 @@ test('an ask of a numbered task (2.1.2, as every company has them) has its line 
   assert.equal(blockTodo(f.services as never, line.id, 0)?.id, task.id);
 });
 
-test('as a part it stands in its quest\'s chat, with no "Part:" line beside it; one\'s own to-do and an agent\'s have none', async () => {
+test('as a part it stands in its own chat, with no "Part:" line in its quest\'s; one\'s own to-do and an agent\'s have none', async () => {
   const h = tool();
   const quest = String((await h.call('ag_tom', 'tasks.save', { title: 'Paper bags', quest: 'new' })).data?.taskId);
   const part = await h.make({ quest });
-  assert.equal(h.chats.message(part.messageId!)!.conversationId, quest);
+  assert.equal(h.chats.message(part.messageId!)!.conversationId, part.id);
   assert.ok(!h.chats.messages(quest).some((line) => /^Part: /.test(String(line.meta.status?.text))));
   assert.equal((await h.make({ for: 'Lea', title: 'Order the paper', doneWhen: 'It is ordered' })).messageId, undefined);
 });
@@ -239,7 +239,7 @@ test('at start the line an old to-do gets rings nobody and reaches no agent, wha
   new TaskOwnership(h.s).recover();
   for (const { id } of [plain, ask]) {
     const line = h.chats.message(h.tasks.get(id)!.messageId!)!;
-    assert.equal(line.conversationId, quest.id);
+    assert.equal(line.conversationId, id);
     assert.equal(line.silent, true, line.body);
   }
   assert.deepEqual(h.notified, []);

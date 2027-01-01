@@ -33,7 +33,7 @@ export interface TaskStartView {
 
 type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'widget'>;
 
-type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta' | 'attachments'>>;
+type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta' | 'attachments' | 'id'>>;
 
 /** The room's line that quotes the message this task was made from as the request (kept-line.ts requestOf). */
 const quotedRequest = <L extends RoomLine>(task: Pick<Task, 'id' | 'createdBy'>, lines: readonly L[]): L | undefined => lines.find((item) => requestOf(task, item) !== undefined);
@@ -67,10 +67,13 @@ function wordsStand<L extends RoomLine>(task: Pick<Task, 'id' | 'parentId' | 'cr
 
 /** The start of room `roomId` for its task (see the header), or null when the room has none of its own. `lines`: the room's lines from its first on. */
 export function startOf(task: StartTask, roomId: string, lines: readonly RoomLine[] = []): TaskStartView | null {
-  if (task.parentId ? task.parentId !== roomId || task.assigneeKind !== 'human' : task.id !== roomId) return null; // an agent's part: its task's chat starts with its task (a part's own old thread with none)
-  if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
-  // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
-  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
+  if (task.parentId ? (task.id !== roomId && task.parentId !== roomId) || task.assigneeKind !== 'human' : task.id !== roomId) return null; // an agent's part: its task's chat starts with its task (a part's own old thread with none)
+  if (task.parentId === roomId && task.messageId && !task.conversationId) return null;
+  // Older versions wrote a personal ask into the quest. When its own room has loaded
+  // without that line, draw the question and controls from the task instead.
+  if (task.messageId && lineRoomOf(task) === roomId && (!task.parentId || task.id !== roomId || lines.some(line => line.id === task.messageId))) return null; // an ask: its asker's line stands here (a tool ask names no chat)
+  // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer; so does one whose line and answer stand in its quest's chat.
+  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && (!task.messageId || (task.parentId !== undefined && task.id === roomId))));
   const quoted = quotedRequest(task, lines);
   const typed = wordsStand(task, lines);
   const stands = quoted ?? typed;

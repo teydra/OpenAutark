@@ -177,7 +177,8 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.equal(startOf(row({ createdBy: 'ag_tom', messageId: 'm_ask', conversationId: 'ch_other' }), 'tk_1')?.tool, true, 'an ask asked in a chat: its start here carries its tool ("Can\'t do…" writes here)');
   assert.equal(startOf(row({ parentId: 'tk_0', assigneeKind: 'agent', assigneeId: 'ag_tom' }), 'tk_0'), null, 'an agent\'s part: its task\'s chat starts with its task');
   assert.equal(startOf(row({ parentId: 'tk_0', createdBy: 'ag_tom', messageId: 'm_ask' }), 'tk_0'), null, 'a person\'s part with its asker\'s line there: that line');
-  assert.equal(startOf(row({ parentId: 'tk_0' }), 'tk_1'), null, 'nor does a part\'s own old thread get one');
+  assert.equal(startOf(row({ parentId: 'tk_0' }), 'tk_1')?.body, 'Water the plants');
+  assert.equal(startOf(row({ parentId: 'tk_0', messageId: 'old' }), 'tk_1', [])?.tool, true, 'legacy question remains actionable in the new room');
   const files = [{ fileId: 'f1', name: 'brief.pdf', mime: 'application/pdf', size: 10 }];
   assert.deepEqual(startOf(row({ files }), 'tk_1')?.files, files, 'the task\'s files as attachments');
   assert.equal(startOf(row({ status: 'done' }), 'tk_1')?.tool, false, 'a finished to-do: its words, no tool');
@@ -217,14 +218,25 @@ test('22.12.2026: a person\'s part without a line of its own is read and answere
   assert.equal(start?.tool, true, 'with its Done');
   assert.deepEqual(starts(), [{ id: given.id, at: given.createdAt }]);
   // An agent's ask has its line in the room, an agent's part is the agents' work: neither is drawn a second time.
-  await toolAsk({ quest: quest.id, title: 'Which logo goes on the bakery website?', notes: 'Both drafts are ready; I build the header with the one you pick today: blue matches the van, red the shop sign.', ask: { type: 'choice', options: ['Blue', 'Red'] } });
+  const logo = await toolAsk({ quest: quest.id, title: 'Which logo goes on the bakery website?', notes: 'Both drafts are ready; I build the header with the one you pick today: blue matches the van, red the shop sign.', ask: { type: 'choice', options: ['Blue', 'Red'] } });
   f.tasks.create({ title: 'Write the texts', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
   assert.deepEqual(starts().map((item) => item.id), [given.id]);
+  const room = await owner.call<ConversationSummary>('chats.thread', { taskId: logo });
+  assert.equal(room.id, logo);
+  const reply = await owner.call<Message>('messages.send', { conversationId: room.id, body: 'Which is clearer?' });
+  const reopened = await owner.call<ConversationSummary>('chats.thread', { taskId: logo });
+  const own = f.chats.messages(reopened.id, { limit: 50 });
+  assert.ok(own.some(line => line.id === f.tasks.get(logo)!.messageId));
+  assert.ok(own.some(line => line.id === reply.id));
+  assert.ok(!own.some(line => line.body.includes('Write the texts')));
+  assert.ok(!lines().some(line => line.id === reply.id));
+  assert.equal(startOf(f.tasks.get(logo)!, logo, own), null, 'no duplicate question');
   // Typed into the task's chat with a time of its own: the words are a message there, the tool stands at them.
   await owner.call('tasks.addLine', { text: 'Call the baker\nAsk for the logo.', quest: quest.id, slotAt: Date.now() + 3_600_000, clientId: 'up_typedpart' });
   const typed = f.tasks.get(quest.id)!.steps.find((part) => part.title === 'Call the baker')!;
-  const words = lines().find((line) => line.taskId === typed.id && line.kind === 'text')!;
-  const drawn = startOf(f.tasks.get(typed.id)!, quest.id, lines());
+  const personal = f.chats.messages(typed.id, { limit: 50 });
+  const words = personal.find((line) => line.taskId === typed.id && line.kind === 'text')!;
+  const drawn = startOf(f.tasks.get(typed.id)!, typed.id, personal);
   assert.deepEqual(drawn && { body: drawn.body, tool: drawn.tool, at: drawn.at }, { body: '', tool: true, at: words.createdAt }, 'no second bubble of the words');
   // Done: the words stay readable, the tool goes.
   f.tasks.finish(given.id, { status: 'done', summary: 'Done' }, HUMAN_ID);

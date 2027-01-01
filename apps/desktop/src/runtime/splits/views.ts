@@ -67,7 +67,7 @@ function chatName(db: Db, id: string): string | undefined {
 /** A task by its title, a chat by its own; one nobody named says what it is. */
 function placeOf(db: Db, stay: Stay): string {
   const title = (stay.taskId && db.get<{ title: string }>(
-    'SELECT title FROM tasks WHERE id = ? AND COALESCE(parent_id, id) = ?', [stay.taskId, stay.conversationId],
+    'SELECT title FROM tasks WHERE id = ? AND ? IN (id, parent_id)', [stay.taskId, stay.conversationId],
   )?.title)
     || chatName(db, stay.conversationId);
   if (title?.trim()) return excerpt(title, 80);

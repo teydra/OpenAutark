@@ -16,6 +16,7 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { addLine } from '../../../src/runtime/tasks/line.ts';
+import { taskInRoom } from '../../../src/runtime/tasks/thread.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { agent } from '../chat/harness.ts';
 import { setup } from '../agents/fixture.ts';
@@ -156,9 +157,13 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   assert.equal(h.tasks.get(host.taskId)!.parentId, task.id, 'the ask goes into the task');
   assert.equal(h.notices(host.taskId, 'todo').length, 1);
   h.tasks.answer({ taskId: host.taskId, answer: { values: { host: 'build-02' } }, by: HUMAN_ID });
-  // A3 rule 1 (04.12.2026): her ask is her line in the task's room, the person's answer their line there – it wakes her as a line does.
-  assert.ok(h.chats.messages(task.id, { limit: 200 }).some((line) => line.kind === 'answer' && line.authorId === HUMAN_ID && /build-02/.test(line.body)), 'the answer stands in the task\'s room');
-  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'message' && row.conversation_id === task.id && row.task_id === sign.taskId), 'the answer reaches the asker, on her own part');
+  // A3 rule 1 (04.12.2026): her ask is her line in the person's to-do, the person's answer their line there – it wakes her as a line does.
+  assert.ok(h.chats.messages(host.taskId, { limit: 200 }).some((line) => line.kind === 'answer' && line.authorId === HUMAN_ID && /build-02/.test(line.body)), 'the answer stands in the to-do\'s own room');
+  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'message' && row.conversation_id === host.taskId && row.task_id === sign.taskId), 'the answer reaches the asker, on her own part');
+  // A line typed there later reaches her on her own part too; the to-do's own room took nobody out of the quest's.
+  assert.equal(taskInRoom(h.services, host.taskId, 'ag_ida'), sign.taskId);
+  assert.equal(taskInRoom(h.services, pick.taskId, 'ag_max'), task.id);
+  for (const id of [HUMAN_ID, 'ag_max', 'ag_ida']) assert.ok(h.chats.members(task.id).some((member) => member.memberId === id), `${id} is in the quest's room`);
   // 5: Ida hands her part to Leo – he is woken on it; nobody gets a 1:1.
   h.db.run('DELETE FROM wakes');
   await h.run(ida.ctx, 'tasks.update', { id: sign.taskId, for: 'ag_leo' });
@@ -178,10 +183,10 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   await h.run(close.ctx, 'tasks.update', { status: 'done', result: 'Windows builds are signed and tested.' });
   assert.equal(h.notices(task.id, 'done').length, 1, 'one notice: Done');
   // 7: the person typed in one field and read the progress only in the task; nothing went into a chat – one log: every line
-  // of the job, its parts' too, stands in the task's room, and no part has a room of its own.
+  // of the job, its agents' parts too, stands in the task's room; only the to-dos for the person have a room of their own.
   assert.deepEqual(h.outside(), []);
   assert.deepEqual(h.newChats(), []);
-  assert.deepEqual(h.db.all<{ chat: string }>('SELECT DISTINCT conversation_id AS chat FROM messages').map((row) => row.chat), [task.id]);
-  for (const part of [pick, sign, test, host]) assert.equal(h.chats.get(part.taskId), undefined, 'no room of its own');
+  assert.deepEqual(h.db.all<{ chat: string }>('SELECT DISTINCT conversation_id AS chat FROM messages').map((row) => row.chat).sort(), [task.id, pick.taskId, host.taskId].sort());
+  for (const part of [sign, test]) assert.equal(h.chats.get(part.taskId), undefined, 'an agent\'s part has no room of its own');
   assert.ok(h.chats.messages(task.id, { limit: 200 }).some((line) => line.taskId === sign.taskId && /Ida → Leo/.test(line.body)), 'a part\'s event names the part, in the task\'s room');
 });
