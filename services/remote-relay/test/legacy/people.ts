@@ -42,8 +42,7 @@ export function memoryStore(delay = 0): MemoryStore {
   const store: MemoryStore = {
     records, calls, mode: 'up',
     get: (number) => step('get', () => { const record = records.get(number); return record && { ...record }; }),
-    create: (number, long) => step('create', () => { if (records.has(number)) return false; records.set(number, { long, state: 'taken' }); return true; }),
-    setUp: (number) => step('setUp', () => { records.set(number, { ...records.get(number)!, state: 'set up' }); }),
+    create: (number, long) => step('create', () => { if (records.has(number)) return false; records.set(number, { long }); return true; }),
   };
   return store;
 }

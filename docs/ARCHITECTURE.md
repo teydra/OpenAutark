@@ -2435,7 +2435,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   end to end. **Numbers of people** (23.12.2026, `numbers.ts`, `asks.ts`; off without `RELAY_NUMBERS_ACCOUNT`): a device takes a
   9-digit number that follows from its person's root key, proves with a chain of signatures that it belongs to that person,
   and is found under the number on a connection of its own; new devices ask it to be let in, the server only passes the
-  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key, state. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
+  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.

@@ -108,15 +108,14 @@ export function personOf(value: unknown, fp: string): PersonProof | undefined {
 }
 
 /** What is stored of a number, whole. */
-export interface NumberRecord { long: string; state: 'taken' | 'set up' }
+export interface NumberRecord { long: string }
 type Reservation = { number: string; long: string };
 
 /** Where taken numbers are kept. Every call throws when the database did not answer; none of them ever frees a number. */
 export interface NumberStore {
   get(number: string): Promise<NumberRecord | undefined>;
-  /** Creates the record as "taken" only when there is none, in one step (two servers at once: one yes). False: there was one. */
+  /** Creates the record only when there is none, in one step (two servers at once: one yes). False: there was one. */
   create(number: string, long: string): Promise<boolean>;
-  setUp(number: string): Promise<void>;
   /** Where the server's counts of its own use go, if the database keeps them too (counts.ts). */
   add?: CountStore['add'];
 }
@@ -151,7 +150,6 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   let today = '';
   let count = 0;
   let restUntil = 0;
-  let setUpFrom = 0;
 
   const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
   const blocked = (ms: number): NumberRefusal => ({ error: 'blocked', wait: seconds(ms) });
@@ -171,18 +169,6 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     return { error: 'busy', wait: seconds(REST_MS) };
   }
   const rests = (): NumberRefusal | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
-
-  /** Writes "set up". It decides nothing, so a failure takes no yes back and holds nobody up; a later `have` tries again. */
-  async function setUp(proof: Reservation): Promise<void> {
-    if (now() < Math.max(restUntil, setUpFrom)) return;
-    try {
-      await store.setUp(proof.number);
-      remember(proof.number, { long: proof.long, state: 'set up' });
-    } catch (error) {
-      if (now() >= setUpFrom) log('numbers: "set up" was not written', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
-      setUpFrom = now() + REST_MS;
-    }
-  }
 
   function missed(address: string): void {
     misses.add(address);
@@ -207,7 +193,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (held) { uncount(); return { yes: false }; } // a try at another person's number stays counted for this address
     try {
       if (await store.create(proof.number, proof.long)) {
-        remember(proof.number, { long: proof.long, state: 'taken' });
+        remember(proof.number, { long: proof.long });
         if (count === limits.numbersPerDayTotal) log('numbers of the day used up', { count });
         return { yes: true };
       }
@@ -236,7 +222,6 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
       if (record) remember(proof.number, record);
       if (record?.long !== proof.long) { missed(address); return { yes: false }; }
     }
-    if (record.state !== 'set up') await setUp(proof);
     return { yes: true };
   }
 
