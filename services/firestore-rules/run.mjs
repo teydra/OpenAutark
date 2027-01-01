@@ -1,4 +1,4 @@
-// Runs check.mjs against the Firestore emulator with the shipped rules. Needs Java 21+ and the Firebase CLI
+// Runs check.mjs against the Firestore emulator with the shipped rules. Needs Java 25+ and the Firebase CLI
 // (`npm i -g firebase-tools`); the CLI downloads the emulator on first use.
 //   node services/firestore-rules/run.mjs
 import { cpSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
