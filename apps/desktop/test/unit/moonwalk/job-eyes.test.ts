@@ -10,6 +10,8 @@ interface Eyes {
   set(i: number, text: string): { missing?: boolean; all?: string[]; off?: boolean; many?: string[] };
   searching(field: unknown): boolean;
   inWindow(element: unknown): boolean;
+  setLookedAt(element: unknown): void;
+  holds(i: number | null, site?: string | null, expected?: number): boolean;
 }
 
 // Expose the parts of read that tell the loop what a press would be, in this test only.
@@ -18,8 +20,21 @@ const box = {
   performance, addEventListener: () => {}, document: { createElement: () => ({ getContext: () => ({}) }) },
   Event: class {}, setTimeout, AbortController,
 };
-const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = { setItems: (x) => { items = x; }, searching, inWindow,');
+const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = { setItems: (x) => { items = x; }, setLookedAt: (x) => { lookedAt = x; }, searching, inWindow,');
 const eyes = runInNewContext(`globalThis.window = globalThis.top = globalThis;\n${script}\nglobalThis.__moon`, box) as Eyes;
+
+test('Enter after typing goes to the field that was typed into, wherever the focus was at the look', () => {
+  const [button, field] = [{ isConnected: true, tagName: 'BUTTON' }, { isConnected: true, tagName: 'INPUT' }];
+  const page = box.document as { activeElement?: unknown };
+  eyes.setItems([{ el: button }, { el: field }]);
+  eyes.setLookedAt(button);
+  page.activeElement = field; // the hands typed there
+  assert.equal(eyes.holds(null, null, 1), true);
+  assert.equal(eyes.holds(null), false, 'a key without a thing stays with the look');
+  page.activeElement = button; // the page took the focus away again
+  assert.equal(eyes.holds(null, null, 1), false);
+  assert.equal(eyes.holds(null), true);
+});
 
 // ---- the second look: a choice list ----
 function choose(entries: string[], text: string, off = false, disabled = -1) {

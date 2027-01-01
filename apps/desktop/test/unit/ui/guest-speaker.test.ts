@@ -6,6 +6,7 @@ import { GuestRoom } from '../../../src/ui/meeting/guest-room.ts';
 
 function guest(t: TestContext, volume: 'works' | 'ignored' | 'throws' = 'works') {
   const players: Player[] = [];
+  const refuses = { on: false };
   class Player {
     muted = false;
     level = 1;
@@ -26,7 +27,11 @@ function guest(t: TestContext, volume: 'works' | 'ignored' | 'throws' = 'works')
         if (!players.includes(this)) players.push(this);
       }
     }
-    async play() { this.plays++; this.paused = false; }
+    async play() {
+      this.plays++;
+      this.paused = refuses.on;
+      if (refuses.on) throw Object.assign(new Error('no click lately'), { name: 'NotAllowedError' });
+    }
   }
   const before = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
   Object.defineProperty(globalThis, 'Audio', { value: Player, configurable: true });
@@ -37,7 +42,7 @@ function guest(t: TestContext, volume: 'works' | 'ignored' | 'throws' = 'works')
     room.leave();
   });
   const play = (key: string) => media.play(key, {} as MediaStream);
-  return { players, room, play, media };
+  return { players, room, play, media, refuses };
 }
 
 test('speaker volume follows people, agent sound and replacements without changing the microphone', async (t) => {
@@ -71,6 +76,30 @@ test('speaker volume follows people, agent sound and replacements without changi
   assert.deepEqual(players.at(-1)?.attached, [0]);
   room.toggleSpeaker();
   assert.equal(players.at(-1)?.volume, 0.35);
+  media.close();
+});
+
+test('a voice the browser refused to start is heard from the next click on', async (t) => {
+  const page = new EventTarget();
+  for (const name of ['addEventListener', 'removeEventListener'] as const) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value: page[name].bind(page), configurable: true });
+    t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const { players, play, media, refuses } = guest(t);
+  refuses.on = true;
+  play('Momo');
+  await settled();
+  page.dispatchEvent(new Event('keydown')); // a key that counts for nothing: still refused
+  await settled();
+  assert.equal(players[0].paused, true);
+  refuses.on = false;
+  page.dispatchEvent(new Event('click'));
+  assert.equal(players[0].paused, false);
+  const { plays } = players[0];
+  page.dispatchEvent(new Event('click'));
+  assert.equal(players[0].plays, plays, 'later clicks leave it alone');
   media.close();
 });
 
