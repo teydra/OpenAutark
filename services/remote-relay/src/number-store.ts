@@ -1,9 +1,9 @@
 // Where the numbers of people are kept (numbers.ts NumberStore): one Firestore document per number, named after it, with the
-// number, its long form and its state, and nothing else. Beside them one document per day holds how often the server was
+// number and its long form, and nothing else. Beside them one document per day holds how often the server was
 // used (counts.ts: amounts only). Spoken to over its REST interface with a service account of a project that holds only this.
 // "Create" is one step in the database that fails when the document is there, so two servers at once cannot both take a
 // number. No client reaches this database: a rule there cannot see an address, so it could limit nobody.
-// Owns: the four calls, the account's login, reading the account from the environment. Never: limits, or a number, a long
+// Owns: the three calls, the account's login, reading the account from the environment. Never: limits, or a number, a long
 // form, the account or a login in an error or a log line.
 
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
@@ -104,17 +104,13 @@ export function firestoreNumbers(options: { project: string; login: { token(): P
       if (entry?.missing) return undefined;
       const long = entry?.found?.fields?.long?.stringValue;
       if (!isFingerprint(long)) throw new Error('the read gave no record');
-      return { long, state: entry?.found?.fields?.state?.stringValue === 'set up' ? 'set up' : 'taken' };
+      return { long };
     },
     async create(number: string, long: string): Promise<boolean> {
-      const { status } = await call('POST', `/numbers?documentId=${number}`, { fields: { number: text(number), long: text(long), state: text('taken') } });
+      const { status } = await call('POST', `/numbers?documentId=${number}`, { fields: { number: text(number), long: text(long) } });
       if (status === 200) return true;
       if (status === 409) return false;
       throw failed('the create', status);
-    },
-    async setUp(number: string): Promise<void> {
-      const { status } = await call('PATCH', `/numbers/${number}?updateMask.fieldPaths=state&currentDocument.exists=true`, { fields: { state: text('set up') } });
-      if (status !== 200) throw failed('the update', status);
     },
     async add(day: string, amounts: Record<string, number>): Promise<void> {
       // Added inside the database, so a restarted server and the one it replaces do not undo each other's numbers. A field's

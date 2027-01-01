@@ -52,17 +52,17 @@ test('a company and a person share one store, with no device, key, signature or 
   assert.deepEqual(await Promise.all([make(store).company('take', request, 'x'), make(store).company('take', request, 'y'),
     make(store).take(proof, 'z')]), [{ yes: true }, { yes: true }, { yes: true }]);
   assert.deepEqual(store.records, new Map([
-    [request.number, { long: owner.fp, state: 'taken' }],
-    [proof.number, { long: me.root.fp, state: 'taken' }],
+    [request.number, { long: owner.fp }],
+    [proof.number, { long: me.root.fp }],
   ]));
   assert.deepEqual(await make(store).company('have', request, 'y'), { yes: true });
-  assert.deepEqual(store.records.get(request.number), { long: owner.fp, state: 'set up' });
+  assert.deepEqual(store.calls.filter((name) => name !== 'get'), ['create', 'create', 'create'], '"I have it" writes nothing');
 });
 
-test('another owner won at create time: a cold server and its cache both refuse, never renumber or set up', async () => {
+test('another owner won at create time: a cold server and its cache both refuse, never renumber', async () => {
   const store = memoryStore();
   const request = claim();
-  const winner = { long: device().fp, state: 'taken' as const };
+  const winner = { long: device().fp };
   const create = store.create;
   store.create = (number, long) => {
     store.records.set(request.number, winner); // competing server committed after the request started
@@ -143,8 +143,8 @@ test('signed take neither advertises nor admits; only a matching, findable membe
   host.send({ t: 'update', peers: [], cert: registration(device(), pc).cert });
   assert.equal((await guest.next('error', (f) => f.ref === 50)).code, 'unavailable');
   assert.deepEqual(await ask(guest, find), empty);
-  assert.deepEqual(store.calls, ['get', 'create', 'setUp']);
-  assert.deepEqual([...store.records], [[number, { long: owner.fp, state: 'set up' }]]);
+  assert.deepEqual(store.calls, ['get', 'create']);
+  assert.deepEqual([...store.records], [[number, { long: owner.fp }]]);
 });
 
 test('wrong lookup kind, extra fields and unsigned reservations rejected; lookups bounded without database calls', async (t) => {
@@ -195,7 +195,7 @@ test('a change of company while have waits cannot transfer a listing; only one n
   const { relay, from, store } = await server();
   t.after(() => relay.close());
   const { owner, number, have, find } = requests();
-  store.records.set(number, { long: owner.fp, state: 'set up' });
+  store.records.set(number, { long: owner.fp });
   const pending = Promise.withResolvers<void>();
   const get = store.get;
   store.get = async (id) => { await pending.promise; return get(id); };
