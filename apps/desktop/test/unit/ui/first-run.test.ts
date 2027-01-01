@@ -145,13 +145,14 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   }
 });
 
-test('09.12.2026: Continue goes "without AI" only while a plan sign-in is open and nothing real answers', () => {
+test('09.12.2026, 01.01.2027: Continue goes "without AI" while nothing real answers, and only then', () => {
   const cloud = model({ model: 'gpt-oss:120b-cloud' });
   const open = account({ state: 'needs_login' });
   assert.equal(continueWithoutAi([cloud], [open, account({ provider: 'ollama', auth: 'local' })]), true, 'Ollama "Connected" with only a cloud model cannot answer');
   assert.equal(continueWithoutAi([model({ model: 'llama3.2:3b' })], [open]), false, 'a local model answers');
   assert.equal(continueWithoutAi([cloud], [account({ provider: 'ollama', auth: 'local' })]), false, 'no sign-in open: plain Continue');
-  assert.equal(continueWithoutAi([], [open]), false, 'nothing answers at all: Continue is grey, not renamed');
+  assert.equal(continueWithoutAi([], []), true, 'nothing connected: a way on, not a grey button');
+  assert.equal(continueWithoutAi([], [open]), true, 'nothing answers at all');
   assert.equal(continueWithoutAi([model()], []), false);
 });
 

@@ -14,9 +14,10 @@
 //     in its reserved cell → the account event → "Signed in. Checking that ChatGPT answers…" → one accounts.try →
 //     "ChatGPT account signed in, and it answers."; no accounts.login call is sent, even with an existing account. Before it,
 //     what a stranger with the wrong plan sees while nothing else answers: Claude Free (told by its check, no question) and a
-//     ChatGPT plan without Codex (told by the question) – the reason and the next step in red, Continue grey. A failed
+//     ChatGPT plan without Codex (told by the question) – the reason and the next step in red. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
-//     survives the remount across the phone layout; Continue is disabled while no model can answer (no Skip);
+//     survives the remount across the phone layout; while no model can answer Continue says "Continue without AI" and goes
+//     on (no Skip, no dead end), and an Ollama started meanwhile shows up by itself (use-server-look.ts);
 //   * About you: its status line names the model the Manager answers with; name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
 //     profile, creates nobody, completes the onboarding and opens the Manager's chat with the app's start line as the
 //     person's own line (F07, once) and the Manager's first message directly below it, no model run until the person
@@ -41,7 +42,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 import { shortModelName } from '../../src/ui/lib/model-fit.ts';
 import { answersText, checkingText, CLAUDE_FREE_TEXT, NO_CODEX_TEXT } from '../../src/ui/onboarding/plan-answer.ts';
 
-const CONTINUE_WAITS = 'Continue needs one AI that answers: a plan, an API key or a local server.'; // onboarding/AiCard.tsx
+const NO_AI_YET = 'No AI answers yet. Your team can start once one does.'; // onboarding/AiCard.tsx
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
@@ -49,29 +50,30 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
  * Page init script (before the app captures the port built-ins, lib/runtime-port.ts): while window.__planFake.on,
  * the plan flow's runtime calls never reach the runtime – accounts.detect answers "Codex and Claude Code not
  * installed" at once (installed lists the CLIs added later), accounts.install / add / login / try wait until the test releases them (planFake.held),
- * planFake.event pushes a runtime event; while planFake.empty, accounts.list and models.list answer empty lists (a PC
+ * planFake.event pushes a runtime event; planFake.servers and .models are what runs on the PC (the look at the local
+ * servers every few seconds is answered, not counted in calls); while planFake.empty, accounts.list and models.list answer empty lists (a PC
  * where nothing can answer yet).
  */
 const PLAN_FAKE = `(() => {
   const post = MessagePort.prototype.postMessage;
   const dispatch = EventTarget.prototype.dispatchEvent;
   const FAKED = new Set(['accounts.detect', 'accounts.install', 'accounts.add', 'accounts.login', 'accounts.try']);
-  const fake = { on: false, empty: false, accounts: null, installed: [], calls: [], held: {}, port: null }; // accounts: what accounts.list answers (the signed-in plans)
+  const fake = { on: false, empty: false, accounts: null, models: null, servers: [], installed: [], calls: [], held: {}, port: null }; // accounts: what accounts.list answers (the signed-in plans)
   const deliver = (port, data) => dispatch.call(port, new MessageEvent('message', { data }));
   fake.event = (event, data) => deliver(fake.port, { event, data });
   Object.defineProperty(window, '__planFake', { value: fake });
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
     const empty = fake.empty && (method === 'accounts.list' || method === 'models.list');
-    const listed = method === 'accounts.list' && fake.accounts;
+    const listed = method === 'accounts.list' ? fake.accounts : method === 'models.list' ? fake.models : null;
     if (!fake.on || !(FAKED.has(method) || empty || listed)) return post.call(this, frame, ...rest);
     const port = this;
     fake.port = port;
-    fake.calls.push(frame.method);
+    if (!frame.params?.local) fake.calls.push(frame.method);
     const answer = (reply) => setTimeout(() => deliver(port, { id: frame.id, ...reply }), 0);
-    if (listed) answer({ result: fake.accounts });
+    if (listed) answer({ result: listed });
     else if (empty) answer({ result: [] });
-    else if (frame.method === 'accounts.detect') answer({ result: { clis: ['codex', 'claude'].map((provider) => ({ provider, ...(fake.installed.includes(provider) ? { path: provider + '.exe' } : {}) })), localServers: [], envKeys: [], checkedAt: Date.now() } });
+    else if (frame.method === 'accounts.detect') answer({ result: { clis: ['codex', 'claude'].map((provider) => ({ provider, ...(fake.installed.includes(provider) ? { path: provider + '.exe' } : {}) })), localServers: fake.servers, envKeys: [], checkedAt: Date.now() } });
     else fake.held[frame.method] = answer;
   };
 })();`;
@@ -199,7 +201,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label }).count(), 1, label);
   assert.equal(await ai.locator('.cli-row').count(), 0, 'no program rows besides the tiles');
   assert.equal(await ai.locator('.model-setup-flow .first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
-  const continueButton = ai.getByRole('button', { name: 'Continue' });
+  const continueButton = ai.locator('.first-run-buttons button', { hasText: /^Continue/ });
+  const goesOn = async (words, label) => assert.deepEqual([await continueButton.textContent(), await continueButton.isEnabled()], [words, true], label);
   await ai.locator('.first-run-actions button.primary:enabled').waitFor({ timeout: 10_000 }); // the demo model answers
   await shot('first-run-01-ai-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -229,8 +232,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(1280, 820);
   await page.waitForFunction(() => window.__planFake.calls.includes('accounts.detect'), undefined, { timeout: 10_000 });
   await page.waitForTimeout(800); // the scan's account list and models are in
-  await ai.locator('.first-run-actions button.primary:disabled').waitFor({ timeout: 5_000 }); // nothing can answer: Continue waits
-  assert.equal(await continueButton.isDisabled(), true, 'one usable provider is needed');
+  await ai.getByRole('button', { name: 'Continue without AI', exact: true }).waitFor({ timeout: 5_000 }); // nothing can answer: the way on says so
+  await goesOn('Continue without AI', 'no dead end without an AI');
   assert.equal(await ai.getByRole('button', { name: /Skip/ }).count(), 0, 'no Skip');
   await size(1200, 680);
   await page.waitForTimeout(500);
@@ -239,24 +242,64 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     const line = document.querySelector('.first-run-card .first-run-status');
     const box = line.getBoundingClientRect();
     return box.bottom <= innerHeight && document.elementFromPoint(box.x + 4, box.y + box.height / 2) === line;
-  }), true, 'why Continue is grey is in view on a small window');
+  }), true, 'that no AI answers yet is in view on a small window');
   await size(1280, 820);
   await page.waitForTimeout(300);
+  const free = ai.locator('.first-run-free');
+  assert.equal((await free.textContent()).trim(), 'Free, without a plan: Install Ollama and load a model that can use tools. It shows up here by itself. On a small PC it answers slowly.');
   await shot('first-run-03-no-model-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('first-run-03-no-model-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  for (const [width, height, label] of [[640, 480, '640x480'], [420, 860, 'phone']]) {
+    await size(width, height);
+    await page.waitForTimeout(500);
+    await shot(`first-run-03-no-model-${label}`);
+    await free.scrollIntoViewIfNeeded();
+    await shot(`first-run-03-no-model-${label}-free`);
+    await noScroll(`no model ${label}`);
+  }
+  await size(1280, 820);
+  await page.waitForTimeout(500);
   const release = (method, reply) => page.evaluate(([m, r]) => { const answer = window.__planFake.held[m]; delete window.__planFake.held[m]; answer(r); }, [method, reply]);
   const pushEvent = (event, data) => page.evaluate(([e, d]) => window.__planFake.event(e, d), [event, data]);
   const detects = () => page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.detect').length);
   const waitHeld = (method) => page.waitForFunction((m) => Boolean(window.__planFake.held[m]), method, { timeout: 10_000 });
   const status = ai.locator('.model-setup-status');
   const waitStatus = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('.first-run-card .model-setup-status')?.textContent ?? ''), pattern.source, { timeout: 10_000 });
-  const plansFrame = [...frame, '.first-run-card .model-setup-flow .first-run-link', '.first-run-actions button.primary'];
+  const plansFrame = [...frame, '.first-run-card .model-setup-flow .first-run-link', '.first-run-buttons button:last-child'];
   const codex = ai.locator('button.model-setup-tile.tile-codex');
   const claude = ai.locator('button.model-setup-tile.tile-claude');
   const tries = () => page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try').length);
   const waits = ai.locator('.first-run-actions .first-run-status');
-  assert.equal(await waits.textContent(), CONTINUE_WAITS, 'without any AI the card says what Continue needs');
+  assert.equal(await waits.textContent(), NO_AI_YET, 'without any AI the card says what that means');
 
-  // A plan that cannot run the agents, while nothing else answers: what is wrong and what to do next, Continue stays grey.
+  // 01.01.2027 (3.1.125): an Ollama started while the card is open shows up by itself, and goes again when it is stopped.
+  const server = { provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', version: '0.36.1', models: ['qwen3:8b'] };
+  const serverAccount = { id: 'acc_fake_ollama', provider: 'ollama', label: 'Ollama', auth: 'local', baseUrl: server.baseUrl, state: 'ok', priority: 0, enabled: true, detected: true, createdAt: Date.now() };
+  const serverModel = { ...(await rpc.call('models.list')).find((model) => model.available), id: 'ollama/qwen3:8b', provider: 'ollama', model: 'qwen3:8b', name: 'qwen3:8b' };
+  const runs = (on) => page.evaluate(([one, account, model]) => { Object.assign(window.__planFake, { servers: one ? [one] : [], accounts: one ? [account] : null, models: one ? [model] : null }); }, [on ? server : null, serverAccount, serverModel]);
+  await runs(true);
+  await ai.locator('.account-row', { hasText: 'Ollama' }).waitFor({ timeout: 15_000 });
+  await ai.getByRole('button', { name: 'Continue', exact: true }).waitFor({ timeout: 5_000 });
+  await goesOn('Continue', 'the local model answers');
+  assert.equal(await waits.textContent(), '', 'and the line is gone');
+  assert.equal(await free.count(), 0);
+  await shot('first-run-03-ollama-started-later-light');
+  await runs(false);
+  await ai.getByRole('button', { name: 'Continue without AI', exact: true }).waitFor({ timeout: 15_000 });
+
+  // Without an AI the setup goes on; Back leads here again.
+  await continueButton.click();
+  const aboutCard = page.locator('.first-run-card[data-card="first-run-about"]');
+  await aboutCard.waitFor({ timeout: 15_000 });
+  assert.equal((await settings()).onboarding.step, 'about', '"Continue without AI" goes on');
+  await aboutCard.getByRole('button', { name: 'Back' }).click();
+  await ai.waitFor({ timeout: 15_000 });
+  await ai.getByRole('button', { name: 'Continue without AI', exact: true }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(800); // the card's own scan is in
+
+  // A plan that cannot run the agents, while nothing else answers: what is wrong and what to do next; the way on stays "without AI".
   const signInAs = async (tile, account, settled) => {
     await tile.click();
     await waitHeld('accounts.add');
@@ -275,8 +318,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
       await page.waitForTimeout(500);
       assert.equal(await status.textContent(), text, `${name}: the reason stays at ${label}`);
       assert.equal(await status.evaluate((line) => line.scrollWidth <= line.clientWidth + 1), true, `${name}: the reason is not cut off at ${label}`);
-      assert.equal(await continueButton.isDisabled(), true, `${name}: Continue stays grey at ${label}`);
-      assert.equal(await waits.textContent(), CONTINUE_WAITS);
+      await goesOn('Continue without AI', `${name}: no AI answers at ${label}`);
+      assert.equal(await waits.textContent(), NO_AI_YET);
       await status.scrollIntoViewIfNeeded();
       await shot(`first-run-03-${name}-${label}`);
       await noScroll(`${name} ${label}`);

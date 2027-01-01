@@ -88,6 +88,64 @@ test('dismissal: a removed detected login or server stays away – also after a 
   assert.deepEqual(new DismissedLogins(h.db, () => 0).list(), [`codex:${found.id}`], 'only the first home stays dismissed here');
 });
 
+/** An Ollama that can be started, stopped and given a model while the test runs. */
+function laterOllama() {
+  const state: { up: boolean; models: string[] } = { up: false, models: [] };
+  const fetch = async (url: string): Promise<Response> => {
+    if (state.up && url === 'http://127.0.0.1:11434/api/version') return Response.json({ version: '0.36.1' });
+    if (state.up && url === 'http://127.0.0.1:11434/api/tags') return Response.json({ models: state.models.map((name) => ({ name })) });
+    throw new Error('offline');
+  };
+  return { state, fetch };
+}
+
+test('01.01.2027 (3.1.125): an Ollama started after the scan is an account at the next look at the servers, which asks no program', async () => {
+  const { state, fetch } = laterOllama();
+  const h = harness({ fetch });
+  await h.service.detect();
+  assert.deepEqual(h.service.list(), []);
+  const scans = h.calls.length;
+  assert.deepEqual((await h.service.detectLocal()).localServers, [], 'still nothing');
+
+  Object.assign(state, { up: true, models: ['gemma4:31b'] });
+  const report = await h.service.detectLocal();
+  await h.settle();
+  assert.deepEqual(report.localServers.map((server) => [server.provider, server.baseUrl, server.models]), [['ollama', OLLAMA, ['gemma4:31b']]]);
+  assert.ok(report.clis.length, 'the programs of the last scan stay in the report');
+  const [server] = h.service.list();
+  assert.deepEqual([server!.provider, server!.auth, server!.baseUrl, server!.detected, server!.state], ['ollama', 'local', OLLAMA, true, 'ok']);
+  assert.equal(h.calls.length, scans, 'no program was started');
+  await h.service.detectLocal();
+  assert.equal(h.service.list().length, 1, 'once');
+
+  await h.service.remove(server!.id);
+  assert.equal((await h.service.detectLocal()).localServers[0]?.dismissed, true);
+  assert.deepEqual(h.service.list(), [], 'a removed one stays away');
+});
+
+test('a server without a model is checked at once, and again when its first model is there; a working one is left alone', async () => {
+  const { state, fetch } = laterOllama();
+  const h = harness({ fetch });
+  await h.service.detect();
+  state.up = true;
+  await h.service.detectLocal();
+  await h.settle();
+  const id = h.service.list()[0]!.id;
+  assert.deepEqual(h.checks, [id], 'its check says that it has no model');
+
+  h.repo.save({ ...h.service.list()[0]!, state: 'error' });
+  await h.service.detectLocal();
+  await h.settle();
+  assert.equal(h.checks.length, 1, 'nothing new: no check');
+  state.models = ['gemma4:31b'];
+  await h.service.detectLocal();
+  await h.settle();
+  assert.deepEqual(h.checks, [id, id], 'the first model is there');
+  await h.service.detectLocal();
+  await h.settle();
+  assert.equal(h.checks.length, 2);
+});
+
 test('"Add again" needs a sign-in found on this PC', async () => {
   const h = harness();
   h.login.codex = false; // nothing signed in on this PC

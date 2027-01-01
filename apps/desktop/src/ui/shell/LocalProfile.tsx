@@ -32,7 +32,7 @@ export function RegistrationNote({ kind, dialog }: { kind: 'company' | 'user' | 
       {kind === 'company'
         ? 'With company connections on, Autark can automatically reserve a Company ID on the selected meeting server. It sends the number, company public key and signature. '
         : <>{kind === 'user' ? 'Creating a user can register My ID automatically.' : 'Yes registers My ID.'} Your device sends the number, public keys and signatures to our meeting server even with a custom company server or company connections off. </>}
-      The server keeps the number, public key fingerprint and setup status indefinitely, even if setup stops.{' '}
+      The server keeps the number and public key fingerprint indefinitely, even if setup stops.{' '}
       <a href={url} onClick={(event) => { event.preventDefault(); openExternal(url); }}>Privacy details</a>
     </p>
   );
