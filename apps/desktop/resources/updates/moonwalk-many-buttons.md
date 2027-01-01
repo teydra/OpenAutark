@@ -1,0 +1,1 @@
+- **Moonwalk now gets through a grid of buttons in any program, such as a drum machine in Chrome.** Until now, each press that renamed its own button made Moonwalk lose the buttons beside it, and after a while it gave up. Now it presses them one after another. Nothing has to be set up.

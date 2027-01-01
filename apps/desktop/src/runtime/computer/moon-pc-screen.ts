@@ -95,7 +95,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
     const bounds = wide(node) ? box(node.rect!) : undefined;
     if (node.offscreen || !bounds || bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) { place[i] = parent; return; }
     const source: PcRow = { hwnd, node };
-    const state = { bounds, ...(node.disabled ? { enabled: false } : {}), ...(node.focused ? { focused: true } : {}) };
+    const state = { bounds, ...(node.rid ? { rid: node.rid } : {}), ...(node.disabled ? { enabled: false } : {}), ...(node.focused ? { focused: true } : {}) };
     const id = node.aid && !/^\d+$/.test(node.aid) ? node.aid : undefined;
 
     if (typed(node) || node.password) {
