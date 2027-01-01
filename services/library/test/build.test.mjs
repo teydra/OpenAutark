@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { buildIndex, main, MAX_ENTRIES, writeIndex } from '../build.mjs';
-import { readSignals, sha256, textHash, writeShared, writeSignals } from '../index-store.mjs';
+import { readSignals, sha256, takenOutText, textHash, writeShared, writeSignals } from '../index-store.mjs';
 
 const roots = [];
 const tmp = () => { const dir = mkdtempSync(path.join(tmpdir(), 'build-test-')); roots.push(dir); return dir; };
@@ -142,4 +142,24 @@ test('the bound: at most MAX_ENTRIES (20,000), best first – shared and curated
   assert.match(writeIndex(dir, cut, { asset, now: 1 }), /^library index: 5 entries – 4 from GitHub, 1 shared by teams; 1 rated; 4 more left out \(at most 5\)$/m);
   assert.equal(existsSync(path.join(dir, 'notes/o-d.json')), false);
   assert.equal(buildIndex(dir).counts.cut, 0, 'nine entries are far below the bound');
+});
+
+test('what was taken out stays out: by its id when its text changed, by its hash when a copy has another id; a broken list stops the build', () => {
+  const { dir, asset } = setup();
+  const file = path.join(dir, 'state/repos.json');
+  const index = JSON.parse(readFileSync(file, 'utf8'));
+  const [bad, other] = ['a'.repeat(64), 'b'.repeat(64)];
+  index.repos['someone/tools'].entries = [row('bad', { hash: other }), row('fine', { hash: 'd'.repeat(64) })]; // a new commit: another text, the same id
+  index.repos['copy/tools'] = { ...index.repos['someone/tools'], entries: [row('bad--copy', { hash: bad })] }; // the taken-out text, another repository
+  writeFileSync(file, JSON.stringify(index));
+  writeFileSync(path.join(dir, 'state/taken-out.json'), takenOutText({ entries: { bad: { at: '2027-01-04T10:00:00.000Z', hash: bad }, 'csv-cleanup': { at: '2027-01-04T10:00:00.000Z' } }, shares: {} }));
+  const report = writeIndex(dir, buildIndex(dir), { asset, now: 1000 });
+  assert.deepEqual(catalogOf(asset).entries.map((entry) => entry.id), ['fine', 'pdf']);
+  assert.match(report, /^library index: 2 entries .*; 3 taken out$/m);
+  assert.equal(existsSync(path.join(dir, 'notes/csv-cleanup.json')), false);
+  // read as empty, a list nobody can read would bring everything back
+  for (const text of ['[]', '{"entries":{}}', '{']) {
+    writeFileSync(path.join(dir, 'state/taken-out.json'), text);
+    assert.throws(() => buildIndex(dir));
+  }
 });

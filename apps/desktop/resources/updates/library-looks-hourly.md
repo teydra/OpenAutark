@@ -1,0 +1,1 @@
+- The public library notices changes within an hour of use instead of a day. When we take an entry out, it also leaves your own copy of the library sooner.

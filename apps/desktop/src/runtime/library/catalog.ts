@@ -3,7 +3,7 @@
 // version is PRAGMA user_version – a mismatch deletes the file and it fills again). A cache of a public index: no migration,
 // nothing to sync between devices. Why local: the words of a job (names, customers) never leave this PC to find a skill; it
 // works offline, costs no network inside a turn, and lets one finder show public skills beside the local ones.
-// It fills lazily: the first open starts one sync in the background when the last one is older than 24 hours (or there never
+// It fills lazily: the first open starts one sync in the background when the last one is older than an hour (or there never
 // was one). One sync = one read of the index's tiny catalog-meta.json (library/hub.ts readCatalog): when it names the
 // catalogue held (meta key `sha256`) only the time moves; else the catalogue is downloaded and replaces every row in one
 // transaction. A catalogue that cannot be read or does not match its meta keeps the old rows and is tried again after
@@ -24,7 +24,8 @@ import { readCatalog } from './hub.ts';
 import { matchedWords, queryWords, rankScore, textScores } from './rank.ts';
 
 export const CATALOG_VERSION = 2;
-const STALE_MS = 24 * 3_600_000;
+/** An hour: an entry taken out of the library (services/library/takeout.mjs) must not stay on offer here for a day. */
+const STALE_MS = 3_600_000;
 const CANDIDATES = 200;
 const BROWSE_ROWS = 2000;
 
@@ -158,7 +159,7 @@ function start(handle: Handle): Promise<SyncResult> {
   return run;
 }
 
-/** Opens the catalogue (the file is made at the first call) and, when the last sync is older than 24 hours, starts one in the background. */
+/** Opens the catalogue (the file is made at the first call) and, when the last sync is older than an hour, starts one in the background. */
 export function openCatalogFile(services: Services): Handle {
   const file = fileOf(services);
   let handle = handles.get(file);
