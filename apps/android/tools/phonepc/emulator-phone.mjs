@@ -11,6 +11,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, screenSize, shell } from './emulator-page.mjs';
 import { lastHang, mainThread, ownThreads } from './emulator-anr.mjs';
+import { scroller } from './emulator-list.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -118,13 +119,14 @@ export class EmulatorPhone {
   words(seen) { return [...seen.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(([, word]) => word).join(' | '); }
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
   /** A button outside the page, by its text, once it stands still: Android's list of services still moved, and the tap opened its neighbour
-   *  (31.12.2026). One further down is scrolled to, as a finger would. */
+   *  (31.12.2026). One that is not on the screen is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {
-    const [width, height] = await screenSize();
+    const [width, height] = await screenSize(), further = scroller();
     let last;
     await this.press(await this.until(async () => {
       const seen = await this.onScreen(), [at] = this.middles(seen, `text="${text}"`);
-      if (seen && !at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
+      const way = seen && !at ? further(this.words(seen)) : 0;
+      if (way) await shell(`input swipe ${width >> 1} ${Math.round(height * (way > 0 ? 0.7 : 0.4))} ${width >> 1} ${Math.round(height * (way > 0 ? 0.4 : 0.7))} 300`);
       const still = at && last?.x === at.x && last.y === at.y;
       last = at;
       return still ? at : at && 'still moving';
