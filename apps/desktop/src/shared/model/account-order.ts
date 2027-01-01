@@ -41,9 +41,9 @@ export function blockedUntil(account: Account, now: number, model?: string, use:
   return holds.length ? Math.max(...holds) : undefined;
 }
 
-export function isHealthy(account: Account, now: number, model?: string): boolean {
+export function isHealthy(account: Account, now: number, model?: string, use?: PlanUse): boolean {
   // 'cooling' with an expired coolingUntil is healthy again; 'unknown' = not yet checked (try it).
-  return isUsableState(account) && blockedUntil(account, now, model) === undefined;
+  return isUsableState(account) && blockedUntil(account, now, model, use) === undefined;
 }
 
 /** Smallest remaining percent of the windows that apply (5h, weekly, the model's own window); undefined when unknown. */

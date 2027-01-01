@@ -26,7 +26,7 @@ import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type
 import { keySwapped, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
-import { engineFor, selectCandidates } from './candidates.ts';
+import { engineFor, selectCandidates, type PlanUse } from './candidates.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
 import { CheckReadings } from './check-result.ts';
@@ -364,8 +364,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo, chatModel: this.deps.chatModel }, as);
   }
 
-  candidates(engine: EngineId, model?: string): Account[] {
-    return selectCandidates(this.repo.list(), engine, this.now(), model);
+  candidates(engine: EngineId, model?: string, use?: PlanUse): Account[] {
+    return selectCandidates(this.repo.list(), engine, this.now(), model, use);
   }
 
   markLimited(id: string, until: number, limits?: AccountLimits): void { this.reports.limited(id, until, limits); }

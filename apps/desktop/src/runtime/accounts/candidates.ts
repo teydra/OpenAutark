@@ -15,8 +15,10 @@
 import { MEDIA_ONLY_PROVIDERS, type Account, type EngineId, type ProviderId } from '../../shared/model/providers.ts';
 import { compareAccounts, isHealthy } from '../../shared/model/account-order.ts';
 import { hasPools, windowApplies, windowPool, windowScope } from '../../shared/model/plan-quota.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 
 export { applicableWindows, blockedUntil, headroom, inOverage, isCooling, isHealthy, weeklyReset } from '../../shared/model/account-order.ts';
+export type { PlanUse };
 
 export const ENGINE_PROVIDERS: Record<EngineId, ProviderId[]> = {
   codex: ['codex'],
@@ -52,13 +54,13 @@ export function modelOnlyLimit(account: Account, now: number, model: string): bo
     && !usedUp.some((window) => accountWide(window.name));
 }
 
-export function selectCandidates(accounts: Account[], engine: EngineId, now: number, model?: string): Account[] {
+export function selectCandidates(accounts: Account[], engine: EngineId, now: number, model?: string, use?: PlanUse): Account[] {
   const providers = [...(ENGINE_PROVIDERS[engine] ?? []), ...(engine === MEDIA_ENGINE ? MEDIA_ONLY_PROVIDERS : [])];
   const out: Account[] = [];
   for (const provider of providers) {
     // Every enabled account that is signed in (or not checked yet) and not limited for `model` – plans included: one
     // that needs sign-in, cools or has a used-up window steps aside and is back the moment it is free again.
-    out.push(...accounts.filter((a) => a.provider === provider && a.enabled && isHealthy(a, now, model)));
+    out.push(...accounts.filter((a) => a.provider === provider && a.enabled && isHealthy(a, now, model, use)));
   }
   return out.sort((a, b) => compareAccounts(a, b, now, model));
 }

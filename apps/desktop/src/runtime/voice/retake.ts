@@ -42,6 +42,7 @@ import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { createListener, hearsInTurn, listenOptions, type ListenInput, type Listener } from '../decision/listener.ts';
 import { isCallTranscript } from '../calls/recording-text.ts';
@@ -68,17 +69,17 @@ export function retakeChoice(s: Pick<RuntimeServices, 'settings'>): RetakeChoice
 
 /**
  * The accounts kept out of a hearing-again turn, or undefined when no free or plan account may hear one now: the
- * pay-per-use keys always, everything under 'off'.
+ * pay-per-use keys always, everything under 'off'. `use`: 'dictation' for the person's own words (plan-reserve.ts).
  */
-export function retakeAvoid(s: Retakes): string[] | undefined {
+export function retakeAvoid(s: Retakes, use?: PlanUse): string[] | undefined {
   if (retakeChoice(s) === 'off') return undefined;
   let options: ReturnType<typeof listenOptions>;
-  try { options = listenOptions(s, 'stt'); } catch { return undefined; }
+  try { options = listenOptions(s, 'stt', use); } catch { return undefined; }
   const paid = new Set(options.paid.map((account) => account.id));
   const kept = new Set([...paid, ...(options.scoped ?? [])]);
   let open = false;
   for (const model of options.models) {
-    for (const account of s.accounts.candidates(model.engine, model.model)) {
+    for (const account of s.accounts.candidates(model.engine, model.model, use)) {
       if (kept.has(account.id) || account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
       open = true;
     }
@@ -93,14 +94,14 @@ export const QUOTA_READ_MS = 8_000;
  * 2.1.84: plan accounts that hear, kept out only for a missing or old quota reading (paid-lock.ts 'extra_usage_unverified'
  * while paid use is off) – a fresh one may let them hear; [] when none, or no way to read.
  */
-export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>, readable = true): string[] {
+export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>, readable = true, use?: PlanUse): string[] {
   if ((readable && !s.accounts.checkNow) || paidAllowed(s.settings)) return [];
   const now = s.clock?.now() ?? Date.now();
   let options: ReturnType<typeof listenOptions>;
-  try { options = listenOptions(s, 'stt'); } catch { return []; }
+  try { options = listenOptions(s, 'stt', use); } catch { return []; }
   const ids = new Set<string>();
   for (const model of options.models) {
-    for (const account of s.accounts.candidates(model.engine, model.model)) {
+    for (const account of s.accounts.candidates(model.engine, model.model, use)) {
       if (account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
       if (accountCharge(account) === 'plan' && paidCause(account, now, model.model) === 'extra_usage_unverified') ids.add(account.id);
     }
@@ -124,8 +125,8 @@ const QUOTA_UNREAD = 'a plan that hears is kept out until its quota is read (no 
 interface Heard { better?: MarkedText; reason?: string; data?: Record<string, unknown> }
 /** A recording's one hearing again: running, or done with what it gave (no `better`: it gave no text). */
 interface Job { heard: Promise<Heard>; done?: true; failed?: true; better?: MarkedText }
-/** What its hearing is told beside the sound. */
-interface Ask { fast: string; signal?: AbortSignal; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
+/** What its hearing is told beside the sound; `use` 'dictation': the person's own words, else an agent's use of a plan. */
+interface Ask { fast: string; signal?: AbortSignal; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom; use?: PlanUse }
 
 /** How long a turn waits for a recording's hearing-again before it reads the fast transcript (the hearing goes on). */
 export const FILE_RETAKE_WAIT_MS = 60_000;
@@ -186,21 +187,19 @@ export class VoiceRetake {
     return better && sameWords(better.text, words) ? { ...better, text: words } : undefined;
   }
 
-  /**
-   * Why a fresh line's recordings are not heard again here (undefined: one is). 2.1.84: said once per message in the log
-   * (start), so a case like company-8's "Verona" reads from runtime.log – never with words of the recording.
-   */
+  /** Why a fresh line's recordings are not heard again here (undefined: one is). 2.1.84: said once per message in the log
+   * (start), so a case like company-8's "Verona" reads from runtime.log – never with words of the recording. */
   private unheard(message: Message): string | undefined {
     const spoken = this.open(message);
     if (!spoken) return 'no voice message';
     const s = this.services();
     if (s.clock.now() - message.createdAt > RETAKE_FRESH_MS) return 'older than 10 minutes';
-    const why = spoken.takes.map((take) => this.skip(s, take.fileId));
+    const why = spoken.takes.map((take) => this.skip(s, take.fileId, 'dictation'));
     return why.includes(undefined) ? undefined : why[0];
   }
 
   /** Why this recording is not heard again here (undefined: it is, or was). */
-  private skip(s: RuntimeServices, fileId: string): string | undefined {
+  private skip(s: RuntimeServices, fileId: string, use?: PlanUse): string | undefined {
     const job = this.jobs.get(fileId);
     if (job && !job.failed) return undefined;
     try {
@@ -211,10 +210,10 @@ export class VoiceRetake {
       const as = heardAs(s, file);
       if (!as) return 'this PC cannot decode the recording';
       if (as === 'pieces' && isCallTranscript(storedHearing(s.db, fileId))) return 'a call\'s recording: its transcript was heard turn by turn and knows who spoke';
-      const skip = listenSkip(s, as === 'whole' ? file : { mime: 'audio/wav', name: 'piece.wav', size: 1 }, false);
+      const skip = listenSkip(s, as === 'whole' ? file : { mime: 'audio/wav', name: 'piece.wav', size: 1 }, false, use);
       // 2.1.84 review: say what happened – a plan whose quota was not read is no pay-per-use key
-      if (skip) return !/pay-per-use/.test(skip) ? skip : unreadPlans(s, false).length ? QUOTA_UNREAD : 'only a pay-per-use key hears, and hearing again never bills one';
-      if (!retakeAvoid(s)) return unreadPlans(s, false).length ? QUOTA_UNREAD : 'no free or plan account may hear it';
+      if (skip) return !/pay-per-use/.test(skip) ? skip : unreadPlans(s, false, use).length ? QUOTA_UNREAD : 'only a pay-per-use key hears, and hearing again never bills one';
+      if (!retakeAvoid(s, use)) return unreadPlans(s, false, use).length ? QUOTA_UNREAD : 'no free or plan account may hear it';
       return undefined; // 2.1.84 review: also when every agent of the chat hears – the text is the hearing model's there too
     } catch (error) { return `the check failed: ${String((error as Error)?.message ?? error).slice(0, 80)}`; }
   }
@@ -259,7 +258,7 @@ export class VoiceRetake {
   /** 2.1.84: a line no plan may hear only for a missing quota reading waits for that reading (quota), as for a hearing. True: that runs. */
   private afterReading(message: Message, why: string): boolean {
     const s = this.services();
-    const read = why === QUOTA_UNREAD ? this.quota(s) : undefined;
+    const read = why === QUOTA_UNREAD ? this.quota(s, 'dictation') : undefined;
     if (!read) return false;
     this.running.set(message.id, []);
     this.remember(message.id);
@@ -272,9 +271,9 @@ export class VoiceRetake {
   }
 
   /** The plans kept out only because their quota readings are missing or old are read now, at most QUOTA_READ_MS; undefined: none is. */
-  private quota(s: RuntimeServices): Promise<void> | undefined {
+  private quota(s: RuntimeServices, use?: PlanUse): Promise<void> | undefined {
     let plans: string[];
-    try { plans = unreadPlans(s); } catch { plans = []; }
+    try { plans = unreadPlans(s, true, use); } catch { plans = []; }
     return plans.length ? awaitRetakes(plans.map((id) => s.accounts.checkNow!(id).catch(() => undefined)), QUOTA_READ_MS) : undefined;
   }
 
@@ -309,9 +308,9 @@ export class VoiceRetake {
    * take in a draft or a task's line, with their notes; no `better`: the plain ones stay. The line sent later finds this
    * hearing (jobs). `missed`: nothing here could hear it now – the person's phone may still ask; not for silence, a stopped answer or 'off'.
    */
-  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what' | 'signal'>): Promise<{ better?: MarkedText; missed?: true }> {
+  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what' | 'signal' | 'use'>): Promise<{ better?: MarkedText; missed?: true }> {
     const s = this.services();
-    if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
+    if (this.skip(s, fileId, ask.use) === QUOTA_UNREAD) await this.quota(s, ask.use);
     if (ask.signal?.aborted) return {};
     const { better, reason } = await this.worded(s, fileId, ask);
     if (ask.signal?.aborted) return {};
@@ -333,7 +332,7 @@ export class VoiceRetake {
   private once(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const known = this.jobs.get(fileId);
     if (known && !(known.failed && ask.beforeSeq !== undefined)) return known.heard;
-    const why = this.skip(s, fileId);
+    const why = this.skip(s, fileId, ask.use);
     if (why) return Promise.resolve({ reason: why });
     const job: Job = { heard: this.listenTo(s, fileId, ask).catch((): Heard => ({ reason: FAILED })).then((heard) => {
       if (!ask.signal?.aborted && heard.better) { storeHearing(s, fileId, asStored(heard.better)); job.better = heard.better; }
@@ -358,7 +357,7 @@ export class VoiceRetake {
   private async hear(message: Message): Promise<Message | undefined> {
     const s = this.services();
     const spoken = this.open(message)!;
-    const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from ?? (message.meta?.via === 'phone' ? { way: 'bubble' as const } : undefined) };
+    const ask = { use: 'dictation' as const, conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from ?? (message.meta?.via === 'phone' ? { way: 'bubble' as const } : undefined) };
     const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...(this.had(take) ? { better: this.had(take) } : await this.once(s, take.fileId, { ...ask, fast: take.words })) })));
     const missed = heard.find((one) => !one.better);
     if (missed) this.untaken(s, message.id, missed.reason ?? FAILED, missed.data);
@@ -375,8 +374,8 @@ export class VoiceRetake {
   private async listenTo(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const file = s.files.get(fileId)!;
     const context = this.context(s, ask);
-    const avoid = retakeAvoid(s) ?? [];
-    const listen = this.listener ?? planFirst(s, createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS }));
+    const avoid = retakeAvoid(s, ask.use) ?? [];
+    const listen = this.listener ?? planFirst(s, createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS }), {}, ask.use);
     const hear = async (audio: ListenInput['audio'], prompt: NotedAsk['prompt'], part?: number): Promise<MarkedText> => {
       const better = await listenNoted(listen, { input: { audio, signal: ask.signal, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true }, prompt, fast: ask.fast, part });
       // before it is stored: an echo of the chat is neither the line's words nor the file's (review n2)

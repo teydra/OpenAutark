@@ -16,6 +16,7 @@ import type { TextMarks } from '../../../src/shared/voice/marks.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { retakeAvoid, retakeOf } from '../../../src/runtime/voice/retake.ts';
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { RETAKE_SYSTEM, retakePrompt, WORDS_FORM, WORDS_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { agent } from '../chat/harness.ts';
 import { acc, FAST, FILE, KEY, LOCAL, MAX, models, NOTE, PLUS, said, setup, tick, VOICE } from './retake-harness.ts';
@@ -47,6 +48,20 @@ test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the 
   assert.match(prompt, /Freilassing/);
   assert.doesNotMatch(prompt, /Modena/);
   assert.match(prompt, /Transcribe this voice message\.$/);
+});
+
+test('a voice message is heard again by a plan at its reserve, not by one whose week is used up', async () => {
+  for (const [usedPercent, hearings] of [[75, 1], [100, 0]] as const) {
+    const kept = acc('acc_kept', 'codex', { plan: 'plus', reservePercent: 30 });
+    const h = setup({ accounts: [kept] });
+    const now = h.services.clock.now();
+    kept.limits = { readAt: now, windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent, resetsAt: now + 3_600_000 }] } as never;
+    Object.assign(h.services.accounts, { candidates: (_engine: string, _model?: string, use?: 'dictation') => selectCandidates([kept], 'codex', now, undefined, use) });
+    h.voice();
+    await tick();
+    await h.settle();
+    assert.equal(h.heard.length, hearings, `${usedPercent} % of the week used`);
+  }
 });
 
 test('2.1.84: a plan kept out only for a missing quota reading is read first; the delivery waits, then it is heard', async () => {
