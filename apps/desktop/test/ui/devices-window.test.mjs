@@ -137,7 +137,6 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   assert.doesNotMatch(JSON.stringify(await rpc.call('cloud.list')), /KEY-NOBODY-SEES/);
   await shot('devices-02b-cloud-asleep');
   const cloudMenu = async (name) => { await cloud.locator('.device-more').click(); await page.locator('.menu[aria-label="Context menu"]').getByRole('menuitem', { name }).click(); };
-  await assert.rejects(rpc.call('cloud.rename', { id: 'cm_uitest01', name: 'x' }), /person's own step/, 'no script renames it, only the window');
   await cloudMenu('Rename');
   await cloud.getByRole('textbox', { name: 'Machine name' }).fill('Build box');
   await cloud.getByRole('textbox', { name: 'Machine name' }).press('Enter');

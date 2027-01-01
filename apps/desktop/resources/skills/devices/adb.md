@@ -76,7 +76,7 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - Several of them go in one call as `steps`.
 - `phone.open` opens an http/https link, a `tel:` link, an installed app by package name (com.whatsapp) or, as `shortcut`, an id
   `phone.shortcuts` found on this phone: a settings page, an app's own shortcut, the home screen.
-  `tel:` only fills the dialer with the number or code (`#` as `%23` or raw); the person taps Call.
+  `tel:` only fills the dialer with the number or code (`#` as `%23` or raw); Call is a tap of its own, mine when the job is to call.
 - After every action I read `phone.ui_tree` again and see the expected change before the next step.
 - When the screen changed in a way I did not cause, the human is using the phone: I wait and look again.
 

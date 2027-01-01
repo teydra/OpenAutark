@@ -87,8 +87,7 @@ export function register(table: HandlerTable): void {
     if (sort !== undefined) space.sort = sort;
     return ctx.services.org.saveSpace(space);
   });
-  // The person's own step: agents keep their space id, so closing a space is not one of their tools.
-  table.add('spaces.archive', { agent: 'person', params: { type: 'object', properties: { id: { type: 'string', maxLength: 128 } }, additionalProperties: false } }, (params, ctx) => {
+  table.add('spaces.archive', { agent: 'person-secure', params: { type: 'object', properties: { id: { type: 'string', maxLength: 128 } }, additionalProperties: false } }, (params, ctx) => {
     ctx.services.org.archiveSpace(id(input(params)));
     return { ok: true };
   });

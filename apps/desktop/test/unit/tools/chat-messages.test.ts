@@ -212,18 +212,19 @@ test('chat.update archive never takes the person\'s chat its agent leads, a defa
   assert.equal(h.chats.get(withAnna.id)!.archivedAt, undefined);
 });
 
-test('chat.update archive in Trust AI mode (CEO 21.12.2026): a chat with colleagues goes when the person asked for it – this company\'s own agent only, never a guest', async () => {
+test('chat.update archive in Trust AI mode (CEO 01.01.2027): also a chat with colleagues and the person\'s own – this company\'s own agent only, never a guest', async () => {
   const h = setup();
   (h.services as { security?: unknown }).security = { current: () => ({ mode: 'trust' }) };
   h.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, 'Anna Berg', 'active', '{"spaces":"all"}', 0, 0)`, [ANNA]);
   const withAnna = h.chats.create({ title: 'Design questions', agentIds: ['ag_ava'], people: [ANNA], humans: true, createdBy: 'ag_ava', lead: 'ag_ava' });
-  assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true })).text, /Colleagues or outside members are in this chat.*asked: true/);
   assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true }, { fromPc: 'Laptop' })).text, /Colleagues or outside members are in this chat.*only the person/, 'a linked PC\'s call');
   const standIn = { ...h.org.get('ag_ava')!, name: 'Ava (Other Co)' }; // tools/guest.ts: another company's agent, its id named by that company
   assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true }, { agent: standIn })).text, /only the person/, 'another company\'s agent');
   assert.equal(h.chats.get(withAnna.id)!.archivedAt, undefined);
-  assert.equal((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true })).failed, false);
+  assert.equal((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true })).failed, false);
   assert.ok(h.chats.get(withAnna.id)!.archivedAt !== undefined);
+  const theirs = h.chats.create({ title: 'Plans', agentIds: ['ag_ava', 'ag_ben'], humans: true, createdBy: HUMAN_ID });
+  assert.equal((await h.run('ag_ava', 'chat.update', { chat: theirs.id, archive: true })).failed, false, 'a chat the person started, without asked');
   const line = h.chats.messages(withAnna.id).find((message) => message.meta.status?.details?.archived === true)!;
   assert.equal(line.body, 'Archived by Ava');
 });

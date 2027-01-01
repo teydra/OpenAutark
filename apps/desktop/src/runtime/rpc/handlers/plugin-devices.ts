@@ -1,7 +1,7 @@
 // RPC handlers: plugins on other devices than this one (runtime/plugins/orders/desk.ts).
 // Who may call: the list is open to people and agents. Ordering, taking an order back and setting a bar is the person's, and in
 // Trust AI mode also this company's own agents', for the person's own devices; what reaches other people's PCs is a CEO's own
-// click, which the desk checks. The yes to what somebody ordered for this PC is the person's own click in every mode.
+// click, which the desk checks. The yes to what somebody ordered for this PC is the person's too, in Trust AI mode also their agents'.
 // A dashboard and a plugin's own session reach none of these (security/page-calls.ts, plugin-calls.ts, and here once more).
 // Owns: param checks and these rules. Never: whom an order means, or what a PC does with one.
 
@@ -97,7 +97,7 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('plugins.answer', { agent: 'person', secure: true, params: {
+  table.add('plugins.answer', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "The person's yes or no to what somebody ordered for this PC.",
     properties: {
       mark: { type: 'string', maxLength: 64, description: '`mark` of one of the `asks` in plugins.devices.' }, yes: { type: 'boolean' },
@@ -105,7 +105,7 @@ export function register(table: HandlerTable): void {
     },
     required: ['mark', 'yes'], additionalProperties: false,
   } }, async (params, ctx) => {
-    if (!ctx.scope || !isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', "Only the person at this PC answers this, in Autark's window or on their phone.");
+    if (!ctx.scope || (!isPersonClick(ctx.scope) && !trustsCaller(ctx))) throw new WorkforceError('forbidden', "Only the person at this PC answers this, in Autark's window or on their phone.");
     const o = input(params);
     deskOf(ctx.services).answer(text(o, 'mark', { max: 64 }), optBool(o, 'yes') ?? bad('yes', 'true or false'), optBool(o, 'agreed') === true);
     return { ok: true };

@@ -96,7 +96,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- secrets (metadata only)
   // What agents bought (spend/ledger.ts): the company's money, so of a person only a CEO reads it. An employee's PC is theirs, and
   // its own window, phone and agents are not a CEO: there only a CEO's own session reads it.
-  table.add('spend.list', { agent: 'person', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+  table.add('spend.list', { agent: 'person-secure', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const ceo = ctx.scope.kind === 'person' && ctx.scope.role === 'ceo';
     if (!ceo && memberHere(ctx.services.db)) throw new WorkforceError('forbidden', 'What agents bought is for a CEO of the company.');
     return ctx.services.spend.list();

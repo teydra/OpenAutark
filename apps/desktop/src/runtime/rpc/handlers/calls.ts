@@ -425,7 +425,7 @@ export function register(table: HandlerTable): void {
     mayCall(ctx, conversationId);
     return { sent: await sendSignal(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
-  table.add('calls.outsideJoin', { agent: 'person', secure: true, params: {
+  table.add('calls.outsideJoin', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of the PC that holds the call, or a try that ended starts again.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },

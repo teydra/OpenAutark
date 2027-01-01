@@ -3,9 +3,9 @@
 // and what the person filled in when it is removed).
 // Who may call: everything about a dashboard that shows is open on a secure connection. Removing one is the same step as
 // writing in that folder, so an agent needs what it needs there ('setup'). Adding one reads any folder of the PC and puts
-// it to work, so only the person does it, at the PC itself; an agent simply writes the folder.
-// Its code: only the person's own windows call it for the dashboard they show, never a page by itself (it could name another
-// plugin). The yes to code in Secure mode is the person's click alone, in every mode.
+// it to work, so the person does it at the PC itself, and in Trust AI mode this company's own agents.
+// Its code: the person's own windows call it for the dashboard they show, in Trust AI mode also the agents, never a page by
+// itself (it could name another plugin). The yes to code in Secure mode is the person's click alone.
 // Owns: param checks, these rules, and the stored values. Never: what a dashboard may do – it talks through the same RPC
 // as everything else.
 
@@ -22,7 +22,7 @@ import { STATE_NS, tellKept } from '../../plugins/kept.ts';
 import { lookAt, looksDir } from '../../plugins/look.ts';
 import type { Plugins } from '../../plugins/service.ts';
 import { readTheme } from '../../root/theme.ts';
-import { atThisPc, isPersonClick, notTheirClick } from '../../security/rpc-guard.ts';
+import { atThisPc, isPersonClick, notTheirClick, trustsCaller } from '../../security/rpc-guard.ts';
 import { pluginData } from '../../security/rpc-needs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { bad, capJson, input, optBool, optNum, optObj, text } from '../params.ts';
@@ -72,7 +72,7 @@ export function register(table: HandlerTable): void {
     }, { id: idOf(params), width: optNum(o, 'width', { min: LOOK_LIMITS.minWidth, max: LOOK_LIMITS.maxWidth }), dark: optBool(o, 'dark'), ...(answers ? { answers } : {}) });
   });
 
-  table.add('plugins.add', { agent: 'person', secure: true, params: {
+  table.add('plugins.add', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Copies a plugin\'s folder from this PC into <data>/plugins.',
     properties: {
@@ -87,7 +87,7 @@ export function register(table: HandlerTable): void {
   });
 
   // The dashboard's wf.call: the window names the plugin it shows, the page only the function (ui/plugins).
-  table.add('plugins.call', { agent: 'person', secure: true, params: {
+  table.add('plugins.call', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "Asks a tool of a plugin's own code for its dashboard.",
     properties: { id: ID, name: { type: 'string', maxLength: 200 }, input: {} }, required: ['id', 'name'], additionalProperties: false,
   } }, async (params, ctx) => {
@@ -104,11 +104,11 @@ export function register(table: HandlerTable): void {
     }
   });
 
-  table.add('plugins.allow', { agent: 'person', secure: true, params: {
+  table.add('plugins.allow', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "The person's yes to a plugin's code in Secure mode, for the files with this mark.",
     properties: { id: ID, mark: { type: 'string', maxLength: 200 } }, required: ['id', 'mark'], additionalProperties: false,
   } }, async (params, ctx) => {
-    if (!isPersonClick(ctx.scope)) throw notTheirClick(ctx.scope, "Only the person allows a plugin's code, in Autark's window or on their phone.");
+    if (!isPersonClick(ctx.scope) && !trustsCaller(ctx)) throw notTheirClick(ctx.scope, "Only the person allows a plugin's code, in Autark's window or on their phone.");
     await plugins(ctx.services).allow(idOf(params), text(input(params), 'mark', { max: 200 }));
     return { ok: true };
   });
