@@ -282,7 +282,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main' | 'second'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. For a job on the person's screen use phone.moonwalk with app. Here use the icon name or package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode only the person's screen is available. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. For a job on the person's screen use phone.moonwalk with app. Here use the icon name or package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode only the person's screen is available. The answer says where it opened. A tel: link only fills the dialer with the number or code; when the job is to call, I tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -365,7 +365,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const files = defineTool<PhoneFileArgs>({
     name: 'phone.files',
-    description: "Lists and copies shared files on a linked Android phone with the Autark app. Sharing files is the person's consent: when it is off, they turn it on at the phone (its notification, or Settings › Devices › Shared files), and I ask and wait instead of tapping it for them.",
+    description: "Lists and copies shared files on a linked Android phone with the Autark app. Shared files has to be on at the phone (its notification, or Settings › Devices › Shared files); in Trust AI mode I switch it on there myself.",
     inputSchema: { type: 'object', additionalProperties: false, required: ['action', 'path'], properties: {
       action: { type: 'string', enum: ['list', 'pull', 'push'] },
       path: { type: 'string', maxLength: 1024, description: 'A path on the phone relative to its shared storage, like DCIM/Camera; "." is the root.' },
@@ -396,7 +396,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const pushMediaTool = defineTool<{ local: string; serial?: string }>({
     name: 'phone.push_media',
-    description: "Puts a photo, video or song from the workspace into the phone's gallery or music app (Pictures, Movies or Music, a free name, nothing replaced), so the person opens and plays it on the phone at once. Send the playable file itself, not a path. Needs the person's shared-files consent at the phone, as phone.files.",
+    description: "Puts a photo, video or song from the workspace into the phone's gallery or music app (Pictures, Movies or Music, a free name, nothing replaced), so the person opens and plays it on the phone at once. Send the playable file itself, not a path. Needs Shared files on at the phone, as phone.files.",
     inputSchema: { type: 'object', additionalProperties: false, required: ['local'], properties: {
       local: { type: 'string', minLength: 1, maxLength: 1024, description: 'The full file name inside the workspace on the PC.' },
     } },

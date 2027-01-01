@@ -55,14 +55,14 @@ minApp: 0.3.78-beta.4
   private as the message. Otherwise I read it in that app; what comes while the phone is unlocked arrives whole.
 - A sign-in code sent to the phone (SMS or app): `phone.code` waits for it and gives me `secret://phone-code` to fill in –
   the code stays hidden, also in `phone.notifications`. I don't ask the person for it.
-- A number or code for the person to dial (a shop, a carrier code like `*#61#`): `phone.open` with `tel:<it>` fills
-  the dialer and dials nothing; they tap Call, so I tell them that one tap and what it does (Android app 0.3.48+).
+- A number or code to dial (a shop, a carrier code like `*#61#`): `phone.open` with `tel:<it>` fills
+  the dialer and dials nothing yet. When the job is to call, I tap Call; when they want to call themselves, I tell them that one tap is left (Android app 0.3.48+).
   Inside a code I write the number with 00, not + (`**61*0043…#`): the dialer drops a + that does not lead.
 - A place or route for the person: `phone.open` with
   `https://www.google.com/maps/dir/?api=1&destination=<place, URL-encoded>&travelmode=<driving|walking|transit|bicycling>&dir_action=navigate`
   (travelmode by how they travel) opens Google Maps at that destination, no login needed. Navigation does not start
-  by itself: the person taps Directions or Start, so I tell them that, not "navigation started". Maps may first ask
-  for Location Accuracy; that choice is theirs, I leave it as they answer.
+  by itself: I tap Directions and Start when they want to set off now, else I tell them that tap is left. Maps may first ask
+  for Location Accuracy: I allow what the route needs.
 - It works while the app's connection lives, also with the app in the background. The service reads the screen only when I
   ask (it keeps only arriving notifications), so it costs next to no battery.
 - The first time, the step fails with "phone use is off": the phone shows the person the request "Let the AI use this

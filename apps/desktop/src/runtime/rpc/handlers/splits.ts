@@ -104,9 +104,9 @@ export function register(table: HandlerTable): void {
     return { stopped: splits.stop(splitId ? { splitId } : { groupId: group.id }, HUMAN_ID) };
   });
 
-  table.add('splits.note', { agent: 'person', params: {
+  table.add('splits.note', { agent: 'person-secure', params: {
     type: 'object',
-    description: 'The person writes to one part: a working one reads it at its next step, a waiting one when it starts.',
+    description: 'Writes to one part, in the caller\'s name: a working one reads it at its next step, a waiting one when it starts.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, text: { type: ['string', 'null'], maxLength: NOTE_MAX } },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -116,7 +116,7 @@ export function register(table: HandlerTable): void {
     const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
     const chat = found.group.conversationId;
     mayStop(actorOf(ctx), chat ? [chat] : [], () => notFound('Split', { id: splitId }));
-    const when = await notePart(ctx.services, found.split.agentId, splitId, personNote(ctx.services.settings.get().profile?.name, note));
+    const when = await notePart(ctx.services, found.split.agentId, splitId, personNote(ctx.scope.kind === 'owner' && ctx.scope.agentId ? ctx.services.org.get(ctx.scope.agentId)?.name : ctx.services.settings.get().profile?.name, note));
     if (!when) throw new WorkforceError('conflict', 'This part takes no note now. Write to its agent instead.');
     return { when };
   });

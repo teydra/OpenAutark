@@ -106,7 +106,7 @@ export function pauseWork(services: RuntimeServices, taskId: string, by: string)
 }
 
 const watchRequest = {
-  agent: 'person', secure: true,
+  agent: 'person-secure', secure: true,
   params: {
     type: 'object', additionalProperties: false, required: ['id', 'rev', 'since'],
     properties: { id: { type: 'string', maxLength: 128 }, rev: { type: 'integer', minimum: 0 }, since: { type: 'integer', minimum: 0 } },

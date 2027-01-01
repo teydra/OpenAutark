@@ -1,5 +1,5 @@
 // RPC handlers of the cloud machines' rows (Settings › Devices, 2.1.107). Starting, renaming and removing one is the person's
-// own step: it runs on their Claude plan, and Claude Code asks them whether it may trust and upload the machine's small folder
+// own step in Secure mode: it runs on their Claude plan, and Claude Code asks them whether it may trust and upload the machine's small folder
 // – in a window on this PC, so a phone starts none. Once it stands, agents start further ones (cloud.run, 6.1.12).
 // Owns: param checks and scope rules. Never: the machines' behaviour (runtime/cloud/machines.ts).
 
@@ -39,7 +39,7 @@ export function register(table: HandlerTable): void {
     type: 'object', description: "This PC's cloud machines with their state and open jobs.", properties: {}, additionalProperties: false,
   } }, (_params, ctx) => { const cloud = cloudOf(ctx); return views(ctx, cloud); });
 
-  table.add('cloud.start', { agent: 'person', secure: true, params: {
+  table.add('cloud.start', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "Starts this PC's first cloud machine, or a failed one anew (id, else the first): Claude Code opens in a window here and asks the person its questions.", properties: { id: ID }, additionalProperties: false,
   } }, (params, ctx) => {
     if (ctx.scope.kind === 'device') throw new WorkforceError('forbidden', 'Start it in Autark on the PC: Claude Code asks its questions in a window there.');
@@ -54,7 +54,7 @@ export function register(table: HandlerTable): void {
     return viewOf(ctx, cloud, (await cloud.machines.check(id(input(params)))).id);
   });
 
-  table.add('cloud.rename', { agent: 'person', secure: true, params: {
+  table.add('cloud.rename', { agent: 'person-secure', secure: true, params: {
     type: 'object', properties: { id: ID, name: { type: 'string', maxLength: 60 } }, required: ['id', 'name'], additionalProperties: false,
   } }, (params, ctx) => {
     const cloud = cloudOf(ctx);
@@ -62,7 +62,7 @@ export function register(table: HandlerTable): void {
     return viewOf(ctx, cloud, cloud.machines.rename(id(o), text(o, 'name', { max: 60 }).trim()).id);
   });
 
-  table.add('cloud.remove', { agent: 'person', secure: true, params: {
+  table.add('cloud.remove', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "Forgets the machine here; its open jobs fail. The session stays in the person's Claude account.", properties: { id: ID }, required: ['id'], additionalProperties: false,
   } }, (params, ctx) => {
     const cloud = cloudOf(ctx);

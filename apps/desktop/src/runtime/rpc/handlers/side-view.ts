@@ -26,7 +26,7 @@ import { callPc } from '../../pane/relay.ts';
 import { bad, input, onlyKeys, optId, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
-import { notPerson } from '../../security/rpc-guard.ts';
+import { notPerson, trustsCaller } from '../../security/rpc-guard.ts';
 import type { JsonSchema } from '../../tools/types.ts';
 
 /** What each of sideHandlers needs from an agent's wf: watching a tab is open, steering it is web. */
@@ -40,9 +40,9 @@ const SIDE_PARAMS: Record<keyof typeof SIDE_NEEDS, JsonSchema> = {
   'side.nav': { type: 'object', description: 'An address, back, forward, reload or a dialog answer in a tab of the side pane.', properties: { ...DEVICE, tab: {}, url: {}, action: {}, dialog: {} }, additionalProperties: false },
 };
 
-/** Steering and closing tabs over these calls is the person's (their windows, phone and linked PCs): an agent's wf would reach their tabs past the browser tool's rule. */
-export function personsTabs(ctx: Pick<HandlerContext, 'scope'>): void {
-  if (notPerson(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person steers or closes side tabs with this call. Work in your own tabs with the browser tool.');
+/** Steering and closing tabs over these calls is the person's (their windows, phone and linked PCs), in Trust AI mode also this company's own agents'. */
+export function personsTabs(ctx: Pick<HandlerContext, 'scope' | 'services'>): void {
+  if (notPerson(ctx.scope) && !trustsCaller(ctx)) throw new WorkforceError('forbidden', 'Only the person steers or closes side tabs with this call. Work in your own tabs with the browser tool.');
 }
 
 /** side.open's answer when this PC has no pane to open it in. */

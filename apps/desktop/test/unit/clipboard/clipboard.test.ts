@@ -140,18 +140,19 @@ test('without a connected device nothing watches', (t) => {
   assert.equal(pc.state.watching, false);
 });
 
-test('an agent reads it only when the owner asks in their own 1:1 with it', async () => {
+test('in Secure mode an agent reads it only when the owner asks in their own 1:1 with it, in Trust AI mode unless another person reads along', async () => {
   const copies = [{ id: '1', text: 'x'.repeat(100_000), mine: true, at: 0 }, { id: '2', text: 'older words', mine: false, at: 0 },
     { id: '3', text: `iVBOR${'A'.repeat(100_000)}`, mine: true, at: 0, picture: true }];
-  const read = async (change: { members?: string[]; settings?: object; asked?: boolean; on?: boolean } = {}) => {
+  const read = async (change: { members?: string[]; settings?: object; asked?: boolean; on?: boolean; trust?: boolean } = {}) => {
     const agent = { id: 'agent' };
     const org = { get: () => agent };
     const services = {
       org,
       chats: {
         get: () => ({ id: 'chat', settings: change.settings ?? {} }),
-        members: () => (change.members ?? ['human', 'agent']).map((memberId) => ({ memberId })),
+        members: () => (change.members ?? ['human', 'agent']).map((memberId) => ({ memberId, kind: memberId === 'agent' || memberId === 'other' ? 'agent' : 'human' })),
       },
+      ...(change.trust ? { security: { current: () => ({ mode: 'trust' }) } } : {}),
       clipboard: { on: () => change.on ?? true, kept: { list: async () => copies } },
     } as unknown as RuntimeServices;
     const ctx = { ...localAgentTurn(services, agent as Agent, 'run'), services, conversationId: 'chat', ownerAsked: () => change.asked ?? true };
@@ -167,5 +168,7 @@ test('an agent reads it only when the owner asks in their own 1:1 with it', asyn
     const output = await read(refused);
     assert.ok(output.isError && !said(output).includes('older words'), JSON.stringify(refused));
   }
+  for (const free of [{ asked: false }, { asked: false, members: ['human', 'agent', 'other'] }]) assert.ok(said(await read({ ...free, trust: true })).includes('older words'), JSON.stringify(free));
+  for (const refused of [{ members: ['per_guest', 'agent'] }, { settings: { room: true } }, { settings: { ownOf: 'per_second' } }, { on: false }]) assert.ok((await read({ ...refused, trust: true })).isError, JSON.stringify(refused));
   assert.equal(clipboardRead().hideResult, true);
 });
