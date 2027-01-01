@@ -4,7 +4,7 @@
 // says ok, the plan gets the one tiny turn of accounts.try (try-turn.ts); a refusal switches it off with its reason and
 // one to-do, like an agent's turn would (failure.ts). An answer holds for PROOF_MS and for that login: signing in again,
 // another address or switching on asks anew. A turn that failed for another reason (no network, a used-up limit) proves
-// nothing and is asked again after RETRY_MS.
+// nothing and is asked again after RETRY_MS. The AI card asks the same after a sign-in: whoever comes second joins the turn (tryShared).
 // Owns: when such a turn is due, and its marks (kv 'account_proof').
 // Never: the turn itself or what a failure means; the other ACP plans, where a prompt can cost a counted request and none
 // was seen to pass its check without a licence.
@@ -14,7 +14,7 @@ import type { Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { KvRepo } from '../store/kv.ts';
-import { tryAccount, type TryDeps } from './try-turn.ts';
+import { tryShared, type TryDeps } from './try-turn.ts';
 
 const PROOF_NS = 'account_proof';
 const HOUR_MS = 3_600_000;
@@ -42,7 +42,7 @@ export function startProofs(deps: ProofDeps): () => void {
   const prove = async (account: Account): Promise<void> => {
     running.add(account.id);
     try {
-      const answer = await tryAccount(deps, account.id);
+      const answer = await tryShared(deps, account.id);
       const now = deps.accounts.get(account.id);
       if (stopped || !now?.enabled || now.state === 'needs_login') return; // refused, signed out or switched off meanwhile: asked anew once it is back
       kv.set(PROOF_NS, account.id, { until: deps.clock.now() + (answer.ok ? PROOF_MS : RETRY_MS), email: now.email } satisfies Mark, deps.clock.now());

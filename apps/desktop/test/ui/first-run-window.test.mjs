@@ -11,8 +11,10 @@
 //   * the plan flow on fake runtime answers in the renderer (the demo runtime never installs or signs in for real:
 //     the runtime port answers accounts.detect with both CLIs missing and holds accounts.install / add until
 //     the test releases them): ChatGPT plan runs install → "Open sign-in page" (no waiting line, CEO 20.12.2026)
-//     in its reserved cell → the account event → "ChatGPT account signed in";
-//     no accounts.try or accounts.login call is sent, even with an existing account. A failed
+//     in its reserved cell → the account event → "Signed in. Checking that ChatGPT answers…" → one accounts.try →
+//     "ChatGPT account signed in, and it answers."; no accounts.login call is sent, even with an existing account. Before it,
+//     what a stranger with the wrong plan sees while nothing else answers: Claude Free (told by its check, no question) and a
+//     ChatGPT plan without Codex (told by the question) – the reason and the next step in red, Continue grey. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
 //     survives the remount across the phone layout; Continue is disabled while no model can answer (no Skip);
 //   * About you: its status line names the model the Manager answers with; name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
@@ -37,7 +39,9 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 import { shortModelName } from '../../src/ui/lib/model-fit.ts';
+import { answersText, checkingText, CLAUDE_FREE_TEXT, NO_CODEX_TEXT } from '../../src/ui/onboarding/plan-answer.ts';
 
+const CONTINUE_WAITS = 'Continue needs one AI that answers: a plan, an API key or a local server.'; // onboarding/AiCard.tsx
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
@@ -248,6 +252,64 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const plansFrame = [...frame, '.first-run-card .model-setup-flow .first-run-link', '.first-run-actions button.primary'];
   const codex = ai.locator('button.model-setup-tile.tile-codex');
   const claude = ai.locator('button.model-setup-tile.tile-claude');
+  const tries = () => page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try').length);
+  const waits = ai.locator('.first-run-actions .first-run-status');
+  assert.equal(await waits.textContent(), CONTINUE_WAITS, 'without any AI the card says what Continue needs');
+
+  // A plan that cannot run the agents, while nothing else answers: what is wrong and what to do next, Continue stays grey.
+  const signInAs = async (tile, account, settled) => {
+    await tile.click();
+    await waitHeld('accounts.add');
+    await release('accounts.add', { result: { ...account, signInUrl: 'https://example.com/oauth?test=1' } });
+    await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
+    await page.evaluate((one) => { window.__planFake.accounts = [one]; }, settled); // every scan lists it from now on
+    await pushEvent('account.upserted', settled);
+  };
+  const saysNo = async (tile, text, chip, name) => {
+    await page.waitForFunction((line) => document.querySelector('.first-run-card .model-setup-status.error')?.textContent === line, text, { timeout: 10_000 });
+    await ai.locator('.account-row', { hasText: chip }).waitFor({ timeout: 5_000 });
+    assert.equal(await tile.getAttribute('aria-busy'), 'false', `${name}: the flow ended`);
+    assert.notEqual(await tile.locator('.model-setup-tile-state').textContent().catch(() => ''), 'Connected', `${name}: the tile does not say Connected`);
+    for (const [width, height, label] of [[1280, 820, 'light'], [640, 480, '640x480'], [420, 860, 'phone']]) {
+      await size(width, height);
+      await page.waitForTimeout(500);
+      assert.equal(await status.textContent(), text, `${name}: the reason stays at ${label}`);
+      assert.equal(await status.evaluate((line) => line.scrollWidth <= line.clientWidth + 1), true, `${name}: the reason is not cut off at ${label}`);
+      assert.equal(await continueButton.isDisabled(), true, `${name}: Continue stays grey at ${label}`);
+      assert.equal(await waits.textContent(), CONTINUE_WAITS);
+      await status.scrollIntoViewIfNeeded();
+      await shot(`first-run-03-${name}-${label}`);
+      await noScroll(`${name} ${label}`);
+    }
+    await size(1280, 820);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot(`first-run-03-${name}-dark`);
+    await page.emulateMedia({ colorScheme: 'light' });
+  };
+  const removed = async (id) => {
+    await page.evaluate(() => { window.__planFake.accounts = null; });
+    await pushEvent('account.removed', { id });
+    await waitStatus(/^$/); // the account is gone, and the line about it
+    await page.waitForTimeout(500);
+  };
+  const claudeFree = { id: 'acc_fake_claude_free', provider: 'claude', label: 'Claude Code', auth: 'cli', state: 'needs_login', priority: 0, enabled: true, detected: false, createdAt: Date.now() };
+  await signInAs(claude, claudeFree, { ...claudeFree, state: 'error', plan: 'free' });
+  await saysNo(claude, CLAUDE_FREE_TEXT, 'Needs Pro or Max', 'claude-free');
+  assert.equal(await tries(), 0, 'Claude Free is told by its check: no question is sent');
+  await removed(claudeFree.id);
+
+  const noCodex = { ...claudeFree, id: 'acc_fake_no_codex', provider: 'codex', label: 'Codex' };
+  await signInAs(codex, noCodex, { ...noCodex, state: 'ok' });
+  await waitHeld('accounts.try');
+  assert.equal(await status.textContent(), checkingText('codex'), 'the card shows that it is checking');
+  const held = { ...noCodex, enabled: false, state: 'disabled', hold: { reason: 'billing', why: 'plan', since: Date.now(), message: 'To use Codex with your ChatGPT plan, upgrade to Plus.' } };
+  await page.evaluate((one) => { window.__planFake.accounts = [one]; }, held);
+  await pushEvent('account.upserted', held);
+  await release('accounts.try', { result: { ok: false, reason: 'plan', why: 'plan', message: held.hold.message } });
+  await saysNo(codex, NO_CODEX_TEXT, 'plan too small', 'chatgpt-no-codex');
+  assert.equal(await tries(), 1, 'one question');
+  await removed(noCodex.id);
+
   await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Installing the ChatGPT connection… \(1–2 min\)$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), 'false', 'and on that one only');
@@ -282,7 +344,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // The finished flow scans again; the fake lists must already contain the signed-in account.
   await page.evaluate((account) => { window.__planFake.empty = false; window.__planFake.accounts = [account]; window.__planFake.installed = ['codex']; }, { ...fakeAccount, state: 'ok' });
   await pushEvent('account.upserted', { ...fakeAccount, state: 'ok' });
-  await waitStatus(/^ChatGPT account signed in$/);
+  await waitHeld('accounts.try');
+  assert.equal(await status.textContent(), checkingText('codex'), 'signed in: the card shows that it is checking');
+  assert.equal(await codex.getAttribute('aria-busy'), 'true', 'the tile is busy while it asks');
+  assert.equal(await ai.locator('.model-setup-status.ok').count(), 0, 'nothing is green before the plan answered');
+  await shot('first-run-04c-plan-checking-light');
+  await release('accounts.try', { result: { ok: true, ms: 2100, model: 'GPT' } });
+  await waitStatus(/^ChatGPT account signed in, and it answers\.$/);
   await ai.locator('.account-row.plan.provider-codex .account-limits').waitFor({ timeout: 5_000 });
   assert.equal(await ai.locator('.model-setup-plans .account-row.provider-codex').count(), 1, 'the Codex login stands under My plans');
   assert.ok(await ai.locator('.model-setup-status.ok').isVisible(), 'the success line is green');
@@ -298,13 +366,14 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await page.waitForTimeout(500);
     await shot(`first-run-04f-plan-works-${label}`);
     await noScroll(`plan ${label}`);
-    assert.equal(await status.textContent(), 'ChatGPT account signed in', `the line stays at ${label}`);
+    assert.equal(await status.textContent(), answersText('codex'), `the line stays at ${label}`);
   }
   await size(1280, 820);
   await page.waitForTimeout(300);
   // The connected plan is its account row under My plans; its tile says Connected (a click there adds a second account).
   assert.equal(await codex.locator('.model-setup-tile-state').textContent(), 'Connected', 'the ChatGPT tile says Connected');
-  assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'the sign-in sent no model turn');
+  assert.equal(await tries(), 2, 'this sign-in asked its one question, and no scan or remount asked again');
+  assert.equal(await page.evaluate(() => window.__planFake.calls.includes('accounts.login')), false, 'no second sign-in');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
   await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing the Claude connection… \(1–2 min\)$/); });
   await waitHeld('accounts.add');

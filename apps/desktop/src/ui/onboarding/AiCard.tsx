@@ -39,7 +39,7 @@ export const VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings
 
 export const PAID_KEY_QUESTION = 'This login is billed per use. Allow Autark to use it?';
 /** Why Continue is grey. */
-export const CONTINUE_WAITS = 'Continue needs one AI that answers.';
+export const CONTINUE_WAITS = 'Continue needs one AI that answers: a plan, an API key or a local server.';
 /** 09.12.2026 (Sara): a plan sign-in is open and nothing else answers. */
 export const CONTINUE_UNSIGNED = 'No AI is signed in yet – your team cannot answer until one is.';
 

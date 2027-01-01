@@ -231,6 +231,8 @@ export const PLAN_REFUSALS = {
   // CEO 20.12.2026 (7-3.6): "⚠ Verification Required" was posted as the agent's whole answer – the provider wants the person
   // to verify the account, so it holds like a licence and says what to do.
   verify: { name: 'Verification required', chip: 'verify account', state: 'the provider asks to verify this account', reason: 'a verification the provider requires', fix: 'Open the provider\'s page or app, complete the verification, then switch it on again in Settings › Models.' },
+  // 01.01.2027: a sign-in whose plan does not include the provider's agents at all (ChatGPT without Codex). A used-up plan is no refusal.
+  plan: { name: 'Plan too small', chip: 'plan too small', state: 'this plan does not include agents', reason: 'being too small to run agents', fix: 'Upgrade the plan with the provider, or sign in with another account, then switch it on again in Settings › Models.' },
 } as const;
 export type PlanRefusal = keyof typeof PLAN_REFUSALS;
 

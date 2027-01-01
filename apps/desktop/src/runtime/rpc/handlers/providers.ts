@@ -44,7 +44,7 @@ import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { paidAllowed } from '../../accounts/paid-lock.ts';
 import { anothersPlan } from '../../accounts/switches.ts';
-import { tryAccount } from '../../accounts/try-turn.ts';
+import { tryShared } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
@@ -319,7 +319,7 @@ export function register(table: HandlerTable): void {
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
     const chatModel = (account: Account) => chatModelFor(s, account, s.catalog.list().filter((model) => model.accounts.includes(account.id)));
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
+    return tryShared({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {

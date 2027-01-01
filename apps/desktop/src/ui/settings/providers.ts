@@ -50,7 +50,7 @@ export const SHORT_PAUSE_LABEL = 'Paused briefly';
 export const FREE_PLAN_LABEL = 'Needs Pro or Max';
 
 /** A Claude Code login the runtime refused for its plan (accounts: state 'error', plan 'free'). */
-export function claudeFreePlan(account: Account | undefined): boolean {
+export function claudeFreePlan(account: Pick<Account, 'provider' | 'state' | 'plan'> | undefined): boolean {
   return account?.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free';
 }
 
@@ -122,8 +122,8 @@ export function groupAccounts(list: Account[], now = Date.now()): Array<{ provid
 // ------------------------------------------------------------------ sign-in and found CLIs
 
 /** A plan waiting for sign-in does not connect its tile; another signed-in account still can. */
-export function planTileConnected(provider: ProviderId, accounts: readonly Pick<Account, 'provider' | 'auth' | 'state'>[]): boolean {
-  return accounts.some((account) => account.provider === provider && account.auth === 'cli' && account.state !== 'needs_login');
+export function planTileConnected(provider: ProviderId, accounts: readonly (Pick<Account, 'provider' | 'auth' | 'state'> & Partial<Pick<Account, 'plan' | 'hold'>>)[]): boolean {
+  return accounts.some((account) => account.provider === provider && account.auth === 'cli' && account.state !== 'needs_login' && !claudeFreePlan(account) && account.hold?.reason !== 'billing');
 }
 
 /** Where an official sign-in runs: the browser, or a terminal window that may stay open after it finished. */

@@ -16,6 +16,18 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 const BILLING_TEXT = /\b(?:payment (?:has )?(?:failed|was declined|declined|is past due|is overdue)|failed payment|payment method (?:failed|was declined|declined|expired|has expired)|card (?:was |has been )?declined|billing (?:error|issue|problem)|past[ -]due|(?:subscription|plan) (?:(?:is|has been|has|was) )?(?:paused|suspended|past due|inactive|expired|cancell?ed)|update your (?:payment|billing) (?:method|details|information))\b/i;
 const EMAIL = /[^\s@<>()"',;]+@[^\s@<>()"',;]+\.[a-z]{2,}/gi;
 
+/**
+ * 01.01.2027: Codex's words for a ChatGPT plan without Codex. They come with the code of a used-up limit (usageLimitExceeded),
+ * and a used-up Free plan says almost the same ("You've hit your usage limit. Upgrade to Plus to continue using Codex …, or try
+ * again at …") with the same link – so only this beginning counts. Both stand so in Codex 0.180.0.
+ */
+const NO_CODEX_TEXT = /^\s*to use codex with your chatgpt plan\b/i;
+
+/** Whether Codex says that the plan does not include it (never: that the plan is used up). */
+export function planWithoutCodex(text: string | undefined): boolean {
+  return Boolean(text) && NO_CODEX_TEXT.test(text!);
+}
+
 /** Whether a provider's error text names a payment problem of the plan. */
 export function billingText(text: string | undefined): boolean {
   return Boolean(text) && BILLING_TEXT.test(text!);

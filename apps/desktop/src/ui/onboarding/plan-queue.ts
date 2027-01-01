@@ -2,7 +2,8 @@
 // Before, a second pick cancelled the first one's sign-in without a word. Now a plan picked while another installs or starts
 // its sign-in waits its turn. Once the running one only waits for its browser, a pick starts at once and that sign-in
 // goes on beside it: the person may finish either page. A second press on the same plan starts nothing while it installs;
-// while it waits for the browser it opens a fresh sign-in (Stanislaus 20.12.2026).
+// while it waits for the browser it opens a fresh sign-in (Stanislaus 20.12.2026). A sign-in that finished beside another one is
+// silent when it works; a plan that cannot run the agents is said all the same.
 // Owns: the order and which flow writes the shared line. Never: a flow's steps (plan-setup.ts), rendering, the runtime.
 
 import type { PlanFlow, PlanProvider, PlanResult, PlanView } from './plan-setup.ts';
@@ -23,7 +24,7 @@ export interface PlanQueue {
   again(): Promise<string | null | undefined>;
 }
 
-type Current = { provider: PlanProvider; handle?: PlanFlow };
+type Current = { provider: PlanProvider; handle?: PlanFlow; view?: PlanView };
 
 export function planQueue(env: PlanQueueEnv): PlanQueue {
   let current: Current | null = null;
@@ -39,7 +40,7 @@ export function planQueue(env: PlanQueueEnv): PlanQueue {
     aside.get(provider)?.cancel();
     aside.delete(provider);
     env.state.value = { running: provider, queued: (env.state.value.queued ?? []).filter((one) => one !== provider) };
-    const handle = env.start(provider, (view) => { if (current === own) env.state.value = { ...env.state.value, view }; });
+    const handle = env.start(provider, (view) => { own.view = view; if (current === own) env.state.value = { ...env.state.value, view }; });
     own.handle = handle;
     void handle.done.then((result) => ended(own, handle, result));
   };
@@ -49,6 +50,8 @@ export function planQueue(env: PlanQueueEnv): PlanQueue {
     if (aside.get(own.provider) === handle) {
       aside.delete(own.provider);
       if (byItself) env.finished();
+      if (result.ok || result.reason !== 'plan' || !own.view) return;
+      if (current) failed ??= own.view; else env.state.value = { ...env.state.value, view: own.view };
       return;
     }
     if (current !== own) return; // started anew meanwhile

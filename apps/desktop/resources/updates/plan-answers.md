@@ -1,0 +1,1 @@
+- **When you sign in to a Claude or ChatGPT plan, Autark now asks it one short question and tells you whether it answers.** If the plan does not include the AI for agents, for example Claude Free, the card says so and what you can do next. Until now it only said "signed in", and the first agent stayed silent. Nothing has to be set up.

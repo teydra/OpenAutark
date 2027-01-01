@@ -38,7 +38,7 @@ import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as loca
 import { toolReply } from './tool-reply.ts';
 import { CodexAudio } from './audio-path.ts'; // 2.1.84: … at a path whose extension names their format
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
-import { billingError, billingText } from '../billing.ts'; // 06.12.2026
+import { billingError, billingText, planWithoutCodex } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
 import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
 import { codexRetry } from '../retry-note.ts';
@@ -406,9 +406,10 @@ export async function runCodexTurn(args: {
     if (status === 'interrupted' || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (status === 'closed') return { ...result, stop: 'error', error: ERR.unavailable('The Codex connection closed.') };
     const info = isRecord(error) ? error.codexErrorInfo : lastError?.info;
-    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: codexLimit(info, isRecord(error) ? String(error.message ?? '') : lastError?.message) };
-    if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
+    if (planWithoutCodex(said)) return { ...result, stop: 'error', error: billingError('OpenAI', said, 'plan') }; // before the limit: it carries the limit's code
+    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: codexLimit(info, said) };
+    if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: ERR.rebase('The conversation is too long for this session.') };

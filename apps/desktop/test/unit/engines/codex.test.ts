@@ -152,6 +152,23 @@ test('codex: a plan refused for a payment problem ends the turn unavailable with
   await e.dispose();
 });
 
+test('codex: a ChatGPT plan without Codex is refused, a used-up Free plan is a limit, although both come with the same code and link (01.01.2027)', async () => {
+  // Word for word from Codex 0.180.0.
+  const without = 'To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.';
+  const usedUp = 'You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at 3:00 PM.';
+  const run = async (message: string) => {
+    const fake = appServer({ onTurn: (child, msg) => child.send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: 'turn_1', status: 'failed', error: { message, codexErrorInfo: 'usageLimitExceeded' } } } }) });
+    const e = engine(fake.spawn);
+    const result = await e.run(turnInput().input);
+    await e.dispose();
+    return result;
+  };
+  const refused = await run(without);
+  assert.deepEqual([refused.stop, refused.error?.code, refused.error?.details?.billing, refused.error?.details?.why], ['error', 'unavailable', true, 'plan']);
+  const limit = await run(usedUp);
+  assert.deepEqual([limit.stop, limit.error?.code, limit.error?.details?.billing], ['limit', 'rate_limited', undefined]);
+});
+
 test('codex: usage limit → stop limit with retryAfterMs from pushed limits; limits event forwarded', async () => {
   const now = 1_000_000;
   const fake = appServer({

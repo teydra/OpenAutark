@@ -5,7 +5,7 @@
 // Owns: these method and event shapes. Never: behaviour.
 
 import type { UseNow } from '../model/models-uses.ts';
-import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, PhoneCli, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
+import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, PhoneCli, PlanRefusal, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
 
 /** B-044: the answer of a Codex reset redemption (the app server's ConsumeAccountRateLimitResetCreditOutcome). */
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
@@ -16,7 +16,7 @@ export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRed
  */
 export type AccountTry =
   | { ok: true; ms: number; model: string }
-  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string }; // 'paid': no turn ran, it would cost money (paid use is off)
+  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string; why?: PlanRefusal }; // 'paid': no turn ran, it would cost money (paid use is off)
 
 /**
  * B-091: a sign-in started from a device away from the PC (the phone) – `code`: the one-time code the person

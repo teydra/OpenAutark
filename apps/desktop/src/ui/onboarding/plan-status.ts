@@ -37,7 +37,24 @@ export function rowRefusal(account: { id: string; state: string }, failures: Rea
   if (account.state !== 'needs_login') return undefined;
   const message = failures[account.id]?.message;
   if (message === undefined) return undefined;
-  return card?.tone === 'error' && card.accountId === account.id ? undefined : message;
+  return cardSays(account, card) ? undefined : message;
+}
+
+/** The card's line under the buttons already says what is wrong with this account: its row does not say it again. */
+export const cardSays = (account: { id: string }, card: PlanView | undefined): boolean => card?.tone === 'error' && card.accountId === account.id;
+
+/** A plan the test question found refused: seen switched off, so switched on again ends its line (the account's event may come after the answer). */
+let heldSeen: string | undefined;
+
+/** Whether what the red line says is over. */
+function errorOver(view: PlanView): boolean {
+  const entries = accounts.value.filter((entry) => entry.provider === view.provider);
+  const target = entries.find((entry) => entry.id === view.accountId);
+  if (!view.refused) return target ? isPlanSignedIn(target) : entries.some(isPlanSignedIn);
+  if (!target) return true; // removed
+  if (view.refused === 'check') return target.state === 'ok' || target.state === 'cooling'; // upgraded
+  if (target.hold) heldSeen = target.id;
+  return heldSeen === target.id && target.enabled;
 }
 
 export function clearPlanSignInError(id: string): void {
@@ -48,7 +65,7 @@ export function clearPlanSignInError(id: string): void {
 effect(() => {
   const { view, running } = planFlow.value;
   if (running || view?.tone !== 'error') return;
-  const entries = accounts.value.filter((entry) => entry.provider === view.provider);
-  const target = entries.find((entry) => entry.id === view.accountId);
-  if (target ? isPlanSignedIn(target) : entries.some(isPlanSignedIn)) planFlow.value = { running: null };
+  if (!errorOver(view)) return;
+  heldSeen = undefined;
+  planFlow.value = { running: null };
 });
