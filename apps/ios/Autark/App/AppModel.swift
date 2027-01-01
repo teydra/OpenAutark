@@ -278,6 +278,9 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator) && !APP_STORE
+        if let folder = argument("-AutarkHandProof") { screen = .start; return HandProof.start(folder) }
+        #endif
         _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
         // default otherwise), -AutarkConnect pairs with that code (a pair link, a Company ID or My ID) at once (no typing in the Simulator),
@@ -404,6 +407,7 @@ final class AppModel: ObservableObject {
         let gone = connection, use = useLink
         connection = nil
         useLink = nil
+        responder?.leave() // a step under way ends before its next touch
         responder = nil
         bridge.link = nil
         gone?.closeEntrance() // the port is free at once (the same company opened again)
@@ -420,6 +424,9 @@ final class AppModel: ObservableObject {
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
         answering.onShow = { state in onMain { LiveController.shared.show(state) } }
         QuickOpener.wire(answering)
+        #if !APP_STORE
+        HandCenter.shared.wire(answering, use)
+        #endif
         use.onRequest = { [weak answering] request in answering?.handle(request) }
         // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
         use.onPcs = { [weak self, weak link] pcs in

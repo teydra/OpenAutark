@@ -22,6 +22,8 @@ button.task-chip:hover { background: var(--hover); }
 .task-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-chip-state { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
 .task-chip-state::before { content: '·'; margin-right: 6px; }
+/* while the task goes on, room for its longest state word, unseen: the word changes with every run, and a chip that changed its width with it wrapped its line and moved the whole chat (seen 01.01.2027) */
+.task-chip[data-state]:not([data-state=done], [data-state=dropped]) .task-chip-state::after { content: 'Needs you'; display: block; height: 0; padding-left: 10px; overflow: hidden; visibility: hidden; }
 .task-chip[data-state=needs-you] .task-chip-state { color: var(--badge-bg); }
 .task-chip[data-state=done] .task-chip-title, .task-chip[data-state=dropped] .task-chip-title { color: var(--secondary); }
 .task-chip.pending, .task-chip.gone { padding-left: 8px; color: var(--secondary); }

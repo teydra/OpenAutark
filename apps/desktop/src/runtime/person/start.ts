@@ -19,6 +19,7 @@ import { clipboardRead } from '../clipboard/tool.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
+import type { OpenJoinDoor } from '../devices/rendezvous/join-door.ts';
 import { rtcStun } from '../devices/rendezvous/rtc.ts';
 import type { Pairing } from '../devices/typed.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
@@ -64,7 +65,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; relays?: MyIdDeps['relays']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { door?: OpenJoinDoor; mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; relays?: MyIdDeps['relays']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -212,7 +213,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind,
-      relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
+      relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), door: start.door, ...start.relay }, // also where a test may use the network
     });
     own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), friend: (call, input) => friends.do(call, input), ...(start.call ? { call: start.call } : {}) });
     s.clipboard = startClipboard(s, own, store.notes, lookMs);

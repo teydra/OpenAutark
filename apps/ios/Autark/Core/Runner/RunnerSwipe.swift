@@ -49,6 +49,50 @@ public enum RunnerSwipe {
     /// Time offsets in seconds from touch-down, as the pointer path takes them.
     public static func offsets(_ points: [RunnerPoint]) -> [Double] { points.map { Double($0.t) / 1000 } }
 
+    // MARK: points far enough apart
+
+    /// Closer together than this, XCTest lets go of the times: the whole stroke arrives in one moment, and nothing scrolls.
+    public static let gapMs = 36
+
+    /// The same way with at least `gapMs` between two points. What makes its shape (off by more than 1 point without it) stays, and where
+    /// such points follow each other faster, the finger takes longer; of the others as many as fit, so the speed stays the drawn one.
+    public static func spaced(_ path: [RunnerPoint], gapMs: Int = gapMs) -> [RunnerPoint] {
+        guard path.count > 2 else { return path.count < 2 ? path : [path[0], RunnerPoint(x: path[1].x, y: path[1].y, t: max(path[1].t, path[0].t + gapMs))] }
+        let shape = corners(path)
+        var out = [path[0]]
+        for (a, b) in zip(shape, shape.dropFirst()) {
+            let begin = out[out.count - 1].t
+            let end = begin + max(gapMs, path[b].t - path[a].t)
+            for i in (a + 1)..<max(a + 1, b) {
+                let t = begin + path[i].t - path[a].t
+                if t >= out[out.count - 1].t + gapMs && t <= end - gapMs { out.append(RunnerPoint(x: path[i].x, y: path[i].y, t: t)) }
+            }
+            out.append(RunnerPoint(x: path[b].x, y: path[b].y, t: end))
+        }
+        return out
+    }
+
+    /// The places of the first, the last and every point that lies more than 1 point off the straight line without it (Douglas-Peucker).
+    static func corners(_ path: [RunnerPoint]) -> [Int] {
+        var keep: Set<Int> = [0, path.count - 1]
+        var open = [(0, path.count - 1)]
+        while let (a, b) = open.popLast() {
+            guard b - a > 1 else { continue }
+            let dx = path[b].x - path[a].x, dy = path[b].y - path[a].y, square = dx * dx + dy * dy
+            var far = 1.0, at = -1
+            for i in (a + 1)..<b {
+                let px = path[i].x - path[a].x, py = path[i].y - path[a].y
+                let u = square > 0 ? min(1, max(0, (px * dx + py * dy) / square)) : 0
+                let off = ((px - u * dx) * (px - u * dx) + (py - u * dy) * (py - u * dy)).squareRoot()
+                if off > far { far = off; at = i }
+            }
+            guard at > 0 else { continue }
+            keep.insert(at)
+            open += [(a, at), (at, b)]
+        }
+        return keep.sorted()
+    }
+
     // MARK: the reference curve (glide)
 
     /// Minimum-jerk position profile 0 → 1 (zero speed at both ends).
@@ -61,7 +105,7 @@ public enum RunnerSwipe {
     /// the side, like the PC's glide) with minimum-jerk timing, the last exactly at `to` and `durationMs`; t rises strictly, at most
     /// `maxPoints` points (2…32), coordinates with one decimal.
     public static func glide(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Int, maxPoints: Int = 24) -> [RunnerPoint] {
-        let count = min(RunnerWire.swipePointsMax, max(2, maxPoints))
+        let count = min(32, max(2, maxPoints))
         let total = max(count - 1, min(10_000, durationMs))
         let dx = toX - fromX, dy = toY - fromY
         let nx = -dy, ny = dx // perpendicular, its length is the distance

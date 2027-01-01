@@ -105,6 +105,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   await page.evaluate(() => {
     const trace = [];
     window.__scrollTrace = trace;
+    window.__chips = {}; // each state word the task's chip showed, with the widths it had
     window.__finger = 'idle';
     window.__down = false;
     window.__landedTop = -1;
@@ -120,6 +121,11 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
     const tick = () => {
       const el = document.querySelector('.mobile-shell .message-scroller');
       const main = document.querySelector('.mobile-main');
+      for (const chip of el?.querySelectorAll('button.task-chip') ?? []) {
+        const widths = window.__chips[chip.dataset.state] ??= [];
+        const width = Math.round(chip.getBoundingClientRect().width);
+        if (!widths.includes(width)) widths.push(width);
+      }
       if (el) {
         const moved = line?.isConnected ? Math.round((line.getBoundingClientRect().top - lineTop) * 10) / 10 : 0;
         const box = el.getBoundingClientRect();
@@ -330,6 +336,9 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const restMoved = restFrames.filter((row) => Math.abs(row[5]) > 1);
   const mainMoved = trace.filter((row) => row[3] > 0);
   console.log(JSON.stringify({ startTop, slowTop, restTop, grown, flip, fed, pulses, sendErrors: sendErrors.slice(0, 3), frames: trace.length, back: back.length, firstBack: back.slice(0, 12), holdBack: holdBack.slice(0, 6), restMoved: restMoved.slice(0, 6), mainMoved: mainMoved.length }));
+  const chips = await page.evaluate(() => window.__chips);
+  assert.ok(chips.working && Object.keys(chips).length > 1, `the task's chip was seen running and at rest (${JSON.stringify(chips)})`);
+  assert.equal(new Set(Object.values(chips).flat()).size, 1, `the chip keeps its width as its state changes, so no line wraps anew (${JSON.stringify(chips)})`);
   assert.ok(grown > 600, `the agent's first answer landed below the resting finger (the end grew ${grown} px)`);
   assert.ok(still.opened >= 49 && still.moved === 0, `the bar opened under a finger that did not move (${JSON.stringify(still)})`);
   assert.ok(still.lifted <= 1 && still.grown <= 1, `lifted at the newest line the list is at it again and follows (${JSON.stringify(still)})`);

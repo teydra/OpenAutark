@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
 import { parseGateways, subnetAddress } from '../../../src/runtime/http/gateway.ts';
-import { guessGateways, peerPortMap, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { guessGateways, peerPortMap, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService, type FoundRouter } from '../../../src/runtime/http/portmap.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { silentLog } from '../devices/fakes.ts';
 
@@ -431,4 +431,49 @@ test('a stop while the router is asked removes what that try opened; a start rig
   await keeper.stop();
   await early;
   assert.ok(!calls.includes('map 3'), 'a start that was stopped at once asks nobody');
+});
+
+test('a UPnP service found once is asked at once by every map that shares it; its no stands, its silence searches again', async () => {
+  const actions: string[] = [];
+  let searches = 0, mode: 'yes' | 'no' | 'silent' = 'yes';
+  const fetch = (async (_url: string, init?: { headers?: Record<string, string> }) => {
+    if (!init?.headers) return new Response('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></root>');
+    const action = init.headers.SOAPAction.split('#')[1].replace('"', '');
+    actions.push(action);
+    if (mode === 'silent') throw new Error('gone');
+    if (action === 'AddPortMapping' && mode === 'no') return new Response('<errorCode>606</errorCode>', { status: 500 });
+    return new Response('<NewExternalIPAddress>203.0.113.9</NewExternalIPAddress>');
+  }) as unknown as typeof globalThis.fetch;
+  const udp = (): Socket => {
+    const socket = new EventEmitter() as EventEmitter & { send: unknown; close: () => void; unref: () => void };
+    socket.send = (_message: Buffer, port: number, _host: string, done: (error?: Error) => void) => {
+      done(port === 5351 ? new Error('no NAT-PMP') : undefined);
+      if (port === 1900) { searches++; setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:5000/desc.xml\r\n\r\n'))); }
+    };
+    socket.close = () => undefined;
+    socket.unref = () => undefined;
+    return socket as unknown as Socket;
+  };
+  const found: FoundRouter = {};
+  const make = () => new PortMap({ log: () => silentLog, found, routes: async () => ['192.168.1.1'], udp, fetch, interfaces: () => ({ wifi: [{ address: '192.168.1.37', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] }) });
+  const [peer, joining] = [make(), make()];
+  assert.ok(await peer.map(47812));
+  const first = searches;
+  assert.ok(first > 0);
+  assert.equal((await joining.map(5001))?.url, 'http://203.0.113.9:5001');
+  assert.equal(searches, first, 'no second search');
+
+  mode = 'no';
+  actions.length = 0;
+  assert.equal(await joining.map(5002), undefined);
+  assert.deepEqual(actions, ['GetExternalIPAddress', 'AddPortMapping'], 'a refusal is not asked for twice');
+  assert.equal(searches, first);
+  mode = 'yes';
+  assert.ok(await joining.map(5003));
+  assert.ok(searches > first, 'the next try searches again');
+
+  const second = searches;
+  mode = 'silent';
+  assert.equal(await joining.map(5004), undefined);
+  assert.ok(searches > second, 'a service that is gone is searched for in the same try');
 });

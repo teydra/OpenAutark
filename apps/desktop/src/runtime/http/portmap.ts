@@ -13,7 +13,8 @@
 // UDP and TCP; its lease is short, so that a PC that loses its power leaves no open port behind.
 // Owns: finding the router, mapping, renewing and removing one port, and the public base URL it gives; the pace of such an
 // address (PortKeeper, also for http/pinhole.ts and http/outside-address.ts).
-// Never: opens any port but the peer listener's and the meeting relay's, asks for a mapping without an end, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
+// 1.1.2027: and a port for each try of a device that joins (devices/rendezvous/join-door.ts), gone when the try ends.
+// Never: opens any port but the peer listener's, the meeting relay's and such a try's, asks for a mapping without an end, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
 // or polls (one renewal timer per mapping).
 
 import { createSocket, type Socket } from 'node:dgram';
@@ -28,8 +29,12 @@ import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
  */
 export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole' | 'stun'; lease: number; until?: number; remove(): Promise<void> }
 
+/** The router's UPnP service that last answered. Several maps may share one, so that the next asks it at once instead of searching. */
+export interface FoundRouter { service?: { type: string; control: string } }
+
 export interface PortMapDeps {
   log: () => Logger;
+  found?: FoundRouter;
   /** The system's default IPv4 gateways (default defaultGateways(): its routing table; tests pass a fixed list). */
   routes?: () => Promise<string[]>;
   /** This PC's interfaces (default os.networkInterfaces; tests pass a fixed set). */
@@ -138,15 +143,20 @@ export class PortMap {
   /** How the last written try ended, and how many tries since ended the same. */
   private ended?: string;
   private quiet = 0;
-  /** The outside port the router gave last, until it is taken back (UPnP): a renewal asks for it first, so others keep a port that works. */
-  private kept?: number;
-  constructor(deps: PortMapDeps) { this.deps = deps; }
+  /** The outside port the router gave last for each port, until it is taken back (UPnP): a renewal asks for it first, so others keep a port that works. */
+  private readonly kept = new Map<number, number>();
+  private readonly found: FoundRouter;
+  constructor(deps: PortMapDeps) { this.deps = deps; this.found = deps.found ?? {}; }
 
   /** Maps `port` on the router; undefined when no router maps it or its outside address reaches nobody. */
   async map(port: number): Promise<Mapped | undefined> {
     const steps: Array<Record<string, unknown>> = [];
     const step: Step = (name, data) => { steps.push({ step: name, ...data }); };
-    try { const routers = await this.routers(step); return (await this.pmp(port, routers, step)) ?? (await this.upnp(port, routers, step)); } catch (error) {
+    try {
+      const routers = await this.routers(step);
+      const again = await this.known(port, routers, step);
+      return again === 'silent' ? (await this.pmp(port, routers, step)) ?? (await this.upnp(port, routers, step)) : again;
+    } catch (error) {
       step('failed', { result: 'error', error: String((error as Error)?.name ?? 'Error') }); // the name: a message may hold an address
       return undefined;
     } finally { this.write(steps); }
@@ -210,6 +220,15 @@ export class PortMap {
     return undefined;
   }
 
+  /** The service found before, while it still is on a router of this network. Its no stands, but the next try searches again. */
+  private async known(port: number, routers: string[], step: Step): Promise<Mapped | undefined | 'silent'> {
+    const { service } = this.found;
+    if (!service || !routers.includes(hostOf(service.control))) return 'silent';
+    const mapped = await this.mapAt(service, port, (data) => step('upnp', { ssdp: 'known', ...data }));
+    if (typeof mapped !== 'object') this.found.service = undefined;
+    return mapped;
+  }
+
   private async upnp(port: number, routers: string[], step: Step): Promise<Mapped | undefined> {
     const fetcher = this.deps.fetch ?? globalThis.fetch;
     const interfaces = this.deps.interfaces?.() ?? os.networkInterfaces();
@@ -235,11 +254,20 @@ export class PortMap {
     const description = await fetcher(location, { signal: AbortSignal.timeout(TIMEOUT_MS) }).then((r) => (r.ok ? r.text() : ''), () => '');
     const service = wanService(description, location);
     if (!service || hostOf(service.control) !== host) { say({ result: service ? 'control URL on another host' : 'no WAN service' }); return undefined; }
-    const local = localAddressFor(host, interfaces);
+    const mapped = await this.mapAt(service, port, say);
+    if (typeof mapped !== 'object') return undefined;
+    this.found.service = service;
+    return mapped;
+  }
+
+  /** Asks one UPnP service for the port; 'silent': it did not even say its outside address. */
+  private async mapAt(service: { type: string; control: string }, port: number, say: (data: Record<string, unknown>) => void): Promise<Mapped | undefined | 'silent'> {
+    const fetcher = this.deps.fetch ?? globalThis.fetch;
+    const local = localAddressFor(hostOf(service.control), this.deps.interfaces?.() ?? os.networkInterfaces());
     if (!local) { say({ result: 'no address of this PC' }); return undefined; }
     const ipText = await soap(fetcher, service.control, service.type, 'GetExternalIPAddress', {});
     const outside = ipText ? /<NewExternalIPAddress>\s*([\d.]+)\s*</i.exec(ipText)?.[1] : undefined;
-    if (!outside) { say({ result: 'no outside address' }); return undefined; }
+    if (!outside) { say({ result: 'no outside address' }); return 'silent'; }
     if (unreachableIp(outside)) { say({ result: 'router behind another NAT' }); return undefined; }
     const lease = this.deps.lease ?? 3600;
     const protocol = this.deps.protocol ?? 'TCP';
@@ -247,7 +275,7 @@ export class PortMap {
     const until = Date.now() + TRIES_MS;
     let open = port;
     let added: string | null | undefined;
-    for (open of new Set([this.kept ?? port, port, ...spares])) {
+    for (open of new Set([this.kept.get(port) ?? port, port, ...spares])) {
       added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
         NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol, NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
         NewPortMappingDescription: this.deps.title ?? 'Autark peer', NewLeaseDuration: lease,
@@ -257,8 +285,8 @@ export class PortMap {
     }
     if (typeof added !== 'string') { say({ result: added === null ? 'mapping refused' : 'no answer to the mapping' }); return undefined; }
     say({ result: 'mapped' });
-    this.kept = open;
-    const remove = async () => { this.kept = undefined; await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
+    this.kept.set(port, open);
+    const remove = async () => { this.kept.delete(port); await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
     return { url: `http://${outside}:${open}`, via: 'upnp', lease, remove };
   }
 }

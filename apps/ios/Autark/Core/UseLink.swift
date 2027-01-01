@@ -1,7 +1,7 @@
 // Owns: the app's own calls on the phone's one link (identity-sync P8: no second socket – the app's frames share the page's channel
 // through PageLink, with negative ids), as Android's phoneuse/UseLink: at every link to a device (another one, or back after none) it
-// subscribes the 'system' topic and calls phoneUse.attach {model, screen, ready: false} (no phone use by the app on iOS: the runner acts
-// from the PC) – the answer lists the company's PCs, which the connection then pins (onPcs); it serves the device's call
+// subscribes the 'system' topic and calls phoneUse.attach {model, screen, ready} (ready: the control part on this
+// iPhone answers, HandDesk) – the answer lists the company's PCs, which the connection then pins (onPcs); it serves the device's call
 // phoneUse.request (`say`, `done`, `shortcuts` and `open` are answered by PhoneUseResponder; its reply goes back on the call that asked, a request the
 // device asks again with the same id gets every waiting call answered); live frames go to onEvent. The same link carries the app's own
 // calls (call / request: phone.liveToken, phoneUse.control, chats.list, files.upload, tasks.addLine, messages.send …) – a link that
@@ -40,6 +40,9 @@ public final class UseLink: RpcCaller {
     /// The company's PCs as attach's answer lists them (the caller pins and stores them).
     public var onPcs: ([Pc]) -> Void = { _ in }
 
+    /// Whether this phone's screen can be seen and touched right now (the control part answers); attach tells the PC.
+    public var ready: () -> Bool = { false }
+
     public let chatCompany: String?
     private let link: PageLink
     private let model: String
@@ -73,6 +76,9 @@ public final class UseLink: RpcCaller {
 
     /// attach() on this link's own queue (the caller may be the connection's loop or the main thread).
     private func attachSoon() { steps.async { [weak self] in self?.attach() } }
+
+    /// `ready` has another answer now: the PC hears it.
+    public func readyChanged() { if isLinked { attachSoon() } }
 
     public func stop() {
         condition.lock(); stopped = true; answered = false; waiting = [:]; condition.broadcast(); condition.unlock()
@@ -168,7 +174,7 @@ public final class UseLink: RpcCaller {
     private func attach() {
         if condition.guarded({ stopped }) || !link.linked { return }
         link.appCall("events.subscribe", ["topics": ["system"] as [Any]], nil)
-        let params: JSONObject = ["model": model, "ready": false, "screen": ["width": screen.width, "height": screen.height] as JSONObject]
+        let params: JSONObject = ["model": model, "ready": ready(), "screen": ["width": screen.width, "height": screen.height] as JSONObject]
         let number = listing.guarded { () -> Int in asked += 1; return asked }
         link.appCall("phoneUse.attach", params) { [weak self] result in
             guard let self = self, case .success(let value) = result else { return } // the next link attaches again

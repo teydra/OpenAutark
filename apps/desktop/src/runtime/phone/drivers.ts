@@ -151,7 +151,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     if (shown === undefined) return {}; // several: the step itself asks for the serial
     const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
     if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
-    // An iPhone never reports phone use as on (its app acts on no other app), and what its app does open needs no ADB.
+    // No ADB on an iPhone: its control part (phone use on) and what its app opens itself need none.
     if (isIphone(app.hardwareModel?.(shown))) return { shown, why: NO_ADB_ON_IPHONE };
     if (state !== 'device') throw new PhoneRouteRefused(useOff([]));
     const { serial: own, why } = await ownAdb(shown, open);
