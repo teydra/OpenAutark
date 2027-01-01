@@ -11,6 +11,7 @@ import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.DotCall;
+import com.teydralab.autark.android.phoneuse.TestHands;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -56,6 +57,8 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
             case "moon-line": said(no, moonLine()); return;
+            case "letters": new Thread(() -> said(no, TestHands.letters()), "test-letters").start(); return;
+            case "keyboard": new Thread(() -> said(no, TestHands.keyboard(intent.getStringExtra("app"), intent.getStringExtra("text"))), "test-keyboard").start(); return;
             case "bubble-call": said(no, bubbleCall()); return;
             case "bubble-early": early(no); return;
             case "bubble-end": said(no, bubbleEnd()); return;

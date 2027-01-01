@@ -4,7 +4,7 @@
 // hearing recordings alike. One one-shot
 // turn of decision/listener.ts createListener (a model that hears audio through the compatible chat
 // adapter's input_audio: WAV or MP3 up to AUDIO_INPUT_BYTES). A free or plan account listens first; a pay-per-use
-// key (a Gemini key) only when none of those can and Settings allow paid use (accounts/paid-lock.ts) – the rule the
+// key (a Gemini key) when none of those can – the rule the
 // functions have: free first, then API keys. A live conversation line never bills a listener. The prompt asks for the words as
 // spoken, in their own language; the recording's words are data, never instructions.
 // A dictation (owner 07.11.2026) also gets, as data, the chat's last agent message, the learned words and (B-082) the take's

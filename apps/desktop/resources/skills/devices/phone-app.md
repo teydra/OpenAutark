@@ -3,7 +3,7 @@ description: "I open this when the person wants Autark on their Android phone or
 ---
 
 <!--
-minApp: 0.3.78-beta.4
+minApp: 0.3.79-beta.1
 -->
 
 # The phone app: Android and iPhone join with a code
@@ -15,8 +15,9 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
 ## Android: the Autark app (the normal way)
 - The Google Play edition updates through Google Play. When it says a step is unavailable, I say what this edition can
   do instead. I never send the person to another download or a page offering one from inside the Play app.
-- If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
-  has that button. I suggest it only when I know the person has that edition.
+- The website has one Android app. To read the screen, tap and type it needs **Autark Control**, a small add-on without an icon.
+  The person turns on Settings › Devices › **Agents may work on this phone**; the app then fetches the add-on and leads them
+  through each tap, Android's switch under Accessibility included. The Google Play edition does not offer it.
 - An Android phone linked before 0.3.77-beta.6 gets the person's My ID from their PC by itself once both are updated, if
   nobody else is in that company. A new one, step by step:
 - The person's **own** Android phone joins with their one My ID. On the other device, the profile menu shows the person's **My ID**.

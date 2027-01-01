@@ -5,6 +5,7 @@
 import type { RTCPeerConnection, RTCDataChannel } from 'werift';
 import type { Pass } from '../../../shared/link/find/messages.ts';
 import type { Logger } from '../../contracts.ts';
+import type { JoinDoor, OpenJoinDoor } from './join-door.ts';
 import { RtcSocket } from './rtc-socket.ts';
 import { allowedCandidate, guardSctp, MAX_CANDIDATES, MAX_CONNECTIONS, MAX_TRIES, onlyFromPairs, patientChecks, peerConfig, shortGathering, splitCandidates, TRIES_WINDOW_MS } from './rtc.ts';
 
@@ -25,6 +26,8 @@ interface Answer {
   reply(sdp?: string): boolean;
   accept(socket: RtcSocket): void;
   pass?: Pass;
+  /** For a device that joins: a port at this PC's router, open while the try or its channel stands (join-door.ts). */
+  door?: OpenJoinDoor;
 }
 
 export class PcRtc {
@@ -32,6 +35,7 @@ export class PcRtc {
   private readonly live = new Set<RTCPeerConnection>();
   /** Those of `live` that have not opened yet. */
   private readonly tries = new Set<RTCPeerConnection>();
+  private readonly doors = new Map<RTCPeerConnection, JoinDoor>();
   private readonly starts = new RtcStarts();
   private readonly stopAll = new AbortController();
   private loading = 0;
@@ -119,13 +123,18 @@ export class PcRtc {
         if (ended) return;
         patientChecks(pc);
         if (pass) shortGathering(pc);
+        // Without STUN nobody can say whether the router's address is the one the internet sees.
+        const door = typeof side === 'function' || !stun.length ? undefined : side.door?.(pc);
+        if (door) this.doors.set(pc, door);
         await pc.setLocalDescription(local);
         if (ended) return;
         if (!onlyFromPairs(pc) || !guardSctp(pc, () => fail('failed'))) {
           this.deps.log.warn('direct rtc: werift could not be guarded');
           return fail('guard');
         }
-        const sdp = pc.localDescription?.sdp;
+        const own = pc.localDescription?.sdp;
+        const sdp = own && door ? await door.told(own) : own;
+        if (ended) return;
         if (!sdp || Buffer.byteLength(sdp) > MAX_PC_SDP) return fail('description');
         if (typeof side === 'function') {
           const answer = await side(sdp, asking.signal);
@@ -166,6 +175,8 @@ export class PcRtc {
 
   private end(pc: RTCPeerConnection): void {
     if (!this.live.delete(pc)) return;
+    this.doors.get(pc)?.close();
+    this.doors.delete(pc);
     void pc.close().catch(() => undefined);
   }
 

@@ -140,6 +140,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
+            -only-testing:AutarkTests/RingDeskTests -only-testing:AutarkTests/RingSearchTests -only-testing:AutarkTests/AiConsentTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/AppLeaveTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
             -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests -only-testing:AutarkTests/DictationTests -only-testing:AutarkTests/TalkTests -only-testing:AutarkTests/VoiceInboxTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
@@ -165,6 +166,8 @@ jobs:
       - name: Start the app and take screenshots of the connect screens
         if: env.IOS_CONFIGURATION == 'Debug'
         run: |
+          # A simctl call can hang for good (run 53029752536: 14 minutes, until the job was cut off): after 90 s it ends and is tried once more.
+          xcrun() { local n rc; for n in 1 2; do rc=0; perl -e 'alarm 90; exec @ARGV' /usr/bin/xcrun "$@" || rc=$?; [ $rc = 142 ] || return $rc; echo "::warning::hung for 90 s (try $n): xcrun $*" >&2; done; return $rc; }
           APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
           SHOTS="$GITHUB_WORKSPACE/screens"
@@ -253,6 +256,35 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           ls -la "$SHOTS"
+
+      # An agent's call up to Apple's door: -AutarkRingDemo goes the push's way after 6 s, the name comes 2 s later. The Simulator has no call
+      # screen (CallKit drops each call right after the report) and simctl push delivers no VoIP push, so this proves the report and no more:
+      # iOS ends an app that owes it, on a real iPhone. In front the report is followed by its end.
+      - name: Check that an agent's call is reported to iOS
+        if: env.IOS_CONFIGURATION == 'Debug'
+        run: |
+          xcrun() { local n rc; for n in 1 2; do rc=0; perl -e 'alarm 90; exec @ARGV' /usr/bin/xcrun "$@" || rc=$?; [ $rc = 142 ] || return $rc; echo "::warning::hung for 90 s (try $n): xcrun $*" >&2; done; return $rc; }
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          UDID="${{ steps.sim.outputs.udid }}"
+          [ "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["voip"]' ] || { echo "::error::UIBackgroundModes is not voip alone"; exit 1; }
+          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl privacy "$UDID" grant camera com.teydralab.autark || true
+          echo "== behind another app"
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"
+          sleep 2
+          xcrun simctl launch "$UDID" com.apple.Preferences || true
+          sleep 9
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/screens/ring-behind.png" || true
+          xcrun simctl terminate "$UDID" com.teydralab.autark || echo "::warning::Autark was not running any more after the ring"
+          echo "== in front"
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkRingDemo "Mara"
+          sleep 11
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/screens/ring-in-front.png" || true
+          xcrun simctl terminate "$UDID" com.teydralab.autark || echo "::warning::Autark was not running any more after the ring"
+          xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "Autark" AND (subsystem == "com.apple.calls.callkit" OR (subsystem == "com.teydralab.autark" AND eventMessage BEGINSWITH "ring: "))' > "$RUNNER_TEMP/ring.log" || true
+          cut -c1-400 "$RUNNER_TEMP/ring.log"
+          [ "$(grep -c 'ring: told iOS' "$RUNNER_TEMP/ring.log")" = 2 ] || { echo "::error::Not every ring was reported to iOS"; exit 1; }
 
       # An action that iOS does not know as a recording one gets no microphone while Autark is closed, and nothing else would show it.
       - name: Verify that "Talk to Autark" is known to iOS as a recording action

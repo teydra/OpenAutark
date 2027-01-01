@@ -145,7 +145,7 @@ test('a recording this PC has heard already, with who speaks and the notes on it
 test('a PC that is off is not asked; this PC\'s small model is the last way', async (t) => {
   const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: { plan: SPOKEN } });
   pc('server').online = false;
-  assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local' });
+  assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local', small: true });
   assert.deepEqual(asked, []);
   pc('server').online = true;
   assert.equal((await pc('notebook').stt.transcribe({ fileId: await record('notebook') })).by, 'linked');
@@ -155,7 +155,7 @@ test('a PC that cannot hear, an older one or one with nothing set up, is left ou
   for (const older of [true, false]) {
     const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: { old: true } });
     if (older) pc('server').methods.clear();
-    assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local' });
+    assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local', small: true });
     await pc('notebook').stt.transcribe({ fileId: await record('notebook') });
     assert.equal(asked.length, 1, 'the next line does not travel there again');
     pc('notebook').clock.advance(DEAF_MS + 1);
@@ -196,7 +196,7 @@ test('a voice message nobody can hear is given up at once; a PC that was only bu
 
 test('a PC that only failed this once is asked again with the next line, and the small model\'s words say so', async (t) => {
   const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: { plan: busy() } });
-  assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local', fallback: true });
+  assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local', small: true, fallback: true });
   pc('server').ways.plan = SPOKEN;
   assert.equal((await pc('notebook').stt.transcribe({ fileId: await record('notebook') })).by, 'linked');
   assert.equal(asked.length, 2);

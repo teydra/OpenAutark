@@ -24,7 +24,7 @@ final class MoonTalk {
         default void ahead(String words, Reply reply) {}
         /** Brings that app to the front, before the sentence is over. */
         default void open(String app) {}
-        /** The same words, also while a job runs: the answer's `over` is the ms of silence after which they are a finished command. */
+        /** The same words, also while a job runs: nothing that can't be undone is done while they speak. The answer says only whether the PC knows this. */
         default void ends(String words, Reply reply) {}
     }
 
@@ -34,8 +34,6 @@ final class MoonTalk {
         /** The session is over; its microphone goes with it. */
         void over();
         void later(Runnable then, long ms);
-        /** These live words are a finished command after so many ms of silence (MoonEar.over). */
-        default void over(String words, long ms) {}
         long now();
     }
 
@@ -101,18 +99,16 @@ final class MoonTalk {
         if (idle()) turn = ""; // the first word of the next job: the last one's words make room
         live = line(words);
         if (idle()) ahead(live);
-        ends(words);
+        ends();
         bubble.changed();
     }
 
-    /** Whether the command is complete with these words. Each is asked about: what is answered late, the ear knows to be old. */
-    private void ends(String words) {
+    /** Tells the runtime of the job that another word fell. */
+    private void ends() {
         if (endsOff) return;
         String said = heard();
         calls.ends(said.length() > WORDS_MAX ? said.substring(said.length() - WORDS_MAX) : said, (told, wrong, code) -> {
-            if ("bad_request".equals(code)) endsOff = true; // an older PC: a command ends by silence alone
-            Object ms = told instanceof Map ? ((Map<?, ?>) told).get("over") : null;
-            if (open && ms instanceof Number) bubble.over(words, ((Number) ms).longValue());
+            if ("bad_request".equals(code)) endsOff = true; // an older PC
         });
     }
 

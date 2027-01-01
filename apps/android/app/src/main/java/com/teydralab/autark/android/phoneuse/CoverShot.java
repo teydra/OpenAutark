@@ -4,9 +4,6 @@
 // UseService.screenshot asks for it. Never: the person's own picture (UseService.capture), or a window Android does not name.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.AccessibilityService.ScreenshotResult;
-import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback;
 import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -15,7 +12,6 @@ import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.os.SystemClock;
 import android.view.Display;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -33,13 +29,13 @@ final class CoverShot {
 
     /** The whole display, or null when no window gave a picture with anything on it (a step's thread). */
     @TargetApi(34)
-    static Bitmap take(AccessibilityService service, int width, int height, boolean edited) throws InterruptedException {
+    static Bitmap take(Hands service, int width, int height, boolean edited) throws InterruptedException {
         Bitmap page = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(page);
         canvas.drawColor(Color.BLACK);
-        List<AccessibilityWindowInfo> windows = service.getWindows(); // the highest first
+        List<UiWindow> windows = service.getWindows(); // the highest first
         for (int i = windows.size() - 1; i >= 0; i--) {
-            AccessibilityWindowInfo window = windows.get(i);
+            UiWindow window = windows.get(i);
             if (window.getDisplayId() != Display.DEFAULT_DISPLAY || own(service, window, edited)) continue;
             Bitmap picture = window(service, window.getId());
             if (picture == null) continue;
@@ -68,27 +64,27 @@ final class CoverShot {
         return null;
     }
 
-    private static boolean own(AccessibilityService service, AccessibilityWindowInfo window, boolean edited) {
+    private static boolean own(Hands service, UiWindow window, boolean edited) {
         int type = window.getType();
         // On leaving the editor its picture stands in the old window for one more frame. Its keyboard can
         // still show predictions too. The dark-screen route must not photograph either after the handoff.
         if (edited && type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
-        boolean overlay = type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
+        boolean overlay = type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY || type == AccessibilityWindowInfo.TYPE_SYSTEM;
         if (!overlay && !(edited && type == AccessibilityWindowInfo.TYPE_APPLICATION)) return false;
-        AccessibilityNodeInfo root = window.getRoot();
-        if (root == null || root.getPackageName() == null) return true;
-        return service.getPackageName().contentEquals(root.getPackageName())
+        UiNode root = window.getRoot();
+        if (root == null || root.getPackageName() == null) return type != AccessibilityWindowInfo.TYPE_SYSTEM; // a bar of Android, not ours
+        return Overlay.ours(service, root)
                 && (overlay || root.getClassName() == null || BubbleTyping.class.getName().contentEquals(root.getClassName()));
     }
 
     @TargetApi(34)
-    private static Bitmap window(AccessibilityService service, int id) throws InterruptedException {
+    private static Bitmap window(Hands service, int id) throws InterruptedException {
         for (int attempt = 0; ; attempt++) {
             AtomicReference<Bitmap> shot = new AtomicReference<>();
             AtomicInteger refused = new AtomicInteger();
             CountDownLatch done = new CountDownLatch(1);
-            service.takeScreenshotOfWindow(id, service.getMainExecutor(), new TakeScreenshotCallback() {
-                @Override public void onSuccess(ScreenshotResult result) {
+            service.takeScreenshotOfWindow(id, service.getMainExecutor(), new Hands.ShotCallback() {
+                @Override public void onSuccess(Hands.Shot result) {
                     try (HardwareBuffer buffer = result.getHardwareBuffer()) {
                         Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                         if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));

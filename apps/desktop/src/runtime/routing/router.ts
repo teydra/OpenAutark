@@ -3,7 +3,7 @@
 //             or its own model.set), else the company's (Settings › Work), else the one its live session is on, else the
 //             best connected one.
 //   account = among all accounts that run that same model: the one the agent chose, then plans (the week that resets
-//             soonest), then plan API credits, then keys a person entered (accounts/paid-lock.ts workCause; what a plan
+//             soonest), then plan API credits, then connected API keys (accounts/paid-lock.ts paidCause; what a plan
 //             bills beyond its quota only with routing.allowPaidFallback).
 //   none    = another connected model about as strong stands in at once, of any maker (stand-in.ts says which), and the
 //             route says for which model and why. 22.12.2026 (2.1.112) this replaced "wait for the chosen model": an agent

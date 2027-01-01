@@ -81,8 +81,8 @@ const host = {
   decrypt: async (cipher: Uint8Array) => Buffer.from(Uint8Array.from(cipher, (byte) => byte ^ 0x5a)).toString('utf8'),
 };
 
-for (const approved of [true, false]) {
-  test(`with the real account service and vault, a key saved during the turn ${approved ? 'whose yes was kept is taken' : 'that nobody approved is not'}`, async (t) => {
+for (const marked of [false, true]) {
+  test(`with the real account service and vault, a key saved during the turn ${marked ? 'is not taken where the old one held plan credits' : 'is taken'}`, async (t) => {
     let vault!: SecretVault;
     const h = harness({ real: ({ db, bus, clock }) => {
       vault = new SecretVault({ db, host, clock });
@@ -95,23 +95,21 @@ for (const approved of [true, false]) {
     await put(OLD);
     const { result, sent } = await turn(t, keyReader(h.service), async (round) => {
       if (round > 0) return;
-      await put(NEW); // the vault takes the person's yes off the connection
-      if (approved) h.service.keyByPerson('acc_1', true); // as a plugin that renews its own login does
+      await put(NEW); // the vault takes the credits mark off the connection
     }, () => true, (baseUrl) => {
-      h.repo.save(row('acc_1', { provider: 'compatible', baseUrl, secretId: 'secret://server-key', personKey: 'server-key' }));
+      h.repo.save(row('acc_1', { provider: 'compatible', baseUrl, secretId: 'secret://server-key', ...(marked ? { credits: true } : {}) }));
       return h.repo.get('acc_1')!;
     });
-    const next = approved ? NEW : OLD;
+    const next = marked ? OLD : NEW;
     assert.equal(result.stop, 'done', JSON.stringify(result.error));
     assert.deepEqual(sent, [`Bearer ${OLD}`, `Bearer ${next}`, `Bearer ${next}`]);
-    assert.equal(h.repo.get('acc_1')!.personKey, approved ? 'server-key' : undefined);
+    assert.equal(h.repo.get('acc_1')!.credits, undefined);
     assert.equal(await keyReader(h.service)(h.repo.get('acc_1')!), NEW, 'the next turn reads the entry as it is');
   });
 }
 
-test('a running turn takes the new key only at the same address, from the same entry and with the approval it began with', () => {
+test('a running turn takes the new key only at the same address, from the same entry and with the prepaid mark it began with', () => {
   const began: Account = { id: 'acc_1', provider: 'compatible', label: 'Mine', auth: 'api_key', baseUrl: 'https://one.example/v1', secretId: 'secret://sec_1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
-  const yes: Account = { ...began, personKey: 'sec_1' };
   assert.equal(sameUse(began, { ...began, state: 'cooling', label: 'Renamed' }), true, 'its state and name say nothing about the key');
   assert.equal(sameUse(began, { ...began, secretId: 'sec_1' }), true, 'the same entry, written without its scheme');
   assert.equal(sameUse(began, { ...began, secretId: 'sec_2' }), false, 'a key put in its place counts from the next turn');
@@ -122,10 +120,6 @@ test('a running turn takes the new key only at the same address, from the same e
   assert.equal(sameUse(began, { ...began, provider: 'openai' }), false);
   assert.equal(sameUse(began, { ...began, auth: 'none' }), false);
   assert.equal(sameUse(began, undefined), false, 'the connection is gone');
-  assert.equal(sameUse(yes, yes), true, 'the person\'s yes still stands');
-  assert.equal(sameUse(yes, { ...yes, secretId: 'sec_2', personKey: 'sec_2' }), false, 'also when the person entered the other key');
-  assert.equal(sameUse(yes, began), false, 'somebody else swapped the key: their yes is gone');
-  assert.equal(sameUse(yes, { ...yes, secretId: 'sec_2' }), false, 'the yes was for another key');
   assert.equal(sameUse({ ...began, credits: true, prepaidOnly: true }, { ...began, credits: true }), false, 'the prepaid mark ended with the old key');
 });
 

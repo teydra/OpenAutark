@@ -100,9 +100,8 @@ wf call accounts.try  '{"id":"deepinfra"}'
 
 `accounts.test` lists what a server offers and sends one tiny chat message on the model a chat would take, before anything
 is stored; a refusal is its error, with the provider's words (`compatible` is `openai-chat`, `openai` is `openai-responses`,
-`anthropic` is `anthropic`). `answered` names the model; `untried: "paid"` means no message went out (a pay-per-use key
-while paid use is off). `accounts.try` runs one tiny real turn on the connection, or one question on a
-decision connection, and says in plain words if it fails, so I know it works rather than assume. On a pay-per-use key it runs no paid turn: it only checks the models for free (routing.allowPaidFallback decides paid use, not a test). ElevenLabs and fal.ai have
+`anthropic` is `anthropic`). `answered` names the model. `accounts.try` runs one tiny real turn on the connection, or one question on a
+decision connection, and says in plain words if it fails, so I know it works rather than assume. Both send their one message on a pay-per-use key too. ElevenLabs and fal.ai have
 no chat: I read their state in `accounts.list` and `models.uses` instead. `wf call models.list '{"refresh":true}'` brings new
 models in at once. Removing the entry removes the account; the person's catalog entry stays.
 
@@ -136,19 +135,19 @@ routing.image  routing.video  routing.music  routing.sound
   while a Codex plan login is here.
 - `routing.voice` works while `voice.realtime` is `"auto"`: an OpenAI or OpenAI-compatible connection speaks OpenAI Realtime, a Google key speaks Gemini Live (`"google:gemini-3.8-live"`).
 - A call without a real-time model keeps talking through the Decisions model while the agent works (`voice.talker`, on by default).
-- `routing.allowPaidFallback` is the cost lock. `false` (the default): agents work on plans, and when no plan can on an API key
-  the person entered themselves – entering it was their yes, switching that key off in Settings › Models takes it back. A key I
-  connect or swap, and one from before December 2026, waits: the person opens it with "Let agents use it" at the key in Settings ›
-  Models or by entering it there again, and I ask for exactly that. Nothing else billed beyond a plan runs: no CLI signed in with an API key, no plan's paid extra usage, no picture, video
-  or speech on a key. With nothing left the work waits (`paid_fallback_off`) and goes on at the reset or once this is `true`.
-  `true` lets paid accounts compete with plans on every turn. Money is the person's, so while it is `false` only their click
+- `routing.allowPaidFallback` is the cost lock for what nobody connected to be used. `false` (the default): work runs on plans first, then
+  on the API keys connected in Settings › Models, for everything they can do, pictures, video and speech too. Connecting a key is the
+  yes, so nobody clicks a second time; switching it off there keeps it out. It costs money per use, so I say that when I connect one. What
+  stays locked: a CLI signed in with an API key and a plan's paid extra usage. With nothing left the work waits (`paid_fallback_off`) and goes on at the reset or once this is `true`.
+  `true` opens these too and lets paid accounts compete with plans on every turn. Money is the person's, so while it is `false` only their click
   makes it `true`, in Trust AI mode too. When they want it, I send `settings.change {set: {"routing.allowPaidFallback": true}}`
   with nothing else in it: the app puts it to them as "Allow paid use" or "No", and their click does it. I never write it into
   `settings.json` myself. Switching it off needs nobody.
 - "Plan credits" at a key (`accounts.update` `credits`) says that its organisation holds prepaid credit and has no payment method;
-  such a key works beside the plans without paid use. While paid use is off only the person sets it, in Settings › Models at the
-  key. I prepare it: I look in the provider's Console whether there is no payment method and no auto-reload and what credit is
-  left, and give them that finding with the key's name. A new key behind the account starts without the mark.
+  such a key counts like a plan, before the keys billed per use, and serves helpers that may not spend. While paid use is off only
+  the person sets it, in Settings › Models at the key. I prepare it: I look in the provider's Console whether there is no payment
+  method and no auto-reload and what credit is left, and give them that finding with the key's name. A new key behind the account
+  starts without the mark.
 - When a chosen model cannot run (its plan signed out, removed or used up for hours), another connected one takes the turn at
   once, for every agent by the same rule: one about as strong by the benchmarks, of those the cheaper. A clearly weaker one only
   answers while nothing near can run, and then it is the strongest of them. The chat says once which and why, the choice stays,

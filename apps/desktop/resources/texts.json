@@ -358,8 +358,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 13,
-   "sha256": "a64eda97b69c696a9d1895c74042cde5b46e4e2a1158dfa6de3e7abcb1419cfb",
+   "v": 14,
+   "sha256": "4e2a550af90bd90d4832bfed70e8897f4242ce4501bfd2ae61b9405c8ce5ce8f",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "accounts.update",
@@ -376,8 +376,8 @@
    ]
   },
   "skills/autark/plugins-code.md": {
-   "v": 6,
-   "sha256": "7aaae97bd0fc902e43faad9ada5fbf7820fbd374b17a1285ad095dedaea0c955",
+   "v": 7,
+   "sha256": "e007fcc32e7bb60867f850c84879a32edc268cc23961a5c1fd3952092e7f5540",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.update",
@@ -529,8 +529,8 @@
   },
   "skills/devices/SKILL.md": {
    "v": 13,
-   "sha256": "9e2bf9e8388ddcac6218ceb7cfea59292909fee90be32544576a1629bb6d631b",
-   "minApp": "0.3.78-beta.4",
+   "sha256": "22ee6fa1608c722baa46f870e53cb65f9d4dafe5e3cfa9d56ade9d87cc439d2b",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "clipboard.read",
     "cloud.run",
@@ -586,19 +586,21 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 9,
-   "sha256": "825a65eef5f83b0d51b95ed1b911de63ab394800372d508a1ed069ce5c3c8018",
+   "v": 10,
+   "sha256": "f98d72c21c2abdbdde8b2743356b6239dd82b66aa5622da9d776f8d319df894d",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
+    "phone.logcat",
     "phone.record_input",
+    "phone.status",
     "secrets.save"
    ]
   },
   "skills/devices/iphone-control.md": {
    "v": 1,
-   "sha256": "2e9bfa94c8b71471da25c3609909da0e306e8d81d68842b06a1d7e503033302b",
-   "minApp": "0.3.78-beta.4",
+   "sha256": "e0826d24279bb75ea912d7ee6abac80bc16941f1afb3ff351de76455bb4de7c3",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "phone.screenshot",
     "phone.ui_tree"
@@ -618,9 +620,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 20,
-   "sha256": "243ff2fd694de2d15759129bd759615a83aa95ff503da672821e5dcbde8b51ac",
-   "minApp": "0.3.78-beta.4",
+   "v": 22,
+   "sha256": "997f853d014c63617e2fc5fa5e79b3689299f5204fff9b6bab6836828ba12eab",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -656,9 +658,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 22,
-   "sha256": "01c606bfb202b80b802fb68aa13121aa599522a6ba0e9e2ffbbe5bd88f9495e3",
-   "minApp": "0.3.78-beta.2",
+   "v": 23,
+   "sha256": "f3310b24646f2219ad83bc9087a5342faa3b7add0293132ef2453470d7552b8a",
+   "minApp": "0.3.78-beta.4",
    "uses": [
     "browser.act",
     "computer.act",
@@ -1118,8 +1120,8 @@
    "minApp": "0.3.75"
   },
   "skills/tour/SKILL.md": {
-   "v": 3,
-   "sha256": "72f052102bb41cda0d37c7ce844839b5ddfe17b1342e916ddafe6f0810688add",
+   "v": 4,
+   "sha256": "0fce580644c016fa9f560086f71546b8d0930af246e5293181f9b58902044a28",
    "minApp": "0.3.76",
    "uses": [
     "app.status",
@@ -1131,8 +1133,8 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 7,
-   "sha256": "4edb913f7de7f71c0d02b52149764b8eff02e32d3a43544b290da98b7f6c5f00",
+   "v": 8,
+   "sha256": "07bb089d4ed2970eced38937e8b07a6b4dc0afc22d86ee089fcadd26a5d636d9",
    "minApp": "0.3.76",
    "uses": [
     "app.status",
@@ -1147,8 +1149,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 12,
-   "sha256": "c8e5fe296959bd2c6a04e04bd506c9d08c336bc9ba59a5596d5912d62d03af67",
+   "v": 13,
+   "sha256": "617340e947c33525a50a1a072e856b55625574f115ea8f30050181da3c3577aa",
    "minApp": "0.3.78-beta.2",
    "uses": [
     "agents.update",
@@ -1234,8 +1236,8 @@
   },
   "skills/tour/phone.md": {
    "v": 20,
-   "sha256": "f1db6fd354b4a84bd059b5dcb7ddbf758d5b03414fd2192aa1cf7d0c50b5e532",
-   "minApp": "0.3.78-beta.4",
+   "sha256": "f74074d12df7ea09320190c6196f8050534b3e1482a4e6f37b06c7ab231429de",
+   "minApp": "0.3.79-beta.1",
    "uses": [
     "devices.list",
     "devices.remove",
@@ -1256,8 +1258,8 @@
    ]
   },
   "skills/tour/safety.md": {
-   "v": 3,
-   "sha256": "6c5c651a657d4b985068bc8d8ba54a4c503e8a9c35a97b401200605f3220ff23",
+   "v": 4,
+   "sha256": "617c11a69a3e8f33f3b1dd07d433c47e7c3226a23542066ad193545cf0e9b0e6",
    "minApp": "0.3.76",
    "uses": [
     "feedback.report",

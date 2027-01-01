@@ -41,7 +41,7 @@ async function vaultSetup(mode: 'secure' | 'trust' = 'secure') {
   };
   const requests: Array<{ host: string; key: string | undefined }> = [];
   const keys = new Map<string, string>();
-  const engine = { listModels: async (account: { id: string; baseUrl?: string }) => { requests.push({ host: account.baseUrl ?? '', key: keys.get(account.id) }); return [{ model: 'm1' }]; } } as unknown as Engine;
+  const engine = { listModels: async (account: { id: string; baseUrl?: string }) => { requests.push({ host: account.baseUrl ?? '', key: keys.get(account.id) }); return [{ model: 'm1', efforts: [] }]; }, run: async () => ({ stop: 'done', text: 'OK' }) } as unknown as Engine;
   const deps = { engine: () => engine, keys, secrets, now: () => 1 };
   return { vault, cardHandle: `secret://${card.fields[0].id}`, keyHandle: `secret://${key.id}`, secrets, requests, deps };
 }
@@ -56,7 +56,7 @@ test('Secure mode: an agent with no access to a card secret is refused, and noth
   assert.equal(h.deps.keys.size, 0);
 });
 
-// Only the models are compared: a key billed per use now also answers untried: paid while paid use is off (endpoint-test.ts), which is not what these tests are about.
+// Only the models are compared: which one answered the test message is not what these tests are about.
 test('an agent that may use the secret tests as before; a typed key needs no handle check', async () => {
   const h = await vaultSetup('secure');
   assert.deepEqual((await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: h.keyHandle }, h.deps, 'ag_tom')).models, ['m1']);

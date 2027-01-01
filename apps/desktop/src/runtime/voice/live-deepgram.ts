@@ -3,7 +3,8 @@
 // after it was said; 1.4 % wrong words in German, 0 % in English, 11.4 % where both mix in one sentence; about $0.47 an hour of sound.
 // Flux tells each turn anew as it grows, with the moment every word ended. The page thinks in pieces instead: a piece ends where it said
 // "end". So a word belongs to the piece whose sound it ended in, and a piece is told again whenever its words changed (it may shrink).
-// The person's own phone opens the same line itself, with a pass this PC fetches (phonePass, RPC voice.liveLogin): the key stays here.
+// The person's own phone opens the same line itself (phonePass, RPC voice.liveLogin): with a pass this PC fetches, or with the key where
+// Deepgram gives that key no passes (Stanislaus, 31.12.2026: the phone gets its own access).
 // Owns: the address, the key's way there, the phone's pass, which words belong to which piece. Never: stores or logs sound, words, key or pass.
 
 import WebSocket from 'ws';
@@ -135,8 +136,9 @@ export function openDeepgram(s: RuntimeServices, account: Account, language: str
 export function restDeepgram(ms = REST_MS): void { restsUntil = ms ? Date.now() + ms : 0; if (!ms) passRestsUntil = 0; }
 
 /** What the person's own phone opens the line with: the address, a pass of ten minutes (Deepgram's temporary token) and when it ends (ms).
- *  Deepgram gives passes only to a key with the role Member or higher; any other key hears on this PC alone. */
-export async function phonePass(s: RuntimeServices, language: string | undefined, now = Date.now()): Promise<{ url: string; token: string; expiresAt: number }> {
+ *  Deepgram gives passes only to a key with the role Member or higher (403). With any other key the phone gets the key itself, for as long:
+ *  `scheme` says how Deepgram wants it. The caller has proven that phone (handlers/voice-plan.ts). */
+export async function phonePass(s: RuntimeServices, language: string | undefined, now = Date.now()): Promise<{ url: string; token: string; scheme: 'Bearer' | 'Token'; expiresAt: number }> {
   const none = (why: string, rest = 0): WorkforceError => {
     if (rest) passRestsUntil = now + rest;
     s.log.info('no Deepgram pass for the phone', { why });
@@ -157,6 +159,7 @@ export async function phonePass(s: RuntimeServices, language: string | undefined
     status = answer.status;
     if (answer.ok) given = await answer.json() as typeof given;
   } catch { throw none('not reached', REST_MS); }
-  if (typeof given.access_token !== 'string' || !given.access_token) throw none(String(status), [400, 401, 402, 403].includes(status) ? REFUSED_MS : REST_MS);
-  return { url: fluxUrl(account, language), token: given.access_token, expiresAt: now + (Number(given.expires_in) || 30) * 1000 };
+  if (status === 403) return { url: fluxUrl(account, language), token: key, scheme: 'Token', expiresAt: now + PASS_S * 1000 };
+  if (typeof given.access_token !== 'string' || !given.access_token) throw none(String(status), [400, 401, 402].includes(status) ? REFUSED_MS : REST_MS);
+  return { url: fluxUrl(account, language), token: given.access_token, scheme: 'Bearer', expiresAt: now + (Number(given.expires_in) || 30) * 1000 };
 }

@@ -58,9 +58,9 @@ declare module '../api/methods.ts' {
      *  money is only checked for free (paid use is off). */
     'accounts.try': { params: { id: string }; result: AccountTry };
     /** B-044 (MODELS-ACCOUNTS), owner: before an API endpoint is saved, lists its model ids and sends one tiny chat message on the model a chat would take
-     *  (`answered`); a refusal is the call's error. `allowPaid`: the person's own click, for a key billed per use while paid use is off – else `untried`.
+     *  (`answered`); a refusal is the call's error. `allowPaid`: read by an app from before 31.12.2026 only; the test always runs.
      *  The key (typed, or a handle secret://<id>) is used for this call only. */
-    'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string; allowPaid?: boolean }; result: { models: string[]; answered?: string; untried?: 'paid' } };
+    'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string; allowPaid?: boolean }; result: { models: string[]; answered?: string } };
     /**
      * B-044 (MODELS-ACCOUNTS), owner, after the person confirmed: redeems one banked Codex rate-limit
      * reset (`creditId`, else the next available one). `outcome` is the Codex app server's answer

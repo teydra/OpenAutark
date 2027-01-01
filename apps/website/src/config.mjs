@@ -29,11 +29,11 @@ export const RENAMED = true;
 
 const NAMES = {
   // Since the bridge release 0.3.3 the one public home is teydra/OpenAutark. These equal
-  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. The site defaults to the Lite APK (no phone control by agents).
-  // The full APK is linked separately. Both variants use the same package name.
+  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. There is one Android app. A release
+  // carries the same APK a second time as autark-android-lite.apk, for the updates of the ended Lite app; the site links the one name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.76-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', linuxDeb: 'autark-linux-x64.deb', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.78-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', linuxDeb: 'autark-linux-x64.deb', android: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
@@ -76,39 +76,34 @@ export const release = {
   // build from the GitHub API when the network is available.
   fallback: {
     "windows": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 142
+      "version": "0.3.78",
+      "date": "2026-12-31",
+      "sizeMb": 143
     },
     "mac": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
+      "version": "0.3.78",
+      "date": "2026-12-31",
       "sizeMb": 312
     },
     "macZip": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 278
+      "version": "0.3.78",
+      "date": "2026-12-31",
+      "sizeMb": 280
     },
     "linux": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 158
+      "version": "0.3.78",
+      "date": "2026-12-31",
+      "sizeMb": 160
     },
     "linuxDeb": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 134
+      "version": "0.3.78",
+      "date": "2026-12-31",
+      "sizeMb": 135
     },
     "android": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 16
-    },
-    "androidFull": {
-      "version": "0.3.76",
-      "date": "2026-12-28",
-      "sizeMb": 16
+      "version": "0.3.78",
+      "date": "2026-12-31",
+      "sizeMb": 34
     }
   },
 };
@@ -124,6 +119,9 @@ export const stores = {
 // false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
 // data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
 export const IPHONE_COMPANY_ID = false;
+// Until Apple has approved the iPhone app that goes with 0.3.78: the App Store still has 0.3.65. Then '' and the sentence
+// leaves /download/ and /download/iphone/.
+export const iphoneStoreNote = 'The iPhone app in the App Store today can’t reach a computer with version 0.3.78 over the internet. The new iPhone version comes as soon as Apple has approved it.';
 
 // Every platform, in the order the site shows them: PC first, then phone.
 // Each gets its own page at /download/<id>/ with one big button and the install steps (build.mjs).

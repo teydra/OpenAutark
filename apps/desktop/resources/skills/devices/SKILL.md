@@ -9,7 +9,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.78-beta.4
+minApp: 0.3.79-beta.1
 -->
 
 # Devices: phones, other PCs, phone calls

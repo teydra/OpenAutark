@@ -34,7 +34,7 @@ async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey
   const which = named && params.apiKey && !serviceOfKey(params.apiKey) ? ` Is this key from ${named}? If not, pick its provider.` : '';
   try {
     // the person's own click: it sends one tiny message, also with a key billed per use (the hint below says so)
-    const { models, answered } = await rpc.call('accounts.test', { ...params, allowPaid: true });
+    const { models, answered } = await rpc.call('accounts.test', params);
     return models.length ? { text: answered ? `Works – ${answered} answered. ${modelsText(models)}` : modelsText(models), tone: 'ok' } : { text: modelsText(models) + which, tone: 'error', failedTest: true };
   } catch (error) { return { text: errorText(error) + which, tone: 'error', failedTest: true }; }
 }

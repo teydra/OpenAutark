@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { agentsHint, letAgentsUseScreen, letAgentsWork, phoneSwitchHint, readPhoneAgents, switchedOnPhone } from '../../../src/ui/lib/agents-phone.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { SECTIONS } from '../../../src/ui/settings/sections.ts';
+import { asksForAgentsHere, SECTIONS } from '../../../src/ui/settings/sections.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 
 const open: MessagePort[] = [];
@@ -63,7 +63,7 @@ test('one sentence each: off says that it holds, or that an agent has to ask; on
   assert.match(agentsHint({ on: false, asks: true, screen: 'off' }), /^Off\. An agent that wants to use this phone has to ask you here first/);
   assert.match(agentsHint({ on: false, asks, screen: 'on' }), /^Off\. No agent can see, tap or run anything on this phone/);
   assert.match(agentsHint({ on: false, asks, screen: 'off' }, true), /^Off\. No agent can see or tap anything on this phone\. This company lives here, so its agents still work/, 'its own company runs either way');
-  assert.match(agentsHint({ on: true, asks, screen: 'step' }), /^On, one step is left.*Accessibility/);
+  assert.match(agentsHint({ on: true, asks, screen: 'step' }), /^On, one step is left before agents can see the screen.*Autark Control/, 'and names the step');
   assert.match(agentsHint({ on: true, asks, screen: 'off' }), /^On, but not for its screen and apps/, 'never agreed, or an earlier no to the screen alone');
   assert.match(agentsHint({ on: true, asks, screen: 'on' }), /^On, .*Agents can see the screen, tap and type/);
 });
@@ -102,6 +102,14 @@ test('the devices list: a phone with its own switch, and the PC inside one, is c
   assert.equal(phoneSwitchHint(inside), 'Turned on and off on the phone');
   // an "Agents off" this list still holds for that PC is lifted where it was set
   assert.equal(switchedOnPhone({ ...inside, commOnly: true }, all), false);
+});
+
+test('the Settings list has its own entry for it under "This phone", by the words a person looks for', () => {
+  for (const text of ['', 'phone use', 'use phone', 'Agents', 'autark control']) assert.equal(asksForAgentsHere(text), true, text);
+  for (const text of ['calendar', 'phone audio']) assert.equal(asksForAgentsHere(text), false, text);
+  const read = (file: string) => readFileSync(new URL(`../../../src/ui/settings/${file}`, import.meta.url), 'utf8');
+  assert.match(read('SettingsNav.tsx'), /usePhoneAgents\(\) !== null && !home/, 'only in an app that has the switch');
+  assert.match(read('DevicesGroup.tsx'), /<>\s*\{platform !== 'desktop' && <PhoneAgentsGroup \/>\}/, 'the entry opens the devices page, where its rows stand first');
 });
 
 test('Settings search finds it under Devices', () => {

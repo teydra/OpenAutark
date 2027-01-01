@@ -1,14 +1,15 @@
 // Owns: the large in-app card of the request "Let the AI use this phone" while Autark is open in front (owner/Konrad
 // 24.11.2026, #821): a native dialog – it works with an empty web page and an unreachable PC – with the title, one line of
-// what happens and one primary button. Lite build: the button adds phone use (PhoneUseUpgrade.begin: download and install
-// through the app's own session; first Android's "install unknown apps" switch for this app when it is off). Full build:
-// the button opens the disclosure (UseDisclosure), never Accessibility settings before it. "Not now" (or Back) closes the
-// card and keeps the notification. One card at a time; it closes with its activity.
+// what is missing and one primary button, which opens the guided screen (UseDisclosure). "Not now" (or Back) closes the
+// card and keeps the notification. The same card, without a request, for whoever agreed and has no Autark Control yet
+// (moved): until "Not now", at most three times. One card at a time; it closes with its activity.
 // Never: starts a download or opens settings without the tap, or turns phone use on.
 package com.teydralab.autark.android;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -22,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseDisclosure;
+import java.util.function.Consumer;
 
 final class PhoneUseCard {
     private static AlertDialog open;
@@ -30,8 +32,12 @@ final class PhoneUseCard {
     private PhoneUseCard() {}
 
     /** Shows the card on `activity` unless one is up or the person just said "Not now" (main thread). */
-    static void show(MainActivity activity, PhoneUseAskRule.Kind kind) {
+    static void show(MainActivity activity) { show(activity, declined -> {}); }
+
+    /** `answered`: what the person did with it, true for "Not now"; not called when the card goes with its activity (a phone being unfolded). */
+    private static void show(MainActivity activity, Consumer<Boolean> answered) {
         if (!PhoneUseAskRule.cardDue(activity.inFront(), open != null && open.isShowing(), System.currentTimeMillis(), notNowAt)) return;
+        boolean agreed = UseConsent.agreed(activity), there = UseConsent.available(activity);
         boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int background = dark ? Color.rgb(0x1E, 0x2A, 0x27) : Color.WHITE;
         int foreground = dark ? Color.rgb(0xEE, 0xF4, 0xF2) : Color.rgb(0x10, 0x22, 0x1E);
@@ -47,24 +53,14 @@ final class PhoneUseCard {
         title.setTextColor(foreground);
         column.addView(title);
         TextView body = new TextView(activity);
-        boolean agreed = kind == PhoneUseAskRule.Kind.FULL && UseConsent.agreed(activity); // the button then opens Accessibility right away
-        body.setText(PhoneUseAskRule.line(kind, agreed));
+        body.setText(PhoneUseAskRule.line(agreed, there));
         body.setTextSize(17);
         body.setTextColor(foreground);
         body.setLineSpacing(0, 1.15f);
         body.setPadding(0, pad / 2, 0, pad / 2);
         column.addView(body);
-        if (kind == PhoneUseAskRule.Kind.FULL && android.os.Build.VERSION.SDK_INT >= 33) {
-            TextView restricted = new TextView(activity);
-            restricted.setText(PhoneUseAskRule.RESTRICTED);
-            restricted.setTextSize(14);
-            restricted.setTextColor(foreground);
-            restricted.setAlpha(0.8f);
-            restricted.setPadding(0, 0, 0, pad / 2);
-            column.addView(restricted);
-        }
         Button go = new Button(activity);
-        go.setText(PhoneUseAskRule.button(kind, agreed));
+        go.setText(PhoneUseAskRule.button(agreed, there));
         go.setAllCaps(false);
         go.setTextSize(18);
         go.setTextColor(Color.WHITE);
@@ -87,9 +83,9 @@ final class PhoneUseCard {
         card.setCornerRadius(20 * density);
         Window window = dialog.getWindow();
         if (window != null) window.setBackgroundDrawable(card);
-        dialog.setOnCancelListener(view -> notNowAt = System.currentTimeMillis()); // Back or a tap outside = Not now
-        later.setOnClickListener(view -> { notNowAt = System.currentTimeMillis(); dialog.dismiss(); });
-        go.setOnClickListener(view -> { dialog.dismiss(); go(activity, kind); });
+        dialog.setOnCancelListener(view -> { notNowAt = System.currentTimeMillis(); answered.accept(false); }); // Back or a tap outside: away for now
+        later.setOnClickListener(view -> { notNowAt = System.currentTimeMillis(); answered.accept(true); dialog.dismiss(); });
+        go.setOnClickListener(view -> { answered.accept(false); dialog.dismiss(); guide(activity); });
         open = dialog;
         try {
             dialog.show();
@@ -98,9 +94,21 @@ final class PhoneUseCard {
         } catch (RuntimeException error) { open = null; /* the activity is going: the notification stays */ }
     }
 
-    private static void go(MainActivity activity, PhoneUseAskRule.Kind kind) {
+    /** The app came to the front: whoever agreed to phone use while it was part of the app hears that Autark Control is still to come. */
+    static void moved(MainActivity activity) {
+        if (!HandFetch.BUILT || !UseConsent.agreed(activity) || UseConsent.available(activity)) return;
+        SharedPreferences said = activity.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE);
+        int before = said.getInt("moved-answered", said.getBoolean("moved", false) ? 1 : 0); // 0.3.78 kept only that it had been on the screen
+        if (!PhoneUseAskRule.movedDue(said.getBoolean("moved-declined", false), before)) return;
+        activity.getWindow().getDecorView().post(() -> { // a dialog wants the window to be in front
+            if (!activity.inFront()) return;
+            show(activity, declined -> said.edit().putBoolean("moved-declined", declined).putInt("moved-answered", before + 1).apply());
+        });
+    }
+
+    /** The guided screen, at the step that is missing. */
+    static void guide(MainActivity activity) {
         PhoneUseAsk.cancel(activity); // the tap is the answer to the notification, too
-        if (kind == PhoneUseAskRule.Kind.LITE) { PhoneUseUpgrade.begin(activity, activity.updates()::step); return; }
         try { activity.startActivity(new Intent(activity, UseDisclosure.class)); } catch (RuntimeException error) { /* the notification posts again with the next request */ }
     }
 

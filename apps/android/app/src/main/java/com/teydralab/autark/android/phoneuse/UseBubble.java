@@ -22,7 +22,6 @@
 // paused, asking or typed into, lets the AI's own touch send, or treats the AI's text as anything but text.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -42,7 +41,6 @@ import android.widget.TextView;
 import com.teydralab.autark.android.R;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -158,7 +156,7 @@ final class UseBubble {
 
     UseBubble(UseService service, Person person) {
         this.service = service;
-        this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
+        this.windows = new Overlay(service);
         this.person = person;
     }
 
@@ -791,7 +789,7 @@ final class UseBubble {
         view.addView(below, cell(LinearLayout.LayoutParams.MATCH_PARENT));
         int width = Math.min(service.getResources().getDisplayMetrics().widthPixels - dp4 * 8, dp4 * 80); // ≤ 320 dp, 16 dp gutters
         params = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);

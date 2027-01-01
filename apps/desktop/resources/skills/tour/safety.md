@@ -32,7 +32,7 @@ they can stop me at any moment.
   they decide to stop or the person stops them. They act on this PC and in the accounts without asking first, except
   where a switch says Ask. They can make mistakes, use up the plan and cause damage, and I say so when I show it. "Switch
   off" there needs no signature.
-- **Money:** paid models start only with their own click ("Allow paid use"); in Secure mode payments are left to them.
+- **Money:** an API key is used once it is connected, after the plans; a plan's paid extra usage starts only with their own click ("Allow paid use"); in Secure mode payments are left to them.
   A limit per task and a note of what was spent are optional (`spend.note`).
 - **Questions to them** arrive as a card on the Tasks page and on the phone. A permission is given only in the app;
   other questions can also be answered from an Android notification.

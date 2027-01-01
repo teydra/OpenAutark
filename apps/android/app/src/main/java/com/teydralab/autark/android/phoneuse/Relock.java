@@ -64,7 +64,7 @@ final class Relock {
     /** The main thread, as the service starts. */
     Relock(UseService service) {
         this.service = service;
-        cover = new DarkCover(service, main, () -> end("finger"));
+        cover = new DarkCover(main, () -> end("finger"));
         kept = service.getSharedPreferences("relock", Context.MODE_PRIVATE);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_USER_PRESENT);
@@ -201,6 +201,7 @@ final class Relock {
      *  power key: whoever pressed it meant to light a dark phone. */
     private void wentOff() {
         boolean off = !service.interactive(); // else Android's word came late and the display is on again
+        if (rule.holding()) Log.i(TAG, "the display went " + (off ? "off" : "off and on again") + ": " + PhoneReport.litBy(service) + ", cover " + (cover.up() ? "up" : "away"));
         lit = !off;
         if (off && cover.up() && !rule.due(now())) {
             wanted = true;
@@ -264,7 +265,7 @@ final class Relock {
     private boolean lock() {
         Log.i(TAG, "locks: " + (why.isEmpty() ? "no sign of life" : why));
         service.letDark();
-        return Build.VERSION.SDK_INT >= 28 && service.performGlobalAction(UseService.GLOBAL_ACTION_LOCK_SCREEN);
+        return Build.VERSION.SDK_INT >= 28 && service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN);
     }
 
     private void publish() {

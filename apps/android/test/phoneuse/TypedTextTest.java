@@ -31,6 +31,19 @@ public final class TypedTextTest {
         check("".equals(TypedText.readback("Message", false, true)), "a field showing its hint reads empty");
         check("".equals(TypedText.readback(null, false, false)), "no text reads empty");
         check(TypedText.readback("x".repeat(500), false, false).length() == TypedText.READBACK_MAX, "cut to READBACK_MAX");
+        // 31.12.2026: a keyboard writes where the focus is, which can be the same app's field on the person's screen.
+        check(TypedText.holds("Hello", "Message", "Hello", false, false), "the same words");
+        check(!TypedText.holds("Hello", "Message", "See you", false, false), "another field's words");
+        check(!TypedText.holds("Hello", "Message", "", false, false), "words here, an empty field there");
+        check(!TypedText.holds("Message", "Message", "Hello", false, false), "an empty field here, words there");
+        check(TypedText.holds("Message", "Message", "", false, false), "empty: the hint shows");
+        check(TypedText.holds("Message", "Message", "Message", false, false), "words that read like the hint");
+        check(TypedText.holds("one two", null, "one\ntwo", false, false), "a field of one line shows a break as a space");
+        check(TypedText.holds("\u2022\u2022\u2022", null, "abc", false, true), "a password: as many dots as characters");
+        check(!TypedText.holds("\u2022\u2022", null, "abc", false, true), "another password's length");
+        check(TypedText.holds("Password", "Password", "", false, true), "an empty password field shows its hint");
+        check(TypedText.holds("a long text", null, "long", true, false), "a part of a long text");
+        check(!TypedText.holds("a long text", null, "short", true, false), "a part of another long text");
         System.out.println("TypedTextTest: " + assertions + " assertions passed");
     }
 }

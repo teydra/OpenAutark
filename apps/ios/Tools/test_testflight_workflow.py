@@ -24,6 +24,7 @@ SECRETS_BY_PURPOSE = [
     ("testflight_signing.py install", SIGNING),
     ("archive-release.sh manual", {"APPLE_TEAM_ID"}),
     ("xcrun altool", ASC),
+    ("asc_accepted.py", ASC),
 ]
 FORBIDDEN = {
     "automatic provisioning": r"allowProvisioning|-authenticationKey",
@@ -159,10 +160,11 @@ def order_violations(jobs):
     if not 0 <= check < one("preflight", "asc_preflight.py"):
         found.append("preflight: the material check must come before the App Store Connect query")
     mac = ["testflight_material.py --scope signing", "actions/setup-node", "build-ui.sh", "brew install xcodegen",
-           "testflight_signing.py install", "archive-release.sh manual", "-exportArchive", "xcrun altool"]
+           "testflight_signing.py install", "archive-release.sh manual", "-exportArchive", "xcrun altool",
+           "asc_accepted.py"]
     order = [one("testflight", marker) for marker in mac]
     if order != sorted(order):
-        found.append("testflight: check, third-party tools, install, archive, export, upload must come in this order")
+        found.append("testflight: check, third-party tools, install, archive, export, upload, Apple's answer must come in this order")
     steps = jobs["testflight"]["steps"]
     builds = [i for i, s in enumerate(steps) if re.search(r"xcodebuild|archive-release|xcodegen generate", s.get("run", ""))]
     if builds and order[0] >= min(builds):
@@ -205,13 +207,17 @@ class Rules(unittest.TestCase):
     def test_the_old_signing_code_is_gone(self):
         self.assertEqual(sorted(p.name for p in TOOLS.glob("*asc_signing*")), [])
 
-    def test_no_target_claims_push(self):
-        # Konrad 05.12.2026: push is off, so no target claims aps-environment; verify-archive.sh checks the signed archive too.
+    def test_push_is_claimed_for_a_ring_and_nothing_else(self):
+        # The app alone claims push, for Apple's call screen (App/RingPhone.swift); verify-archive.sh checks the signed archive too.
         spec = yaml.safe_load((TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
         for name, target in spec["targets"].items():
             with self.subTest(target=name):
-                self.assertNotIn("aps-environment", (target.get("entitlements") or {}).get("properties", {}))
-        self.assertNotIn("AUTARK_APS_ENVIRONMENT", (TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
+                claimed = (target.get("entitlements") or {}).get("properties", {}).get("aps-environment")
+                self.assertEqual(claimed, "$(AUTARK_APS_ENVIRONMENT)" if name == "Autark" else None)
+                modes = (target.get("info") or {}).get("properties", {}).get("UIBackgroundModes")
+                self.assertEqual(modes, ["voip"] if name == "Autark" else None)
+        self.assertEqual({name: config["AUTARK_APS_ENVIRONMENT"] for name, config in spec["settings"]["configs"].items()},
+                         {"Release": "production", "Debug": "development"})
         info = spec["targets"]["Autark"]["info"]["properties"]
         self.assertIs(info["AutarkPushEnabled"], False)
 
@@ -283,6 +289,7 @@ class RulesCatch(unittest.TestCase):
             steps.insert(len(steps) - 3, check)
         self.caught("in this order", late)
         self.caught("exactly one step", lambda w: w["jobs"]["testflight"]["steps"].remove(self.step(w, "--scope signing")))
+        self.caught("exactly one step", lambda w: w["jobs"]["testflight"]["steps"].remove(self.step(w, "asc_accepted.py")))
         self.caught("continue-on-error", lambda w: self.step(w, "--scope signing").update({"continue-on-error": True}))
         self.caught("wrong condition", lambda w: self.step(w, "archive-release.sh").update({"if": "always()"}))
         self.caught("wrong condition", lambda w: self.step(w, "xcrun altool").update({"if": "always()"}))

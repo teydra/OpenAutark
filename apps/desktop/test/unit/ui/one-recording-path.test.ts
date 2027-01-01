@@ -182,3 +182,25 @@ test('WAV files are written by shared/voice/wav.ts only (no hand-written RIFF he
   const writers = files.filter((file) => /['"]RIFF['"]/.test(code(file)) && /setUint32|setInt16/.test(code(file))).map(rel);
   assert.deepEqual(writers, [], 'no second WAV writer');
 });
+test('without a worklet the script processor still takes the block length asked for: a power of two, never under 1024; Moonwalk asks 64 ms', async () => {
+  const sizes: number[] = [];
+  class SizedContext {
+    sampleRate = 16_000; destination = {};
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+    createScriptProcessor(size: number) { sizes.push(size); return { onaudioprocess: null, connect() {}, disconnect() {} }; }
+    async resume() {}
+    async close() {}
+  }
+  const scope = globalThis as unknown as { AudioContext?: unknown };
+  const before = scope.AudioContext;
+  scope.AudioContext = SizedContext;
+  try {
+    for (const blockMs of [undefined, 64, 32, 200, 5000]) {
+      const capture = await openCapture({ stream: { getTracks: () => [] }, sampleRate: 16_000, onSamples() {}, ...(blockMs ? { blockMs } : {}) });
+      capture.close();
+    }
+  } finally { scope.AudioContext = before; }
+  assert.deepEqual(sizes, [4096, 1024, 1024, 4096, 16384], 'none: 4096 as before; 64 ms: 1024; 32 ms: at least 1024; 200 ms: nearest power of two; never over 16384');
+  assert.match(readFileSync(path.join(SRC, 'main/moon-page.ts'), 'utf8'), /sampleRate:16000,\s*blockMs:64,/, "Moonwalk's panel asks 64 ms blocks, so its ear is not 256 ms late");
+});

@@ -52,5 +52,5 @@ export interface MyIdDeps {
   nearFind?: NearFind;
   /** Tells the person that a new device asks while no menu is open (notice.ts). */
   host?: Pick<Host, 'notify' | 'unnotify'>;
-  relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
+  relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number; door?: RelayClientDeps['door'] };
 }

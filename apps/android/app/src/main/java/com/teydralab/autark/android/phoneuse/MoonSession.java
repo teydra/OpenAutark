@@ -19,6 +19,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private static final long LOOK_MS = 3000, STATE_MS = 15_000, SOUND_MS = 400;
     private static final String PLAYS = "Sound is playing. Tap to talk anyway.";
     private static final String NO_MIC = "Another app has the microphone. Tap to talk here.";
+    private static final String SMALL = "Only the small model on your PC hears you, so words may be wrong. Choose another in Settings › Models.";
 
     private final Context context;
     private final UseLink link;
@@ -38,6 +39,8 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     /** Sound plays that was not there when the session began (the microphone's thread asks). */
     private volatile boolean plays;
     private volatile boolean playedBefore;
+    /** Only the PC's small model hears them, and nobody chose it. */
+    private boolean small;
 
     MoonSession(Context context, UseLink link, String language, UseBubble bubble, Handler main, Owner owner) {
         this.context = context;
@@ -46,7 +49,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         this.main = main;
         this.owner = owner;
         this.language = language;
-        hearer = Dictation.hearer(link, language, () -> {});
+        hearer = Dictation.hearer(link, language, now -> main.post(() -> small(now)));
         calls = new BubbleMoon(link, main);
         talk = new MoonTalk(calls, this, link.deviceId());
         audio = context.getSystemService(AudioManager.class);
@@ -65,6 +68,9 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         return true;
     }
 
+    /** The next session's ear goes on from what the line taught this one. */
+    private static final MoonEar.Lags LAGS = new MoonEar.Lags();
+
     private boolean listen() {
         Mic next = new Mic(context);
         MoonEar hears = new MoonEar(new MoonEar.Voice() {
@@ -73,7 +79,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
                 if (net == null) net = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
                 return net.heard(block, count);
             }
-        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)));
+        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)), LAGS);
         long[] asked = { 0 };
         boolean opened = next.start((block, count) -> {
             long at = SystemClock.elapsedRealtime();
@@ -85,6 +91,12 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         ear = hears;
         hears.start();
         return true;
+    }
+
+    private void small(boolean now) {
+        if (small == now) return;
+        small = now;
+        changed();
     }
 
     private void sounds() {
@@ -160,20 +172,23 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         if (ran && !over && !talk.running()) link.moonOpens(); // for the next words
     }
 
-    @Override public void over(String words, long ms) { if (ear != null) ear.over(words, ms); }
-
     // ---- MoonEar.Words, on the ear's thread ----
 
     @Override public void live(String words) { main.post(() -> talk.live(words)); }
 
-    @Override public void part(String words, MoonEar.How how) { main.post(() -> talk.words(words, how)); }
+    @Override public void part(String words, MoonEar.How how) {
+        main.post(() -> {
+            if ("line".equals(how.read)) small(false);
+            talk.words(words, how);
+        });
+    }
 
     @Override public void unheard() { main.post(talk::unheard); }
 
     // ---- UseBubble.Session ----
 
     @Override public String line() {
-        String why = mic == null ? NO_MIC : plays ? PLAYS : null, says = talk.line();
+        String why = mic == null ? NO_MIC : plays ? PLAYS : small ? SMALL : null, says = talk.line();
         return why == null ? says : MoonTalk.LISTENING.equals(says) ? why : says + "\n" + why; // never "Listening" while it does not
     }
 

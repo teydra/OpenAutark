@@ -221,9 +221,8 @@ export default (autark) => {
   nothing to subtract.
 - A `key` that throws is asked again after 30 seconds, then ever later, up to ten minutes; pausing the plugin and letting it go on asks at
   once. Its error stands in the plugin's log, so it says what to do and never holds the key.
-- **Agents leave a connection with a key alone until the person clicks "Let agents use it"** at it in Settings › Models, because
-  Autark cannot know what the use costs. I tell them so when I hand it over. Their click lasts over every new key, until the `url`
-  changes or the plugin was paused. A connection without a key needs no click.
+- **Agents use a connection with a key as soon as it is there**, after the plans. Autark cannot know what the use costs, so I say
+  that it may cost when I hand it over. Switching it off in Settings › Models keeps it out.
 - `wf call models.list` shows the models as `plugin-<folder>--<id>:<model>`. An agent gets one on its page, or by
   `agents.update {id, model}`. The connection's name ends in `(plugin …)`, and it goes when the plugin is paused or removed.
 - The `id` has small letters, digits and `-`. Up to 500 models count, and their ids have no spaces.

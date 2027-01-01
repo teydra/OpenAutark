@@ -5,12 +5,12 @@ import { legalPlain } from '../legal-plain.mjs';
 // between a person's devices process; the app's Settings › Devices › Connection links here.
 export const legalOperator = "Meral Anna Hees, Ludwig-Richter-Straße 4a/Top3, 5026 Salzburg, Austria";
 // What the page is made of: /privacy/ in the site's frame, /legal/privacy/ without it (src/legal-plain.mjs).
-const doc = {title: 'Privacy', description: "How Autark connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
+const doc = {title: 'Privacy', description: "What Autark sends to your AI providers, how it connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
 
 <section class="phero"><div class="wrap">
   <nav class="phero__crumbs" aria-label="Breadcrumb"><a href="/">Autark</a><span>/</span><span>Privacy</span></nav>
   <h1 data-reveal>Privacy, <em>plainly.</em></h1>
-  <p class="lead" data-reveal style="--d:1">Autark runs on your computer. This page says what our meeting server sees when your devices connect, what happens with the calendars you connect, what leaves your computer when you choose to send feedback from the app, the anonymous counts of downloads and use, and what this website itself collects.</p>
+  <p class="lead" data-reveal style="--d:1">Autark runs on your computer. This page says what goes to the AI providers you connect, what our meeting server sees when your devices connect, what happens with the calendars you connect, what leaves your computer when you choose to send feedback from the app, the anonymous counts of downloads and use, and what this website itself collects.</p>
 </div></section>
 
 <section class="section">
@@ -19,6 +19,7 @@ const doc = {title: 'Privacy', description: "How Autark connects your devices, h
       <nav class="toc" aria-label="On this page">
         <b>On this page</b>
         <a href="#controller">Who is responsible</a>
+        <a href="#ai-providers">What goes to your AI provider</a>
         <a href="#meeting-server">Connecting your devices</a>
         <a href="#calendars">Calendars you connect</a>
         <a href="#google-user-data">Google user data</a>
@@ -31,6 +32,13 @@ const doc = {title: 'Privacy', description: "How Autark connects your devices, h
       <div class="prose">
         <h2 id="controller">Who is responsible</h2>
         <p>Teydra Lab, operated by ${legalOperator}. Contact for privacy requests: <a href="mailto:official@teydralab.com">official@teydralab.com</a>. The legal notice is at <a href="https://teydralab.com/impressum/" rel="noopener">teydralab.com/impressum</a>.</p>
+
+        <h2 id="ai-providers">What goes to your AI provider</h2>
+        <p>When you or your agents work with AI, Autark sends what the work needs to the AI providers connected in your Autark, for example Anthropic, OpenAI, Google or xAI.</p>
+        <p><strong>What is sent.</strong> Your messages, tasks and answers, and the photos, files and voice recordings you add to them. Your name and earlier messages of a chat can go along, and so can what an agent reads or sees while it works for you, such as files, web pages or your screen. <a href="#calendars">Calendars</a> and <a href="#google-user-data">Google user data</a> have their own sections.</p>
+        <p><strong>Which way it goes.</strong> From the computer that runs your Autark straight to the provider. In a live voice call, the sound can go directly from the device you talk on to the voice provider. The Android app can also send what you dictate or say directly to the speech service you connected, and a company that runs on the phone itself sends from there. The iPhone app from the App Store contacts no AI provider itself. It sends to the computers that run your Autark, end-to-end encrypted, and they send on what the work needs.</p>
+        <p><strong>Who receives it.</strong> The provider, through the account connected in Autark and under that provider&rsquo;s own terms. Those terms say how long it keeps the data and what else it does with it. Teydra Lab does not receive it. What is sent to us as <a href="#feedback">feedback</a> has its own section. If you use a local model, that model works on your own hardware and nothing goes to a provider for it.</p>
+        <p><strong>Your choice on the iPhone.</strong> The iPhone app asks for your consent before it sends anything you write or add. If you choose &ldquo;Not now&rdquo;, you can still connect and read. You can change your answer any time in Settings › Devices › AI data use. Data already sent cannot be called back, and your agents can go on working with what is already on your computer.</p>
 
         <h2 id="meeting-server">Connecting your devices</h2>
         <p>In the direct-only version of Autark, the meeting server reserves numbers and introduces devices. It does not carry join requests, chats, files, calendar entries or calls, even encrypted. Your devices exchange data over a direct connection with end-to-end encryption. If a network blocks it, try the same local network. Keep existing links and update both devices.</p>

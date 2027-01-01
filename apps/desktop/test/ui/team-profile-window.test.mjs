@@ -174,7 +174,8 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await page.getByRole('button', { name: 'Archive', exact: true }).last().click();
   await until(async () => !!(await get(lena.id)).archivedAt, 'Lena is archived');
   assert.equal((await get(ravi.id)).managerId || undefined, undefined, "Lena's report moved up to her manager (you)");
-  await go('#/settings/team');
+  // The page leaves Lena by itself, one step back at a time (router.ts leaveGone): an address set meanwhile is taken back by the step still under way.
+  await page.waitForFunction(() => location.hash === '#/settings/team', null, { timeout: 15_000 });
   await list.locator('.team-archived-toggle', { hasText: 'Archived (1)' }).click();
   await list.locator('.team-row', { hasText: 'Lena' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Restore', exact: true }).click();

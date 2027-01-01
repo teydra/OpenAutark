@@ -3,7 +3,7 @@ description: "I open this when I show what the phone adds – the app, me using 
 ---
 
 <!--
-minApp: 0.3.78-beta.4
+minApp: 0.3.79-beta.1
 -->
 
 # Their phone

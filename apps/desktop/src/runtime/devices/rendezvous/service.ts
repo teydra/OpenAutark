@@ -62,6 +62,7 @@ export interface MeetingDeps {
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: use the default STUN list. */
   stun?(): readonly string[] | undefined;
+  door?: RelayClientDeps['door'];
   /** 22.12.2026: a leave brought here by a device this PC has no link to (carry.ts): whether it is kept (runtime/company takeCarried). */
   carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
 }
@@ -102,7 +103,7 @@ export class Meeting {
     this.timers = deps.timers ?? realTimers;
     this.repo = new DevicesRepo(deps.db);
     this.relay = new RelayClient({
-      companyNumber: deps.company?.companyNumber, stun: deps.stun, identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket, addresses: deps.addresses,
+      companyNumber: deps.company?.companyNumber, stun: deps.stun, door: deps.door, identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket, addresses: deps.addresses,
       events: {
         changed: () => this.changed(),
         // A new connection says only what can be read now: an old certificate or removed list would show this PC to a removed device again.

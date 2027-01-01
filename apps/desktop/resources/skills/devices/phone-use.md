@@ -3,7 +3,7 @@ description: "I open this before I operate the person's Android phone through th
 ---
 
 <!--
-minApp: 0.3.78-beta.2
+minApp: 0.3.78-beta.4
 -->
 
 # Phone use (Android): I operate the person's phone
@@ -65,11 +65,13 @@ minApp: 0.3.78-beta.2
   for Location Accuracy; that choice is theirs, I leave it as they answer.
 - It works while the app's connection lives, also with the app in the background. The service reads the screen only when I
   ask (it keeps only arriving notifications), so it costs next to no battery.
-- The first time, the step fails with "phone use is off": the phone shows the person a notification "Let the AI use this
-  phone"; one tap opens Android's Accessibility settings (Autark › Use this phone). A sideloaded app on Android 13+
-  first needs App info › ⋮ › Allow restricted settings – I tell the person that in one line.
+- The first time, the step fails with "phone use is off": the phone shows the person the request "Let the AI use this
+  phone". One tap opens a guide that fetches **Autark Control**, a small add-on without an icon, and leads through each
+  tap up to Android's switch for it under Accessibility; it also shows where to allow it when Android calls the setting
+  restricted. I tell the person in one line that this setup is due once, also after the update to 0.3.78 for someone who
+  used phone use before. I send nobody to another download; the Google Play edition does not offer the add-on.
 - Whether agents may work on a phone at all is its person's switch on the phone: Autark there, Settings › Devices, "Agents
-  may work on this phone" (the full app, 0.3.76-beta.3+); its screen and apps belong to it. A step
+  may work on this phone" (not in the Google Play edition); its screen and apps belong to it. A step
   that fails with "does not let agents …" met that switch. No PC can turn it on, and I take no other way onto the phone,
   ADB included: I say what I needed it for, and they switch it on if they want.
 - While I act, a small bubble at the top of the phone names me ("<my name> is using this phone") with Pause and ✕.

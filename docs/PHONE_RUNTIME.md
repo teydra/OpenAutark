@@ -73,8 +73,7 @@ shows on. With none of them it shows off and says that an agent has to ask here 
 makes the phone show its person the request "Let the AI use this phone" (`AgentsRule.asks`). "Don't ask" beside the switch, or tapping it
 off, is the firm no: from then on an agent's step shows nothing and is refused.
 
-Only the website's full version has this place. The website's Lite app keeps "Use this phone as a PC" under "This phone", as before;
-the Play version has none of these rows. What the switch cannot do: refuse a PC that holds the phone over a debugging cable. There the
+Only the website's app has this place; the Play version has none of these rows. What the switch cannot do: refuse a PC that holds the phone over a debugging cable. There the
 PC's phone tools refuse, once it has heard of the switch.
 
 **What the person sees.** "Use this phone as a PC" is off. Turning it on says how much the phone fetches and keeps
@@ -169,11 +168,11 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
 - **Ahead.** With an OpenAI key an app opens while its name is still being said. The app tells the names under its icons once (`moonwalk.warm`, `apps`) and
   the words as they come (`words`); Luna sees only the names that stand in those words, and `app` in the answer is one it is sure of. The app opens it itself
   (`UseService.openAhead`), never behind the lock, and the job begins in it (`runtime/phone/moon-ahead.ts`). Nothing but opening goes ahead of the whole sentence.
-- **Where a command ends.** While the live line is up, the app asks with each new word whether the command is complete (`moonwalk.warm`, `ends`). A small net of our
-  own in the runtime (`runtime/moonwalk/cut.ts`, `resources/moonwalk/cut.bin`) answers with `over`, the ms of silence that are enough then; `MoonEar.over` drops it
-  as soon as they speak on. Words alone tell it, no model is asked. The PC's ear asks the same runtime code, so both cut alike. Without the line, or while a job waits for an
-  answer, a pause ends the command as before. What nothing takes back (send, delete, a key) waits until they have been silent for 700 ms and the job has all their words
-  (`runtime/moonwalk/still-speaking.ts`).
+- **Where a command ends.** On the live line it ends once they have been silent for as long as the line's last words lately took, and a spare (`MoonEar.Lags`; the PC's
+  ear `main/moon-ear.ts` does the same): the second highest lateness of the last eight orders and 250 ms, at least 600 ms, at most 1250 ms, 750 ms at first. Words
+  that surely go on ("open Paint and") wait at least 1000 ms. How late the last word came stands in the job's log (`moonwalk heard`, `late`, ms only). Without the line a
+  pause of 600 ms ends the command. What nothing takes back (send, delete, a key) waits until they have been silent for 700 ms and the job has all their words
+  (`runtime/moonwalk/still-speaking.ts`): for that the app tells the runtime of each new word (`moonwalk.warm`, `ends`).
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
@@ -452,7 +451,7 @@ A clone an agent puts elsewhere in its home folder is not shown.
 
 ## An agent's own code in the app
 
-"Code from agents" (Settings › Devices, off at first, in the website's full app alone) needs no Linux. An agent sends a short JavaScript with
+"Code from agents" (Settings › Devices, off at first, in the website's app alone) needs no Linux. An agent sends a short JavaScript with
 `phone.script`; it runs inside the Autark app with Android's own classes and the app's permissions, and its answer goes back. The person
 allows it once per company with the fingerprint or the phone's lock, and Android asks for each permission itself. The code is in
 `app/src/site/java/…/code/`: `AgentCode` takes the request, `CodeService` runs it in a process of its own (`:code`), one piece at a time, and
@@ -836,9 +835,10 @@ anywhere else in the Linux.
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
   end. At the end the meeting server goes: first it refuses every line, then it takes them and never answers. The app is ended and
-  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. With `--before` (an app without the switch),
-  `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows the update, an agent asking for a phone nobody
-  decided about and the "Don't ask" that ends it, the older PC, and that those versions have no such switch; the workflow runs it without these three;
+  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. The first time on is tapped from end to end
+  (`control-by-taps.mjs`): the app fetches and installs Autark Control, Android refuses its switch, App info unlocks it. With `--before` (an app without the switch),
+  `--runtime-before` (an older PC) and `--without` (Play) it also shows the update, an agent asking for a phone nobody
+  decided about and the "Don't ask" that ends it, the older PC, and that this version has no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the page's own process ended several
   times at one place (in front the app opens that place once more, then leaves it for the start page and never goes round in a

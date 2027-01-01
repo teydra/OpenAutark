@@ -58,6 +58,105 @@ final class DirectIntroTests: XCTestCase {
         }
     }
 
+    /// A network that loses single tries (a new socket gets through, the one before did not).
+    private func lossy(_ lost: Int) throws -> (server: FakeRelay, link: RelayLink, found: RelayLink.Found, heard: Locked<Int>) {
+        let server = FakeRelay(), heard = Locked(0)
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 22, count: 32), company: nil)
+        pc.wakeHandler = { _, _ in heard.with { $0 += 1 }; return ["ok": true] }
+        server.addPc(pc)
+        server.lostDials.value = lost
+        let link = RelayLink(seed: seed, pins: [], connector: server, events: nil)
+        try link.connect(url: "wss://relay.test/autark")
+        return (server, link, try XCTUnwrap(link.findKey(pc.publicKey)), heard)
+    }
+
+    func testALostTryIsRepeatedAndTheMessageArrivesOnce() throws {
+        let (server, link, found, heard) = try lossy(4)
+        defer { link.close() }
+        XCTAssertEqual(try link.request(found, body: ["op": "wake"], timeoutMs: 2000)["ok"] as? Bool, true)
+        XCTAssertEqual(heard.value, 1)
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10])
+        XCTAssertEqual(server.controls.value.compactMap { Json.str($0, "t") }, ["hello"] + (1...5).flatMap { _ in ["find", "intro"] },
+                       "each try is allowed anew")
+    }
+
+    func testNoWayAtAllEndsAfterFiveTriesInPlainWords() throws {
+        let (server, link, found, heard) = try lossy(99)
+        defer { link.close() }
+        XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000)) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "Could not connect to your other device. Check that both are on the same Wi-Fi, then join again.")
+        }
+        XCTAssertEqual(server.dials.value.count, 5)
+        XCTAssertEqual(heard.value, 0)
+    }
+
+    /// A company has more devices: the wait on a network with no way must not grow with each of them.
+    func testAfterADeviceWithNoWayTheNextGetsOneTry() throws {
+        let (server, link, found, _) = try lossy(99)
+        defer { link.close() }
+        let pairing = Pairing(), lost = Locked(0)
+        pairing.lostTry = { lost.with { $0 += 1 } }
+        for _ in 1...2 { XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)) }
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10, 10])
+        XCTAssertEqual(lost.value, 6)
+    }
+
+    func testAChannelThatOpensBringsAllTriesBack() throws {
+        let (server, link, found, heard) = try lossy(0)
+        defer { link.close() }
+        let pairing = Pairing()
+        pairing.noPath = true
+        _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)
+        server.lostDials.value = 1
+        _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)
+        XCTAssertEqual(server.dials.value, [10, 3, 3])
+        XCTAssertEqual(heard.value, 2)
+    }
+
+    /// A slow network needs the long try. The PC lets a key fail six times, so a later step must not lose four short ones again.
+    func testAfterOnlyTheLongTryGotInTheNextStepsStartWithIt() throws {
+        let (server, link, found, heard) = try lossy(4)
+        defer { link.close() }
+        let pairing = Pairing()
+        for _ in 1...3 { _ = try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing) }
+        XCTAssertEqual(server.dials.value, [3, 3, 3, 3, 10, 10, 10])
+        XCTAssertEqual(heard.value, 3)
+        server.lostDials.value = 99
+        XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing))
+        XCTAssertEqual(server.dials.value.count, 9, "two more lost ones are all the PC allows")
+    }
+
+    func testARefusalAndATakenBackRequestAreNotRepeated() throws {
+        let (server, link, found, heard) = try lossy(0)
+        defer { link.close() }
+        server.failOpenTo = [found.fingerprint]
+        XCTAssertThrowsError(try link.request(found, body: ["op": "wake"], timeoutMs: 2000))
+        XCTAssertEqual(server.openAttempts(to: found.fingerprint), 1)
+        XCTAssertEqual(server.dials.value, [])
+
+        let (second, other, target, _) = try lossy(99)
+        defer { other.close() }
+        let pairing = Pairing()
+        second.onLostDial = { pairing.cancel() }
+        XCTAssertThrowsError(try other.request(target, body: ["op": "wake"], timeoutMs: 2000, pairing: pairing)) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "Cancelled.")
+        }
+        XCTAssertEqual(second.dials.value.count, 1)
+        XCTAssertEqual(heard.value, 0)
+    }
+
+    func testAPinnedChannelThatDoesNotOpenSaysSoInPlainWords() throws {
+        let server = FakeRelay()
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 22, count: 32), company: nil)
+        let link = RelayLink(seed: seed, pins: [(pc.fingerprint, pc.publicKey)], connector: server, events: nil)
+        pc.peers.insert(link.fingerprint)
+        server.addPc(pc)
+        server.lostDials.value = 1
+        try link.connect(url: "wss://relay.test/autark")
+        defer { link.close() }
+        XCTAssertThrowsError(try link.open(pc.fingerprint)) { XCTAssertNotNil($0 as? AutarkError) }
+    }
+
     func testNoLegacyFallbackOrSubstitutedAnswer() throws {
         for old in [true, false] {
             let server = FakeRelay()

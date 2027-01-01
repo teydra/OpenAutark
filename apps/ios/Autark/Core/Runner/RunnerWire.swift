@@ -12,7 +12,7 @@ public enum RunnerWire {
     public static let answerJsonMax = 4_194_304
     public static let answerBinMax = 25_165_824
     public static let textMax = 400
-    public static let swipePointsMax = 32
+    public static let swipePointsMax = 200
     public static let treeNodesMax = 3000
     public static let appsMax = 800
     public static let bundleMax = 155
@@ -81,9 +81,10 @@ public enum RunnerWire {
         return UInt16(value)
     }
 
-    /// Seconds without an authenticated connection before the runner ends itself: 30–3600, default 300.
+    /// Seconds without an authenticated connection before the runner ends itself: 30–3600, default 300; 0: it stays until it is stopped.
     public static func idleSeconds(_ text: String?) -> Int {
         guard let text = text, let value = Int(text) else { return 300 }
+        if value == 0 { return 0 }
         return min(3600, max(30, value))
     }
 
@@ -92,13 +93,14 @@ public enum RunnerWire {
     /// How long the runner gives an operation before it answers `timeout`, in milliseconds.
     public static func limitMs(_ op: RunnerOp) -> Int {
         switch op {
-        case .state: return 5000
+        // iOS can take seconds to make an app known that a link or a tap opened, and to answer the home button (run 53038105209)
+        case .state: return 15_000
         case .screenshot: return 10_000
         case .tree: return 20_000
         case .tap(_, _, _, let holdMs): return 5000 + holdMs
         case .swipe(let points): return (points.last?.t ?? 0) + 5000
         case .text: return 30_000
-        case .button: return 5000
+        case .button: return 10_000
         case .openURL, .openBundle: return 20_000
         }
     }

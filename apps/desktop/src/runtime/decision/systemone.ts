@@ -11,9 +11,8 @@
 // that fails rests by the work pace (a minute, doubling up to 30 minutes) while the next backend answers; the caller ending
 // a call does not count. Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts); the own 10 minute cap is gone.
 // Protocol as the TypeSafe docs and OpenRouter's reference gave it on 28.10.2026; no live call has been made with a key.
-// 30.11.2026 (feedback 3EF84743): while paid use is off a connection whose key bills per use answers nothing (accounts/
-// paid-lock.ts) – chosen in routing.decision or not, the next backend answers; accounts.try asks it no question while
-// that holds (the free check only).
+// 31.12.2026 (2.1.381): a connected key answers without another yes; what the lock on paid use still holds back (accounts/
+// paid-lock.ts) answers nothing – the next backend does, and accounts.try asks it no question (the free check only).
 // Owns: the backend, its request and answer mapping, and accounts.try for such a connection. Never: sends the key to
 // another address or follows a redirect with it, or stores anything.
 
@@ -144,7 +143,7 @@ export class SystemOneBackend implements DecisionBackend {
   }
 }
 
-/** accounts.try on a decision connection: one tiny real question. One that costs money is refused (paid use is off). */
+/** accounts.try on a decision connection: one tiny real question. One the cost lock holds back is refused (accounts/paid-lock.ts; a connected key never is). */
 export async function tryDecisionConnection(s: Services, account: Account, fetchFn?: FetchFn): Promise<AccountTry> {
   const refused: AccountTry = { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}.` };
   if (paidCause(account, Date.now())) return refused;

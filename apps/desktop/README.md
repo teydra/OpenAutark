@@ -49,7 +49,7 @@ Public binaries: https://github.com/teydra/OpenAutark. Stable links use GitHub's
 - Windows: `.../releases/latest/download/autark-windows-x64.exe`
 - Linux: `.../releases/latest/download/autark-linux-x64.AppImage`
 - macOS: `.../releases/latest/download/autark-mac-universal.dmg`
-- Android: `.../releases/latest/download/autark-android-lite.apk` (its version: `latest-android-lite.json`; the phone-use build `autark-android.apk` with `latest-android.json` is installed from inside the app)
+- Android: `.../releases/latest/download/autark-android.apk` (its version: `latest-android.json`; the same file lies there once more as `autark-android-lite.apk` with `latest-android-lite.json`, from which the ended Lite app updates to it). Phone use needs Autark Control, an add-on with a release of its own (tag `autark-control-N`), which the app fetches
 - Version: `.../releases/latest/download/release.json`
 
 GitHub decides which release is latest; installed apps check through `electron-updater` from it (with Settings > About > Beta versions on, also GitHub prereleases `X.Y.Z-beta.N`; how to publish one: [release-ci](../../.github/release-ci/README.md#beta-versions)), one company for the whole PC (`src/main/updates/update-share.ts`; on a Mac each company for itself). The install itself is the app's own: on Windows and Linux a small relaunch helper (`src/main/updates/install-helper.ts`) waits for the app to end, installs (NSIS silently / the AppImage swapped in place) and starts the new version, with one line per step in `<data>/logs/update-helper.log`; on a Mac `mac-self-update.ts` swaps the bundle. The release scripts are in `scripts/desktop-release/`. Production signing (Windows certificate, Apple notarization) and native ARM64 packaging are open.

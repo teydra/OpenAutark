@@ -7,9 +7,9 @@
 // Every other model is excluded from the route, and `avoid` keeps accounts out; 0.3.22: so is a connection whose
 // settings.json entry names only other uses than work or decisions for its models (a voice key). Pay-per-use accounts listen only with
 // `allowPaid` (media.listen: listenOptions says whether the route may pick one); without it they are excluded and a routed one is refused before the
-// call, also one that became usable while the router worked. 30.11.2026 (feedback 3EF84743): and only while Settings allow
-// paid use (accounts/paid-lock.ts) – else listening that only paid use could do is refused with the lock's words, and
-// engine-runner.ts checks once more right before the turn. Category 'cheap-chat' (economy)
+// call, also one that became usable while the router worked. A connected API key needs
+// no other yes (2.1.381); listening that only an account behind the lock on paid use could do (accounts/paid-lock.ts) is
+// refused with the lock's words, and engine-runner.ts checks once more right before the turn. Category 'cheap-chat' (economy)
 // until routing knows 'audio-analysis' (models/priors.ts CATEGORIES).
 // 2.1.84 (company-8's "Verona", 21.12.2026): a turn that fails on its account goes on to the next (LISTEN_TRIES), and a voice
 // message's hearing-again asks for the strongest model that hears first (`best`), not the router's cheapest helper.
@@ -70,6 +70,7 @@ export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 
   const models = deps.catalog.list().filter((model) => model.available && hearsAudio(model) &&
     (!model.accounts.length || model.accounts.some((id) => canListen(id, model.model, entries, use))));
   const paid = new Map<string, Account>();
+  const held = new Set<string>(); // what the lock keeps back; a connected key never is
   const scoped = new Set<string>();
   const eligible = new Set<string>();
   let free = false;
@@ -78,12 +79,14 @@ export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 
       if (account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
       if (!canListen(account.id, model.model, entries, use)) { scoped.add(account.id); continue; }
       eligible.add(account.id);
-      if (accountCharge(account) === 'paid' || (!allowPaid && paidCause(account, now, model.model))) paid.set(account.id, account);
+      const locked = !allowPaid && paidCause(account, now, model.model) !== undefined;
+      if (locked) held.add(account.id);
+      if (locked || accountCharge(account) === 'paid') paid.set(account.id, account);
       else free = true;
     }
   }
   for (const id of eligible) scoped.delete(id);
-  return { models, paid: [...paid.values()], free, mayPay: paid.size > 0 && allowPaid, ...(scoped.size ? { scoped: [...scoped] } : {}) };
+  return { models, paid: [...paid.values()], free, mayPay: [...paid.keys()].some((id) => !held.has(id)), ...(scoped.size ? { scoped: [...scoped] } : {}) };
 }
 
 export interface ListenInput {
@@ -187,7 +190,7 @@ async function listenOnce(deps: ListenerDeps, { audio, system, prompt, allowPaid
   const options = listenOptions(deps, use);
   const hearing = new Set(options.models.map((model) => model.id));
   if (!hearing.size) throw new WorkforceError('unavailable', NO_LISTENER, { details: { setup: true } });
-  if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
+  if (!options.free && options.paid.length && !options.mayPay) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
   const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
   const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
   // `best`: the router's helper default is the cheapest model; for words a colleague acts on the strongest that hears goes first

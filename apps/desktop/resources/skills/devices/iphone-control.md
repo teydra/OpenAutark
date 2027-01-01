@@ -3,7 +3,7 @@ description: "I open this before I see or touch the person's iPhone (iOS 27 or n
 ---
 
 <!--
-minApp: 0.3.78-beta.4
+minApp: 0.3.79-beta.1
 -->
 
 # iPhone control from a Windows PC (preview)

@@ -6,8 +6,8 @@
 // Any non-empty answer counts. A failure says what it says about the account through accounts/failure.ts
 // like an agent turn's (cooling, needs_login with the one sign-in to-do, error), so the account's state
 // follows; the answer names the reason in plain words (missing, signed_out, plan, limit, error).
-// 30.11.2026 (feedback 3EF84743, accounts/paid-lock.ts): a turn that costs money while paid use is off never runs; the
-// account is only checked for free – its models listed, no turn, no retry.
+// 30.11.2026 (feedback 3EF84743, accounts/paid-lock.ts): a turn the lock on paid use holds back never runs (a connected API key
+// is not held, 2.1.381); such an account is only checked for free – its models listed, no turn, no retry.
 // Owns: the model pick for this check, the one turn and its mapping to AccountTry.
 // Never: routing (no policy, setting or catalog outcome changes, no failover to another account),
 // tools, sessions, or the account's e-mail or plan details in a message.
@@ -111,7 +111,7 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   if (!target) return fail('error', `No model of ${label} is known yet – try again in a moment.`);
   const timeoutMs = deps.timeoutMs ?? TRY_TIMEOUT_MS;
   const timeout = AbortSignal.timeout(timeoutMs);
-  // The cost lock, with the setting and the account's reading as they are now; a reading during the turn that shows paid
+  // The cost lock (a connected API key is never held by it), with the setting and the account's reading as they are now; a reading during the turn that shows paid
   // extra usage cuts it.
   const now = () => deps.accounts.get(account.id) ?? account;
   const costs = () => paidCause(now(), deps.clock.now(), target.model);

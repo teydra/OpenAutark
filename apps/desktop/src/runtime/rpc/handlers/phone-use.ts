@@ -22,6 +22,7 @@ import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { ownRow } from '../../devices/sync/home.ts';
+import { ringToken, setRingToken } from '../../pwa/ring-tokens.ts';
 import { bad, input, num, obj, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -163,6 +164,19 @@ export function register(table: HandlerTable): void {
   // "Delete from this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
   // list carries the removed row to my other devices). The answer goes out before the removal closes the phone's connection
   // (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
+  // The device is the caller's own, never a parameter (pwa/ring-tokens.ts).
+  table.add('phone.ringToken', { agent: 'setup', person: 'member', personSecure: true, params: {
+    type: 'object', description: "This iPhone's push token from Apple and its environment; token null: it takes no rings any more.",
+    properties: { token: { type: ['string', 'null'] }, env: { type: 'string' } }, additionalProperties: false,
+  } }, (params, ctx) => {
+    const key = ownPhoneOf(ctx).publicKey;
+    const p = input(params);
+    onlyKeys(p, ['token', 'env']);
+    const entry = p.token === null ? undefined : ringToken(p.token, p.env);
+    if (p.token !== null && !entry) bad('token', 'lowercase hex from Apple with env "sandbox" or "production", or null');
+    setRingToken(ctx.services, key, entry);
+    return { ok: true as const };
+  });
   table.add('phone.forget', { agent: 'setup', person: 'member', personSecure: true, params: {
     type: 'object',
     description: 'The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the company. gone: its signed goodbye.',

@@ -49,7 +49,9 @@ create only what is missing.
 6. **Three App Store profiles** (Profiles > + > Distribution > **App Store Connect**), one per App ID of step 3, each with the
    certificate of step 5, then download them. Names: letters, digits, spaces and `._()-`, all three different (for example
    `Autark Store app`, `Autark Store widgets`, `Autark Store share`). A profile made before the App Group or Push was set on the
-   App ID has to be generated again. ([Create an App Store Connect provisioning profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/))
+   App ID has to be generated again: the profile's page lists its **Enabled Capabilities**, and the app's must name Push
+   Notifications (in the file: `aps-environment` = `production`; the offline check of step 8 refuses it otherwise). Then store the
+   new file with step 8. An old profile does not harm the other two. ([Create an App Store Connect provisioning profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/))
 7. **The upload key** (App Store Connect > Users and Access > Integrations > App Store Connect API). If API access is not
    active yet, the Account Holder requests it. Team Keys > Generate: name `Autark upload`, role **Developer** – no Admin key is
    stored for CI. Download `AuthKey_<KEYID>.p8` (**only once**), note Key ID and Issuer ID.
@@ -99,7 +101,9 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
    accepts it for code signing, installs the three profiles and writes `ExportOptions.plist` (`app-store-connect`, manual,
    profile names).
 3. Archive, verify, export; **then keychain and profiles are removed** (also after any failure); only then the upload key is
-   written, `altool` uploads, and the key is deleted. Only altool's success message counts as success.
+   written, `altool` uploads, and the key is deleted. altool's success message says only that the file arrived, so
+   `Tools/asc_accepted.py` then waits up to 45 minutes for Apple's answer: green only once the build is `VALID`, red with Apple's
+   text if it is refused.
 4. No artifact is uploaded. The run summary shows bundle IDs, versions, signing authority, entitlements and the TestFlight link.
 
 ## After the upload
@@ -108,8 +112,7 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
   Upload, processing and inviting testers are separate steps.
   ([Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers))
 - **Test on a borrowed iPhone:** use a named external email invitation after the product lead approves it. Don't give that person
-  an App Store Connect role or share a login. The first external build must pass TestFlight App Review. No public link. Keep APNs
-  off for this build unless its use for the external test has been explicitly agreed.
+  an App Store Connect role or share a login. The first external build must pass TestFlight App Review. No public link.
   ([Invite external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/))
 - **Autark Control** is a separate developer-signed runner, not installed by TestFlight. TestFlight acceptance does not prove
   Windows can start the runner on the registered iPhone.
@@ -122,9 +125,10 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
   encryption: app-store/compliance.md), so App Store Connect asks no export-compliance question per build. `verify-archive.sh` checks it.
 - Entitlements come from `project.yml`, and XcodeGen writes the `.entitlements` files:
   - app, widgets and share: App Group `group.com.teydralab.autark`;
-  - no `aps-environment` (Konrad 05.12.2026): push is off in the app (`AutarkPushEnabled: false`) until APNs has a sender, and the
-    app claims no entitlement it does not use. The App Store profile may still allow push; `verify-archive.sh` fails when the archive
-    claims it. Turning push on means the entitlement back in `project.yml` and a new privacy review before upload.
+  - the app alone: `aps-environment`, `development` in Debug and `production` in Release (`AUTARK_APS_ENVIRONMENT`). It serves one
+    thing, the empty push that lets an agent's call ring (`App/RingPhone.swift`), with `UIBackgroundModes: [voip]`. Ordinary notices
+    by push stay off (`AutarkPushEnabled: false`). There is no switch for a build without it: a profile without Push is refused
+    before anything is built. `verify-archive.sh` fails when the archive claims less or more.
   - Live Activities need no entitlement, only `NSSupportsLiveActivities` in Info.plist.
 - `Autark/Resources/PrivacyInfo.xcprivacy` declares the one required-reason API the app uses, `UserDefaults` (reason `CA92.1`).
   Without it, App Store Connect reports ITMS-91053.
@@ -141,7 +145,7 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
 
 ## Tests (offline)
 
-`cd apps/ios/Tools`, then `python3 <file>` for `test_asc_preflight.py`, `test_testflight_material.py`,
+`cd apps/ios/Tools`, then `python3 <file>` for `test_asc_preflight.py`, `test_asc_accepted.py`, `test_testflight_material.py`,
 `test_testflight_profile_validation.py`, `test_testflight_signing.py`, `test_testflight_workflow.py`, `test_set_repo_secrets.py`
 and `test_testflight_dryrun.py` (Linux). They need `cryptography`, PyYAML and OpenSSL 3; without OpenSSL 3 the signature cases
 are skipped and say so. They use synthetic material, a fake `security` and stand-ins for Xcode.

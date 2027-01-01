@@ -1,0 +1,1 @@
+- **A long call no longer goes missing from its chat.** When you opened a chat right after a long call, the call's card could disappear a moment later and stay away. Now it stays, and so do other older messages that could be skipped the same way.

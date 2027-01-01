@@ -94,11 +94,14 @@ extension AppModel {
         }
     }
 
-    /// The companies behind the one in front have no connection: a short look hears whether the person left one of them.
+    /// The companies behind the one in front have no connection: a short look hears whether the person left one of them,
+    /// and tells their devices where Apple reaches this phone for a ring.
     func lookBehind() {
-        guard leavingId == nil else { return }
+        guard leavingId == nil, RingPhone.shared?.busy != true else { return } // a ring is looked for on these connections now
         for id in companies.ids where id != companies.currentId {
-            if let paired = companies.pairing(id) { look.look(paired, now: Clock.nowMs()) { hearLeft($0, paired, company: id) } }
+            if let paired = companies.pairing(id) {
+                look.look(paired, now: Clock.nowMs()) { hearLeft($0, paired, company: id); RingPhone.shared?.tell($0) }
+            }
         }
     }
 

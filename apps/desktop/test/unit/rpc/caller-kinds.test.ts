@@ -48,8 +48,9 @@ const CEO = [
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
  *  appCalls.list, .missing, .choose and .set are a person's own switches for calls, and only over a secure connection .act presses a button of their own phone's call.
- *  guests.waiting and .decide (30.12.2026): who asks to join a meeting, shown to and answered by the people asked (devices/guest-asks.ts). */
-const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'guests.decide', 'guests.waiting', 'phone.forget', 'phone.leave', 'phone.pass'];
+ *  guests.waiting and .decide (30.12.2026): who asks to join a meeting, shown to and answered by the people asked (devices/guest-asks.ts).
+ *  phone.ringToken (31.12.2026): an iPhone hands its own ring token to its PC (rpc/handlers/phone-use.ts takes the caller's device). */
+const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'guests.decide', 'guests.waiting', 'phone.forget', 'phone.leave', 'phone.pass', 'phone.ringToken'];
 
 /** A CEO on a secure transport alone: changes to the organisation's people (rpc/handlers/people.ts) and the company's money (rpc/handlers/security.ts). */
 const CEO_SECURE = ['people.remove', 'people.removeDevice', 'people.revoke', 'people.save', 'spend.list'];

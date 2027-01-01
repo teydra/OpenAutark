@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   acceptDeviceLine, addOwnHint, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
   ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
@@ -75,6 +76,15 @@ test('with My ID in the profile menu the code fields speak of the company alone,
   assert.match(ownPhoneHint(true), /Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”/);
   assert.match(ownPhoneHint(true), /iPhone: use the code under “iPhone or older Autark app”/);
   assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan the device code on it instead – it then uses your account.');
+});
+
+// The iPhone run on a Simulator waits for this line (apps/ios/Autark/App/E2EDriver.swift). It starts by hand, so a new wording here
+// would turn it red days later: on 28.12.2026 the line went from "My ID" to "the device code" and nobody saw it until 31.12.
+test('the iPhone run on a Simulator finds the line under Add a device in both wordings', () => {
+  const driver = readFileSync(new URL('../../../../ios/Autark/App/E2EDriver.swift', import.meta.url), 'utf8');
+  const pattern = /ownDeviceHint = \/(.+?)\/\.test\(/.exec(driver)?.[1];
+  assert.ok(pattern, 'the driver names its pattern');
+  for (const inMenu of [true, false]) assert.match(addOwnHint(inMenu), new RegExp(pattern));
 });
 
 test('the ID rows: what the code is for, and how older versions find this device (the new way needs no meeting server)', () => {

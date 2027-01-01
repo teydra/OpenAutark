@@ -29,6 +29,7 @@ export interface MeetingDeps {
   /** Tests: their own server and socket. */
   url?: string;
   socket?: RelayClientDeps['socket'];
+  door?: RelayClientDeps['door'];
   random?: () => number;
   pins(): Pin[];
   /** A device came online or went. */
@@ -61,7 +62,7 @@ export class PersonMeeting {
     const { speaker } = deps;
     this.#client = new RelayClient({
       identity: { publicKey: fromB64url(deps.store.look().me ?? ''), sign: (data) => fromB64url(speaker.sign(data)) },
-      numbersOnly: true, log: deps.log, timers: deps.timers, ...(deps.socket ? { socket: deps.socket } : {}), ...(deps.random ? { random: deps.random } : {}),
+      numbersOnly: true, door: deps.door, log: deps.log, timers: deps.timers, ...(deps.socket ? { socket: deps.socket } : {}), ...(deps.random ? { random: deps.random } : {}),
       events: {
         changed: () => this.#moved(),
         hello: () => { this.#have = false; this.#deps.reached(false); this.#client.setPeers(this.#deps.pins(), false); },

@@ -246,7 +246,7 @@ def fake_runner(server, token, log):
                     answer(runner={"version": "0.0.0-selftest", "build": "0", "protocol": 1, "bundle": "selftest"},
                            device={"name": "Fake", "model": "iPhone16,1", "system": "iOS", "version": "18.6", "simulator": True},
                            screen={"width": 402, "height": 874, "scale": 3, "orientation": "portrait"},
-                           caps=["path", "open.url"], limits={"textMax": 400, "swipePointsMax": 32, "treeNodesMax": 3000})
+                           caps=["path", "open.url"], limits={"textMax": 400, "swipePointsMax": 200, "treeNodesMax": 3000})
                 elif not authed:
                     error("unauthorized", "Authenticate first.")
                     break
@@ -271,8 +271,8 @@ def fake_runner(server, token, log):
                 elif op == "swipe":
                     points = request.get("points")
                     times = [p.get("t") for p in points] if isinstance(points, list) else []
-                    if not (2 <= len(times) <= 32) or times[0] != 0 or any(b <= a for a, b in zip(times, times[1:])) or times[-1] > 10000:
-                        error("bad_request", "swipe needs 2 to 32 points with ascending t from 0.")
+                    if not (2 <= len(times) <= 200) or times[0] != 0 or any(b <= a for a, b in zip(times, times[1:])) or times[-1] > 10000:
+                        error("bad_request", "swipe needs 2 to 200 points with ascending t from 0.")
                     else:
                         answer(mode="path")
                 elif op == "text":

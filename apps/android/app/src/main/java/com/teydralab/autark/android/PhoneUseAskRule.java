@@ -1,19 +1,23 @@
 // Owns: the pure rules of the request "Let the AI use this phone" (owner/Konrad 24.11.2026, #821: the AI asked three times on
 // the Galaxy S9 and the person saw nothing): when the large in-app card shows (the app open in front, not already up, not
-// right after "Not now"), which way the Lite build's button goes (install right first when the app may not install), and
-// the words. No Android classes, so the host tests run it. Never: posts anything or touches a phone.
+// right after "Not now"), and the words. No Android classes, so the host tests run it. Never: posts anything or touches a phone.
 package com.teydralab.autark.android;
 
-public final class PhoneUseAskRule {
-    /** Which build asks: the website build without phone use (adds it) or the build with it (turns it on). */
-    public enum Kind { LITE, FULL }
+import com.teydralab.autark.android.phoneuse.DisclosureText;
 
+public final class PhoneUseAskRule {
     /** After "Not now" the card stays away this long; the notification stays and every AI request re-posts it. */
     public static final long CARD_PAUSE_MS = 5 * 60_000L;
     public static final String TITLE = "Let the AI use this phone";
     public static final String NOT_NOW = "Not now";
 
+    /** The card about the move into Autark Control comes back this often while the person only taps beside it or leaves the guide. */
+    public static final int MOVED_TIMES = 3;
+
     private PhoneUseAskRule() {}
+
+    /** Whether that card is due: "Not now" (`declined`) ends it, a tap beside it or "Add it" without finishing (`answered` times) only counts. */
+    public static boolean movedDue(boolean declined, int answered) { return !declined && answered < MOVED_TIMES; }
 
     /** The card shows while Autark is open in front, no card is up and the person did not say "Not now" a moment ago. */
     public static boolean cardDue(boolean inFront, boolean cardShowing, long now, long notNowAt) {
@@ -21,36 +25,18 @@ public final class PhoneUseAskRule {
         return notNowAt <= 0 || now - notNowAt >= CARD_PAUSE_MS || now < notNowAt;
     }
 
-    /** The Lite button: false – start the download and install; true – first Android's "install unknown apps" switch. */
-    public static boolean allowInstallFirst(boolean canInstall) { return !canInstall; }
-
-    /** Android 13+ greys the switch out for an app from outside the store: the one extra step, said once. */
-    public static final String RESTRICTED = "Greyed out or \"restricted setting\"? First Settings › Apps › Autark › ⋮ › Allow restricted settings (names can differ by phone maker).";
-
-    public static String line(Kind kind) { return line(kind, false); }
-
-    /** The card's line. `agreed`: the person agreed before and only the switch is off (after an update, or turned off by
-     * hand) – the tap then opens Accessibility right away (UseDisclosure skips itself), so the words promise no reading. */
-    public static String line(Kind kind, boolean agreed) {
-        if (kind == Kind.LITE) return "Your AI wants to work on this phone. Autark adds phone use by itself: it fetches the whole version and installs it here. You then read what it does and agree.";
-        return agreed
-                ? "Your AI wants to work on this phone. You agreed before, but phone use is switched off. Switch it back on in Accessibility."
-                : "Your AI wants to work on this phone. First you read what it does and agree, then switch it on in Accessibility.";
+    /** What is missing, as the card says it. `agreed`: the person agreed before; `there`: Autark Control is on this phone, so only its switch is off. */
+    public static String line(boolean agreed, boolean there) {
+        if (!agreed) return "Your AI wants to work on this phone. First read what that means, then turn it on.";
+        return there ? "Your AI wants to work on this phone, and phone use is switched off. Turn it back on."
+                : "Phone use moved out of the app into a small add-on, " + DisclosureText.SERVICE + ". Add it once, then your AI can use this phone.";
     }
 
-    public static String button(Kind kind) { return button(kind, false); }
+    public static String button(boolean agreed, boolean there) { return !agreed ? "Read and turn on" : there ? "Turn back on" : "Add it"; }
 
-    public static String button(Kind kind, boolean agreed) {
-        if (kind == Kind.LITE) return "Add phone use";
-        return agreed ? "Turn back on" : "Read and turn on";
-    }
-
-    /** The full build's notification text (Mika, S9, 27.11.2026: "Tap to read what this does" opened Accessibility
-     * directly – the agreement was stored, only the switch was off). The words follow where the tap really goes. */
-    public static String prompt(boolean agreed, boolean restrictedSettings) {
-        String first = agreed
-                ? "You agreed before; phone use is switched off. Tap to open Accessibility, then Autark › Use this phone."
-                : "Tap to read what this does, then Accessibility › Use this phone.";
-        return restrictedSettings ? first + " " + RESTRICTED : first;
+    /** The notification's text: the words follow where the tap really goes (Mika, S9, 27.11.2026). */
+    public static String prompt(boolean agreed, boolean there) {
+        if (!agreed) return "Tap to read what this does and turn it on.";
+        return there ? "Phone use is switched off. Tap to turn it back on." : "One step is left: tap to add " + DisclosureText.SERVICE + ".";
     }
 }

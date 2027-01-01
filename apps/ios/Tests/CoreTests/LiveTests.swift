@@ -113,7 +113,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(rules.step("a")?.code, "paused")
         XCTAssertTrue(rules.resume())
         XCTAssertNil(rules.step("a"))
-        XCTAssertTrue(rules.end())
+        XCTAssertTrue(rules.end("a"))
         XCTAssertEqual(rules.step("a")?.code, "ended")
         XCTAssertNil(rules.step("b"), "a new job runs after the Stop of the one before")
         XCTAssertEqual(rules.step("a")?.code, "ended", "the ended job stays refused")
@@ -224,6 +224,60 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(Json.write(replies.value.last), #"{"id":"6","result":{"ok":true}}"#)
         XCTAssertEqual(shown.value.last?.job, "run_2")
         XCTAssertEqual(shown.value.last?.state, .working)
+    }
+
+    /// Stop ends the job the person saw, also when another one asked for a step since.
+    func testStopEndsTheJobOnTheActivity() {
+        let (r, replies, _, shown) = responder(ManualTime())
+        r.handle(say("1", "Working"))
+        r.handle(PhoneUseResponder.Request(id: "2", op: "shortcuts", job: "run_2"))
+        XCTAssertEqual(shown.value.last?.job, "run_1")
+        XCTAssertTrue(r.stop(job: "run_1"))
+        r.handle(PhoneUseResponder.Request(id: "3", op: "shortcuts", job: "run_1"))
+        XCTAssertEqual((replies.value.last?["error"] as? JSONObject).flatMap { Json.str($0, "code") }, "ended")
+        r.handle(PhoneUseResponder.Request(id: "4", op: "shortcuts", job: "run_2"))
+        XCTAssertNotNil(replies.value.last?["result"], "nobody stopped this one")
+    }
+
+    /// Stop with steps of two jobs waiting behind a question: the stopped job's hear `ended` (its next question is not asked), the other job's are done.
+    func testStopLeavesTheOtherJobsWaitingSteps() {
+        let (r, replies, _, shown) = responder(ManualTime())
+        r.handle(say("1", "Darf ich?", ask: true))
+        r.handle(say("2", "Working", job: "run_2"))
+        r.handle(say("3", "Und das?", ask: true))
+        XCTAssertTrue(r.stop(job: "run_1"))
+        XCTAssertEqual(replies.value.map { Json.str($0, "id") }, ["1", "3", "2"])
+        XCTAssertEqual(replies.value.map { ($0["error"] as? JSONObject).flatMap { Json.str($0, "code") } }, ["ended", "ended", nil])
+        XCTAssertEqual(shown.value.last?.job, "run_2")
+        XCTAssertEqual(shown.value.last?.state, .working)
+    }
+
+    /// Stop while a question runs out: the activity stays ended.
+    func testNothingSaysWorkingAfterStop() {
+        let time = ManualTime()
+        let (r, replies, _, shown) = responder(time)
+        r.handle(say("1", "Darf ich?", ask: true))
+        r.onReply = { reply in replies.with { $0.append(reply) }; XCTAssertTrue(r.stop(job: "run_1")) }
+        time.advance(Int64(PhoneUseResponder.askMs))
+        XCTAssertEqual(replies.value.count, 1)
+        XCTAssertEqual(shown.value.last?.state, .ended)
+        XCTAssertEqual(r.current?.state, .ended)
+        r.onReply = { _ in }
+    }
+
+    /// Another company opens: the activity of the one before ends, and its question answers nobody any more.
+    func testLeavingACompanyEndsItsActivity() {
+        let time = ManualTime()
+        let (r, replies, _, shown) = responder(time)
+        r.handle(say("1", "Darf ich?", ask: true))
+        r.leave()
+        XCTAssertEqual(shown.value.last?.state, .ended)
+        let count = shown.value.count
+        time.advance(Int64(PhoneUseResponder.askMs))
+        r.handle(say("2", "late"))
+        XCTAssertFalse(r.answer(job: "run_1", label: "✓"))
+        XCTAssertTrue(replies.value.isEmpty)
+        XCTAssertEqual(shown.value.count, count)
     }
 
     func testATapBeforeItsQuestionAnswersItWhenThePcSendsItAgain() {

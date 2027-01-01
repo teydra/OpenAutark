@@ -1,10 +1,10 @@
-// Owns: noticing incoming phone and app calls for Meetings. Android binds it only after the person allows notification access;
-// it looks at call notifications alone (CallWatchRule decides what each means) and tells the PC with appCalls.report over the
+// Owns: noticing incoming phone and app calls for Meetings. What is shown comes from the control add-on (phoneuse/HandLink), once the person
+// allowed it notification access; this looks at call notifications alone (CallWatchRule decides what each means) and tells the PC with appCalls.report over the
 // phone's one link (UseLink). Without a link it opens the company's (MainActivity.linkBehind) and sends the latest word of each
 // call once the PC answered the attach. The caller's name goes only when the PC asks for it. When the listener connects it also
 // says which calls are on (appCalls.here), so one that ended unnoticed is closed. The person's Answer, Decline or Hang up in
 // Meetings sends that button of the call's own notice (request; a call-style notice has them, others offer nothing). For
-// the settings it names the calling apps on the phone (action 'apps'). The playLite build takes it out of the manifest. It cannot hear a call's sound.
+// the settings it names the calling apps on the phone (action 'apps'). It cannot hear a call's sound.
 // Never: reads another notification further, keeps or logs what a call notice says, presses a button without the PC's word,
 // or writes anything to disk.
 package com.teydralab.autark.android;
@@ -13,11 +13,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.Notification;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -28,9 +26,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
 import android.provider.Settings;
-import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import com.teydralab.autark.android.phoneuse.HandKit;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.PageLink;
 import java.util.ArrayList;
@@ -40,7 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class CallWatch extends NotificationListenerService {
+public final class CallWatch {
     private static final String TAG = "AutarkCall";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CallWatchRule CALLS = new CallWatchRule(); // main thread only, where Android calls a listener
@@ -63,22 +61,13 @@ public final class CallWatch extends NotificationListenerService {
     /** Notification.CallStyle's extras for them (AndroidX writes the same before Android 12). */
     private static final String[] EXTRAS = { "android.answerIntent", "android.declineIntent", "android.hangUpIntent" };
 
-    /** Whether this build carries the listener at all. */
-    static boolean available(Context context) {
-        try {
-            context.getPackageManager().getServiceInfo(new ComponentName(context, CallWatch.class), 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException lite) { return false; }
-    }
+    private CallWatch() { }
+
+    /** Whether the control add-on, which hears the notifications, is on this phone. */
+    static boolean available(Context context) { return HandKit.installed(context); }
 
     /** Whether the person allowed notification access. */
-    static boolean access(Context context) {
-        if (!available(context)) return false;
-        ComponentName self = new ComponentName(context, CallWatch.class);
-        if (Build.VERSION.SDK_INT >= 27) return context.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(self);
-        String allowed = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
-        return allowed != null && Arrays.asList(allowed.split(":")).contains(self.flattenToString());
-    }
+    static boolean access(Context context) { return HandKit.earsOn(context); }
 
     /** Android's page where the person allows or takes back the access. */
     static void openAccess(Activity activity) {
@@ -187,24 +176,24 @@ public final class CallWatch extends NotificationListenerService {
         return out;
     }
 
-    @Override public void onListenerConnected() {
-        openLink(); // the link stands before the next call, also after a restart of the phone
-        try {
-            StatusBarNotification[] shown = getActiveNotifications(); // a call that is on already
-            if (shown == null) return; // nothing is known, so no call may be closed for it
-            for (StatusBarNotification one : shown) onNotificationPosted(one);
-        } catch (SecurityException gone) { Log.w(TAG, "the listener went as it connected"); return; }
+    // HandLink calls the next four, on the main thread.
+
+    /** The add-on hears notifications from now on; `shown` are those on now, for a call that is on already. */
+    public static void on(Context app, List<StatusBarNotification> shown) {
+        openLink(app); // the link stands before the next call, also after a restart of the phone
+        if (shown == null) return; // nothing is known, so no call may be closed for it
+        for (StatusBarNotification one : shown) posted(app, one);
         tellHere = true;
         UseLink link = UseLink.linked();
         if (link != null) here(link);
     }
 
-    @Override public void onListenerDisconnected() {
-        for (CallWatchRule.Report report : CALLS.endAll()) send(report);
+    public static void off(Context app) {
+        for (CallWatchRule.Report report : CALLS.endAll()) send(app, report);
         BUTTONS.clear();
     }
 
-    @Override public void onNotificationPosted(StatusBarNotification posted) {
+    public static void posted(Context app, StatusBarNotification posted) {
         if (posted == null) return;
         Runnable back = GOING.remove(posted.getKey());
         if (back != null) MAIN.removeCallbacks(back);
@@ -213,34 +202,34 @@ public final class CallWatch extends NotificationListenerService {
             Bundle extras = notice.extras;
             int type = extras == null ? 0 : extras.getInt("android.callType", 0);
             boolean ongoing = (notice.flags & Notification.FLAG_ONGOING_EVENT) != 0;
-            if (!CALLS.follows(posted.getKey(), notice.category, type, ongoing)) { BUTTONS.remove(posted.getKey()); send(CALLS.removed(posted.getKey())); return; }
+            if (!CALLS.follows(posted.getKey(), notice.category, type, ongoing)) { BUTTONS.remove(posted.getKey()); send(app, CALLS.removed(posted.getKey())); return; }
             CallWatchRule.Seen seen = new CallWatchRule.Seen(posted.getKey(), posted.getPackageName(), notice.category, type,
                     ongoing, notice.fullScreenIntent != null,
                     extras != null && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
                     (notice.flags & Notification.FLAG_GROUP_SUMMARY) != 0);
             boolean had = CALLS.ownButtons(posted.getKey()) && any(BUTTONS.get(posted.getKey()));
-            CallWatchRule.Report report = CALLS.posted(seen, label(posted.getPackageName()), caller(extras));
+            CallWatchRule.Report report = CALLS.posted(seen, label(app, posted.getPackageName()), caller(extras));
             if (CALLS.on(posted.getKey())) { // before the report goes: the PC asks about them at once
                 PendingIntent[] found = buttons(extras);
                 BUTTONS.put(posted.getKey(), found);
                 if (report == null && !had && CALLS.ownButtons(posted.getKey()) && any(found)) report = CALLS.again(posted.getKey());
             } else BUTTONS.remove(posted.getKey());
-            send(report);
+            send(app, report);
         } catch (RuntimeException unreadable) { Log.w(TAG, "a call notice could not be read: " + unreadable.getClass().getName()); }
     }
 
-    @Override public void onNotificationRemoved(StatusBarNotification removed) {
-        if (removed == null || !CALLS.on(removed.getKey())) return;
-        String key = removed.getKey();
-        Runnable gone = () -> { GOING.remove(key); BUTTONS.remove(key); send(CALLS.removed(key)); };
+    public static void removed(Context app, String key) {
+        if (key == null || !CALLS.on(key)) return;
+        Runnable gone = () -> { GOING.remove(key); BUTTONS.remove(key); send(app, CALLS.removed(key)); };
         Runnable before = GOING.put(key, gone);
         if (before != null) MAIN.removeCallbacks(before);
         MAIN.postDelayed(gone, GONE_MS);
     }
 
-    private String label(String app) {
+    private static String label(Context context, String app) {
         try {
-            CharSequence label = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0));
+            PackageManager packages = context.getPackageManager();
+            CharSequence label = packages.getApplicationLabel(packages.getApplicationInfo(app, 0));
             return label == null ? app : label.toString();
         } catch (PackageManager.NameNotFoundException unknown) { return app; }
     }
@@ -256,16 +245,16 @@ public final class CallWatch extends NotificationListenerService {
         return title == null ? null : title.toString();
     }
 
-    private void send(CallWatchRule.Report report) {
+    private static void send(Context app, CallWatchRule.Report report) {
         if (report == null) return;
         UseLink link = home(report.call);
-        if (link == null) openLink(); // it waits in CALLS; the attach answer brings linked()
+        if (link == null) openLink(app); // it waits in CALLS; the attach answer brings linked()
         else deliver(link, report, false);
     }
 
-    private void openLink() {
+    private static void openLink(Context app) {
         if (UseLink.linked() != null) return;
-        try { MainActivity.linkBehind(getApplicationContext()); }
+        try { MainActivity.linkBehind(app); }
         catch (RuntimeException failed) { Log.w(TAG, "no link for a call notice: " + failed.getClass().getName()); }
     }
 

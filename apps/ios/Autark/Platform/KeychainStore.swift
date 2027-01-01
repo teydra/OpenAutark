@@ -22,6 +22,14 @@ public final class KeychainStore: StringStore {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
     }
 
+    /// False before the first unlock after a restart: what is stored is there, but get() says nil for all of it.
+    public var readable: Bool {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) != errSecInteractionNotAllowed
+    }
+
     public func get(_ key: String) -> String? {
         var q = query(key)
         q[kSecReturnData as String] = true

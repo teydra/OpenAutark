@@ -40,7 +40,7 @@ function iphone({ op, args }: PhoneUseRequest): Answer {
   return entry.title === 'WhatsApp' ? refused('unavailable', 'Nothing opened: this app is not on this iPhone.') : { result: { opened: entry.title, away: true } };
 }
 
-function rig(options: { answers?: (request: PhoneUseRequest) => Answer } = {}) {
+function rig(options: { answers?: (request: PhoneUseRequest) => Answer; ready?: boolean } = {}) {
   const h = setup();
   h.settings.update({ profile: { name: 'Mia' }, security: securityDefaults('trust') } as never);
   const { bus } = recordingBus();
@@ -50,7 +50,7 @@ function rig(options: { answers?: (request: PhoneUseRequest) => Answer } = {}) {
     asked.push({ op: request.op, args: request.args });
     setImmediate(() => bus.emit('phoneUse.reply', { deviceId: IPHONE, id: request.id, ...(options.answers ?? iphone)(request) } as never));
   });
-  bus.emit('phoneUse.attached', { deviceId: IPHONE, on: true, model: 'iPhone16,1', ready: false });
+  bus.emit('phoneUse.attached', { deviceId: IPHONE, on: true, model: 'iPhone16,1', ready: options.ready ?? false });
   const never = async () => { throw new Error('adb has no part in this'); };
   const adb = { available: async () => false, devices: async () => [], discover: async () => [], entries: never, open: never } as unknown as Parameters<typeof mergedPhones>[0];
   const phone = mergedPhones(adb, phones);
@@ -101,6 +101,19 @@ test('an open that iOS never confirmed is no sure one', BOUNDED, async () => {
   const { call } = rig({ answers: () => ({ result: { opened: 'Slack', away: true, unsure: true } }) });
   const told = (await call('phone.open', { app: 'Slack' })).told;
   assert.deepEqual([told.opened, told.away, told.unsure, told.note], ['Slack', true, true, AWAY_UNSURE]);
+});
+
+test('with its control part running an iPhone is a phone like any other: every step goes there and nothing is out of sight', BOUNDED, async () => {
+  const answers = (request: PhoneUseRequest): Answer => {
+    if (request.op === 'tap') return { result: {} };
+    return request.op === 'state' ? { result: { interactive: true, locked: false, biometric: false, pkg: 'com.apple.mobilesafari' } } : iphone(request);
+  };
+  const { phone, call, asked } = rig({ ready: true, answers });
+  assert.equal((await phone.devices())[0]?.state, 'device');
+  const page = (await call('phone.open', { shortcut: 'settings:passwords' })).told;
+  assert.deepEqual([page.opened, page.away], ['AutoFill & passwords', undefined]);
+  await call('phone.tap', { x: 10.4, y: 20 });
+  assert.deepEqual(asked.at(-1), { op: 'tap', args: { x: 10, y: 20 } });
 });
 
 test('what cannot open says so: an app that is not there, an id the iPhone does not list, an app too old for it', BOUNDED, async () => {

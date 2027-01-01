@@ -22,7 +22,7 @@ import type { Kind } from './kind.ts';
 import { loginsKind, type LoginDeps } from './logins.ts';
 import { numberKinds } from './numbers.ts';
 import { pluginOrderKinds } from './plugin-orders.ts';
-import { pushKinds } from './push.ts';
+import { pushKinds, ringTokenKind } from './push.ts';
 import { readingsKind } from './readings.ts';
 import { rowKinds } from './rows.ts';
 import { secretKind } from './secrets.ts';
@@ -49,5 +49,6 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
     ...(has('paths') ? folderKinds(s, options.folders) : []),
     ...pluginOrderKinds(s, numbers),
     ...(sealing ? pushKinds(s) : []),
+    ringTokenKind(s),
   ];
 }

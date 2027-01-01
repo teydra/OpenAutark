@@ -4,8 +4,10 @@
 # Since run 3 (Konrad #53, 21.11.2026): the host app is named "Autark Control" (Tools/runner-name.sh after each build), the lock
 # walk (Simulator locked by UI scripting, state.locked and the `locked` refusals against the Simulator's own lock state) and the
 # app in front after open, home and a link.
+# Since 31.12.2026 also the whole way (Tools/hand-proof.py): the Autark app itself reads, taps, types, swipes and draws in other apps through
+# the runner, and goes on behind them. `part: hand` runs only that.
 # macOS minutes of a private repository count tenfold: it runs only by hand or when the head commit message holds the word
-# runner in square brackets; one job, under 20 minutes. Artifacts are kept one day and deleted after download (Actions storage).
+# runner in square brackets; one job, about 25 minutes. Artifacts are kept one day and deleted after download (Actions storage).
 name: iOS runner (Simulator proof, device bundle)
 
 on:
@@ -15,6 +17,12 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/runner.yml'
   workflow_dispatch:
+    inputs:
+      part:
+        description: all, or hand (only the Autark app through its runner)
+        type: choice
+        options: [all, hand]
+        default: all
 
 concurrency:
   group: runner-${{ github.ref }}
@@ -28,7 +36,7 @@ jobs:
     name: Runner in the Simulator + unsigned device bundle
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[runner]')
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: apps/ios
@@ -102,7 +110,23 @@ jobs:
           { echo "== after Tools/runner-name.sh"; plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleName|CFBundleDisplayName"; } | tee -a "$PROOF/sim-runner-info.txt"
           ls "$APP/PlugIns" | tee -a "$PROOF/sim-runner-info.txt"
 
+      - name: Build the Autark app for the Simulator (Debug, with the step files of App/HandProof.swift; its own Xcode)
+        if: always() && steps.sim.outputs.udid
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: |
+          set -o pipefail
+          mkdir -p build/ui # the shared interface is not needed here, the app only wants its folder
+          xcodebuild build \
+            -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd-app" \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG AUTARK_SIM_E2E" \
+            2>&1 | tee "$PROOF/build-app.log" | xcbeautify --renderer github-actions
+          plutil -extract UIBackgroundModes json -o - "$RUNNER_TEMP/dd-app/Build/Products/Debug-iphonesimulator/Autark.app/Info.plist"
+          xcrun simctl install "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd-app/Build/Products/Debug-iphonesimulator/Autark.app"
+
       - name: Start the runner and drive it (runner-proof.py)
+        if: always() && steps.sim.outputs.udid && inputs.part != 'hand'
         run: |
           UDID="${{ steps.sim.outputs.udid }}"
           T=$(openssl rand -hex 32)
@@ -131,6 +155,7 @@ jobs:
           echo "$rc" > "$PROOF/walk-rc.txt"
 
       - name: Idle end (30 s without a connection, the runner ends itself)
+        if: always() && steps.sim.outputs.udid && inputs.part != 'hand'
         run: |
           UDID="${{ steps.sim.outputs.udid }}"
           T=$(openssl rand -hex 32)
@@ -149,6 +174,24 @@ jobs:
           if kill -0 $XB 2>/dev/null; then echo "still running after 150 s"; kill $XB; rc=99; else wait $XB || rc=$?; fi
           echo "idle run: xcodebuild exit code $rc after $(( $(date +%s) - started )) s" | tee "$PROOF/idle-exit.txt"
           grep -E "AUTARK-RUNNER|Executed" "$PROOF/idle-xcodebuild.log" | tee -a "$PROOF/idle-exit.txt" || true
+
+      - name: The Autark app works in other apps through the runner (hand-proof.py)
+        if: always() && steps.sim.outputs.udid
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          T=$(openssl rand -hex 32)
+          echo "::add-mask::$T"
+          TEST_RUNNER_AUTARK_RUNNER_TOKEN=$T TEST_RUNNER_AUTARK_RUNNER_PORT=52655 \
+            xcodebuild test-without-building \
+              -project Autark.xcodeproj -scheme AutarkRunner -configuration Debug \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-sim" \
+              -only-testing:AutarkRunnerUITests/AutarkRunnerUITests/testServe \
+              CODE_SIGNING_ALLOWED=NO > "$PROOF/hand-xcodebuild.log" 2>&1 &
+          XB=$!
+          rc=0
+          python3 Tools/hand-proof.py --udid "$UDID" --port 52655 --token "$T" --out "$PROOF/hand" || rc=$?
+          kill $XB 2>/dev/null || true
+          echo "$rc" > "$PROOF/hand-rc.txt"
 
       - name: Unsigned device bundle (generic iOS, arm64, Xcode 26.3)
         if: always()
@@ -186,7 +229,7 @@ jobs:
         if: always()
         run: |
           echo "### Autark runner" >> "$GITHUB_STEP_SUMMARY"
-          cat "$PROOF/walk/summary.md" "$PROOF/runner-exit.txt" "$PROOF/idle-exit.txt" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          cat "$PROOF/hand/summary.md" "$PROOF/walk/summary.md" "$PROOF/runner-exit.txt" "$PROOF/idle-exit.txt" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
       - name: Upload the proof (answers, pictures, logs)
         if: always()
@@ -208,4 +251,5 @@ jobs:
 
       - name: Fail when a required check failed
         run: |
-          test "$(cat "$PROOF/walk-rc.txt" 2>/dev/null)" = "0"
+          test "$(cat "$PROOF/hand-rc.txt" 2>/dev/null)" = "0"
+          test "${{ inputs.part }}" = hand || test "$(cat "$PROOF/walk-rc.txt" 2>/dev/null)" = "0"

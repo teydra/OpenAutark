@@ -6,7 +6,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.ValueAnimator;
-import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -25,13 +24,13 @@ final class DropBin {
     private static final float NEAR_SCALE = 1.22f, REST_ALPHA = 0.62f, NEAR_ALPHA = 0.92f;
     private static final long MOVE_MS = 140;
 
-    private final Context context;
+    private final BubbleHost context;
     private final WindowManager windows;
     private FrameLayout shown;
     private View circle;
     private boolean near;
 
-    DropBin(Context context, WindowManager windows) {
+    DropBin(BubbleHost context, WindowManager windows) {
         this.context = context;
         this.windows = windows;
     }
@@ -66,7 +65,7 @@ final class DropBin {
             frame.setContentDescription("Drop here to hide the bubble");
             int[] at = middle(screenWidth, screenHeight);
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(box, box,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT);

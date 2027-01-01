@@ -377,6 +377,8 @@ final class FakePcRemote {
     let phoneDeviceIdSeen = Locked<String?>(nil)
     /// What the grant lists as the company's devices (rows {kind, key, name, ref, addresses?}); this PC is added first.
     var otherDevices = [JSONObject]()
+    /// The other PCs of its company that the meeting server knows (FakeRelay fills them in); the grant lists them before `otherDevices`.
+    fileprivate(set) var companyPcs = [JSONObject]()
     /// Called once with the phone's key when the person accepted (the PC pins the phone at the meeting server then).
     var onAccepted: ((Bytes) -> Void)?
     /// A different device's certificate in remote1's answer (a forged answer).
@@ -553,7 +555,7 @@ final class FakePcRemote {
             let device: JSONObject = ["id": deviceId, "name": name, "pub": pubText]
             let phonePub = Json.str(phoneInfo, "pub") ?? ""
             if !acceptedTold, let pub = Crypto.fromB64url(phonePub) { acceptedTold = true; onAccepted?(pub) }
-            let devices = [["kind": "pc", "key": pubText, "name": name, "ref": deviceId] as JSONObject] + otherDevices
+            let devices = [["kind": "pc", "key": pubText, "name": name, "ref": deviceId] as JSONObject] + companyPcs + otherDevices
             let grant = (grantCompany ?? company).grant(phonePub: phonePub, phoneId: "dev_phoneaccepted0001", device: 9, user: user, by: pubText, devices: devices)
             sealed = Proofs.sealGrant(sessionKey: key, transcript: transcript, json: Json.write(grant))
             var answer: JSONObject = ["ok": true, "status": "accepted", "device": device,
@@ -646,6 +648,10 @@ final class FakeRelay: WebSocketConnector {
     var hellos: [JSONObject] { lock.lock(); defer { lock.unlock() }; return hellosStore }
     var onFind: (() -> Void)?
     var failIntroduction: Int?
+    /// So many next channels never open although both descriptions arrived; the seconds each dial was given.
+    let lostDials = Locked(0)
+    let dials = Locked<[TimeInterval]>([])
+    var onLostDial: (() -> Void)?
     private var findsStore = [JSONObject]()
     /// The searches the phones sent. Like an older server this one passes over what a search adds to its digits.
     var finds: [JSONObject] { lock.lock(); defer { lock.unlock() }; return findsStore }
@@ -863,7 +869,7 @@ final class FakeRelay: WebSocketConnector {
             spawn("fake-relay-lost") { socket.kill() }
             return
         }
-        if let company = pc.company, body["kind"] as? String == "remote1" { pc.remote.otherDevices = companyRows(company).filter { Json.str($0, "key") != pc.pubText } }
+        if let company = pc.company, body["kind"] as? String == "remote1" { pc.remote.companyPcs = companyRows(company).filter { Json.str($0, "key") != pc.pubText } }
         spawn("fake-peer-pair") { // the real peer holds the request open until the device answers: the same, off this thread
             let reply = pc.remote.handle(body)
             guard let out = try? Crypto.seal(key: key, counter: 0, plain: Crypto.utf8(Json.write(reply))) else { return }
@@ -895,8 +901,13 @@ final class FakeSocket: WebSocketLink, DirectDialer {
          "a=fingerprint:sha-256 " + String(repeating: "AB:", count: 31) + "AB", "a=setup:" + setup,
          "a=sctp-port:5000", "a=candidate:1 1 udp 100 192.0.2.1 5000 typ host", "a=end-of-candidates", ""].joined(separator: "\r\n")
     }
-    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+    func dial(_ fp: String, pairing: Bool, within: TimeInterval, exchange: (String) throws -> String) throws -> LinkPipe {
         _ = try exchange(Self.sdp("actpass"))
+        relay.dials.with { $0.append(within) }
+        if relay.lostDials.with({ left -> Bool in guard left > 0 else { return false }; left -= 1; return true }) {
+            relay.onLostDial?()
+            throw NoDirectPath()
+        }
         return try relay.peerPipe(self, fp, pairing)
     }
     private let relay: FakeRelay
@@ -911,10 +922,15 @@ final class FakeSocket: WebSocketLink, DirectDialer {
     var device: FakeRelay.Device?
     var pingsSeen = 0
     private var answers = true
+    private var owed = false
     /// False: the server never answers a ping (a connection that died silently). Set by a test while the link's threads ping.
+    /// True again: it was only busy, and the answer it still owes comes now.
     var answerPings: Bool {
         get { lock.lock(); defer { lock.unlock() }; return answers }
-        set { lock.lock(); answers = newValue; lock.unlock() }
+        set {
+            lock.lock(); answers = newValue; let late = newValue && owed; if late { owed = false }; lock.unlock()
+            if late { queue.async { [self] in touch() } }
+        }
     }
 
     init(relay: FakeRelay, listener: WebSocketListener) { self.relay = relay; self.listener = listener }
@@ -947,7 +963,7 @@ final class FakeSocket: WebSocketLink, DirectDialer {
 
     func ping() throws {
         if isClosed { throw AutarkError("closed") }
-        lock.lock(); pingsSeen += 1; let answer = answers; lock.unlock()
+        lock.lock(); pingsSeen += 1; let answer = answers; if !answer { owed = true }; lock.unlock()
         if answer { queue.async { [self] in touch() } }
     }
 

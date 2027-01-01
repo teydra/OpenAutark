@@ -6,7 +6,7 @@
 // link: runtime/devices/phones). The app reads
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
 // line or question (op 'say', feedback 16.11.2026 F16). On the PC the request, its answer (phoneUse.reply) and
-// phoneUse.attached are bus events only (phone/app-driver.ts). phone.forget
+// phoneUse.attached are bus events only (phone/app-driver.ts). An iPhone says its push token with phone.ringToken. phone.forget
 // removes the phone's own row when the person taps Forget there; phone.pass gives it two logins at a company PC that passes on.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
 // Owns: these shapes and the pair link's prefix. Never: behaviour.
@@ -78,13 +78,16 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * before the touch the app reads again and touches only what still stands there as it was read. Its answer is `{done, why?, over?, late?,
  * changed?, screen}` with the screen after it, also after a no (`why`: gone, changed, off, over, words, text, enter, end, person, locked).
  * An older app answers "Unknown step moon.".
- * An iPhone (its app reports a model such as iPhone16,1 and `ready: false`) answers only 'say', 'done', 'shortcuts' and 'open': 'shortcuts'
+ * An iPhone (its app reports a model such as iPhone16,1) answers the steps that see and touch while its control part runs (`ready: true`;
+ * apps/ios/Runner/COMMANDS.md): 'state', 'screenshot', 'ui_tree', 'tap', 'swipe', 'gesture', 'type', 'key', 'open', 'moon', 'alive'. 'runner'
+ * (args `{port, token}`, `{port: 0}` forgets it, `{start: true}` opens it while Autark is in front) sets that part up and answers `{ready}`.
+ * Without it (`ready: false`) it answers only 'say', 'done', 'shortcuts' and 'open': 'shortcuts'
  * `{platform: 'ios', entries: [{id, kind: 'app' | 'settings', title, package, words?}]}` – known apps and the settings pages Apple opens
  * to apps –, and 'open' takes `{shortcut: {id}}`, `{package}`, `{app}` or a web `{url}` and answers `{opened, away: true}`: Autark is
  * behind what opened. `unsure: true` beside it: Autark went behind, but iOS has not said that this opened. While Autark is not in front it
  * answers unavailable, because iOS opens nothing for an app behind.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code' | 'call' | 'moon';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code' | 'call' | 'moon' | 'runner';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
@@ -180,6 +183,8 @@ declare module '../api/methods.ts' {
      * company. `gone` (23.12.2026): its signed goodbye (shared/company/proofs.ts Gone); an older PC refuses the field, and the phone asks without it.
      */
     'phone.forget': { params: { gone?: object } | void; result: { ok: true } };
+    /** An iPhone says its push token from Apple, so that a call rings on it while it is locked; null: it takes no rings any more. */
+    'phone.ringToken': { params: { token: string | null; env?: 'sandbox' | 'production' }; result: { ok: true } };
     /**
      * 21.12.2026: the paired phone itself: its person leaves this company on every device of theirs
      * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
@@ -200,5 +205,7 @@ declare module '../api/events.ts' {
     'phoneUse.reply': PhoneUseReply & { deviceId: string };
     /** Bus only: a phone's use socket came (on) or went (off). */
     'phoneUse.attached': PhoneUseAttach & { deviceId: string; on: boolean };
+    /** Bus only: an iPhone's push token came, changed or went (runtime/pwa/ring-tokens.ts). */
+    'phone.ringToken': { key: string };
   }
 }

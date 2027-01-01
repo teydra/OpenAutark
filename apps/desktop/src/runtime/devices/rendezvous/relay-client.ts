@@ -16,7 +16,8 @@ import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { helloApp, RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 import { RelayDial } from './relay-dial.ts';
-import { NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, isMate, mateIn, numberIn, portTold, socketError } from './relay-wire.ts';
+import type { RingEnv, RingOutcome } from '../../contracts/phone-ring.ts';
+import { NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, RING_REPLY_MS, isMate, mateIn, numberIn, portTold, ringOutcome, socketError } from './relay-wire.ts';
 
 export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -59,6 +60,7 @@ export class RelayClient {
   /** The server on this connection gives out numbers of people (My ID). */
   numbers = false;
   private companyNumbers = false;
+  private rings = false; // the server can push to a locked iPhone (its Apple key is set up)
   /** A reservation is public only after this connection proves membership with have. */
   private binding?: { confirmed: boolean; retry?: unknown };
   /** Devices online at the server (pinned, or – P5 – of my company: `mate`, the company its certificate names): key and box key. */
@@ -224,6 +226,7 @@ export class RelayClient {
         if (typeof frame.n !== 'string' || frame.n.length > 64) { ws.close(); return; }
         this.numbers = frame.numbers === 1;
         this.companyNumbers = frame.companyNumbers === 1;
+        this.rings = frame.rings === 1;
         if (this.deps.numbersOnly && !this.numbers) { this.error = 'This meeting server gives out no numbers'; ws.close(); return; } // it hears neither the key nor whom it knows
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
@@ -357,6 +360,11 @@ export class RelayClient {
     this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.visible(), ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
   }
 
+  /** A locked iPhone's push from Apple: the server gets the token and Apple's endpoint, nothing about the call. */
+  async ring(token: string, env: RingEnv): Promise<RingOutcome> {
+    return this.ready && this.rings ? ringOutcome(await this.ask({ t: 'ring', token, env }, 'ring', RING_REPLY_MS)) : 'off';
+  }
+
   private ask(frame: Record<string, unknown>, expect: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (!this.ready) return Promise.reject(unavailable('The meeting server is not connected.'));
     if (signal?.aborted) return Promise.reject(new WorkforceError('cancelled', 'Cancelled.'));
@@ -423,6 +431,7 @@ export class RelayClient {
     this.ready = false;
     this.announced = '';
     this.companyNumbers = false;
+    this.rings = false;
     this.forgetBinding();
     for (const handle of [this.watchdog, this.probe]) if (handle !== undefined) this.timers.clear(handle);
     this.watchdog = this.probe = undefined;
