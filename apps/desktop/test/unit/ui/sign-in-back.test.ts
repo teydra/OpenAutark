@@ -446,7 +446,7 @@ test('the first-run plan button: the app opens the page, a second tap asks the P
   let waiting = 0;
   let login: { url?: string; returns?: true } = { url: AGAIN, returns: true };
   const env: PlanEnv = {
-    rpc: { add: async () => ({ ...account('acc_new', 'needs_login'), signInUrl: CLAUDE, returns: true }), recheck: async () => ({}), login: async () => login },
+    rpc: { add: async () => ({ ...account('acc_new', 'needs_login'), signInUrl: CLAUDE, returns: true }), recheck: async () => ({}), login: async () => login, try: async () => ({ ok: true as const, ms: 1, model: 'test' }) },
     accounts: list, report: () => null, focus: () => { waiting += 1; return () => undefined; }, show: () => undefined,
   };
   const flow = startPlanSetup('claude', env);

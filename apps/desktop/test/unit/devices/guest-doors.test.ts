@@ -35,10 +35,12 @@ function setup(t: { after(run: () => void): void }, through?: () => Promise<Pass
   const finding = { on: true };
   const offers: { to: string; offer: GuestOffer }[] = [];
   const looks: string[] = [];
+  const awaited: boolean[] = [];
   const doors = new GuestDoors({
     finding: { way: (spec) => (finding.on ? host.way(spec) : undefined), onChange: (run) => { changes.add(run); return () => changes.delete(run); } } as Pick<Finding, 'way' | 'onChange'>,
     offer: (to, offer) => { if ('look' in offer) looks.push(to); else if (!('answer' in offer)) offers.push({ to, offer }); },
     through,
+    awaited: (on) => { awaited.push(on); },
     timers: net.time.timers,
   });
   const guest = (device: string, { root, place }: Awaited<ReturnType<typeof link>>, port: number) => {
@@ -52,7 +54,7 @@ function setup(t: { after(run: () => void): void }, through?: () => Promise<Pass
     });
     return { way, tries, heard };
   };
-  return { net, doors, offers, looks, guest, turn(on: boolean) { finding.on = on; for (const run of changes) run(); } };
+  return { net, doors, offers, looks, awaited, guest, turn(on: boolean) { finding.on = on; for (const run of changes) run(); } };
 }
 
 test('two guests at once reach the window that opened the door, over the lines its PC has already', async (t) => {
@@ -94,6 +96,24 @@ test('nobody but the window that holds a door uses it, until one in the call tak
   doors.answer('pc', 'a', offers[0]!.offer.id);
   await net.time.advance(15 * SECOND);
   assert.deepEqual([heard.answers.length, heard.failed], [0, 1]);
+});
+
+test('guests are awaited only while a running meeting holds a door, not for a link that merely exists', async (t) => {
+  const { net, doors, awaited } = setup(t);
+  const [one, other] = [await link(), await link()];
+  doors.listen('pc', { door: 'a', ...one, inCall: false });
+  assert.deepEqual(awaited, []);
+  doors.listen('pc', { door: 'a', ...one, inCall: true });
+  doors.listen('pc', { door: 'a', ...one, inCall: true }); // renewed
+  doors.listen('pc', { door: 'b', ...other, inCall: true });
+  assert.deepEqual(awaited, [true]);
+  doors.close('pc', 'a');
+  assert.deepEqual(awaited, [true], 'the other meeting goes on');
+  doors.listen('pc', { door: 'b', ...other, inCall: false });
+  assert.deepEqual(awaited, [true, false], 'the call is over, its link stays');
+  doors.listen('pc', { door: 'b', ...other, inCall: true });
+  await net.time.advance(GUEST_DOOR_FOR + SECOND);
+  assert.deepEqual(awaited, [true, false, true, false], 'a window that went away');
 });
 
 test('through a PC: the window gets the login this PC asked for, never one a guest names', async (t) => {

@@ -44,7 +44,7 @@ import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { paidAllowed } from '../../accounts/paid-lock.ts';
 import { anothersPlan } from '../../accounts/switches.ts';
-import { tryAccount } from '../../accounts/try-turn.ts';
+import { tryShared } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
@@ -182,7 +182,11 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
-  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, async (params, ctx) => offersFor(ctx, await ctx.services.accounts.detect(optBool(input(params), 'force') ?? false)));
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] }, local: { type: ['boolean', 'null'], description: 'Only look again for local model servers on this PC' } } } }, async (params, ctx) => {
+    const { accounts } = ctx.services;
+    const local = optBool(input(params), 'local') && accounts.detectLocal;
+    return offersFor(ctx, await (local ? accounts.detectLocal!() : accounts.detect(optBool(input(params), 'force') ?? false)));
+  });
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',
@@ -319,7 +323,7 @@ export function register(table: HandlerTable): void {
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
     const chatModel = (account: Account) => chatModelFor(s, account, s.catalog.list().filter((model) => model.accounts.includes(account.id)));
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
+    return tryShared({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {

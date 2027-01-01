@@ -81,7 +81,7 @@ export function guideBody(view: GuideView): string {
   return `<h1>${done ? 'Agents can work on this Mac now' : 'Let agents work on this Mac'}</h1>`
     + (guiding ? '' : `<p>${done ? 'All three are on. You can close this window.' : 'Switch these on once, so macOS doesn’t ask in the middle of the work. Your security mode still decides what agents may do.'}</p>`)
     + `<ul>${MAC_RIGHTS.map(right => row(right, view, off[0])).join('')}</ul>`
-    + (off.length > 0 && !guiding ? '<p class="quiet">Is Autark already switched on there? Then that is an older Autark’s entry. The button removes it, so just switch Autark on again.</p>' : '')
+    + (off.length > 0 && !guiding ? '<p class="quiet">Already on in System Settings, but not here? Press Turn on, then switch Autark on there once more.</p>' : '')
     + copies
     + `<div class="buttons">${done ? '' : '<span class="quiet">Later in Settings › General</span>'}${button('close', done ? 'Done' : 'Later', done)}</div>`;
 }

@@ -40,7 +40,7 @@ function fakeDetect(unknown, answered) {
       if (frame && typeof frame === 'object' && frame.method === 'accounts.detect') {
         if (frame.params && frame.params.force === true) forced = true;
         asked.set(frame.id, forced ? 'answered' : 'unknown');
-        calls.push(frame.params ?? null);
+        if (!frame.params?.local) calls.push(frame.params ?? null); // the look at the local servers every few seconds is no scan (use-server-look.ts)
       }
       return post.call(this, frame, ...rest);
     };

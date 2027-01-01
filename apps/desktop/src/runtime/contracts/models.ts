@@ -123,6 +123,8 @@ export interface AccountService {
   detect(force?: boolean): Promise<DetectionReport>;
   /** Addition (RT7), optional so simple fakes stay valid: the last detection's report, no scan. */
   lastDetection?(): DetectionReport | undefined;
+  /** 01.01.2027, optional likewise: only the local servers on this PC looked at again; the rest of the report is the last scan's. */
+  detectLocal?(): Promise<DetectionReport>;
   add(input: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string }): Promise<Account>;
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'reservePercent' | 'thisPcOnly'>> & { ceos?: boolean }): Account;
   /** 17.11.2026: a plan login on offer (DetectionReport.found) becomes an account here only by the person's word (accounts/adoption.ts); optional so simple fakes stay valid. */

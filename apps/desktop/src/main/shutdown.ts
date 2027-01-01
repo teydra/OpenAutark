@@ -9,6 +9,7 @@
 // and end itself, so the company starts anew once this one has ended, with a window when a person asked; a later quit takes that off.
 // 27.12.2026, Linux: systemd ends this app with a SIGTERM, which arrives here as a quit like the person's. So it is asked whether it does.
 import type { QuitBy } from '../shared/model/launch.ts';
+import { closeQuits, type RepairState } from '../shared/model/repair.ts';
 import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
 import type { DesktopUpdates } from './updates-wiring.ts';
@@ -189,4 +190,10 @@ export function desktopStop(deps: DesktopStop) {
       requestStop(unit ? 'system' : 'person');
     },
   };
+}
+
+/** The window was closed: over the start notice that is a quit, so the next open is a new start (repair.ts closeQuits). Not when a window is open again by then. */
+export async function quitOverNotice(state: () => Promise<RepairState>, windowOpen: () => boolean, stop: { closing(): boolean; requestStop(): void }): Promise<void> {
+  const now = await state().catch(() => undefined); // no runtime to ask: the app stays in the tray
+  if (now && closeQuits(now) && !windowOpen() && !stop.closing()) stop.requestStop();
 }

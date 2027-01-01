@@ -1,12 +1,12 @@
 // A key or server added in the first run (src/ui/settings/connection-check.ts, 08.12.2026, Sara's first-setup finding):
 // "… added" only once it answered, a failed one says so on its own row with "Enter again" and "Remove", and while
-// Continue is grey a visible line says why.
+// nothing can answer a visible line says so.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { connectionProblem, formAgain, KEY_NOT_ANSWERING, KEY_WAS_REFUSED, SERVER_NOT_ANSWERING, whenItAnswers } from '../../../src/ui/settings/connection-check.ts';
-import type { Account, AccountState } from '../../../src/shared/model/providers.ts';
+import { connectionProblem, formAgain, KEY_NOT_ANSWERING, KEY_WAS_REFUSED, SERVER_NOT_ANSWERING, SERVER_WITHOUT_MODEL, whenItAnswers } from '../../../src/ui/settings/connection-check.ts';
+import { SERVER_HAS_NO_MODEL, type Account, type AccountState } from '../../../src/shared/model/providers.ts';
 
 const account = (patch: Partial<Account>): Account => ({ id: 'a', provider: 'openai', auth: 'api_key', label: 'OpenAI', enabled: true, state: 'unknown', ...patch }) as Account;
 const source = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
@@ -62,6 +62,7 @@ test('a failed connection says one plain line; a working, checked or switched-of
   assert.equal(connectionProblem(account({ state: 'error' })), KEY_NOT_ANSWERING);
   assert.equal(connectionProblem(account({ state: 'error', auth: 'local', provider: 'ollama' })), SERVER_NOT_ANSWERING);
   assert.equal(connectionProblem(account({ state: 'needs_login', auth: 'none', provider: 'compatible' })), SERVER_NOT_ANSWERING);
+  assert.equal(connectionProblem(account({ state: 'error', auth: 'local', provider: 'ollama', checkMessage: SERVER_HAS_NO_MODEL })), SERVER_WITHOUT_MODEL, 'it runs: starting it is not what is missing');
   for (const state of ['ok', 'cooling', 'unknown', 'disabled'] as const) assert.equal(connectionProblem(account({ state })), undefined, state);
   assert.equal(connectionProblem(account({ state: 'error', enabled: false })), undefined);
 });
@@ -91,8 +92,8 @@ test('the line about Claude Code hooks is for Settings: a first run does not beg
   assert.match(setup, /aria-describedby=\{tile === 'claude' && !props\.connections \? 'claude-hooks-notice' : undefined\}/);
 });
 
-test('why Continue is grey stands on the card, not in a tooltip', () => {
+test('that nothing answers yet stands on the card, not in a tooltip', () => {
   const card = source('onboarding/AiCard.tsx');
-  assert.match(card, /<StatusLine text=\{silent \? CONTINUE_WAITS : unsigned \? CONTINUE_UNSIGNED : undefined\} \/>/);
-  assert.doesNotMatch(card, /title=\{silent/);
+  assert.match(card, /<StatusLine text=\{without \? NO_AI_YET : undefined\} \/>/);
+  assert.doesNotMatch(card, /title=\{without/);
 });

@@ -1685,7 +1685,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
   leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
-  sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
+  sign-in (installing the CLI if missing); they never reuse a connected account. A plan that has just signed in there is asked one tiny question, once (`accounts.try`): a sign-in alone does not tell whether the plan includes the agents. What the card then says is in `plan-answer.ts`; a Claude Free plan is told by its check, without a question.
   Several can be picked: they connect one after another, and a sign-in that waits for its browser goes on beside the next (`plan-queue.ts`).
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
   while an agent turn is queued or running and 2 min after; with no turn every 15 min – a quiet Claude read is one probe

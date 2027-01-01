@@ -18,10 +18,10 @@ const facts = {
   windows: {
     title: `Download ${site.name} for Windows`,
     h1: `${site.name} for <em>Windows.</em>`,
-    lead: 'The installer for Windows 10 and 11, 64-bit. Free, no account. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen, and you can say No.',
+    lead: 'The installer for Windows 10 and 11, 64-bit. Free, no account. The install needs no admin rights; Windows then asks for one optional permission that lets agents also work on the lock screen and Windows prompts, and you can say No.',
     needs: ['Windows 10 or 11, 64-bit (x64). Developed and tested most on Windows 11.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     check: `Get-FileHash "$HOME\\Downloads\\${files.windows}" -Algorithm SHA256`,
-    update: 'One click on the small update icon installs the new version; the app closes and opens again by itself.',
+    update: 'New versions download by themselves. The app restarts to install one once the PC has been idle for a minute, or at once when you click the small update icon.',
   },
   mac: {
     title: `Download ${site.name} for macOS`,
@@ -29,7 +29,7 @@ const facts = {
     lead: 'One universal app for Apple silicon and Intel, notarized by Apple. Free, no account.',
     needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
-    after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, nearby devices may not be able to connect.',
+    after: 'During setup, or when you link your first device, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, nearby devices may not be able to connect.',
     check: `shasum -a 256 ${release.macDownload.file}`,
     update: 'The app is built to replace itself at an update where macOS allows it; that path has not run on a real Mac yet, and otherwise the update icon leads to the download.',
   },
@@ -39,7 +39,7 @@ const facts = {
     lead: 'A .deb package for Ubuntu and Linux Mint, an AppImage for other distributions. x64. Free, no account.',
     needs: ['The .deb is for Ubuntu and Linux Mint; we tried it on Ubuntu 24.04 and Linux Mint 22.2.', 'Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'Browser sandbox on Ubuntu 24.04 and newer, with the AppImage: it walls websites in Autark’s browser off from your PC. The terminal line under “Other ways to install” sets it up. If you downloaded the file yourself, a double-click in Files starts it with the sandbox. Started another way, for example from a terminal, it runs without the sandbox until you run one command once. Autark shows that command under Settings › General.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
     check: `sha256sum ${files.linuxDeb}`,
-    update: `One click on the small update icon installs the new version and starts ${site.name} again. With the .deb, your system asks for your password.`,
+    update: `With the AppImage, new versions download by themselves and the app restarts to install one once the PC has been idle for a minute, or at once when you click the small update icon. The .deb is downloaded by itself too; you click the icon and your system asks for your password.`,
   },
   android: {
     title: `${site.name} for Android`,
@@ -57,7 +57,7 @@ const facts = {
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `Your company in your pocket, free in the App Store. Use notifications and the microphone over an end-to-end encrypted connection. Agents and data stay on your own computers.`,
+    lead: `Your company in your pocket, free in the App Store. Chat, follow tasks and use the microphone over an end-to-end encrypted connection; notifications arrive only while the app is open. Agents and data stay on your own computers.`,
     needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`, ...(iphoneStoreNote ? [`<strong>${iphoneStoreNote}</strong>`] : [])],
     update: 'Updates come through the App Store.',
     note: `The app is new: tell us what breaks on your iPhone.`,
@@ -154,7 +154,7 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
       <pre style="margin:.7em 0 .6em;padding:12px 14px;background:var(--paper-3);border-radius:10px;white-space:pre-wrap;font-size:13px;line-height:1.6"><code>Get-AuthenticodeSignature "$HOME\\<wbr>Downloads\\<wbr>${files.windows}" | Format-List Status, @{n='Publisher';<wbr>e={<wbr>$_.<wbr>SignerCertificate.<wbr>Subject}}</code></pre>
       <button class="btn btn--sm btn--ghost" type="button" data-copy="Get-AuthenticodeSignature &quot;$HOME\\Downloads\\${files.windows}&quot; | Format-List Status, @{n='Publisher';e={$_.SignerCertificate.Subject}}" style="--bh:44px;min-height:44px;margin:0 0 .6em">Copy</button><br>If you saved it elsewhere, change the path. Status must be <strong>Valid</strong> and the publisher must begin with <strong>CN=Open Source Developer Meral Anna Hees</strong>. If the name differs or the status is anything else, do not continue and <a href="https://teydralab.com/kontakt">contact us</a>.</li>
     <li><strong>Start it.</strong> Windows may show a blue box, “Windows protected your PC”. Choose <em>“More info”</em>. Choose <em>“Run anyway”</em> only if the publisher line contains <strong>Open Source Developer Meral Anna Hees</strong>. Otherwise choose <em>“Don’t run”</em> and <a href="https://teydralab.com/kontakt">contact us</a>.</li>
-    <li><strong>Install.</strong> Keep “only for me”: the install itself needs no admin rights. Near the end, or when Autark first starts, Windows asks for one optional permission (the prompt may say “Windows PowerShell”) so agents can operate the screen. You can say <em>No</em>.</li>
+    <li><strong>Install.</strong> Keep “only for me”: the install itself needs no admin rights. Near the end, or when Autark first starts, Windows asks for one optional permission (the prompt may say “Windows PowerShell”) that lets agents also work on the lock screen and Windows prompts. You can say <em>No</em>.</li>
     <li><strong>Set up.</strong> Autark opens and guides you through setup, where you connect an AI you already use: a ChatGPT plan, a paid Claude plan, an API key or a local model.</li>
   </ol>
 </div></aside>

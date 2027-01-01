@@ -14,7 +14,7 @@ test('the first paragraph is the overview; what follows the blank line stands on
 });
 
 test('older notes: a heading, a greeting or the title once more is no overview – the first real paragraph is', () => {
-  assert.equal(of('## Logo\n\nHi Stanislaus,\n\nWhich logo goes on the new website?\n\nThe sign maker prints on Friday.'), 'The sign maker prints on Friday.');
+  assert.equal(of('## Logo\n\nHi Valentin,\n\nWhich logo goes on the new website?\n\nThe sign maker prints on Friday.'), 'The sign maker prints on Friday.');
 });
 
 test('an agent\'s wait stands without the reader\'s own name before it; any other word before a colon stays', () => {

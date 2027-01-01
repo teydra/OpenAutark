@@ -1,5 +1,5 @@
 // Which shell commands queue while memory is low (tools/builtin/heavy-command.ts, 2.1.131): what a line runs counts, not what it
-// mentions. The lines are shaped like the ones the agents of teydra-server gave on 22.12.2026.
+// mentions. The lines are shaped like the ones the agents of studio-server gave on 22.12.2026.
 // Owns: these assertions only. Never: starts a command.
 
 import assert from 'node:assert/strict';

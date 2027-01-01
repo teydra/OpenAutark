@@ -67,8 +67,8 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   const about = page.locator('.first-run-card[data-card="first-run-about"]');
   await ai.waitFor({ timeout: 30_000 });
   assert.equal(await step(), 'Step 1 of 2');
-  await ai.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 60_000 }); // the demo model answers
-  await ai.getByRole('button', { name: 'Continue' }).click();
+  await ai.getByRole('button', { name: 'Continue', exact: true }).waitFor({ timeout: 60_000 }); // the demo model answers
+  await ai.getByRole('button', { name: 'Continue', exact: true }).click();
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await onboarding()).step, 'about');
   assert.equal(await step(), 'Step 2 of 2');
@@ -82,7 +82,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.waitFor({ timeout: 15_000 });
   await about.getByRole('button', { name: 'Back' }).click();
   await ai.waitFor({ timeout: 15_000 });
-  await ai.getByRole('button', { name: 'Continue' }).click();
+  await ai.getByRole('button', { name: 'Continue', exact: true }).click();
   await about.waitFor({ timeout: 15_000 });
 
   // Start: nobody is created, the Manager's first chat opens with the start text as the person's line, once.

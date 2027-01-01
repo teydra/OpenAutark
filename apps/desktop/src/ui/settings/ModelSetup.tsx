@@ -13,7 +13,7 @@
 // 28.12.2026: away from the PC's own window the heads name whose plans these are (plan-place.ts); a PC that is away shows its
 // last list with nothing to press, and a phone that also runs agents shows its own plan programs under "On this phone".
 // 30.12.2026: several tiles can be pressed one after the other; the plans connect in that order (onboarding/plan-queue.ts).
-// Owns: this layout, its PC scan (accounts.detect, again after a plan flow) and which form is open. Never: a flow's steps (plan-setup.ts).
+// Owns: this layout, its PC scan (accounts.detect, again after a plan flow; use-server-look.ts looks for local servers meanwhile) and which form is open. Never: a flow's steps (plan-setup.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
@@ -43,6 +43,7 @@ import { getCli, watchCliInstalls } from './phone-clis.ts';
 import { PhoneProgramRows } from './PhoneProgramRows.tsx';
 import { CLAUDE_HOOKS_NOTICE, detectedView, groupAccounts, needsSignIn, PC_CLIS, planTileConnected, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 import { usePlanPlace } from './use-plan-place.ts';
+import { useServerLook } from './use-server-look.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -153,6 +154,12 @@ export function ModelSetup(props: { connections?: boolean }) {
   useEffect(() => { if (!place.away) void scan(); }, [declined, ids, peers, place.away, place.where]);
   useEffect(watchCliInstalls, []); // an install that already runs on the phone shows on its row
   usePlanRescan(() => void scan(true), () => report);
+  // a local server started while this page is open; a phone runs none
+  useServerLook(report !== null && !report.phone && !place.away, place.where, report, async (next) => {
+    setReport(next);
+    accounts.value = await rpc.call('accounts.list');
+    void loadModels(true);
+  });
   const running = useAccountsRunning();
   const cliOf = (provider: string) => report?.clis.find((entry) => entry.provider === provider);
   const tileName = (provider: Cli['provider']) => (props.connections ? planTitle(provider) : undefined) ?? PROVIDER_NAMES[provider] ?? provider;

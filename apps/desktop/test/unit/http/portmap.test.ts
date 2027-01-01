@@ -127,9 +127,9 @@ test('the default gateway from the routing table: Windows in any language, Linux
   const windows = [
     'IPv4-Routentabelle', '===========', 'Aktive Routen:',
     '     Netzwerkziel    Netzwerkmaske          Gateway    Schnittstelle Metrik',
-    '          0.0.0.0          0.0.0.0       10.0.0.138        10.0.0.91     25',
+    '          0.0.0.0          0.0.0.0       10.0.0.138        10.0.0.41     25',
     '          0.0.0.0          0.0.0.0     192.168.8.1    192.168.8.20     10',
-    '          0.0.0.0          0.0.0.0   100.100.100.100  100.111.101.27      5',
+    '          0.0.0.0          0.0.0.0   100.100.100.100  100.101.102.27      5',
     '          0.0.0.0          0.0.0.0         Auf Verbindung     172.18.0.1    5256',
     'Ständige Routen:', '  Keine',
   ].join('\r\n');
@@ -145,17 +145,17 @@ test('the default gateway from the routing table: Windows in any language, Linux
   assert.deepEqual(parseGateways('win32', ''), []);
 });
 
-/** teydra-server on 08.12.2026: Ethernet 10.0.0.91/24 behind an A1 Zyxel at 10.0.0.138, plus WSL, Hyper-V and Tailscale adapters. */
+/** studio-server on 08.12.2026: Ethernet 10.0.0.41/24 behind an A1 Zyxel at 10.0.0.138, plus WSL, Hyper-V and Tailscale adapters. */
 const teydraServer = () => ({
   'vEthernet (WSL (Hyper-V firewall))': [{ address: '172.18.0.1', netmask: '255.255.240.0', family: 'IPv4', internal: false } as never],
   'vEthernet (Default Switch)': [{ address: '172.22.192.1', netmask: '255.255.240.0', family: 'IPv4', internal: false } as never],
-  Ethernet: [{ address: '10.0.0.91', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never],
-  Tailscale: [{ address: '100.111.101.27', netmask: '255.255.255.255', family: 'IPv4', internal: false } as never],
+  Ethernet: [{ address: '10.0.0.41', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never],
+  Tailscale: [{ address: '100.101.102.27', netmask: '255.255.255.255', family: 'IPv4', internal: false } as never],
 });
 
-test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by NAT-PMP, its UPnP answer taken over a TV\'s and a WSL .1\'s, logs without addresses', async () => {
+test('a router that is not at .1 (studio-server, Zyxel at 10.0.0.138): asked by NAT-PMP, its UPnP answer taken over a TV\'s and a WSL .1\'s, logs without addresses', async () => {
   assert.deepEqual(guessGateways(teydraServer()), ['172.18.0.1', '172.22.192.1', '10.0.0.1'], 'the old guess never reaches .138');
-  assert.equal(subnetAddress('10.0.0.138', teydraServer()), '10.0.0.91');
+  assert.equal(subnetAddress('10.0.0.138', teydraServer()), '10.0.0.41');
   const sent: string[] = [];
   const soap: Array<{ action: string; body: string }> = [];
   const lines: unknown[] = [];
@@ -180,16 +180,16 @@ test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by 
     if (!init?.headers) { fetched.push(url); return new Response('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></root>'); }
     const action = init.headers.SOAPAction.split('#')[1].replace('"', '');
     soap.push({ action, body: init.body ?? '' });
-    return new Response(action === 'GetExternalIPAddress' ? '<NewExternalIPAddress>62.116.62.20</NewExternalIPAddress>' : '<ok/>');
+    return new Response(action === 'GetExternalIPAddress' ? '<NewExternalIPAddress>93.184.216.62</NewExternalIPAddress>' : '<ok/>');
   }) as unknown as typeof globalThis.fetch;
   const map = new PortMap({ log: () => log, routes: async () => ['10.0.0.138'], udp, fetch, interfaces: teydraServer });
   const mapped = await map.map(47812);
   assert.equal(mapped?.via, 'upnp');
-  assert.equal(mapped?.url, 'http://62.116.62.20:47812');
+  assert.equal(mapped?.url, 'http://93.184.216.62:47812');
   assert.deepEqual(sent.filter((to) => to.endsWith(':5351')), ['10.0.0.138:5351'], 'NAT-PMP asks the real router, not 10.0.0.1 or WSL');
   assert.ok(sent.includes('10.0.0.138:1900'), 'the search goes straight to the router too');
   assert.deepEqual(fetched, ['http://10.0.0.138:5000/rootDesc.xml'], 'neither the TV\'s nor the WSL .1\'s (this PC) description is fetched: the .1 guess is no router once the system named one');
-  assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.91</, 'the Ethernet address, not a WSL one');
+  assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.41</, 'the Ethernet address, not a WSL one');
   const text = JSON.stringify(lines);
   assert.match(text, /"step":"router","from":"system","count":1/);
   assert.match(text, /"step":"nat-pmp","gateway":1,"result":"no answer"/);

@@ -22,6 +22,7 @@ const PLAN_RPC: PlanEnv['rpc'] = {
   add: (provider) => rpc.call('accounts.add', { provider, ...awayAsk() }),
   recheck: () => rpc.call('accounts.detect'),
   login: (id) => rpc.call('accounts.login', { id, ...awayAsk() }),
+  try: (id) => rpc.call('accounts.try', { id }),
 };
 const deadline: PlanEnv['deadline'] = (ms, fire) => { const id = setTimeout(fire, ms); return () => clearTimeout(id); };
 const focus: PlanEnv['focus'] = (fire) => {

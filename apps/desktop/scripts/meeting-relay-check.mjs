@@ -62,6 +62,7 @@ const asks = firewallAsksNobody();
 const host = new RelayHost({
   log,
   enabled: () => true,
+  wanted: () => true,
   firewall: () => (address ? Promise.resolve(true) : asks()),
   start: (events) => new RelayProcess({ ...events, used(login, from, tcp) {
     outsideNow = Boolean(address);

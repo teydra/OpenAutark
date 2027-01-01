@@ -135,7 +135,7 @@ const relays = new Set<FakeRelay>();
 const directExe = path.join(work, 'stand in', 'Autark.exe');
 let built: string | undefined;
 /**
- * A PC with Smart App Control (teydra-server) refuses every fresh unsigned exe, so neither the helper nor a compiled stand-in app
+ * A PC with Smart App Control (studio-server) refuses every fresh unsigned exe, so neither the helper nor a compiled stand-in app
  * can run there: the helper's code then runs in PowerShell (host.ps1, compiled in memory) and the stand-in app is Node with a script
  * (the same log line). Everywhere else (CI) the real AutarkWakeHelper.exe and a real stand-in exe run.
  */

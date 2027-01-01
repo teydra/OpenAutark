@@ -15,7 +15,7 @@ import { fakeSpawn, testSupervisor, tick, type FakeChild } from '../engines/fake
 import { H, SERIAL, W, centre, recorded, recording, setup, text, type Screen } from './input-fixture.ts';
 
 const JAR = fileURLToPath(new URL('../../../resources/phone-display/autark-display.jar', import.meta.url));
-const UI = 'com.android.systemui', ADB = 'R5CW1234';
+const UI = 'com.android.systemui', ADB = 'R58N1234';
 const VIEW = { cls: 'com.android.internal.widget.LockPatternView', id: `${UI}:id/lockPatternView` };
 const LOCK_FIELD: [number, number, number, number] = [90, 1000, 990, 1900];
 /** Where the prompt has its field on Android 17 (emulator run 51042449198), not where the lock screen had it. */

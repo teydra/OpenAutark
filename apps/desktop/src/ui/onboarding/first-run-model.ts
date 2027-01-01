@@ -3,7 +3,7 @@
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
 // connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
 // choice) and About you (AboutCard.tsx; 15.12.2026 the saved-passwords card after it is gone – agents import a browser's logins
-// themselves when they need them) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
+// themselves when they need them) –, whether any model can answer (the words of the AI card's Continue, the Tasks page's "No AI" notice),
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults), where a company started from the profile menu opens (startPreset) and
@@ -92,20 +92,20 @@ export function cannotUseTools(models: readonly ModelInfo[], modelId: string | u
   return Boolean(modelId) && models.find((model) => model.id === modelId)?.caps.tools === false;
 }
 
-/** 09.12.2026 (Sara's student run): the button's words while a plan sign-in is open and nothing else can answer. */
+/** The words of the AI card's Continue while nothing can answer. */
 export const CONTINUE_WITHOUT_AI = 'Continue without AI';
 /** Ollama's cloud models need an ollama.com sign-in of their own: the server is "Connected", the model cannot answer.
  *  By name, because the list here carries no /api/show reading; the runtime's own test is `remote` in engines/http/ollama-context.ts. */
 const cloudModel = (model: ModelInfo) => /[:-]cloud$/i.test(model.model);
 
 /**
- * 09.12.2026 (Sara's student run on 0.3.42): a plan's sign-in is unfinished, and the only thing that "answers" is a model
- * that cannot (an Ollama cloud model without its login) – Continue then says it goes on without AI, so a first message
- * that gets no answer is no surprise. Never true while a plan, a key or a local model really answers, or when nothing does
- * (Continue is grey then).
+ * Continue says it goes on without AI, so a first message that gets no answer is no surprise: nothing can answer at all
+ * (01.01.2027: that was a grey Continue and a dead end), or a plan's sign-in is unfinished and the only thing that "answers"
+ * is a model that cannot (09.12.2026, 0.3.42: an Ollama cloud model without its login). Never true while a plan, a key or a
+ * local model really answers.
  */
 export function continueWithoutAi(models: readonly ModelInfo[], accounts: readonly Account[]): boolean {
-  if (noUsableModel(models, accounts)) return false;
+  if (noUsableModel(models, accounts)) return true;
   if (!accounts.some((account) => account.enabled && account.state === 'needs_login')) return false;
   return models.length > 0 && !models.some((model) => model.available && isChatModel(model) && !cloudModel(model));
 }

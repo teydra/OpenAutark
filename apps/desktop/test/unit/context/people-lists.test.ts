@@ -49,16 +49,16 @@ test('it holds at that moment: an answered to-do is gone from the next turn\'s s
 test('several people: the lists of those the agent works with; for anyone else the call that shows it', async () => {
   const r = peopleRig();
   const s = r.services as RuntimeServices;
-  const meral = (await r.join('Meral')).person.id;
+  const mira = (await r.join('Mira')).person.id;
   const ben = (await r.join('Ben')).person.id;
   await r.owner.call('people.save', { name: 'Zoe' });
   const own = s.tasks.create({ title: 'Sign the lease', assigneeKind: 'human', createdBy: 'ag_manager' });
-  const hers = s.tasks.create({ title: 'Check the menu', assigneeKind: 'human', assigneeId: meral, createdBy: 'ag_research' });
+  const hers = s.tasks.create({ title: 'Check the menu', assigneeKind: 'human', assigneeId: mira, createdBy: 'ag_research' });
   s.tasks.create({ title: 'Order the chairs', assigneeKind: 'human', assigneeId: ben, createdBy: ben });
-  const waits = s.tasks.create({ title: 'Print the menu', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: meral });
-  s.tasks.update(waits.id, { status: 'waiting', waitingOn: { on: 'who', who: meral, why: 'the prices' } }, 'ag_research');
+  const waits = s.tasks.create({ title: 'Print the menu', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: mira });
+  s.tasks.update(waits.id, { status: 'waiting', waitingOn: { on: 'who', who: mira, why: 'the prices' } }, 'ag_research');
   assert.equal(peopleListsSection(s, 'ag_research', 'UTC').replace(/^.*, to do:$/m, 'owner, to do:'), [HEAD, 'owner, to do:', `- ${own.id} · Sign the lease · from Manager`,
-    'Meral, to do:', `- ${hers.id} · Check the menu · from me`, `- ${waits.id} · Print the menu · waits for their answer: me`, 'Nobody else I work with has any; tasks.list {who} shows the list of anyone else.'].join('\n'));
+    'Mira, to do:', `- ${hers.id} · Check the menu · from me`, `- ${waits.id} · Print the menu · waits for their answer: me`, 'Nobody else I work with has any; tasks.list {who} shows the list of anyone else.'].join('\n'));
   const chat = s.chats.create({ agentIds: ['ag_research'], people: [ben], createdBy: ben });
   s.chats.send({ clientId: 'c-ben', conversationId: chat.id, body: 'How far is the menu?', authorId: ben, authorKind: 'human' });
   assert.match(peopleListsSection(s, 'ag_research', 'UTC'), /Order the chairs/, 'whoever wrote to it lately is near');
@@ -67,10 +67,10 @@ test('several people: the lists of those the agent works with; for anyone else t
 test('a colleague whose tasks live on another PC is not said to have nothing', () => {
   const h = setup();
   h.tasks.create({ title: 'Sign the lease', assigneeKind: 'human', createdBy: 'ag_ida' });
-  const meral = { id: 'per_meral0001', name: 'Meral', status: 'active' }; // an employee's PC: named by its company, not kept here
-  const people = { list: () => [meral], get: () => undefined, nameOf: () => 'Meral' } as unknown as RuntimeServices['people'];
+  const mira = { id: 'per_mira00001', name: 'Mira', status: 'active' }; // an employee's PC: named by its company, not kept here
+  const people = { list: () => [mira], get: () => undefined, nameOf: () => 'Mira' } as unknown as RuntimeServices['people'];
   const text = peopleListsSection({ ...h.s, people }, 'ag_ida', 'UTC');
-  assert.doesNotMatch(text, /Meral|Everyone else/);
+  assert.doesNotMatch(text, /Mira|Everyone else/);
 });
 
 test('a long list is ten lines and a count', () => {

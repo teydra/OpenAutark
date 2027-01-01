@@ -92,6 +92,8 @@ export async function controlByTaps(phone) {
     fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android refused the switch once and took it after "Allow restricted settings", the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen`);
     await phone.battery(); // the one question that follows, now that agents reach this phone
     await phone.openSettings(); await phone.picture('control-done');
+  } catch (error) {
+    await phone.picture('control-stopped'); throw error;
   } finally {
     server.close(); server.closeAllConnections();
     await adb('reverse', '--remove', `tcp:${PORT}`).catch(() => undefined);

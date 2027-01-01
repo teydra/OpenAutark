@@ -15,7 +15,7 @@ const read = (root: string, rel: string) => readFileSync(path.join(root, ...rel.
 
 test('pc-memory: only notes about people and the person\'s own words', () => {
   assert.equal(isPersonNote('people/mother.md'), true);
-  assert.equal(isPersonNote('references/stanislaus/podcast.md'), true);
+  assert.equal(isPersonNote('references/valentin/podcast.md'), true);
   assert.equal(isPersonNote('company/prices.md'), false);
   assert.equal(isPersonNote('people/.hidden.md'), false);
   assert.equal(isPersonNote('people/../company/x.md'), false);

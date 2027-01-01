@@ -26,9 +26,9 @@ public final class OwnWordsTest {
 
         check(OwnWords.failure(failed(PcRun.Why.KILLED, 0, 0)).contains("Developer options"), "what helps against Android's limit is named");
 
-        String only = OwnWords.delete("Hees Bau", 1), more = OwnWords.delete("Hees Bau", 2);
-        check(only.contains("Hees Bau") && only.contains("no other copy"), "the only copy is named as that: " + only);
-        check(more.contains("Hees Bau") && !more.contains("no other copy"), "with another PC it is not the only copy: " + more);
+        String only = OwnWords.delete("Haas Bau", 1), more = OwnWords.delete("Haas Bau", 2);
+        check(only.contains("Haas Bau") && only.contains("no other copy"), "the only copy is named as that: " + only);
+        check(more.contains("Haas Bau") && !more.contains("no other copy"), "with another PC it is not the only copy: " + more);
         System.out.println("OwnWordsTest: " + checks + " checks passed.");
     }
 

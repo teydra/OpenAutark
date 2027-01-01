@@ -36,7 +36,7 @@ const ID = { note: rid(0xa1), phone: rid(0xa2), again: rid(0xa3), mine: rid(0xa7
 /** The CEO's notebook, asking with the Company ID as the CEO (who is in the company already). */
 const NOTEBOOK: RemoteIncoming = {
   id: ID.note, kind: 'company', deviceKind: 'pc', deviceId: 'dev_note', name: 'Notebook', fingerprint: 'f'.repeat(64), types: true,
-  expiresAt: ENDS, proposedName: 'Stanislaus', user: { n: 1, name: 'Stanislaus' }, as: '1:Stanislaus',
+  expiresAt: ENDS, proposedName: 'Valentin', user: { n: 1, name: 'Valentin' }, as: '1:Valentin',
 };
 /** Lena's phone asking with her My ID; the request waits on the Tower (a row held elsewhere carries no `replaces`, remote/shown.ts). */
 const PHONE: RemoteIncoming = {
@@ -95,7 +95,7 @@ test('devices.requests: who asks, as whom and its end – here and on another de
   assert.equal(list.remote, undefined, 'it runs on this device');
   const out = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>>; note: string };
   assert.deepEqual(out.waiting, [
-    { id: ID.note, device: 'Notebook', deviceKind: 'pc', joinsAs: "Stanislaus's device – Stanislaus is in this company already, so it opens what Stanislaus can", endsAt: '2026-12-21T16:30:00.000Z' },
+    { id: ID.note, device: 'Notebook', deviceKind: 'pc', joinsAs: "Valentin's device – Valentin is in this company already, so it opens what Valentin can", endsAt: '2026-12-21T16:30:00.000Z' },
     { id: ID.phone, device: 'Pixel', deviceKind: 'phone', joinsAs: "Lena's device", endsAt: '2026-12-21T16:30:00.000Z', waitsOn: 'Tower' },
     { id: ID.again, device: 'Pixel', deviceKind: 'phone', joinsAs: "Lena's device", endsAt: '2026-12-21T16:30:00.000Z', replacesOlder: 1 },
   ], 'the code comes from the joining side');
@@ -129,10 +129,10 @@ test('a Trust agent accepts with the code the joining device shows: the window\'
   const { decided, run } = rig();
   const out = await run('devices.decide', { id: ID.note, accept: true, code: '48 21' });
   assert.equal(out.isError, undefined, textOf(out));
-  assert.deepEqual(decided, [[ID.note, true, { as: '1:Stanislaus', code: '48 21', byAgent: true }]], 'the row\'s own `as`: a name changed meanwhile is refused by the service');
+  assert.deepEqual(decided, [[ID.note, true, { as: '1:Valentin', code: '48 21', byAgent: true }]], 'the row\'s own `as`: a name changed meanwhile is refused by the service');
   const result = out.structured as Record<string, string>;
   assert.equal(result.accepted, 'Notebook');
-  assert.match(result.joinsAs, /^Stanislaus's device/);
+  assert.match(result.joinsAs, /^Valentin's device/);
   assert.equal(result.next, 'I hand Notebook the company\'s key when it asks next; devices.list shows it once it has joined.');
 });
 
@@ -319,8 +319,8 @@ test('devices.connect from this company\'s own agent in Trust AI mode asks as th
   assert.deepEqual([result.status, result.code, result.joinsAs], ['waiting', '4821', 'Mia']);
   assert.equal(result.next, 'This device asks to join Dojo as a device of Mia. Whoever accepts there types the code 4821: a person of Dojo in Settings › Devices, or their agent in Trust AI mode with devices.decide. devices.requests shows how it stands.');
   const named = rig();
-  await named.run('devices.connect', { code: '482913076', name: ' Stanislaus ' });
-  assert.deepEqual(named.asked, [{ code: '482913076', name: 'Stanislaus' }]);
+  await named.run('devices.connect', { code: '482913076', name: ' Valentin ' });
+  assert.deepEqual(named.asked, [{ code: '482913076', name: 'Valentin' }]);
 });
 
 test('devices.connect from anyone else, or in Secure mode at run level (through the registry the Secure gate refuses first, with connectText), still waits for the person\'s yes', async () => {

@@ -176,7 +176,7 @@ function betaFeed(one: Pick<ReturnType<typeof company>, 'updater' | 'calls' | 'e
 }
 
 test('one channel for the PC: the beta switch of a follower reaches the owner, and every company shows the same', { skip }, async (t) => {
-  const { all: [first, second] } = await running(t, ['ORENDA', 'Teydra']);
+  const { all: [first, second] } = await running(t, ['Kobalt', 'Teydra']);
   betaFeed(first);
   await checks(first);
   await until(() => second.share.state.status === 'current', 'no beta while no company wants one');
@@ -196,9 +196,9 @@ test('the channel stays when a company without betas takes the updates over', { 
   const first = company(t, address, null, 'Alpha');
   first.share.start();
   await until(first.owns, 'Alpha to own');
-  const second = company(t, address, 'c1', 'ORENDA', { faster: 10 }); // the first to take over
+  const second = company(t, address, 'c1', 'Kobalt', { faster: 10 }); // the first to take over
   second.share.start();
-  await until(second.follows, 'ORENDA to follow');
+  await until(second.follows, 'Kobalt to follow');
   const third = company(t, address, 'c2', 'Teydra', { betas: ['Teydra'] });
   third.share.start();
   await until(third.follows, 'Teydra to follow');
@@ -206,7 +206,7 @@ test('the channel stays when a company without betas takes the updates over', { 
   await checks(first);
   await until(() => second.share.state.status === 'downloaded' && third.share.state.status === 'downloaded', 'the beta Teydra wants, in every company');
   first.share.leave(false);
-  await until(second.owns, 'ORENDA to own');
+  await until(second.owns, 'Kobalt to own');
   await until(() => second.share.betas(), 'Teydra to tell the new owner');
   await second.clock.advance(0);
   await until(() => third.share.state.status === 'downloaded' && second.share.state.status === 'downloaded', 'the beta again');
@@ -215,7 +215,7 @@ test('the channel stays when a company without betas takes the updates over', { 
 });
 
 test('the only company that wants betas closes while the beta downloads: the download is kept', { skip }, async (t) => {
-  const { all: [owner, teydra] } = await running(t, ['ORENDA', 'Teydra'], { betas: ['Teydra'] });
+  const { all: [owner, teydra] } = await running(t, ['Kobalt', 'Teydra'], { betas: ['Teydra'] });
   betaFeed(owner);
   let finish = () => {};
   owner.updater.downloadUpdate = () => new Promise((resolve) => {
@@ -500,7 +500,7 @@ test("wired: a no of the owner's window stops no other company, and the log says
 
 test('wired: a follower whose beta switch is on makes the owner check on the beta channel', { skip }, async (t) => {
   const address = testAddress();
-  const first = await desktop(t, address, null, 'ORENDA'); // its own switch off
+  const first = await desktop(t, address, null, 'Kobalt'); // its own switch off
   betaFeed(first);
   await desktop(t, address, 'b', 'Teydra', undefined, () => true);
   for (let tries = 0; first.updates.state().availableVersion !== '0.3.0-beta.1'; tries += 1) {

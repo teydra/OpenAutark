@@ -31,7 +31,7 @@ const STUBS: Record<string, string> = {
     export const session = lab.session = signal({ kind: 'owner' });
     export const negotiated = session, sessionConfirmed = () => true;
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
-  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { if (method === "guests.links") return { doors: [] }; if (method === "guests.waiting") return { asks: [] }; lab.requests.push([method, params]); return {}; }, on: () => () => {}, onOpen: () => () => {} };',
+  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { if (method === "guests.links") { lab.asked += 1; return { doors: [] }; } if (method === "guests.waiting") return { asks: [] }; lab.requests.push([method, params]); return {}; }, on: () => () => {}, onOpen: () => () => {} };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
@@ -94,8 +94,8 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 interface Link { closed?: boolean; events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
 /** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
 function app(rtc = true) {
-  const lab = { allowed: undefined as string[] | undefined, requests: [] as unknown[], saved: [] as string[], copied: [] as string[], link: '', links: [] as Link[],
-    present: undefined as unknown as { value: boolean }, session: undefined as unknown as { value: { kind: string } | null },
+  const lab = { allowed: undefined as string[] | undefined, requests: [] as unknown[], saved: [] as string[], copied: [] as string[], link: '', asked: 0, links: [] as Link[],
+    present: undefined as unknown as { value: boolean }, session: undefined as unknown as { value: { kind: string; secure?: boolean } | null },
     chat: undefined as unknown as { value: { settings: object; createdBy?: string; members?: object[]; archivedAt?: number } } };
   const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: rtc ? class {} : undefined, setTimeout, clearTimeout, queueMicrotask, console, navigator: { clipboard: { writeText: async (text: string) => { lab.copied.push(text); } } } });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
@@ -105,6 +105,17 @@ function app(rtc = true) {
   const draw = (component: string, props: object) => { const root = new Node('main'); page.render(page.h(page[component], props), root); return root; };
   return { lab, page, draw, calls };
 }
+
+test('only a page that can hold a guest link asks for the earlier ones, and once', () => {
+  const { lab } = app();
+  assert.equal(lab.asked, 0, "the PC's own page in a browser would be refused");
+  lab.session.value = null;
+  lab.session.value = { kind: 'device', secure: false };
+  assert.equal(lab.asked, 0, 'nor a device without a secure link');
+  lab.session.value = { kind: 'device', secure: true };
+  lab.session.value = { kind: 'device', secure: true };
+  assert.equal(lab.asked, 1);
+});
 
 test('a window without a guest watcher cannot open a link that would outlive withdrawal', async () => {
   const { lab, page } = app(false);

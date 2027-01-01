@@ -1,4 +1,4 @@
-// task_ss5jx8n6 (teydra-server 02.12.2026: Smart App Control blocks PortableGit's sh.exe/bash.exe, exit 0xC0E90002): which
+// task_ss5jx8n6 (studio-server 02.12.2026: Smart App Control blocks PortableGit's sh.exe/bash.exe, exit 0xC0E90002): which
 // bash works on a Windows PC (engines/posix-shell.ts) – the block told apart from a failed command, WSL's bash where it
 // has a distribution, else none (PowerShell only); one probe per process; the sentence agents read and Settings' one line.
 // Owns: these assertions only. Never: starts a real Git Bash or wsl.exe – every program run here is a fake.
@@ -31,14 +31,14 @@ function fakePc(files: string[], answers: Record<string, { status: number | null
 
 test('task_ss5jx8n6: exit 0xC0E90002 is the CodeIntegrity block – unsigned from Node, signed from PowerShell – and nothing else is', () => {
   assert.equal(CODE_INTEGRITY_BLOCK, 3236495362);
-  assert.equal(isCodeIntegrityBlock(3236495362), true, 'spawnSync status on teydra-server');
+  assert.equal(isCodeIntegrityBlock(3236495362), true, 'spawnSync status on studio-server');
   assert.equal(isCodeIntegrityBlock(-1058471934), true, 'PowerShell $LASTEXITCODE');
   for (const other of [0, 1, 127, -1, 0xC0000135, null, undefined, Number.NaN]) assert.equal(isCodeIntegrityBlock(other), false, String(other));
 });
 
 test('task_ss5jx8n6: a Git Bash blocked by Smart App Control falls back to WSL\'s bash with a distribution', async () => {
   const pc = fakePc([BASH, `${GIT}\\cmd\\git.exe`, WSL], {
-    [BASH]: { status: 3236495362 }, // what node's spawnSync gave for PortableGit's bash.exe on teydra-server
+    [BASH]: { status: 3236495362 }, // what node's spawnSync gave for PortableGit's bash.exe on studio-server
     [WSL]: { status: 0, stdout: utf16('docker-desktop\r\nUbuntu-24.04\r\n') },
   });
   const shell = await probePosixShell(pc.deps);

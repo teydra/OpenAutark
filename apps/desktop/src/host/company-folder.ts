@@ -1,4 +1,4 @@
-// 21.12.2026 (teydra-server, 01:32): wake helpers that outlived "Remove company" made the removed folder again to write
+// 21.12.2026 (studio-server, 01:32): wake helpers that outlived "Remove company" made the removed folder again to write
 // one log line (logs/sleeper.log), and the list showed it as "Unnamed company". A company folder holds a company when it
 // holds anything besides `logs` – a run state, a database, settings, a profile binding (runtime/root/profiles.ts) or a
 // staged import (portability/company.ts) – or while "+" (main/companies.ts openCompany) is making one: it writes the

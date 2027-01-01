@@ -65,7 +65,7 @@ test('a topic without a file reads its default with the person\'s name; a topic 
     // Where a sentence starts, the stand-in starts it too (window check 21.12.2026: "…to change. the person works on this PC").
     assert.equal(fillName('{{name}}\'s phone. Mine. {{name}} works here: {{name}} too.\n{{name}} again', ''),
       'The person\'s phone. Mine. The person works here: the person too.\nThe person again');
-    assert.equal(fillName('Mine. {{name}} works here.', 'Stanislaus'), 'Mine. Stanislaus works here.');
+    assert.equal(fillName('Mine. {{name}} works here.', 'Valentin'), 'Mine. Valentin works here.');
     assert.deepEqual(topicOfRel('security/secure/money.md'), { mode: 'secure', topic: 'money' });
     assert.equal(topicOfRel('security/secure/money.rejected.md'), undefined);
     assert.equal(topicOfRel('security/other/money.md'), undefined);

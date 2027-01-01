@@ -110,8 +110,8 @@ test('phone.act on another PC: one action goes in the words of its own tool, ste
   const { call } = rig();
   const tap = await call('phone.act', { action: 'tap', x: 1, y: 2, device: 5 });
   assert.deepEqual(tap.forwarded, [{ deviceId: 'dev_attic', name: 'phone.tap', args: { x: 1, y: 2, serial: 'dev_galaxy' } }], tap.text);
-  const typed = await call('phone.act', { action: 'type', value: 'Hees', device: 4 });
-  assert.deepEqual(typed.forwarded, [{ deviceId: 'dev_tower', name: 'phone.type', args: { text: 'Hees', serial: 'dev_pixel' } }], typed.text);
+  const typed = await call('phone.act', { action: 'type', value: 'Haas', device: 4 });
+  assert.deepEqual(typed.forwarded, [{ deviceId: 'dev_tower', name: 'phone.type', args: { text: 'Haas', serial: 'dev_pixel' } }], typed.text);
   const steps = [{ action: 'tap', x: 1, y: 2 }, { action: 'press', key: 'enter' }];
   const old = await call('phone.act', { steps, device: 5 });
   assert.equal(old.out.isError, true);

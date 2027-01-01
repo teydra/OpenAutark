@@ -24,7 +24,7 @@ import { planInk } from '../lib/plan-ink.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
-import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
+import { cardSays, planFlow, rowRefusal } from '../onboarding/plan-status.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -184,10 +184,11 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
   const now = Date.now();
   const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && (quotaResetAt(account.limits, now) ?? reserveUntil(account, now)) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
-  const billing = billingHint(account);
+  const told = cardSays(account, planFlow.value.view);
+  const billing = told ? undefined : billingHint(account);
   const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label, place.where)
-    : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
+    : account.enabled && account.state === 'error' ? (told ? undefined : account.checkMessage) : newKey; // why its check fails on this PC
   const tier = cli ? planLabel(account.plan) : undefined;
   const share = cli && canShare(account.provider) ? planUsers(account) : undefined;
   // A blank sign-in can still become any login. Off and back on changes needs_login to disabled, then unknown.

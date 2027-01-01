@@ -15,7 +15,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
-import { PROVIDER_NAMES, type Account, type Effort, type EngineId, type ModelInfo } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, holdRefusal, type Account, type Effort, type EngineId, type ModelInfo, type PlanRefusal } from '../../shared/model/providers.ts';
 import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
 import type { AccountTry } from '../../shared/api/methods-providers.ts';
@@ -54,7 +54,7 @@ const PLAN_TEXT = /\b(?:upgrade (?:your (?:plan|subscription|account)|to (?:a )?
 const VERSION_TEXT = /\b(?:newer|latest|outdated|supported) version\b|\bversion (?:is )?(?:too old|no longer supported|out of date)\b/i;
 const MESSAGE_CHARS = 200;
 
-const fail = (reason: Extract<AccountTry, { ok: false }>['reason'], message: string): AccountTry => ({ ok: false, reason, message });
+const fail = (reason: Extract<AccountTry, { ok: false }>['reason'], message: string, why?: PlanRefusal): AccountTry => ({ ok: false, reason, message, ...(why ? { why } : {}) });
 const firstLine = (text: string | undefined): string => (text ?? '').split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, MESSAGE_CHARS) ?? '';
 
 export function lightEffort(efforts: readonly Effort[], fallback?: Effort): Effort {
@@ -97,13 +97,31 @@ async function freeCheck(deps: Pick<TryDeps, 'engines'>, account: Account, label
   return fail('paid', `${paidOffText(`a test turn on ${label} costs money, so none ran`)}. ${found} ${PAID_HINT}`);
 }
 
+/** The check turns under way, per account service: whoever asks about an account meanwhile gets the same answer. */
+const underWay = new WeakMap<object, Map<string, Promise<AccountTry>>>();
+
+/** tryAccount, once at a time per account: after a sign-in the card and the proof of a plan (proof.ts) ask at the same moment. */
+export function tryShared(deps: TryDeps, id: string): Promise<AccountTry> {
+  const tries = underWay.get(deps.accounts) ?? new Map<string, Promise<AccountTry>>();
+  underWay.set(deps.accounts, tries);
+  const running = tries.get(id);
+  if (running) return running;
+  const turn = tryAccount(deps, id).finally(() => tries.delete(id));
+  tries.set(id, turn);
+  return turn;
+}
+
 /** Runs the check turn on account `id`; never throws for the account's own failures. */
 export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry> {
   const account = deps.accounts.get(id);
   if (!account) return fail('error', 'This account does not exist.');
+  if (!account.enabled && account.hold?.reason === 'billing') { // refused just before (an agent's turn, accounts/proof.ts): the reason, not "switched off"
+    const why = account.hold.why ?? 'payment';
+    return fail('plan', account.hold.message || `The provider refused this plan for ${holdRefusal(account.hold).reason}.`, why);
+  }
   if (!account.enabled || account.state === 'disabled') return fail('error', 'This account is switched off.');
   // B-051 L5: the status check found a Claude Free sign-in – no turn can change that.
-  if (account.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free') return fail('plan', CLAUDE_FREE_PLAN);
+  if (account.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free') return fail('plan', CLAUDE_FREE_PLAN, 'plan');
   const label = PROVIDER_NAMES[account.provider] ?? account.label;
   // a key or a server: the chat's model, where a refusal hides. A plan keeps the cheapest: one that lacks only the big model
   // would be switched off whole by the plan reading below.
@@ -161,11 +179,11 @@ function explain(deps: TryDeps, account: Account, label: string, model: string, 
   const quoted = quote ? ` ${quote}` : '';
   if ((kind === undefined || kind === 'overload') && PLAN_TEXT.test(message) && !/\blimit/i.test(message) && !VERSION_TEXT.test(message)) {
     try { deps.accounts.markUnavailable(account.id, 'error'); } catch { /* bookkeeping only */ }
-    return fail('plan', account.provider === 'claude' ? CLAUDE_FREE_PLAN : message);
+    return fail('plan', account.provider === 'claude' ? CLAUDE_FREE_PLAN : message, 'plan');
   }
   if (kind) { try { recordAccountFailure(deps, account, model, result); } catch { /* bookkeeping only: the answer still says why */ } }
   if (kind === 'missing' || (kind === 'overload' && /\bis not installed\b/i.test(message))) return fail('missing', kind === 'missing' ? `${label} is not installed.` : message);
-  if (kind === 'billing') return fail('plan', message + quoted); // 06.12.2026: the provider's words, the account now switched off
+  if (kind === 'billing') return fail('plan', message + quoted, (result.error?.details?.why as PlanRefusal | undefined) ?? 'payment'); // 06.12.2026: the provider's words, the account now switched off
   if (kind === 'signed_out') return fail('signed_out', signedOutText(account));
   if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result, model));
   return fail('error', message ? message + quoted : `${label} did not answer – try again in a moment.`);

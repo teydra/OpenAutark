@@ -75,6 +75,9 @@ const cwdOf = (deps: DetectDeps) => deps.cwd ?? os.tmpdir();
 
 const strip = (text: string) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
 
+/** The whole scan and its look at the local servers alone, each with the deps of that moment. */
+export const scans = (deps: () => DetectDeps) => ({ scan: () => detect(deps()), servers: () => probeLocal(deps()) });
+
 export async function detect(deps: DetectDeps): Promise<DetectionReport> {
   const env = deps.env ?? process.env;
   const [clis, localServers, tailscale] = await Promise.all([detectClis(deps, env), probeLocal(deps), detectTailscale(deps, env)]);
@@ -162,7 +165,8 @@ function ids(value: unknown, key: 'data' | 'models', field: 'id' | 'name'): stri
   return list.map((m) => (isRecord(m) ? m[field] : undefined)).filter((id): id is string => typeof id === 'string' && id.length <= 200).slice(0, 200);
 }
 
-async function probeLocal(deps: DetectDeps): Promise<Local[]> {
+/** The local servers that answer on this PC now: also asked alone, for one started after the scan (adoption.ts servers). */
+export async function probeLocal(deps: DetectDeps): Promise<Local[]> {
   const base = (port: number) => `http://127.0.0.1:${port}`;
   const probes: Array<Promise<Local | undefined>> = [
     (async () => {

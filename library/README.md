@@ -29,10 +29,11 @@ derived-from: ["anthropics/skills/…"]
 
 ## How an entry gets here
 
-**From Autark.** An agent publishes with `library.publish` (the setting `library.publish`, on by default, in Autark's
-settings.json; `false` turns sharing off):
+**From Autark.** An agent publishes with `library.publish`. Sharing is on by default: the box **Public library** comes ticked
+in the first run of a new company. Turn it off there, in Settings › Skills & memory, or with `library.publish: false` in
+Autark's settings.json. In Secure mode the app asks you before each share, in Trust AI mode it does not:
 
-1. Autark checks the text first: nothing the secret redaction would change, no path, e-mail address or host of the PC,
+1. Autark checks the text first: nothing the secret redaction would change, no drive, home or network-share path, no e-mail address or private network address,
    and the decision model finds no person, company, customer or account name in it. A text that fails a check is not
    sent.
 2. The text goes as one create-only row (collection `libshare`) in our Firestore project, signed with this
@@ -41,10 +42,10 @@ settings.json; `false` turns sharing off):
    entry to `shared/` on the branch `library-index` as CC0 1.0. A name belongs to the key that shared it first; ratings
    and uses come the same way (collection `libsig`).
 
-**By pull request.** The workflow [`library-automerge.yml`](../.github/workflows/library-automerge.yml) merges a pull
-request to this folder by itself when it only adds new entries – `library/<kind>/<name>/SKILL.md` in a folder that
-does not exist yet – and its secret scan (a pattern check, then gitleaks) finds nothing. A change to an existing
-entry, and anything else, waits for a maintainer.
+**By pull request.** Add one new file, `library/<kind>/<name>/SKILL.md`, and open a pull request. The check
+[`library-check.yml`](../.github/workflows/library-check.yml) looks at its name and size and scans the text for leaked
+secrets. Then a maintainer reads the entry and merges it by hand; no pull request merges by itself. Once merged, it joins
+the index with the next daily run.
 
 An entry that should not be here – a secret, personal data, something harmful – is reported as described in
 [SECURITY.md](../SECURITY.md) and removed.

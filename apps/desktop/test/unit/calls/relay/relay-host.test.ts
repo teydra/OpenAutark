@@ -1,6 +1,6 @@
 // This PC as a relay (runtime/calls/relay/relay-host.ts) with a pretended process, router and clock: before the app
 // keeps it open, a meeting opens it and its end takes the port, the process and the router's mappings away; kept open, only
-// the person's switch does; links have caps of their own; it opens nothing where the person said no, where Windows would ask, or where no router lets it through; what it hands out names no address of the
+// the person's switch or nobody left who may need it does, and until somebody may need it the router is asked nothing; links have caps of their own; it opens nothing where the person said no, where Windows would ask, or where no router lets it through; what it hands out names no address of the
 // home network to people outside.
 // Owns: these assertions only.
 
@@ -17,9 +17,9 @@ const words = (from: string, count = 1): Word[] => Array.from({ length: count },
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const interfaceOf = (address: string, family: 'IPv4' | 'IPv6') => ({ address, family, internal: false, netmask: family === 'IPv4' ? '255.255.255.0' : 'ffff:ffff:ffff:ffff::', mac: '02:00:00:00:00:01', cidr: null, ...(family === 'IPv6' ? { scopeid: 0 } : {}) }) as unknown as os.NetworkInterfaceInfo;
 
-function rig(t: TestContext, options: { router?: string | false; enabled?: boolean; firewall?: boolean; six?: boolean; own?: string; asInApp?: boolean } = {}) {
+function rig(t: TestContext, options: { router?: string | false; enabled?: boolean; wanted?: boolean; firewall?: boolean; six?: boolean; own?: string; asInApp?: boolean } = {}) {
   const seen = { processes: 0, stopped: 0, mapped: new Set<string>(), asked: 0, holds: [] as Array<{ meeting: string; words: readonly Word[] }>, opened: [] as string[][], events: [] as RelayEvents[] };
-  const state = { now: 1_000_000, enabled: options.enabled ?? true, proof: undefined as Proof | undefined, lan: options.own ?? LAN, router: options.router ?? '93.184.216.34' };
+  const state = { now: 1_000_000, enabled: options.enabled ?? true, wanted: options.wanted ?? true, proof: undefined as Proof | undefined, lan: options.own ?? LAN, router: options.router ?? '93.184.216.34' };
   const mapper = (what: string, host: () => string | false) => ({
     async map(port: number) {
       seen.asked++;
@@ -32,6 +32,7 @@ function rig(t: TestContext, options: { router?: string | false; enabled?: boole
   const deps: HostDeps = {
     log: () => ({ info() {}, warn() {}, error() {}, debug() {} }) as never,
     enabled: () => state.enabled,
+    wanted: () => state.wanted,
     firewall: async () => options.firewall ?? true,
     start: (events) => {
       seen.processes++;
@@ -243,6 +244,43 @@ test('kept open: from the start and between the rooms, until the person switches
   assert.deepEqual(await beat(), [1, 2]);
   await host.stop();
   assert.deepEqual(await beat(), [0, 0]);
+});
+
+test('nobody may need it: no router is asked and nothing listens, until a device is linked or a meeting waits for guests', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { host, seen, state } = rig(t, { wanted: false });
+  const beat = async () => { t.mock.timers.tick(15_000); await settle(); return [seen.processes - seen.stopped, seen.mapped.size]; };
+  await host.keepOpen();
+  await beat();
+  await host.networkChanged();
+  await host.look();
+  assert.deepEqual([seen.processes, seen.asked], [0, 0], 'a PC on its own, however long it runs');
+  state.wanted = true;
+  await host.look();
+  assert.deepEqual([seen.processes, seen.mapped.size], [1, 2], 'the first device is linked: now, without a restart');
+  state.wanted = false;
+  await host.look();
+  assert.deepEqual([seen.stopped, seen.mapped.size], [1, 0], 'the last one is removed: the router\'s mappings are taken back');
+  state.wanted = true;
+  assert.deepEqual(await beat(), [1, 2], 'linked again, seen at the next beat at the latest');
+  state.wanted = false;
+  assert.deepEqual(await beat(), [0, 0]);
+  place(await host.hold('pc-a', 'call-1', words('one')));
+  assert.deepEqual(await beat(), [1, 2], 'a room opens it in any case');
+  await host.end('pc-a', 'call-1');
+  assert.deepEqual(await beat(), [0, 0], 'and its end closes it');
+});
+
+test('a closed router while a device is linked: the next device asks it again at once', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { host, seen, state } = rig(t, { router: false });
+  await host.keepOpen();
+  state.wanted = false;
+  await host.look();
+  state.router = '93.184.216.34';
+  state.wanted = true;
+  await host.look();
+  assert.deepEqual([seen.processes, seen.stopped, seen.mapped.size], [2, 1, 2]);
 });
 
 test('kept open is only what can be reached: a closed router is asked again after an hour or in another network', { timeout: 10_000 }, async (t) => {

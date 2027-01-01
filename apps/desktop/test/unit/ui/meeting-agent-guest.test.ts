@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import type { CallMember } from '../../../src/shared/model/call.ts';
 import { meetingScene, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
 
-const MEMBERS: CallMember[] = [{ kind: 'agent', id: 'ag_man', name: 'Manager' }, { kind: 'person', name: 'Stanislaus', device: 'PC' }];
+const MEMBERS: CallMember[] = [{ kind: 'agent', id: 'ag_man', name: 'Manager' }, { kind: 'person', name: 'Valentin', device: 'PC' }];
 const input = (over: Partial<MeetingInput<string>> = {}): MeetingInput<string> => ({
-  members: MEMBERS, keyOf: (member) => `leg:${member.name}`, state: undefined, joined: true, selfName: 'Stanislaus', pictures: [], shareOrder: [],
+  members: MEMBERS, keyOf: (member) => `leg:${member.name}`, state: undefined, joined: true, selfName: 'Valentin', pictures: [], shareOrder: [],
   speakingPeople: new Set(), selfSpeaking: false, selfMuted: false, ...over,
 });
 

@@ -8,7 +8,7 @@
 // (1 s doubling to 30 s; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts). Signed-out/disabled accounts
 // have no timer. 0.3.19 (task_0c6aet8h): while working, a plan in reserve – neither the one its engine takes next nor
 // running a turn – is read every RESERVE_MS: its limits move only through use elsewhere, and a Claude reading is a cold
-// CLI start (on teydra-server three plans read each minute were most of the app's program starts). Its reading counts as
+// CLI start (on studio-server three plans read each minute were most of the app's program starts). Its reading counts as
 // stale only past RESERVE_MS + STALE_MS. The quota details the person opens (refreshAll) read every plan as before. A plan
 // that comes to the front (the next one ran out or cools) is read at once: every account.upserted re-arms the timer,
 // and the new front plan is due by the working cadence (monitor-timer.test.ts, Noah's review 24.11.2026).

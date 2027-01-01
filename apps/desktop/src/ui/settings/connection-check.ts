@@ -5,7 +5,7 @@
 // Owns: these rules, pure. Never: calls the runtime, decides account state (the runtime does), keeps a key, or renders.
 
 import { protocolOfProvider, type ProviderProtocol } from '../../shared/model/provider-entries.ts';
-import { keyRefused, type Account } from '../../shared/model/providers.ts';
+import { keyRefused, SERVER_HAS_NO_MODEL, type Account } from '../../shared/model/providers.ts';
 import { hostOf, LOCAL_SERVICES, serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import type { FormKind } from './endpoint.ts';
 
@@ -13,11 +13,13 @@ export const KEY_NOT_ANSWERING = 'Not answering – check the key and that it is
 /** 10.12.2026 (task 24.4.82): the provider answered and refused the key. */
 export const KEY_WAS_REFUSED = 'Key refused – check the key';
 export const SERVER_NOT_ANSWERING = 'Not answering – check the server';
+export const SERVER_WITHOUT_MODEL = 'Running, but it has no model yet';
 
 /** The one line of a connection whose check failed; undefined while it works, waits, is checked or is switched off. */
 export function connectionProblem(account: Pick<Account, 'enabled' | 'state' | 'auth' | 'checkMessage'>): string | undefined {
   if (!account.enabled || (account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable')) return undefined;
   if (account.auth === 'api_key' && keyRefused(account)) return KEY_WAS_REFUSED;
+  if (account.checkMessage === SERVER_HAS_NO_MODEL) return SERVER_WITHOUT_MODEL;
   return account.auth === 'local' || account.auth === 'none' ? SERVER_NOT_ANSWERING : KEY_NOT_ANSWERING;
 }
 

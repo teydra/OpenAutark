@@ -30,7 +30,7 @@ function fixture(label: string, names = Array(4).fill('Alex Lane')) {
   const companies = { first, dir };
   const app = { dataDir: first, companies };
   const other = (id: string) => ({ dataDir: path.join(dir, id), companies });
-  for (const [i, company] of ['YMAD', 'Company 2', 'ORENDA', 'Teydra Lab'].entries()) {
+  for (const [i, company] of ['ACME', 'Company 2', 'Kobalt', 'Teydra Lab'].entries()) {
     const data = i ? other('company-' + (i + 1)).dataDir : first;
     mkdirSync(data, { recursive: true });
     writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: names[i], company } }));
@@ -76,10 +76,10 @@ test('old companies of different persons get their own profiles; a new company a
 
   const studio = other(createForProfile(alex, entries(alex), { company: 'Studio', profileId: id(alex) }));
   assert.deepEqual(localProfile(studio), { id: id(alex), name: 'Alex Lane', username: 'alex.lane' });
-  saveProfile(alex, 'Stan Hees');
-  for (const company of [alex, alex2, studio]) assert.equal(localProfile(company)!.username, 'stan.hees', 'no id behind the name');
+  saveProfile(alex, 'Stan Haas');
+  for (const company of [alex, alex2, studio]) assert.equal(localProfile(company)!.username, 'stan.haas', 'no id behind the name');
   assert.deepEqual([localProfile(isa)!.name, localProfile(kim)!.name], ['Isa', 'Kim'], 'no other person is renamed');
-  for (const [company, name] of [[isa, 'Isa'], [kim, 'Kim'], [alex2, 'Stan Hees']] as const) {
+  for (const [company, name] of [[isa, 'Isa'], [kim, 'Kim'], [alex2, 'Stan Haas']] as const) {
     followProfile(company, (pushed) => assert.equal(pushed, name), assert.fail)();
   }
 });
@@ -88,7 +88,7 @@ test('the first start binds every old company at once: a rename before another o
   const { app, other, dir } = fixture('rename-first');
   const old = profileLogins(app);
   saveProfile(app, 'A. Lane');
-  writeFileSync(path.join(app.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. Lane', company: 'YMAD' } })); // followProfile's push
+  writeFileSync(path.join(app.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. Lane', company: 'ACME' } })); // followProfile's push
   for (const id of ['company-2', 'company-3', 'company-4']) {
     assert.equal(profileLogins(other(id)), old, `${id} keeps the old plan store`);
     assert.equal(localProfile(other(id))?.name, 'A. Lane');
@@ -120,18 +120,18 @@ function started(company: ReturnType<typeof fixture>['app']): string {
 }
 
 test('companies of different persons already bound to "legacy": a new company and a rename never rename another person', () => {
-  const { app, other, all, dir } = boundLegacy('shared', ['Isa', 'Stan Hees', ' stan  HEES', 'Kim']);
+  const { app, other, all, dir } = boundLegacy('shared', ['Isa', 'Stan Haas', ' stan  HAAS', 'Kim']);
   const here = other('company-2');
   const old = all.map((company) => profileLogins(company))[0]; // the starts after the update
   const id = localProfile(here)!.id;
   const created = other(createForProfile(here, profileEntries(here, listCompanies(here)), { company: 'Teydra', profileId: id }));
-  assert.deepEqual(all.map(started), ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
-  assert.equal(localProfile(created)!.name, 'Stan Hees');
-  saveProfile(here, 'Stanislaus Hees');
-  assert.deepEqual(all.map(started), ['Isa', 'Stanislaus Hees', 'Stanislaus Hees', 'Kim']);
-  assert.equal(localProfile(created)!.name, 'Stanislaus Hees');
+  assert.deepEqual(all.map(started), ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
+  assert.equal(localProfile(created)!.name, 'Stan Haas');
+  saveProfile(here, 'Valentin Haas');
+  assert.deepEqual(all.map(started), ['Isa', 'Valentin Haas', 'Valentin Haas', 'Kim']);
+  assert.equal(localProfile(created)!.name, 'Valentin Haas');
   saveProfile(app, 'Isa B.');
-  assert.deepEqual(all.map(started), ['Isa B.', 'Stanislaus Hees', 'Stanislaus Hees', 'Kim']);
+  assert.deepEqual(all.map(started), ['Isa B.', 'Valentin Haas', 'Valentin Haas', 'Kim']);
   assert.equal(old, path.join(dir, 'logins'), 'the first person keeps the plan store');
   assert.equal(profileLogins(here), path.join(old!, '.profiles', id));
   assert.equal(profileLogins(other('company-3')), profileLogins(here), 'one person, one plan store');
@@ -144,19 +144,19 @@ test('companies of different persons already bound to "legacy": a new company an
 });
 
 test('a "legacy" profile already saved under one name is one company\'s; the others, also of that name, are left alone', () => {
-  const { dir, all } = boundLegacy('saved', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+  const { dir, all } = boundLegacy('saved', ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
   mkdirSync(path.join(dir, '.profiles'));
-  writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'Stan Hees' }));
+  writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'Stan Haas' }));
   for (const company of all) profileLogins(company);
-  assert.deepEqual(all.map(started), ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+  assert.deepEqual(all.map(started), ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
   // Another person, or the same one before a rename? Not known: every company keeps the store it runs in, and no one is taken for another.
   assert(all.every((company) => profileLogins(company) === path.join(dir, 'logins')));
   const ids = all.map((company) => localProfile(company)!.id);
   assert.equal(ids[1], 'legacy');
   assert.equal(new Set(ids).size, 4, 'that profile wrote its name into other companies, so the name proves nothing');
   saveProfile(all[0]!, 'Isa B.');
-  saveProfile(all[1]!, 'Stanislaus Hees');
-  assert.deepEqual(all.map(started), ['Isa B.', 'Stanislaus Hees', 'Stan Hees', 'Kim']);
+  saveProfile(all[1]!, 'Valentin Haas');
+  assert.deepEqual(all.map(started), ['Isa B.', 'Valentin Haas', 'Stan Haas', 'Kim']);
 });
 
 test('a rename while two companies were closed, one of them joined with that profile, before the update: all keep their store, none is taken for the other', async () => {
@@ -173,7 +173,7 @@ test('a rename while two companies were closed, one of them joined with that pro
 });
 
 test('a join is marked as this profile\'s: a rename while it is closed reaches it, whatever name it shows', () => {
-  const { app, other, dir, entries } = boundLegacy('join-marked', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+  const { app, other, dir, entries } = boundLegacy('join-marked', ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
   mkdirSync(path.join(dir, '.profiles'));
   writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'Isa' }));
   const here = other('company-2');
@@ -181,15 +181,15 @@ test('a join is marked as this profile\'s: a rename while it is closed reaches i
   const fromStan = profileEntries(here, listCompanies(here));
   const joined = other(createForProfile(here, fromStan, { start: 'join', profileId: localProfile(here)!.id }));
   writeFileSync(path.join(joined.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'S. H.' } }));
-  saveProfile(here, 'Stanislaus Hees');
+  saveProfile(here, 'Valentin Haas');
   profileLogins(joined);
-  assert.equal(started(joined), 'Stanislaus Hees', 'it follows the profile it was joined with');
+  assert.equal(started(joined), 'Valentin Haas', 'it follows the profile it was joined with');
   profileLogins(app);
   assert.equal(entries()[0]!.profile?.name, 'Isa');
 });
 
 test('settings that cannot be read at the first start: no one else\'s name goes there, and it stays on its own in the store it runs in', () => {
-  const { app, other, all, dir } = boundLegacy('settings-broken', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+  const { app, other, all, dir } = boundLegacy('settings-broken', ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
   const late = other('company-2');
   const file = path.join(late.dataDir, 'settings.json');
   const good = readFileSync(file);
@@ -201,21 +201,21 @@ test('settings that cannot be read at the first start: no one else\'s name goes 
   assert.notEqual(localProfile(late)!.name, 'Isa B.');
   writeFileSync(file, good);
   for (const company of all) profileLogins(company);
-  assert.deepEqual(all.map(started), ['Isa B.', 'Stan Hees', 'Stan Hees', 'Kim']);
+  assert.deepEqual(all.map(started), ['Isa B.', 'Stan Haas', 'Stan Haas', 'Kim']);
   assert.equal(profileLogins(late), path.join(dir, 'logins'));
   assert.equal(new Set([app, late, other('company-3')].map((company) => localProfile(company)!.id)).size, 3, 'the same name read later joins nobody');
 });
 
 test('the first company cannot be read: whose the old plan store is stays open, so nobody leaves it and nobody is renamed', () => {
-  const { app, other, all, dir } = boundLegacy('first-broken', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+  const { app, other, all, dir } = boundLegacy('first-broken', ['Isa', 'Stan Haas', 'Stan Haas', 'Kim']);
   const file = path.join(app.dataDir, 'settings.json');
   const good = readFileSync(file);
   writeFileSync(file, '{');
   profileLogins(other('company-2'));
-  saveProfile(other('company-2'), 'Stanislaus Hees');
+  saveProfile(other('company-2'), 'Valentin Haas');
   writeFileSync(file, good);
   assert(all.every((company) => profileLogins(company) === path.join(dir, 'logins')));
-  assert.deepEqual(all.map(started), ['Isa', 'Stanislaus Hees', 'Stanislaus Hees', 'Kim']);
+  assert.deepEqual(all.map(started), ['Isa', 'Valentin Haas', 'Valentin Haas', 'Kim']);
 });
 
 test('two companies start at once: the second one uses what the first one saw, not the names after a rename', (t) => {
@@ -243,7 +243,7 @@ test('two companies start at once: the second one uses what the first one saw, n
 });
 
 test('a company whose binding cannot be written stops no other company\'s start', (t) => {
-  const { app, other, dir } = boundLegacy('unwritable', ['Isa', 'Stan Hees', 'Kim', 'Kim']);
+  const { app, other, dir } = boundLegacy('unwritable', ['Isa', 'Stan Haas', 'Kim', 'Kim']);
   const folder = other('company-3').dataDir;
   const file = path.join(folder, '.local-profile.json');
   chmodSync(file, 0o444); // Windows
@@ -259,8 +259,8 @@ test('persons are told apart once: a company made for a profile, or closed durin
   const { app, other, all, entries } = boundLegacy('linked', ['Alex Lane', 'Alex Lane', 'Alex Lane', 'Kim']);
   const linked = other('company-3');
   profileLogins(app);
-  writeFileSync(path.join(linked.dataDir, '.local-profile.json'), '{"id":"legacy","company":"ORENDA"}'); // made for this profile
-  writeFileSync(path.join(linked.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. L.', company: 'ORENDA' } }));
+  writeFileSync(path.join(linked.dataDir, '.local-profile.json'), '{"id":"legacy","company":"Kobalt"}'); // made for this profile
+  writeFileSync(path.join(linked.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. L.', company: 'Kobalt' } }));
   const joined = other(createForProfile(app, entries(), { start: 'join', profileId: 'legacy' }));
   writeFileSync(path.join(joined.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane' } }));
   saveProfile(app, 'Alex Berger'); // every other company is closed
@@ -269,7 +269,7 @@ test('persons are told apart once: a company made for a profile, or closed durin
 });
 
 test('without a name in the first company the first named one keeps the old plan store; an unreadable one stops nobody', () => {
-  const names = ['', 'Stan Hees', 'Kim', 'Stan Hees'];
+  const names = ['', 'Stan Haas', 'Kim', 'Stan Haas'];
   const bound = boundLegacy('nameless', names);
   const unbound = fixture('nameless-unbound', names);
   for (const { app, other, dir } of [bound, unbound]) {
@@ -277,17 +277,17 @@ test('without a name in the first company the first named one keeps the old plan
     const old = path.join(dir, 'logins');
     assert.deepEqual(logins.map((root) => root === old), [true, true, false, true]);
   }
-  const broken = boundLegacy('unreadable', ['Isa', 'Stan Hees', 'Kim', 'Kim']);
+  const broken = boundLegacy('unreadable', ['Isa', 'Stan Haas', 'Kim', 'Kim']);
   writeFileSync(path.join(broken.other('company-2').dataDir, '.local-profile.json'), '{');
   profileLogins(broken.app);
   assert.notEqual(localProfile(broken.other('company-3'))!.id, 'legacy');
   assert.throws(() => profileLogins(broken.other('company-2')));
-  const damaged = boundLegacy('damaged', ['Isa', 'Stan Hees', 'Isa', 'Isa']);
+  const damaged = boundLegacy('damaged', ['Isa', 'Stan Haas', 'Isa', 'Isa']);
   mkdirSync(path.join(damaged.dir, '.profiles'));
   writeFileSync(path.join(damaged.dir, '.profiles', 'legacy.json'), '{');
   const ids = damaged.all.map((company) => profileLogins(company) === path.join(damaged.dir, 'logins'));
   assert.deepEqual(ids, [true, true, true, true], 'an unreadable saved profile stops no start and splits nobody off');
-  assert.equal(localProfile(damaged.other('company-2'))!.name, 'Stan Hees');
+  assert.equal(localProfile(damaged.other('company-2'))!.name, 'Stan Haas');
 });
 
 test('a new name from another PC renames the account only where this company ran under that account\'s name', () => {

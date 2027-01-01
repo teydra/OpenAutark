@@ -379,7 +379,7 @@ export interface RecentCall {
   agents: string[];
   /** The end verdict in one line ("Konrad: moves the build to the server"). */
   outcome?: string;
-  /** 3.1.91 (a PC on 0.3.36+; older ones leave these out): the call's row (its item, where a tap opens the chat), an agent's ring (what callState reads) and a running call's devices ("S23 and teydra-server"). */
+  /** 3.1.91 (a PC on 0.3.36+; older ones leave these out): the call's row (its item, where a tap opens the chat), an agent's ring (what callState reads) and a running call's devices ("S23 and studio-server"). */
   itemId?: string; ring?: Pick<CallRing, 'until' | 'answeredAt' | 'declined'>; devices?: string;
   /** It ended because its last device's connection stayed away (CallRecord.lost). */
   lost?: true;

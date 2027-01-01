@@ -16,7 +16,7 @@ export default function downloadPage(rel) {
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
-    windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
+    windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission that lets agents also work on the lock screen and Windows prompts. You can say <em>No</em>.`,
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: stores.play ? `Get it from Google Play or this website. Connect to your computer with your My ID. The app from this website also works without a computer.` : `Each step is shown. Run your company on the phone itself, or connect it to your computer.`,
@@ -53,7 +53,7 @@ ${pageHero({
       <h2 id="needs">What you need</h2>
       <ul>
         <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. Your phone joins a company on your computer, or an Android phone runs one by itself.</li>
-        <li><strong>At least one AI.</strong> A ChatGPT plan (used through OpenAI Codex), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
+        <li><strong>At least one AI.</strong> A paid ChatGPT plan (Plus or higher, used through OpenAI Codex; Free and Go may work, we have not tested them), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
         <li><strong>An internet connection</strong> for your AI provider, for updates and for the local search model, which is downloaded the first time it is needed (about 135 MB).</li>
       </ul>
 
@@ -65,7 +65,7 @@ ${pageHero({
 
       <h2 id="first">The first start</h2>
       <ol>
-        <li><strong>Connect one AI.</strong> Sign in through the official tool of your provider; the app can install Codex or Claude Code for you and tests them with a real answer. Each added account lives in its own folder.</li>
+        <li><strong>Connect one AI.</strong> Sign in through the official tool of your provider; the app can install Codex or Claude Code for you. Each added account lives in its own folder.</li>
         <li><strong>Type your name and company,</strong> and press Start.</li>
         <li><strong>Choose a mode and answer the first questions.</strong> Trust AI or Secure, then your manager asks a few questions, among them whether to set up this PC itself.</li>
       </ol>
@@ -81,7 +81,7 @@ ${rel.sums && Object.keys(rel.sums).length ? `      <table>
       <p>The hash must match the line for <code>${files.windows}</code> in SHA256SUMS.txt. On macOS use <code>shasum -a 256 &lt;file&gt;</code>, on Linux or Android <code>sha256sum &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature.</p>
 
       <h2 id="updates">Updates</h2>
-      <p>${site.name} checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. A small icon appears only when an update exists. On Windows and Linux one click downloads it, verifies it against the SHA-512 in the update manifest, installs it, and the app opens again by itself. Your agents, chats and settings stay where they are.</p>
+      <p>${site.name} checks GitHub Releases every six hours and when you come back to it. A new version downloads by itself (on a Mac, where macOS allows the app to replace itself), is verified against the SHA-512 in the update manifest, and the app restarts to install it once the PC has been idle for a minute. One click on the small update icon does it at once. A .deb installs only on your click, with your password. Your agents, chats and settings stay where they are.</p>
       <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app from this website shows a line at the top when a new version exists: tap <em>Update</em> and confirm. Later updates may install by themselves while the app is idle (Android 12 or newer).${stores.play ? ' From Google Play, Google Play updates it.' : ''}</p>
 
       <h2 id="links">Permanent links</h2>

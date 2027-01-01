@@ -1,4 +1,4 @@
-// 21.12.2026 (teydra-server, 01:32): company-2 and company-7 were removed and came back as "Unnamed company" – their wake
+// 21.12.2026 (studio-server, 01:32): company-2 and company-7 were removed and came back as "Unnamed company" – their wake
 // helpers (main/sleeper.ts) still ran and made each folder again for one log line (logs\sleeper.log), and the desktop
 // broker's registrations for them stayed in <Local AppData>\AutarkDesktopBroker\wakers. Two steps keep a removed company gone:
 // - unwake (company-remove.ts sweepOne, once the company ended and before its folder goes to the bin): its registration

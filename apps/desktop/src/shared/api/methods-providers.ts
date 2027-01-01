@@ -5,7 +5,7 @@
 // Owns: these method and event shapes. Never: behaviour.
 
 import type { UseNow } from '../model/models-uses.ts';
-import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, PhoneCli, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
+import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, PhoneCli, PlanRefusal, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
 
 /** B-044: the answer of a Codex reset redemption (the app server's ConsumeAccountRateLimitResetCreditOutcome). */
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
@@ -16,7 +16,7 @@ export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRed
  */
 export type AccountTry =
   | { ok: true; ms: number; model: string }
-  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string }; // 'paid': no turn ran, it would cost money (paid use is off)
+  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string; why?: PlanRefusal }; // 'paid': no turn ran, it would cost money (paid use is off)
 
 /**
  * B-091: a sign-in started from a device away from the PC (the phone) – `code`: the one-time code the person
@@ -32,7 +32,7 @@ declare module '../api/methods.ts' {
     // ----------------------------------------------------------------- providers & routing
     'accounts.list': { params: void; result: Account[] };
     'accounts.running': { params: void; result: Record<string, number> }; // 06.12.2026: running turns per account id on this PC (Settings › Models "Running now")
-    'accounts.detect': { params: { force?: boolean } | void; result: DetectionReport };
+    'accounts.detect': { params: { force?: boolean; local?: boolean } | void; result: DetectionReport }; // local: only the local servers again
     'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean; planAccountId?: string; returns?: boolean }; result: Account & { signInUrl?: string } & AwaySignIn }; // planAccountId: the plan account a key is shown under (display only); apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
     'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
     /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone, a `wf` by hand) – in Trust AI mode an agent too (providers.ts personOnly). */

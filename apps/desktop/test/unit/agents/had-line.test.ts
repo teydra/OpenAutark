@@ -23,7 +23,7 @@ import { receiptFor } from '../../../src/ui/chat/receipts.ts';
 import { FakeNumbers, OWNER } from '../devices/sync-net.ts';
 import { setup } from './fixture.ts';
 
-const THIS: DeviceEntry = { n: 1, user: 1, kind: 'pc', name: 'teydra-server', key: 'key_this', commOnly: false, addedAt: 0 };
+const THIS: DeviceEntry = { n: 1, user: 1, kind: 'pc', name: 'studio-server', key: 'key_this', commOnly: false, addedAt: 0 };
 
 function pc() {
   const h = setup();

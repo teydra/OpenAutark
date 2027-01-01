@@ -7,15 +7,18 @@
 // a beta (vX.Y.Z-beta.N, --prerelease) without his review, with every other gate the same.
 // The files people fetch must all be there first: 0.3.77-beta.2 went public while its Windows installer was still uploading,
 // and for five minutes the download answered 404.
+// Right before it publishes it attaches SHA256SUMS.txt, made from GitHub's own digests of the draft's files: README.md,
+// SECURITY.md and the website promise it, and from 0.3.70 to 0.3.78 no step made it.
 //   node scripts/release-publish.mjs --tag vX.Y.Z[-beta.N] [--dry-run]
 // Run anywhere else (a PC, another workflow, another branch; for an official version also a run nobody approved) it refuses
 // with the reason and exit 1, --dry-run included: a dry run checks every gate and only leaves out the last PATCH.
 // Talks to the GitHub REST API itself with GITHUB_TOKEN (or GH_TOKEN), never printed.
-// Never: creates, retags or deletes a release, uploads assets, approves a deployment, or publishes a release that is not an
-// unpublished draft of the tag. The RELEASE_LOCK on main and "the tag's commit is on main" come from require-main-ancestor.mjs.
+// Never: creates, retags or deletes a release, uploads any asset but SHA256SUMS.txt, approves a deployment, or publishes a
+// release that is not an unpublished draft of the tag. The RELEASE_LOCK on main and "the tag's commit is on main" come from require-main-ancestor.mjs.
 // Limit (.github/release-ci/README.md): agents work with the same GitHub account as the reviewer; GitHub cannot tell
 // who of them approved. The hard two-person stop needs a separate agent account without admin rights.
 
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_TAG, requireMainAncestor } from './require-main-ancestor.mjs';
@@ -85,6 +88,32 @@ export function neededFiles(tag) {
   return isBeta(tag) ? [...NEEDED] : [...NEEDED, 'latest-mac.yml', 'autark-mac-universal-notarized.zip', `Autark-${tag.slice(1)}-mac-universal-notarized.dmg`];
 }
 
+export const SUMS = 'SHA256SUMS.txt';
+
+/** Not in SHA256SUMS.txt: a file named by its hash is its own checksum; ui-publish.mjs may replace ui.json and its signature
+ *  on a published release, so a line for them would turn false; and the list itself. Every other file is listed, so that a
+ *  new download is in it without anyone adding it here. */
+const unlisted = (name) => /^[0-9a-f]{64}$/.test(name) || ['ui.json', 'ui.json.sig', SUMS].includes(name);
+
+/** One "<sha256>  <name>" line per listed asset (sha256sum format), by name. Refuses an asset GitHub names no SHA-256 for. */
+export function sumsText(assets) {
+  return assets.filter((a) => !unlisted(a.name)).sort((a, b) => (a.name < b.name ? -1 : 1)).map((a) => {
+    const [, sha256] = /^sha256:([0-9a-f]{64})$/.exec(a.digest ?? '') ?? [];
+    if (!sha256) refuse(`GitHub names no SHA-256 for ${a.name}; ${SUMS} cannot be made`);
+    return `${sha256}  ${a.name}\n`;
+  }).join('');
+}
+
+/** Puts `text` into the draft as SHA256SUMS.txt, in place of one an earlier run left, and checks what GitHub stored. */
+async function attachSums(request, id, assets, text) {
+  const old = assets.find((a) => a.name === SUMS);
+  if (old) await request('DELETE', `/repos/${REPOSITORY}/releases/assets/${old.id}`);
+  const stored = await request('POST', `https://uploads.github.com/repos/${REPOSITORY}/releases/${id}/assets?name=${SUMS}`, text);
+  if (stored?.state !== 'uploaded' || stored.digest !== `sha256:${createHash('sha256').update(text).digest('hex')}`) {
+    refuse(`${SUMS} did not arrive whole; the release stays a draft`);
+  }
+}
+
 const refuseFiles = (tag, problems) => {
   if (problems.length) refuse(`The files of ${tag} are not complete: ${problems.slice(0, 10).join('; ')}${problems.length > 10 ? `; and ${problems.length - 10} more` : ''}`);
 };
@@ -127,7 +156,7 @@ function namedIn(list, text, tag) {
 }
 
 /** Every file people need is uploaded and not empty, no other is half uploaded, and the lists fit the files beside them.
- *  Returns a line for the log when the interface files are held back. */
+ *  Returns the draft's assets, and a line for the log when the interface files are held back. */
 async function requireFiles(request, id, tag) {
   const assets = new Map();
   // Until an empty page: GitHub can leave a file that is still uploading out of its answer, so a short page is not the last one.
@@ -143,7 +172,7 @@ async function requireFiles(request, id, tag) {
   const needed = heldBack ? neededFiles(tag) : [...neededFiles(tag), ...ui];
   refuseFiles(tag, [
     ...needed.filter((name) => !assets.has(name)).map((name) => `${name} is missing`),
-    ...[...assets.values()].filter((a) => a.state !== 'uploaded').map((a) => `${a.name} is not uploaded (${a.state})`),
+    ...[...assets.values()].filter((a) => a.state !== 'uploaded' && a.name !== SUMS).map((a) => `${a.name} is not uploaded (${a.state})`),
     ...needed.filter((name) => assets.get(name)?.state === 'uploaded' && !(assets.get(name).size > 0)).map((name) => `${name} is empty`),
   ]);
   // A file replaced without its list (or the reverse) is uploaded and still fails every update.
@@ -163,21 +192,23 @@ async function requireFiles(request, id, tag) {
     }
   }
   refuseFiles(tag, wrong);
-  return heldBack ? 'without ui.json: phones keep the interface they have' : undefined;
+  return { assets: [...assets.values()], note: heldBack ? 'without ui.json: phones keep the interface they have' : undefined };
 }
 
 async function api(token, method, url, body) {
   // The address of one asset answers with the file itself only when asked for it; the updaters' lists are text.
   const file = method === 'GET' && /\/releases\/assets\/\d+$/.test(url);
-  const response = await fetch(`https://api.github.com${url}`, {
+  const text = typeof body === 'string'; // SHA256SUMS.txt goes as it is, to uploads.github.com
+  const response = await fetch(url.startsWith('https://') ? url : `https://api.github.com${url}`, {
     method,
     headers: {
       accept: file ? 'application/octet-stream' : 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28',
-      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(body ? { 'content-type': text ? 'text/plain; charset=utf-8' : 'application/json' } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? (text ? body : JSON.stringify(body)) : undefined,
   });
   if (!response.ok) refuse(`${method} ${url} answered ${response.status}`);
+  if (response.status === 204) return null;
   return file ? response.text() : response.json();
 }
 
@@ -193,9 +224,11 @@ export async function publishRelease({ tag, env = process.env, dryRun = false, c
   const approvedBy = isBeta(tag) ? null : approvalOf(await request('GET', `/repos/${REPOSITORY}/actions/runs/${runId}/approvals`)).login;
   sourceGate({ tag, headMustBeTag: false });
   const draft = draftOf(await request('GET', `/repos/${REPOSITORY}/releases?per_page=100`), tag);
-  const note = await requireFiles(request, draft.id, tag);
-  const result = { tag, approvedBy, published: !dryRun, ...(note ? { note } : {}) };
+  const { assets, note } = await requireFiles(request, draft.id, tag);
+  const sums = sumsText(assets);
+  const result = { tag, approvedBy, published: !dryRun, sums: sums.split('\n').length - 1, ...(note ? { note } : {}) };
   if (dryRun) return result;
+  await attachSums(request, draft.id, assets, sums);
   await request('PATCH', `/repos/${REPOSITORY}/releases/${draft.id}`, publishBody(draft.beta));
   return result;
 }
@@ -208,7 +241,7 @@ function option(args, name) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   publishRelease({ tag: option(args, '--tag'), dryRun: args.includes('--dry-run') }).then(
-    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (${r.approvedBy ? `approved by ${r.approvedBy}` : 'a beta: no approval needed'})${r.note ? `, ${r.note}` : ''}`),
+    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (${r.approvedBy ? `approved by ${r.approvedBy}` : 'a beta: no approval needed'}), ${SUMS} with ${r.sums} files${r.note ? `, ${r.note}` : ''}`),
     (error) => {
       console.error(`Release publish refused: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);

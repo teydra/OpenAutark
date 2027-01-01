@@ -1,4 +1,4 @@
-// Konrad 24.11.2026 (ORENDA, #854 point 1): a company agent may run on an employee's PC, but on one PC at a time – the
+// Konrad 24.11.2026 (#854 point 1): a company agent may run on an employee's PC, but on one PC at a time – the
 // PC that takes it holds it, the other gives it up. Two simulated PCs: the company's (CEO) PC and Lena's (employee) PC.
 // Before: an agent moved to Lena's PC ran there (her PC stores its own id as NULL, "here") and on the company PC too
 // (a home on an employee's link counted as "runs here"). Now: only one, and a move there and back hands it over.

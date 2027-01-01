@@ -2,7 +2,8 @@
 // accounts.add installs a missing CLI first (the one install path) and creates a separate sign-in profile – or signs in to the one of this plan
 // that never signed in, so "Start again" leaves no second entry (runtime/accounts/cli-homes.ts). Accounts that signed in
 // stay as they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
-// polling), then report that it signed in. No model turn is sent, even when another account already works. While it waits
+// polling), then ask it one tiny question, once (accounts.try; texts: plan-answer.ts): a sign-in alone does not tell whether the plan
+// includes the agents. A Claude Free plan is told by its check, a Google plan that worked before was asked then. While it waits
 // for the browser (`browser`) the plan's button works again: a click starts over and the runtime opens a fresh sign-in.
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
@@ -15,18 +16,17 @@
 // installs it before the add, with no deadline here – the runtime ends a download that stands still.
 // Owns: this flow, its steps and texts. Never: renders, writes settings, reads or logs a token or the sign-in address.
 
-import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
+import type { AccountTry, AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { Account, CliDownload, DetectionReport } from '../../shared/model/providers.ts';
+import { quotaLabel } from '../lib/limits.ts';
 import { appOpens, cancelledMeanwhile, onAwayCancel, openAwaySignIn } from '../settings/away-sign-in.ts';
+import { checkingText, CLAUDE_FREE_TEXT, noAnswerText, PLAN_CLI as CLI, planAnswer } from './plan-answer.ts';
 
 export type PlanProvider = 'codex' | 'claude' | 'antigravity';
 
 /** The three buttons, in this order. */
 export const PLAN_PROVIDERS: readonly PlanProvider[] = ['claude', 'codex', 'antigravity'];
 export const PLAN_LABELS: Record<PlanProvider, string> = { claude: 'Claude plan', codex: 'ChatGPT plan', antigravity: 'Google plan' };
-/** The program that is installed. */
-const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Google Antigravity' };
-const SIGNED_IN: Record<PlanProvider, string> = { codex: 'ChatGPT account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
 export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Google account per PC.';
 
 /** Stanislaus 20.12.2026: no waiting text – the button opens a new browser each time. */
@@ -37,13 +37,15 @@ export const signInText = (provider: PlanProvider): string => provider === 'clau
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
 export const START_WAIT_MS = 3 * 60_000;
+/** The test question's: above the runtime's own 60 s (accounts/test-turn.ts). */
+export const TRY_WAIT_MS = 75_000;
 export const installTooLong = (provider: PlanProvider) => `Connecting your ${PLAN_LABELS[provider]} took too long. Check your connection and try again.`;
 export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 
 /** 09.12.2026 (Sara): what the 1–2 minutes are – "Installing the ChatGPT connection… (1–2 min)". */
 export const installText = (provider: PlanProvider): string => `Installing the ${PLAN_LABELS[provider].replace(/ plan$/, '')} connection… (1–2 min)`;
 
-export type PlanStep = 'install' | 'sign-in' | 'done';
+export type PlanStep = 'install' | 'sign-in' | 'check' | 'done';
 
 /** What the card shows now: the status line (with its tone), the link cell's address, `retry`: "Start again" under it. */
 export interface PlanView {
@@ -60,11 +62,13 @@ export interface PlanView {
    * browser – a click on the button opens a new one; the runtime ends the old sign-in and starts a new one, sign-in.ts `fresh`).
    */
   browser?: true;
+  /** The plan cannot run the agents: known from its check (Claude Free) or from the test question, which the provider refused. */
+  refused?: 'check' | 'turn';
 }
 
 export type PlanResult =
   | { ok: true; accountId: string }
-  | { ok: false; reason: 'install' | 'sign-in' | 'cancelled'; message: string };
+  | { ok: false; reason: 'install' | 'sign-in' | 'plan' | 'cancelled'; message: string };
 
 /** The runtime calls the flow makes (plan-actions.tsx wires them to rpc.call). */
 export interface PlanRpc {
@@ -74,6 +78,8 @@ export interface PlanRpc {
   recheck(): Promise<unknown>;
   /** accounts.login for a running sign-in: the person asked for its page again – the runtime starts its stop over and hands back the page. */
   login(id: string): Promise<{ url?: string } & AwaySignIn>;
+  /** accounts.try: one tiny real question on this account. */
+  try(id: string): Promise<AccountTry>;
 }
 
 export interface PlanEnv {
@@ -132,7 +138,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   /** 2.1.110: the page the phone's app opened, for a second tap the PC does not answer. */
   let returning: { url: string } & AwaySignIn | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
-  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId'> = {}): PlanResult => {
+  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId' | 'refused'> = {}): PlanResult => {
     show({ step, text: message, tone: 'error', ...extra });
     return { ok: false, reason, message };
   };
@@ -211,6 +217,31 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     return waited;
   };
 
+  /** Step 4: does the plan answer? */
+  const check = async (account: Account): Promise<PlanResult> => {
+    const signedIn: PlanResult = { ok: true, accountId: account.id };
+    if (!WORKS.has(account.state)) return fail('check', 'plan', CLAUDE_FREE_TEXT, { accountId: account.id, refused: 'check' });
+    show({ step: 'check', text: checkingText(provider) });
+    const ask = () => within(env.rpc.try(account.id), TRY_WAIT_MS, `nothing came back within ${TRY_WAIT_MS / 1000} s.`);
+    let answer: AccountTry;
+    try {
+      answer = await ask();
+      if (!answer.ok && answer.reason === 'paid') { // a fresh plan's quota is often not read yet: the scan reads it
+        await within(env.rpc.recheck(), TRY_WAIT_MS, '').catch(() => undefined);
+        if (!cancelled) answer = await ask();
+      }
+    } catch (error) {
+      show({ step: 'done', text: noAnswerText(messageOf(error, 'the connection to your company closed.')) });
+      return cancelled ? CANCELLED : signedIn;
+    }
+    if (cancelled) return CANCELLED;
+    const now = env.accounts.peek().find((entry) => entry.id === account.id) ?? account;
+    const { text, tone, refused, retry } = planAnswer(provider, answer, quotaLabel(now.limits, Date.now()));
+    if (tone === 'error') return fail('check', refused ? 'plan' : retry ? 'sign-in' : 'install', text, { accountId: account.id, ...(refused ? { refused } : {}), ...(retry ? { retry } : {}) });
+    show({ step: 'done', text, ...(tone ? { tone } : {}) });
+    return signedIn;
+  };
+
   const isEnd = (value: Account | PlanResult): value is PlanResult => 'ok' in value;
 
   const run = async (): Promise<PlanResult> => {
@@ -226,7 +257,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     const account = await signIn(!size && cliMissing(env.report(), provider));
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;
-    show({ step: 'done', text: account.id === had ? GOOGLE_ALREADY : SIGNED_IN[provider], tone: 'ok' });
+    if (account.id !== had) return check(account);
+    show({ step: 'done', text: GOOGLE_ALREADY, tone: 'ok' });
     return { ok: true, accountId: account.id };
   };
 
