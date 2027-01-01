@@ -27,6 +27,7 @@ shared/<kind>/<id>/     SKILL.md (+ files)                  what Autark teams sh
 state/repos.json        { repos: { <owner/repo>: { stars, license, head, pushed, tier, state, checked, entries } } }
 state/signals.json      { cursor, ratings: { <id>: { <key16>: { stars, note, ts } } }, uses: { <id>: [key16] },
                           hidden: { <id>: why }, days: { <YYYY-MM-DD>: { <key16>: { share, rate } } } }
+state/taken-out.json    { entries: { <id>: { at, hash? } }, shares: { <mark>: { at } } }    taken out for good (below)
 
 release library-catalog, asset catalog.json.gz – gzip of
                         { "v": 1, "built": <ms>, "entries": [ { id, kind, name, description, license, author, repo, path, commit,
@@ -157,6 +158,38 @@ daily crawl takes them in, with their licence shown.
 **Not wanted in the library?** The author of a repository opens an issue; one line `{ "repo": "owner/name", "why": "..." }`
 in `excluded` of `sources.json` then leaves the repository out and removes its entries at the next crawl.
 
+## Taking an entry out
+
+[`takeout.mjs`](takeout.mjs) takes single entries out of the library that is live, also while the daily update is paused.
+Every other row stays as it was. Without `--write` it only shows what would go and prints the command for the real run:
+
+```
+node services/library/takeout.mjs <entry id>                                                  look
+node services/library/takeout.mjs <entry id> --write --head <commit> --backup <new folder>     take it out
+node services/library/takeout.mjs --undo <that folder> --write                                 put the former catalogue back
+node services/library/takeout.mjs --rows <name>   then   --row <id>                            a share that is not listed yet
+```
+
+`GH_TOKEN` needs `contents: write`. For a text a team shared, `AUTARK_FIRESTORE_ACCOUNT` holds a service account with
+`datastore.entities.get`, `.list` and `.delete`: its rows in `libshare` are deleted too, for good. Without it the run ends
+with exit code 2 and the row is still there.
+
+**It stays out** by `state/taken-out.json`, which `intake.mjs`, `crawl.mjs` and `build.mjs` read. The id alone is not
+enough: it holds while the folder stays in its repository, whatever its text becomes; a copy in another place gets another
+id, so the text's hash is listed too. A changed text in another place passes both – a harmful repository belongs in
+`excluded` of [`sources.json`](sources.json). For a shared text the list keeps a hash of its sender's key and the name, so
+that it names neither. **To let one back in**, delete its line in that file; the next daily update lists a crawled entry again.
+
+**Out of its reach:**
+
+- an Autark that is running keeps its own copy of the catalogue until it looks again (at most once a day, when somebody
+  uses the library);
+- what somebody saved as a skill of their own, and what an agent has already read;
+- the older commits of `library-index`, which still hold a shared text for whoever knows the commit, and the name and
+  description in `state/repos.json`. Erasing those takes a rewritten branch and GitHub's support. A secret that was shared
+  is public: replace it;
+- a crawled text at its author's repository.
+
 ## Honest limit
 
 Ratings are an open ballot: a rater is a key, and a key is cheaper to make than an address. What bounds it: the ranking's
@@ -181,6 +214,6 @@ Workflow permissions › Read and write. By hand: `gh workflow run library.yml -
 `node --test` in this folder (Node 24; `node --test test/` does not work there – a folder is not a test file) runs, with
 no network: `test/crawl.test.mjs` (the crawler on fixture folders, through the real index store),
 `test/intake.test.mjs` (the signature fixture, replays, limits, names, key patterns, the Firestore reads with a fake fetch),
-`test/build.test.mjs` (the catalogue and its meta, the 20,000 bound and its order, the hide rule, notes) and
-`test/takeover.test.mjs`. The rules run in the
+`test/build.test.mjs` (the catalogue and its meta, the 20,000 bound and its order, the hide rule, notes, what was taken
+out), `test/takeout.test.mjs` (the removal on a made-up GitHub and Firestore) and `test/takeover.test.mjs`. The rules run in the
 Firestore emulator: `node services/firestore-rules/run.mjs` (Java 21+ and the Firebase CLI).

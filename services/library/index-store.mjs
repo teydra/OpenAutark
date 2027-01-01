@@ -8,6 +8,8 @@
 //   shared/<kind>/<id>/  SKILL.md (+ files) – what Autark teams shared, CC0-1.0; front matter name, description, license,
 //                        owner (key16), updated (the signed ts), flags
 //   state/signals.json   { cursor, ratings, uses, hidden, days } – what Autarks sent (intake.mjs), what build.mjs hid
+//   state/taken-out.json { entries: { <id>: { at, hash? } }, shares: { <mark>: { at } } } – what takeout.mjs took out for
+//                        good: build.mjs leaves it out, intake.mjs takes none of its shares, no new entry gets its id
 // and the rules every writer shares: an entry's id from its name (slug), its flags, and the text hash an Autark checks a
 // text it read against (textHash).
 // Never: talks to the network, runs git, or keeps the text of a crawled skill (its entry names the commit it was read at).
@@ -28,6 +30,7 @@ export const TIERS = ['curated', 'list', 'tag', 'open'];
 export const STATES = ['ok', 'archived', 'gone'];
 export const REPOS_FILE = 'state/repos.json';
 export const SIGNALS_FILE = 'state/signals.json';
+export const TAKEN_OUT_FILE = 'state/taken-out.json';
 export const SHARED_DIR = 'shared';
 /** An entry id as it may name a folder or file of the index: lower-case words joined by hyphens. */
 export const ENTRY_ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -118,6 +121,29 @@ export function writeSignals(dir, signals) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// state/taken-out.json
+
+/** What a key shared under a name, as the public list names it: neither the name nor the key can be read from it. */
+export const shareMark = (key16, name) => sha256(`${key16}/${name}`).slice(0, 32);
+
+/** The list as read (undefined: there is none yet). Any other form throws: read as empty, it would bring everything back. */
+export function takenOutOf(value) {
+  if (value === undefined) return { entries: {}, shares: {} };
+  if (!isMap(value) || !isMap(value.entries) || !isMap(value.shares)) throw new Error(`${TAKEN_OUT_FILE} has a form nobody knows`);
+  return { entries: value.entries, shares: value.shares };
+}
+
+export const readTakenOut = (dir) => takenOutOf(readJson(path.join(dir, TAKEN_OUT_FILE), undefined));
+export const takenOutText = (list) => `${JSON.stringify({ entries: sortedMap(list.entries), shares: sortedMap(list.shares) }, null, 1)}\n`;
+
+/** Whether the list keeps a row out. By its id: the id stays with a repository's folder, so a text changed there stays out.
+ *  By its hash too: when that folder moves or its repository vanishes, a copy of the text comes back under a new id. */
+export function takenOutBy(list) {
+  const hashes = new Set(Object.values(list.entries).map((entry) => entry.hash).filter(Boolean));
+  return (row) => Object.hasOwn(list.entries, row.id) || hashes.has(row.hash);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // shared/<kind>/<id>/
 
 /** The folders of shared entries: [{kind, id, folder}]. A folder whose name is no entry id is not an entry. */
@@ -204,7 +230,8 @@ export function crawledIds(dir) {
  */
 export function indexStore(dir, { now = Date.now } = {}) {
   const { repos } = readRepos(dir);
-  const sharedIds = new Set(sharedFolders(dir).map((entry) => entry.id));
+  // an id taken out is not free: the next skill of that name would be left out with it
+  const sharedIds = new Set([...sharedFolders(dir).map((entry) => entry.id), ...Object.keys(readTakenOut(dir).entries)]);
   const byId = new Map();
   const byHash = new Map();
   for (const [name, record] of Object.entries(repos)) {
