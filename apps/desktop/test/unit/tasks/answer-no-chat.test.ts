@@ -23,7 +23,7 @@ function setup() {
 
 const confirm = { type: 'confirm', instructions: 'Approve the newsletter text' } as const;
 
-test('an agent\'s ask with no line (from before 04.12.2026): the answer is stored on the row and is the person\'s line in its task\'s room', () => {
+test('an agent\'s ask with no line (from before 04.12.2026): the answer is stored on the row and is the person\'s line in the to-do\'s own room', () => {
   const h = setup();
   const parent = h.tasks.create({ title: 'Send the newsletter', assigneeId: 'ag_mara', createdBy: 'ag_mara' });
   const todo = h.tasks.create({ title: 'Approve the text', assigneeKind: 'human', widget: confirm, createdBy: 'ag_mara', parentId: parent.id });
@@ -32,12 +32,12 @@ test('an agent\'s ask with no line (from before 04.12.2026): the answer is store
   const answered = h.tasks.answer({ taskId: todo.id, answer: { confirmed: true }, by: HUMAN_ID });
   assert.equal(answered?.status, 'done');
   assert.deepEqual(h.tasks.get(todo.id)?.result?.answer, { confirmed: true }, 'the answer stays on the to-do');
-  const lines = h.chats.messages(parent.id, { limit: 20 }).filter((message) => message.kind === 'answer');
-  assert.deepEqual(lines.map((message) => [message.authorId, message.taskId, message.body]), [[HUMAN_ID, todo.id, 'Done']], 'a part\'s ask: its quest\'s room (A3 rule 1)');
+  const lines = h.chats.messages(todo.id, { limit: 20 }).filter((message) => message.kind === 'answer');
+  assert.deepEqual(lines.map((message) => [message.authorId, message.taskId, message.body]), [[HUMAN_ID, todo.id, 'Done']], 'a part\'s ask: its own room, not its quest\'s');
   const wakes = h.wakeRows().filter((row) => row.agent_id === 'ag_mara' && (row.reason === 'answer' || row.reason === 'message'));
-  assert.deepEqual(wakes.map((row) => [row.reason, row.conversation_id, row.task_id, row.note]), [['message', parent.id, parent.id, null]], 'woken as for a typed line there, on the parent task');
+  assert.deepEqual(wakes.map((row) => [row.reason, row.conversation_id, row.task_id, row.note]), [['message', todo.id, parent.id, null]], 'woken as for a typed line there, on its own work: the parent task');
   assert.equal(h.tasks.answer({ taskId: todo.id, answer: { confirmed: true }, by: HUMAN_ID })?.id, todo.id, 'a double answer is harmless');
-  assert.equal(h.chats.messages(parent.id, { limit: 20 }).filter((message) => message.kind === 'answer').length, 1);
+  assert.equal(h.chats.messages(todo.id, { limit: 20 }).filter((message) => message.kind === 'answer').length, 1);
 });
 
 test('declining an agent\'s ask with no line cancels it; the person\'s line "I can\'t do this: …" stands in its room and wakes its author', () => {

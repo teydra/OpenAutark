@@ -7,7 +7,8 @@
 // task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
 // "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
 // (roomFor); an agent’s part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
-// id, and a wake there is on the woken agent's own task (taskInRoom). Older parts' threads stay as they are.
+// id, and a wake there is on the woken agent's own task (taskInRoom). A person's part has its own; its people and agents are
+// in the quest's room too: who is in there reads every part of it (people/access.ts). Older parts' threads stay as they are.
 // Owns: finding and making threads, members and lead, event lines, quoted-line visibility, which threads hold news,
 // and removing a thread. Never: changes the task or takes anyone out of its thread.
 
@@ -80,19 +81,26 @@ function looksIn(s: ThreadDeps, room: Conversation, by: string): boolean {
 }
 
 /**
- * The room of task `taskId` (a part's: its top task's – roomOf), found or made now (see the header), with the people and
- * agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it (another CEO
+ * The room of task `taskId` (an agent's part's: its top task's – roomOf), found or made now (see the header), with the people
+ * and agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it (another CEO
  * only looks into a room of agents – looksIn); an unknown task – or one the colleague does not read – is 'not_found'.
  */
 export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID): Conversation {
   const task = s.tasks.get(taskId);
   if (!task) throw new WorkforceError('not_found', `Task ${taskId} not found.`, { details: { taskId } });
-  const agentBy = isAgent(s, by) ? by : undefined;
   if (isPersonId(by) && !readsTask(s.db, by, task)) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId } });
   const roomId = roomOf(task);
   const top = roomId === task.id ? task : s.tasks.get(roomId);
   if (!top) throw new WorkforceError('not_found', `Task ${roomId} not found.`, { details: { taskId: roomId } });
-  const part = top === task ? undefined : task;
+  const quest = top === task && task.parentId ? s.tasks.get(task.parentId) : undefined;
+  if (quest) seat(s, quest, task, SYSTEM_ID); // who only opens the part's own room does not join the quest's
+  return seat(s, top, top === task ? undefined : task, by);
+}
+
+/** The room of `top`, found or made, with its people and agents, those of its `part` and `by`, who opens it (threadOf). */
+function seat(s: ThreadDeps, top: Task, part: Task | undefined, by: string): Conversation {
+  const roomId = top.id;
+  const agentBy = isAgent(s, by) ? by : undefined;
   const found = s.chats.get(roomId);
   const concerned = [...peopleOf(s, top), ...(part ? peopleOf(s, part) : [])];
   const looks = found !== undefined && !concerned.includes(by) && looksIn(s, found, by);
@@ -132,7 +140,8 @@ export { roomOf };
 /**
  * The task of room `roomId` that `agentId` works on there – what a wake from a line there carries: `about` (the task the
  * line is about) when it is theirs, else the room's own task when it is theirs, else their open part of it (any part of
- * theirs when none is open), else the room's own. Undefined when no task has that id.
+ * theirs when none is open), else the room's own. In the own room of a person's part: what the agent works on in its quest,
+ * if anything – its question and the answer stand there, its work does not. Undefined when no task has that id.
  */
 export function taskInRoom(s: Pick<RuntimeServices, 'tasks'>, roomId: string, agentId: string, about?: string): string | undefined {
   let room: TaskView | undefined;
@@ -144,7 +153,14 @@ export function taskInRoom(s: Pick<RuntimeServices, 'tasks'>, roomId: string, ag
   if (named) return named.id;
   if (mine(room)) return room.id;
   const parts = room.steps.filter(mine);
-  return (parts.find((part) => !isFinished(part.status)) ?? parts[0] ?? room).id;
+  const part = parts.find((step) => !isFinished(step.status)) ?? parts[0];
+  if (part) return part.id;
+  if (room.parentId && roomOf(room) === room.id) {
+    const there = taskInRoom(s, room.parentId, agentId);
+    const work = there === undefined ? undefined : s.tasks.get(there);
+    if (work && mine(work)) return work.id;
+  }
+  return room.id;
 }
 
 /** The room of `task` for `agentId`'s turn, made or joined now (threadOf); undefined when it cannot be (logged). */

@@ -143,19 +143,19 @@ test('a shared quest push carries both ids: losing membership removes Open and r
   assert.deepEqual(route.peek(), { view: 'chat', id: 'elsewhere' });
 });
 
-test('a part still assigned to me cannot open a parent that became agent-only', async (t) => {
+test('a part still assigned to me opens its own chat, also once its parent became agent-only', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const parentId = '1.1.16', id = '1.1.17';
   replaceTasks([[task(parentId, { kind: 'quest' }), task(id, { parentId, assigneeKind: 'human', assigneeId: undefined })]], false);
   route.value = { view: 'chats' };
   for (const target of [{ conversationId: parentId, taskId: id }, { taskId: id }, { route: '#/tasks/' + id }]) {
+    route.value = { view: 'chats' };
     conversations.value = [{ ...chat(parentId, 'human'), task: true, shared: true }];
     const click = notice(target);
     assert.ok(click);
     conversations.value = [{ ...chat(parentId), task: true, shared: true }];
-    assert.equal(toastOpen(toasts.peek()[0]), undefined);
     await click();
-    assert.deepEqual(route.peek(), { view: 'chats' });
+    assert.deepEqual(route.peek(), { view: 'tasks', task: id });
   }
 });
 
