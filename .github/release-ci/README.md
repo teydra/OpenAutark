@@ -22,14 +22,14 @@ The workflow does not accept a local ZIP or a caller-supplied digest.
 
 The Linux run makes two packages, `autark-linux-x64.AppImage` and `autark-linux-x64.deb`, and uploads both with
 `latest-linux.yml` (the AppImage stays its first entry; installed AppImages pick only that one). `linux-deb-check.sh`
-installs, starts and removes the `.deb` first. Both files belong in the release's `SHA256SUMS.txt`. A `.deb` install
+installs, starts and removes the `.deb` first. A `.deb` install
 updates itself from the same `latest-linux.yml` entry: the app asks for the system password and installs the package
 after root checked it against that sha512 (`src/main/updates/deb-self-update.ts`).
 
 The same run packs the headless runtime for cloud PCs, `autark-runtime-linux-x64.tar.gz` with its `.sha256`, and
 uploads it with `install-runtime.sh`, after `runtime-tarball-check.sh` started it from the tarball alone under Node
 22.16 and installed, started and restarted it with the script. `install-runtime.sh` checks the tarball against the
-`.sha256` beside it; the tarball belongs in `SHA256SUMS.txt` too.
+`.sha256` beside it.
 
 ### macOS public release gate
 
@@ -171,8 +171,10 @@ A draft becomes public only through `.github/workflows/publish-release.yml`; for
    exactly one unpublished draft with the right prerelease mark, and its files: each one people fetch is there, uploaded and not
    empty (`neededFiles` in the script; the three Mac files only for an official version), no other is still uploading, and
    `latest*.yml` and `ui.json` name files of the size the draft holds. `ui.json` and `ui.json.sig` may both be absent, to hold the
-   phones' interface back. Only then it publishes (official: latest; beta: prerelease, never latest). It looks once,
-   right before it publishes: upload and replace nothing while it runs.
+   phones' interface back. It then attaches `SHA256SUMS.txt`, made from GitHub's digests of the draft's files (all but the
+   hash-named interface files, `ui.json` and `ui.json.sig`), and only then publishes (official: latest; beta: prerelease,
+   never latest). It looks once, right before it publishes: upload and replace nothing while it runs. A file added or replaced
+   after that needs its line in `SHA256SUMS.txt` renewed by hand.
 
 The script refuses everywhere else with exit 1 – on a PC, in another workflow, on another branch, a dry run included – so
 no runbook, skill or agent publishes with `gh release edit --draft=false` any more. Store uploads use the same idea: the

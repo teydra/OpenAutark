@@ -1,11 +1,12 @@
 // scripts/release-publish.mjs: a release goes public only inside publish-release.yml on main. An official version only after
 // Stanislaus approved that run in the environment "release" (owner 17.12.2026 #271: no release without his word); a beta
 // without it (owner 22.12.2026, task 2.1.108), with every other gate the same; and only once the files people fetch are all
-// there. Synthetic API answers; no network.
+// there. It attaches SHA256SUMS.txt on the way. Synthetic API answers; no network.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { neededFiles, publishRelease, ReleasePublishError } from '../../../scripts/release-publish.mjs';
@@ -21,7 +22,8 @@ const DRAFT = [{ id: 7, tag_name: 'v0.3.71', draft: true, prerelease: false }];
 const BETA = 'v0.3.76-beta.1';
 const BETA_DRAFT = [{ id: 8, tag_name: BETA, draft: true, prerelease: true }];
 
-type Asset = { id: number; name: string; state: string; size: number; text?: string };
+type Asset = { id: number; name: string; state: string; size: number; digest?: string; text?: string };
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 /** Names and sizes as in v0.3.77-beta.2 (a beta) and v0.3.76 (an official version), beside the interface files, named by their hash. */
 const BETA_FILES: Record<string, number> = {
   'autark-android-lite.apk': 16032666, 'autark-android-proot-source.tar.gz': 1311801, 'autark-android.apk': 16032666,
@@ -52,12 +54,13 @@ function complete(tag: string): Asset[] {
     : PHONES[name] ? `${JSON.stringify({ versionCode: 92, versionName: tag.slice(1), url: `https://github.com/teydra/OpenAutark/releases/download/${tag}/${PHONES[name]}`, sha256: 'ab', bytes: files[PHONES[name]] })}\n`
     : FEEDS[name] && `version: ${tag.slice(1)}\nfiles:\n${FEEDS[name].map((url) => `  - url: ${url}\n    sha512: AbC/+==\n    size: ${files[url]}\n${url.endsWith('.AppImage') ? '    blockMapSize: 166000\n' : ''}`).join('')}path: ${FEEDS[name][0]}\nsha512: AbC/+==\nreleaseDate: '2026-12-28T03:50:00.000Z'\n`;
   const named = Object.entries(files).map(([name, size]) => ({ name: name.replace('0.3.76', tag.slice(1)), size, text: text(name) }));
-  return [...UI.map((f) => ({ name: f.sha256, size: f.bytes })), ...named].map((f, i) => ({ id: 1000 + i, state: 'uploaded', ...f }));
+  return [...UI.map((f) => ({ name: f.sha256, size: f.bytes })), ...named]
+    .map((f, i) => ({ id: 1000 + i, state: 'uploaded', digest: `sha256:${/^[0-9a-f]{64}$/.test(f.name) ? f.name : sha256(f.name)}`, ...f }));
 }
 const without = (assets: Asset[], ...names: string[]) => assets.filter((a) => !names.includes(a.name));
 const changed = (assets: Asset[], name: string, change: Partial<Asset>) => assets.map((a) => (a.name === name ? { ...a, ...change } : a));
 
-function github({ run = RUN, approvals = APPROVED, releases = DRAFT, assets = complete(releases[0]?.tag_name ?? BETA) } = {}) {
+function github({ run = RUN, approvals = APPROVED, releases = DRAFT, assets = complete(releases[0]?.tag_name ?? BETA), stored = (body: string) => ({ state: 'uploaded', digest: `sha256:${sha256(body)}` }) } = {}) {
   const calls: Array<{ method: string; url: string; body?: unknown }> = [];
   const call = async (method: string, url: string, body?: unknown) => {
     calls.push({ method, url, body });
@@ -66,6 +69,8 @@ function github({ run = RUN, approvals = APPROVED, releases = DRAFT, assets = co
     if (url.includes('/releases?')) return releases;
     const page = /\/releases\/\d+\/assets\?per_page=100&page=(\d+)$/.exec(url);
     if (page) return assets.slice((Number(page[1]) - 1) * 100, Number(page[1]) * 100).map(({ text: _, ...asset }) => asset);
+    if (method === 'DELETE' && /\/releases\/assets\/\d+$/.test(url)) return null;
+    if (method === 'POST' && url.startsWith('https://uploads.github.com/')) return stored(body as string);
     const file = /\/releases\/assets\/(\d+)$/.exec(url);
     if (file) return assets.find((a) => a.id === Number(file[1]))?.text;
     if (method === 'PATCH') return {};
@@ -130,7 +135,7 @@ test('the source gate (RELEASE_LOCK, tag on main) runs before anything is publis
 test('approved: a dry run publishes nothing; the real run publishes the draft as latest', async () => {
   const dry = github();
   assert.deepEqual(await publishRelease({ tag: 'v0.3.71', env: ACTIONS, dryRun: true, call: dry.call, sourceGate }),
-    { tag: 'v0.3.71', approvedBy: 'teydra', published: false });
+    { tag: 'v0.3.71', approvedBy: 'teydra', published: false, sums: 20 });
   assert.equal(dry.patches().length, 0);
   const real = github();
   await publishRelease({ tag: 'v0.3.71', env: ACTIONS, call: real.call, sourceGate });
@@ -147,10 +152,10 @@ test('an official version nobody approved is refused although all else fits, als
 
 test('a beta nobody approved is published as a prerelease and never becomes latest', async () => {
   const dry = github({ approvals: [], releases: BETA_DRAFT });
-  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, dryRun: true, call: dry.call, sourceGate }), { tag: BETA, approvedBy: null, published: false });
+  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, dryRun: true, call: dry.call, sourceGate }), { tag: BETA, approvedBy: null, published: false, sums: 17 });
   assert.equal(dry.patches().length, 0);
   const gh = github({ approvals: [], releases: BETA_DRAFT });
-  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate }), { tag: BETA, approvedBy: null, published: true });
+  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate }), { tag: BETA, approvedBy: null, published: true, sums: 17 });
   assert.deepEqual(gh.patches(), [{ method: 'PATCH', url: '/repos/teydra/OpenAutark/releases/8', body: { draft: false, prerelease: true, make_latest: 'false' } }]);
 });
 
@@ -171,6 +176,69 @@ test('every other gate holds for a beta too', async () => {
     await assert.rejects(publishRelease({ tag: BETA, env: { ...ACTIONS, ...env }, call: gh.call, sourceGate: gate }), reason, name);
     assert.equal(gh.patches().length, 0, name);
   }
+});
+
+const writes = (calls: Array<{ method: string; url: string }>) => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url}`);
+const UPLOAD = (id: number) => `POST https://uploads.github.com/repos/teydra/OpenAutark/releases/${id}/assets?name=SHA256SUMS.txt`;
+
+test('SHA256SUMS.txt is attached before the draft goes public: one line per download, by its asset name', async () => {
+  const dry = github();
+  await publishRelease({ tag: 'v0.3.71', env: ACTIONS, dryRun: true, call: dry.call, sourceGate });
+  assert.deepEqual(writes(dry.calls), [], 'a dry run uploads nothing');
+  const assets = complete('v0.3.71');
+  const gh = github({ assets });
+  await publishRelease({ tag: 'v0.3.71', env: ACTIONS, call: gh.call, sourceGate });
+  assert.deepEqual(writes(gh.calls), [UPLOAD(7), 'PATCH /repos/teydra/OpenAutark/releases/7']);
+  const sums = gh.calls.find((c) => c.method === 'POST')!.body as string;
+  assert.ok(sums.endsWith('\n') && !sums.includes('\r'), 'sha256sum -c reads LF lines');
+  const lines = sums.slice(0, -1).split('\n').map((line) => /^([0-9a-f]{64}) {2}(\S+)$/.exec(line)!);
+  const listed = Object.keys(OFFICIAL_FILES).map((name) => name.replace('0.3.76', '0.3.71')).filter((name) => !name.startsWith('ui.json')).sort();
+  assert.deepEqual(lines.map((l) => l[2]), listed, 'no hash-named interface file, nothing that may be replaced later');
+  for (const [, hash, name] of lines) assert.equal(`sha256:${hash}`, assets.find((a) => a.name === name)!.digest, name);
+});
+
+test('a SHA256SUMS.txt an earlier run left, also half uploaded, is replaced', async () => {
+  for (const state of ['uploaded', 'starter']) {
+    const assets = [...complete(BETA), { id: 5, name: 'SHA256SUMS.txt', state, size: 3 }];
+    const gh = github({ approvals: [], releases: BETA_DRAFT, assets });
+    assert.equal((await publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate })).sums, 17);
+    assert.deepEqual(writes(gh.calls), ['DELETE /repos/teydra/OpenAutark/releases/assets/5', UPLOAD(8), 'PATCH /repos/teydra/OpenAutark/releases/8'], state);
+  }
+});
+
+test('the release stays a draft when SHA256SUMS.txt does not arrive whole', async () => {
+  for (const stored of [(_: string) => ({ state: 'starter', digest: '' }), (_: string) => ({ state: 'uploaded', digest: `sha256:${sha256('cut off')}` })]) {
+    const gh = github({ stored });
+    await assert.rejects(publishRelease({ tag: 'v0.3.71', env: ACTIONS, call: gh.call, sourceGate }), /SHA256SUMS\.txt did not arrive whole/);
+    assert.equal(gh.patches().length, 0);
+  }
+});
+
+test('the upload goes to uploads.github.com as plain text, and a 204 on DELETE is no error', async (t) => {
+  const assets = [...complete(BETA), { id: 5, name: 'SHA256SUMS.txt', state: 'uploaded', size: 3 }];
+  const gh = github({ approvals: [], releases: BETA_DRAFT, assets });
+  const sent: Array<{ method: string; url: string; type?: string; body?: string }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+    sent.push({ method: init.method, url, type: init.headers['content-type'], body: init.body });
+    const answer = await gh.call(init.method, url.replace('https://api.github.com', ''), init.body);
+    if (init.method === 'DELETE') return new Response(null, { status: 204 });
+    return new Response(init.headers.accept === 'application/octet-stream' ? answer as string : JSON.stringify(answer));
+  });
+  await publishRelease({ tag: BETA, env: ACTIONS, sourceGate });
+  const [removed, upload, patch] = sent.filter((s) => s.method !== 'GET');
+  assert.equal(removed.url, 'https://api.github.com/repos/teydra/OpenAutark/releases/assets/5');
+  assert.equal(`${upload.method} ${upload.url}`, UPLOAD(8));
+  assert.equal(upload.type, 'text/plain; charset=utf-8');
+  assert.match(upload.body!, /^[0-9a-f]{64} {2}autark-android-lite\.apk\n/, 'the text itself, not JSON');
+  assert.equal(patch.type, 'application/json');
+});
+
+test('a download GitHub names no SHA-256 for is refused before anything is uploaded', async () => {
+  const assets = changed(complete(BETA), 'autark-windows-x64.exe', { digest: undefined });
+  await refusedFor(BETA, assets, /no SHA-256 for autark-windows-x64\.exe/);
+  const gh = github({ releases: BETA_DRAFT, assets });
+  await assert.rejects(publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate }));
+  assert.deepEqual(writes(gh.calls), []);
 });
 
 /** Refused as a dry run and as a real one, nothing published, with this reason. */
@@ -272,7 +340,7 @@ test('ui.json and its signature come together; held back on purpose (0.3.76) bot
   await refusedFor(BETA, without(complete(BETA), 'ui.json.sig'), /ui\.json\.sig is missing/);
   const gh = github({ assets: without(complete('v0.3.71'), 'ui.json', 'ui.json.sig') });
   const { note, ...rest } = await publishRelease({ tag: 'v0.3.71', env: ACTIONS, call: gh.call, sourceGate });
-  assert.deepEqual(rest, { tag: 'v0.3.71', approvedBy: 'teydra', published: true });
+  assert.deepEqual(rest, { tag: 'v0.3.71', approvedBy: 'teydra', published: true, sums: 20 });
   assert.match(note!, /without ui\.json/);
 });
 
