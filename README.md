@@ -294,6 +294,8 @@ is everything that is sent:
 - **What stays on the device:** one line: the last hour that was counted, so it does not count twice, and the earlier
   days of the last 7 on which a count got through, to work out that number. Older days are dropped. Failed counts are
   dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
+- **A cap per hour:** the database takes at most 25 repeated counts per platform and hour, so that counting never uses up
+  the room that error reports need. A device's first count of a day always goes in. So `n` is too low in busy hours, `dev` is not.
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
   Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
