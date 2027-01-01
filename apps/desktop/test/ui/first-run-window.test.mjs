@@ -289,7 +289,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const removed = async (id) => {
     await page.evaluate(() => { window.__planFake.accounts = null; });
     await pushEvent('account.removed', { id });
-    await waitStatus(/^$/); // the account is gone, and the line about it
+    await waitStatus(/^You can pick more than one\.$/); // the account is gone, and the line about it
     await page.waitForTimeout(500);
   };
   const claudeFree = { id: 'acc_fake_claude_free', provider: 'claude', label: 'Claude Code', auth: 'cli', state: 'needs_login', priority: 0, enabled: true, detected: false, createdAt: Date.now() };
