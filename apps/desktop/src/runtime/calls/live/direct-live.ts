@@ -104,7 +104,7 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
   if (!mine) return;
   const job: Work = { phone: !!device, pc, stop: () => live.stop(mine.id) };
   work.set(entry, job);
-  entry.session?.tell('Moonwalk started. Briefly say so. Wait for its result.');
+  entry.session?.inform('Moonwalk started. The person sees it work: say nothing until its result comes.'); // spoken, it talks over the page's own sound
   let step = '';
   const off = s.bus.on('moonwalk.state', ({ jobs }) => {
     const now = jobs.find((one) => one.id === mine.id);
