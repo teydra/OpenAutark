@@ -5,7 +5,9 @@
 //   1. keeps the former catalogue and where the branch stood in the --backup folder (what --undo reads)
 //   2. uploads the new catalog.json.gz to the release library-catalog, then moves the branch library-index by one commit:
 //      catalog-meta.json, state/taken-out.json (the list build.mjs and intake.mjs honour, so the entry does not return),
-//      and without the entry's shared/ and notes/ files. Should the commit fail, the former catalogue goes back up.
+//      and without the entry's shared/ and notes/ files. Should the branch not move, the former catalogue goes back up.
+//      The branch library-takeout stands while this step runs, so a second run started beside it stops before it changes
+//      anything (each would put its own catalogue under the other's meta, and no Autark could read the library).
 //   3. for a text a team shared: deletes its rows in Firestore (libshare) – after the list, so no intake brings it back
 //   4. reads the public addresses every Autark reads until they show the new state (GitHub keeps the old file up to 5 min)
 // Without --write it changes nothing: it shows the rows that go, the counts, and the command for the real run. That command
@@ -14,7 +16,7 @@
 //        node takeout.mjs --rows <name>                                               the libshare rows under a name
 //        node takeout.mjs ... --write --head <commit> --backup <new folder>
 //        node takeout.mjs --undo <that folder> [--write]
-//        --repo owner/name   another repository than Autark's own (a rehearsal)
+//        --repo owner/name   another repository than Autark's own (a rehearsal: rows in Firestore are shown, never deleted)
 // Environment: GH_TOKEN (contents: write; reading works without), AUTARK_FIRESTORE_ACCOUNT (the JSON file of a service
 // account of the project in receiver.json, as it is or in base64, with datastore.entities.get, .list and .delete).
 // Never: changes another row, prints or keeps a shared text, brings a deleted row back, or reaches what README.md "Taking an
@@ -40,30 +42,57 @@ const FIRESTORE = 'https://firestore.googleapis.com/v1';
 const RECORD = 'takeout.json';
 /** GitHub serves a branch's files up to 5 minutes old; twice that is given before the run says it did not arrive. */
 const LOOK = { every: 15_000, times: 41 };
+/** The branch that says a run is writing. One older than this was left by a run that broke off: writing takes seconds. */
+const LOCK = 'library-takeout';
+const LOCK_MS = 10 * 60_000;
+/** After an error: how often, and how far apart, the two halves are brought together again. */
+const AGAIN = { every: 5_000, times: 4 };
+const HELP = 'node services/library/takeout.mjs';
+/** What to do about a catalogue that is missing or does not fit its meta. */
+const BROKEN = `another run is at work (wait a minute and look again), or one broke off: ${HELP} --undo <its backup folder> --write, then look again`;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // GitHub
 
 /** The calls on `repo`; an answer that is not ok throws with its status (and nothing of what was sent). */
-function github({ repo, token, fetchImpl }) {
+function github({ repo, token, fetchImpl, now }) {
   async function call(method, url, body, headers = {}) {
+    const at = `${method} ${new URL(url, API).pathname}`;
     const response = await fetchImpl(url.startsWith('https:') ? url : `${API}/repos/${repo}${url}`, {
       method, body, signal: AbortSignal.timeout(120_000),
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'autark-library-takeout', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-    });
+    }).catch((error) => { throw new Error(`GitHub did not answer ${at} (${error.name === 'TimeoutError' ? 'no answer in time' : 'no connection'})`); });
     if (response.ok) return response;
     await response.body?.cancel();
-    throw Object.assign(new Error(`GitHub answered ${response.status} to ${method} ${new URL(url, API).pathname}`), { status: response.status });
+    throw Object.assign(new Error(`GitHub answered ${response.status} to ${at}`), { status: response.status });
   }
   const json = async (method, url, value) => (await call(method, url, value && JSON.stringify(value))).json();
   const release = () => json('GET', `/releases/tags/${RELEASE}`);
+  const head = async (branch = BRANCH) => (await json('GET', `/git/ref/heads/${branch}`)).object.sha;
+  const locked = () => head(LOCK).catch((error) => { if (error.status === 404) return undefined; throw error; });
   return {
     json,
-    head: async () => (await json('GET', `/git/ref/heads/${BRANCH}`)).object.sha,
+    head: () => head(),
+    /** Makes the branch LOCK at the commit `sha` (GitHub makes a branch only once), or throws while another run holds it.
+     *  One that is too old, or that the run `mine` being undone left behind, is taken over. */
+    async lock(sha, mine) {
+      for (let n = 0; ; n++) {
+        try { await json('POST', '/git/refs', { ref: `refs/heads/${LOCK}`, sha }); return; } catch (error) {
+          const held = await locked();
+          if (held === sha) return; // it was made, only the answer got lost
+          if (n === 2) throw error;
+          if (held === undefined) continue;
+          const until = Date.parse((await json('GET', `/git/commits/${held}`)).committer.date) + LOCK_MS;
+          if (held !== mine && now() < until) throw new Error(`another run is writing, or broke off less than 10 minutes ago: nothing was changed. Look again without --write once it is done, at the latest at ${new Date(until).toISOString()}`);
+          await call('DELETE', `/git/refs/heads/${LOCK}`);
+        }
+      }
+    },
+    async unlock(sha) { if (await locked() === sha) await call('DELETE', `/git/refs/heads/${LOCK}`); },
     text: async (sha) => Buffer.from((await json('GET', `/git/blobs/${sha}`)).content, 'base64').toString('utf8'),
     async asset() {
       const found = (await release()).assets.find((asset) => asset.name === CATALOG_ASSET);
-      if (!found) throw new Error(`the release ${RELEASE} has no ${CATALOG_ASSET}`);
+      if (!found) throw Object.assign(new Error(`the release ${RELEASE} has no ${CATALOG_ASSET}: ${BROKEN}`), { missing: true });
       return Buffer.from(await (await call('GET', `/releases/assets/${found.id}`, undefined, { accept: 'application/octet-stream' })).arrayBuffer());
     },
     /** Puts `gz` up under another name first, so an upload that fails leaves the catalogue that is there. */
@@ -98,7 +127,7 @@ async function readLive(gh) {
   if (!files.has(META_FILE)) throw new Error(`${BRANCH} has no ${META_FILE}`);
   const meta = JSON.parse(await gh.text(files.get(META_FILE)));
   const gz = await gh.asset();
-  if (sha256(gz) !== meta.sha256) throw new Error('the live catalogue does not match its meta (it is being replaced, or a run broke off): nothing can be taken out of it');
+  if (sha256(gz) !== meta.sha256) throw new Error(`the live catalogue does not match its meta: ${BROKEN}`);
   const text = gunzipSync(gz).toString('utf8');
   const catalog = JSON.parse(text);
   // the same rows written again must be the same text – else the untouched rows would change on the way
@@ -200,21 +229,50 @@ async function commit(gh, { parent, tree, message }) {
   return (await gh.json('POST', '/git/commits', { message, tree, parents: [parent], author })).sha;
 }
 
-/** The catalogue `gz` up, then the branch from `from` to `to`; when the branch cannot move, `former` goes back up. */
-async function publish(gh, { from, to, gz, former }) {
+/**
+ * The catalogue `gz` up, then the branch from `from` to `to`; returns only when the branch is at `to`. An answer that got lost or
+ * comes late says nothing about what is live, so after an error the branch is asked where it stands, its move is tried again,
+ * and the catalogue that fits goes up: `gz` at `to`, `former` at `from`.
+ */
+async function publish(gh, { from, to, gz, former, mine, undoing, wait }) {
   if (await gh.running()) throw new Error(`a run of ${WORKFLOW} is under way: wait for its end, then look again`);
-  if (await gh.head() !== from) throw new Error('the index changed meanwhile: look again without --write');
   try {
-    if (gz) await gh.putAsset(gz);
-    await gh.json('PATCH', `/git/refs/heads/${BRANCH}`, { sha: to, force: false });
-  } catch (error) {
-    const head = await gh.head().catch(() => undefined);
-    if (head === to) return; // it moved, only the answer got lost
-    if (head === undefined) throw new Error(`${error.message}; GitHub does not say where the branch stands – run --undo with the backup folder`);
-    if (gz && former) {
-      await gh.putAsset(former).catch((again) => { throw new Error(`${error.message}; the former catalogue did not go back up either (${again.message}) – run --undo with the backup folder`); });
+    await gh.lock(to, mine);
+    if (await gh.head() !== from) throw new Error('the index changed meanwhile: look again without --write');
+    const move = () => gh.json('PATCH', `/git/refs/heads/${BRANCH}`, { sha: to, force: false });
+    let moving = false;
+    let first;
+    try {
+      if (gz) await gh.putAsset(gz);
+      moving = true;
+      await move();
+      return;
+    } catch (error) { first = error.message; }
+    const final = (text) => Object.assign(new Error(`${first}; ${text}`), { final: true });
+    for (let n = 1; n <= AGAIN.times; n++) {
+      if (n > 1) await wait(AGAIN.every);
+      try {
+        let head = await gh.head();
+        if (head === from && moving && n < AGAIN.times) {
+          await move().catch(() => {});
+          head = await gh.head();
+          if (head === from) continue;
+        }
+        if (head !== from && head !== to) throw final(`something else moved ${BRANCH} meanwhile. Look again without --write: it says whether the library is whole`);
+        const fits = head === to ? gz : former;
+        if (gz) {
+          if (!fits) break; // an undo that found no catalogue has none to go back to
+          const live = await gh.asset().catch((error) => { if (error.missing) return undefined; throw error; });
+          if (!live || sha256(live) !== sha256(fits)) await gh.putAsset(fits);
+          if (await gh.head() !== head) { n = Math.min(n, AGAIN.times - 1); continue; } // the late move arrived just now
+        }
+        if (head === to) return;
+        throw final('NOTHING was changed: the library is as it was before this run. Look again in a minute, then repeat it (a takeout needs a new --backup folder)');
+      } catch (error) { if (error.final) throw error; }
     }
-    throw new Error(`${error.message}; the branch did not move${gz && !former ? '' : ' and the former catalogue is up'}`);
+    throw final(`it is NOT certain what is live now. Once GitHub answers, look again without --write. Only if that says the catalogue is missing or does not match: ${undoing}`);
+  } finally {
+    await gh.unlock(to).catch(() => {}); // one that stays is taken over after LOCK_MS
   }
 }
 
@@ -223,6 +281,7 @@ async function lookOutside({ repo, meta, absent = [], files = [], fetchImpl, wai
   const at = (url) => url.replace(REPO, repo);
   const get = (url) => fetchImpl(at(url), { signal: AbortSignal.timeout(60_000) });
   let why = '';
+  log('Reading it back from outside: GitHub shows the former state for up to 5 minutes. Stopping now changes nothing.');
   for (let n = 0; n < LOOK.times; n++) {
     if (n) await wait(LOOK.every);
     try {
@@ -245,7 +304,7 @@ async function lookOutside({ repo, meta, absent = [], files = [], fetchImpl, wai
       why = error.message;
     }
   }
-  throw new Error(`It is written, but not seen from outside yet: ${why}. Look again in a few minutes.`);
+  throw new Error(`It is written, but not seen from outside yet: ${why}. Open ${at(LIBRARY_INDEX_URL)}${META_FILE} in a few minutes: it has to say "sha256":"${meta.sha256}"`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -262,9 +321,16 @@ async function undo({ gh, folder, write, outside, log }) {
   log(`Puts back: ${[...record.ids, ...(record.shares ? [`${record.shares} name(s) for their senders`] : [])].join(', ')} – ${record.meta.count} rows, the catalogue and the branch's files as they were at ${record.head.slice(0, 12)}.`);
   log('A row deleted in Firestore does not come back.');
   if (!write) { log('Nothing was changed. For real: the same command with --write'); return 0; }
-  if (head === record.head) { if (gz) await gh.putAsset(gz); } else {
+  const undoing = `${HELP} --undo "${folder}"${outside.repo === REPO ? '' : ` --repo ${outside.repo}`} --write`;
+  if (head === record.head) { // the run broke off before its branch moved
+    if (await gh.running()) throw new Error(`a run of ${WORKFLOW} is under way: wait for its end, then look again`);
+    try {
+      await gh.lock(record.commit, record.commit);
+      if (gz) await gh.putAsset(gz);
+    } finally { await gh.unlock(record.commit).catch(() => {}); }
+  } else {
     const to = await commit(gh, { parent: head, tree: record.tree, message: `library: put back ${record.ids.join(', ') || 'a share'}` });
-    await publish(gh, { from: head, to, gz, former: live });
+    await publish(gh, { from: head, to, gz, former: live, mine: record.commit, undoing, wait: outside.wait });
   }
   await lookOutside({ ...outside, meta: record.meta });
   log('Done: the former catalogue is back.');
@@ -290,6 +356,7 @@ function options(argv) {
 export async function main(argv, { env = process.env, fetchImpl = fetch, log = console.log, now = Date.now, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) } = {}) {
   const asked = options(argv);
   const repo = asked.repo ?? REPO;
+  const rehearsal = repo.toLowerCase() !== REPO.toLowerCase(); // Firestore has no second one: its rows are the real library's
   const { project } = JSON.parse(readFileSync(new URL('../../apps/desktop/resources/feedback/receiver.json', import.meta.url), 'utf8'));
   const account = env.AUTARK_FIRESTORE_ACCOUNT ? accountOf(env.AUTARK_FIRESTORE_ACCOUNT) : undefined;
   if (env.AUTARK_FIRESTORE_ACCOUNT && account?.project !== project) throw new Error(`AUTARK_FIRESTORE_ACCOUNT is no service account of ${project}`);
@@ -301,7 +368,9 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, log = c
     return 0;
   }
   if (asked.write && !env.GH_TOKEN) throw new Error('--write needs GH_TOKEN');
-  const gh = github({ repo, token: env.GH_TOKEN, fetchImpl });
+  const token = env.GH_TOKEN?.trim();
+  if (token && !/^[\x21-\x7e]+$/.test(token)) throw new Error('GH_TOKEN is no token: it holds a space, a line break or a special character'); // fetch would quote it in its error
+  const gh = github({ repo, token, fetchImpl, now });
   const outside = { repo, fetchImpl, wait, log };
   if (asked.undo) return undo({ gh, folder: path.resolve(asked.undo), write: asked.write, outside, log });
   if (!asked.ids.length && !asked.rows.length) throw new Error('usage: node takeout.mjs <entry id> [<entry id> ...] [--row <row id>] [--write --head <commit> --backup <new folder>] | --rows <name> | --undo <folder> [--write]');
@@ -319,7 +388,7 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, log = c
   for (const row of plan.gone) log(`  goes: ${row.id} – ${row.kind}, ${row.repo ? `${row.repo}/${row.path} at ${row.commit.slice(0, 12)}` : `shared by key ${row.owner.slice(0, 8)}`}, ${row.votes} ratings`);
   log(`Afterwards: ${plan.kept.length} rows; every other row is unchanged, letter by letter.`);
   for (const file of plan.drop) log(`  file that leaves the branch: ${file}`);
-  if (rows.length) log(`Rows in Firestore that are deleted for good:\n${rows.map(rowLine).join('\n')}`);
+  if (rows.length) log(`${rehearsal ? 'A rehearsal (--repo): these rows in Firestore are the real library\'s and stay' : 'Rows in Firestore that are deleted for good'}:\n${rows.map(rowLine).join('\n')}`);
   else if (store && plan.shares.length) log('No row in Firestore is left of it.');
   if (rowsLeft) log('NOT covered: a shared text also lies in Firestore (libshare), and AUTARK_FIRESTORE_ACCOUNT is not set. Its row stays until you delete it.');
   if (!asked.write) {
@@ -345,16 +414,19 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, log = c
     writeFileSync(path.join(folder, CATALOG_ASSET), live.gz);
     writeFileSync(path.join(folder, RECORD), `${JSON.stringify({ repo, ids, shares: plan.shares.length, head: live.head, tree: live.tree, meta: live.meta, commit: to }, null, 1)}\n`);
     log(`The former catalogue is kept in ${folder}`);
-    await publish(gh, { from: live.head, to, gz: plan.gz, former: live.gz });
-    log(`Written: ${BRANCH} is at ${to}. To undo: node services/library/takeout.mjs --undo "${folder}"${asked.repo ? ` --repo ${repo}` : ''} --write`);
+    const undoing = `${HELP} --undo "${folder}"${asked.repo ? ` --repo ${repo}` : ''} --write`;
+    await publish(gh, { from: live.head, to, gz: plan.gz, former: live.gz, undoing, wait });
+    log(`Written: ${BRANCH} is at ${to}. To undo: ${undoing}`);
   }
-  for (const row of rows) {
-    await store.remove(row).catch((error) => { throw new Error(`${error.message}. The library is done, this row is not: node services/library/takeout.mjs --row ${row.doc.split('/').at(-1)}`); });
-  }
-  if (rows.length) {
+  if (rows.length && !rehearsal) {
+    // every row is tried, and what a second look finds decides: a row may be gone although its answer got lost
+    const errors = [];
+    for (const row of rows) await store.remove(row).catch((error) => errors.push(error.message));
     const left = [];
-    for (const share of plan.shares) left.push(...(await store.named(share.name)).filter((row) => row.key16 === share.key16));
-    if (left.length) throw new Error(`${left.length} row(s) in Firestore are still there:\n${left.map(rowLine).join('\n')}`);
+    try {
+      for (const share of plan.shares) left.push(...(await store.named(share.name)).filter((row) => row.key16 === share.key16));
+    } catch (error) { throw new Error(`${errors[0] ?? error.message}. The library is done. Firestore does not say which rows are left: ${plan.shares.map((share) => `${HELP} --rows ${share.name}`).join('   and   ')}`); }
+    if (left.length) throw new Error(`${errors.length ? `${errors[0]}. ` : ''}The library is done, ${left.length} row(s) in Firestore are still there:\n${left.map(rowLine).join('\n')}\nTo finish: ${HELP} ${left.map((row) => `--row ${row.doc.split('/').at(-1)}`).join(' ')}`);
     log(`Deleted in Firestore: ${rows.length} row(s); a second look finds none.`);
   }
   if (plan.listed) await lookOutside({ ...outside, meta: plan.meta, absent: plan.gone.map((row) => row.id), files: plan.drop.filter((name) => name.startsWith(`${SHARED_DIR}/`)) });

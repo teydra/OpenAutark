@@ -174,6 +174,11 @@ node services/library/takeout.mjs --rows <name>   then   --row <id>             
 `datastore.entities.get`, `.list` and `.delete`: its rows in `libshare` are deleted too, for good. Without it the run ends
 with exit code 2 and the row is still there.
 
+**If a run breaks off**, look again without `--write`. "Taken out already" means it is done. If it says that the catalogue is
+missing or does not match its meta, no Autark can load a new library until `--undo` has put the former one back; keep the
+backup folder for that. While a run writes, the branch `library-takeout` stands: a second run stops before it changes anything,
+and a branch left behind is taken over after 10 minutes. With `--repo` (a rehearsal) the rows in Firestore stay.
+
 **It stays out** by `state/taken-out.json`, which `intake.mjs`, `crawl.mjs` and `build.mjs` read. The id alone is not
 enough: it holds while the folder stays in its repository, whatever its text becomes; a copy in another place gets another
 id, so the text's hash is listed too. A changed text in another place passes both – a harmful repository belongs in
