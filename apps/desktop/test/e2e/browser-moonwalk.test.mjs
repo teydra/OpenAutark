@@ -180,7 +180,7 @@ async function exercise(context, mode, change) {
     });
     const events = await page.evaluate(() => window.eventsSeen);
     const told = JSON.stringify({ mode, change, events, roles, result });
-    assert.ok(roles.every((role) => role === 'work'), told);
+    assert.ok(roles.every((role) => role === 'work' || (change && role === 'help')), told); // stuck, a stronger model takes over
     if (change) {
       assert.ok(changed, told);
       if (change === 'covered') assert.equal(await page.locator('#cover').count(), 1);

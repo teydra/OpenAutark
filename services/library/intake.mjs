@@ -14,7 +14,8 @@
 //   - a share or note with something like a key in it (apps/desktop/src/shared/text/key-patterns.ts, the list the app
 //     checks before it sends – Node runs the .ts file as it is) is skipped and named in the report; hidden characters are
 //     taken out before anything is written (index-store.mjs cleanText, the app's stripInvisible);
-//   - a rating or use counts only for an entry the index knows.
+//   - a rating or use counts only for an entry the index knows;
+//   - what was taken out (state/taken-out.json, takeout.mjs) stays out: its key's shares under that name are not taken.
 // The project and its public web API key come from apps/desktop/resources/feedback/receiver.json; the Firestore rules let
 // anyone read these rows, so this needs no key or secret of any kind.
 // usage: node intake.mjs --index <checkout of library-index> [--receiver <receiver.json>]
@@ -27,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findKeyPattern } from '../../apps/desktop/src/shared/text/key-patterns.ts';
-import { cleanText as clean, crawledIds, flagsOf, hasHidden, oneLine, PLAIN_FILE, readShared, readSignals, sha256, writeShared, writeSignals } from './index-store.mjs';
+import { cleanText as clean, crawledIds, flagsOf, hasHidden, oneLine, PLAIN_FILE, readShared, readSignals, readTakenOut, sha256, shareMark, writeShared, writeSignals } from './index-store.mjs';
 
 export const COLLECTIONS = ['libsig', 'libshare'];
 export const LIMITS = { share: 20, rate: 30 };
@@ -111,7 +112,7 @@ function shareProblem(row) {
 export function newReport() {
   return {
     rows: 0, ratings: 0, uses: 0, shared: 0, updated: 0,
-    skipped: { invalid: 0, signature: 0, unknown: 0, stale: 0, limit: 0, keys: 0, name: 0 },
+    skipped: { invalid: 0, signature: 0, unknown: 0, stale: 0, limit: 0, keys: 0, name: 0, 'taken out': 0 },
     lines: [],
   };
 }
@@ -136,6 +137,7 @@ export function intake(dir, rows, { now = Date.now() } = {}) {
   const signals = readSignals(dir);
   const report = newReport();
   const crawled = crawledIds(dir);
+  const takenOut = readTakenOut(dir);
   const shared = new Map(readShared(dir).map((entry) => [entry.id, entry]));
   const known = (id) => crawled.has(id) || shared.has(id);
   /** Takes one of the key's shares or ratings of the row's UTC day; false when the day's limit is reached. */
@@ -152,6 +154,7 @@ export function intake(dir, rows, { now = Date.now() } = {}) {
     if (shareProblem(row)) { report.skipped.invalid += 1; continue; }
     const key16 = verifyRow(row, shareText(row));
     if (!key16) { report.skipped.signature += 1; continue; }
+    if (Object.hasOwn(takenOut.shares, shareMark(key16, row.name))) { report.skipped['taken out'] += 1; continue; }
     const description = oneLine(clean(row.description));
     const body = clean(row.body).trim();
     const files = Object.fromEntries(sortedEntries(row.files).map(([file, text]) => [file, clean(text)]));
@@ -163,7 +166,7 @@ export function intake(dir, rows, { now = Date.now() } = {}) {
       continue;
     }
     // the name is mine when nobody holds it or I do; else my own <name>--<key8>
-    const id = [row.name, `${row.name}--${key16.slice(0, 8)}`].find((candidate) => !crawled.has(candidate) && (!shared.has(candidate) || shared.get(candidate).owner === key16));
+    const id = [row.name, `${row.name}--${key16.slice(0, 8)}`].find((candidate) => !crawled.has(candidate) && !Object.hasOwn(takenOut.entries, candidate) && (!shared.has(candidate) || shared.get(candidate).owner === key16));
     if (!id) { report.skipped.name += 1; report.lines.push(`not shared: ${row.kind} ${row.name} of key ${key16} – both its names are held by others`); continue; }
     const held = shared.get(id);
     if (held && held.updated >= row.ts) { report.skipped.stale += 1; continue; }

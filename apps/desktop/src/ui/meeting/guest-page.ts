@@ -151,7 +151,7 @@ function OwnScreen(props: { tile: StageTile }): ComponentChild {
 
 function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   const { room, phone } = props;
-  const { lines, legacy, people, screen, problem, recording } = room.state;
+  const { lines, legacy, people, screen, problem, recording, soundHeld } = room.state;
   const [chat, setChat] = useState(legacy);
   const [seen, setSeen] = useState(0);
   useEffect(() => { if (chat) setSeen(lines.length ? Number(lines[lines.length - 1].key) : 0); }, [chat, lines]);
@@ -168,7 +168,8 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   const shareButton = canShare && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: share });
   const seenBy = room.seenBy();
   const unread = !chat && lines.some((line) => Number(line.key) > seen && !line.own);
-  const notice = problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
+  // first, as the guest hears nobody and the next click ends it
+  const notice = soundHeld ? `Your browser blocks the sound. ${phone ? 'Tap' : 'Click'} anywhere to hear the others.` : problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
   return h('div', { class: 'meeting-body' },
     h('section', { class: 'meeting-stage', 'aria-label': 'Meeting' },
       h('div', { class: 'meeting-top' }, h('p', { class: 'meeting-notice', role: 'status' }, notice)),

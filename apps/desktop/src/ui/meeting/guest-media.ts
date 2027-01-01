@@ -30,6 +30,8 @@ export interface GuestMedia {
   setVolume(percent: number): void;
   /** Plays what `key` sends (null: stops). */
   play(key: string, stream: MediaStream | null): void;
+  /** Tells when the browser holds a voice back until the next click or key, and when it plays. */
+  onHeld?(tell: (held: boolean) => void): void;
   meter(stream: MediaStream): (() => number) | null;
   /** Releases the microphone and every sound. */
   close(): void;
@@ -48,6 +50,8 @@ export interface GuestState {
   muted: boolean;
   /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
   volume: number;
+  /** The browser holds the others' sound back until the guest's next click or key. */
+  soundHeld?: boolean;
   devices?: GuestDevices;
   /** A camera can start as a local preview. Sharing a screen never replaces it. */
   camera?: MediaStream;

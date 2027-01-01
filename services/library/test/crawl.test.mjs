@@ -271,3 +271,14 @@ test('through the store: a vanished skill is kept as gone and returns with its i
   assert.deepEqual([lib.repoRead('acme/skills').entries.length, lib.repoRead('acme/skills').head], [0, ''], 'a gone repository hides all and is read anew should it return');
 });
 
+
+test('an id that was taken out is not given to another skill of that name', () => {
+  const index = tmp();
+  mkdirSync(path.join(index, 'state'), { recursive: true });
+  writeFileSync(path.join(index, 'state/taken-out.json'), JSON.stringify({ entries: { pdf: { at: '2027-01-04T10:00:00.000Z' } }, shares: {} }));
+  const lib = indexStore(index);
+  lib.repoWrite({ name: 'acme/skills', tier: 'open' });
+  const taken = lib.share({ kind: 'skill', name: 'pdf', description: 'Reads a PDF.', body: BODY, license: 'MIT', author: 'acme', repo: 'acme/skills', path: 'pdf', commit: 'c'.repeat(40), hash: textHash(BODY), files: [], updated: 1 });
+  lib.save();
+  assert.deepEqual(reposOf(index)['acme/skills'].entries.map((entry) => entry.id), ['pdf--acme'], JSON.stringify(taken));
+});

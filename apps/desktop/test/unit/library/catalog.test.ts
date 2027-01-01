@@ -113,7 +113,7 @@ test('a broken or foreign catalogue keeps the old rows and is tried again after 
   } finally { net.restore(); w.done(); }
 });
 
-test('opening starts a sync only when the last one is older than 24 hours', async () => {
+test('opening starts a sync only when the last one is older than an hour', async () => {
   const w = world();
   const net = fakeNet();
   try {
@@ -121,14 +121,14 @@ test('opening starts a sync only when the last one is older than 24 hours', asyn
     openCatalogFile(w.services);
     await whenSynced(w.services);
     assert.equal(net.metaCalls().length, 1);
-    w.clock.advance(3_600_000);
+    w.clock.advance(50 * 60_000);
     openCatalogFile(w.services);
     await whenSynced(w.services);
-    assert.equal(net.metaCalls().length, 1, 'an hour later: no sync');
-    w.clock.advance(25 * 3_600_000);
+    assert.equal(net.metaCalls().length, 1, 'within the hour: no sync');
+    w.clock.advance(11 * 60_000);
     openCatalogFile(w.services);
     await whenSynced(w.services);
-    assert.deepEqual([net.metaCalls().length, net.assetCalls().length], [2, 1], 'a day later: one look at the meta, no download of the same catalogue');
+    assert.deepEqual([net.metaCalls().length, net.assetCalls().length], [2, 1], 'an hour later: one look at the meta, no download of the same catalogue');
   } finally { net.restore(); w.done(); }
 });
 

@@ -40,9 +40,10 @@ export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set:
 }
 
 /** This device's pairing state (remote.state) and the meeting server's (remote.relay), both kept current. `wait`: how long the
- *  first may take, for a screen that offers to ask again. */
-export function useConnectState(wait?: number) {
-  const remote = useLive(can('remote.state'), () => rpc.call('remote.state'), (set) => rpc.on('remote.updated', set), wait);
+ *  first may take, for a screen that offers to ask again. `codes` false: this screen shows no code, so its reading lets no device
+ *  in (a plain one opens the linking window, which asks the home router and the local network). */
+export function useConnectState(wait?: number, codes = true) {
+  const remote = useLive(can('remote.state'), () => (codes ? rpc.call('remote.state') : rpc.call('remote.state', { codes: false })), (set) => rpc.on('remote.updated', set), wait);
   const relay = useLive<RelayState>(can('remote.relay'), () => rpc.call('remote.relay'), (set) => rpc.on('relay.updated', set));
   return { remote, relay };
 }

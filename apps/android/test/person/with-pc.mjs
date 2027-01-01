@@ -91,7 +91,7 @@ test('the phone is the first device: a number, two PCs, lists, one removed, a st
   const long = await longOf(mine), fp = fingerprintOf(fromB64url(me));
   assert.ok(isPersonNumber(number));
   assert.equal(number, await personNumberOf(long), 'both sides make the same number of the same My ID');
-  assert.deepEqual(at.records.get(number), { long, state: 'set up' }, 'the server holds it');
+  assert.deepEqual(at.records.get(number), { long }, 'the server holds it');
 
   // The first PC, over WebRTC alone (no LAN discovery).
   const desk = await home(t, 'Desk', at);

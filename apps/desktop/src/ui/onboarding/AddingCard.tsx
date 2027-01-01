@@ -10,13 +10,14 @@ import { Card } from './parts.tsx';
 
 const ASK_AGAIN_MS = 3000;
 
-/** This company is being added here now. */
+/** This company is being added here now. Every first run asks this, "Set up team again" in a company with codes too, and no
+ *  code is on show here. */
 export function useAdding(): boolean {
-  const { remote } = useConnectState();
+  const { remote } = useConnectState(undefined, false);
   const adding = remote.data?.adding === true;
   useEffect(() => {
     if (!adding) return undefined;
-    const timer = setInterval(() => { rpc.call('remote.state').then((next) => remote.set(next), () => undefined); }, ASK_AGAIN_MS);
+    const timer = setInterval(() => { rpc.call('remote.state', { codes: false }).then((next) => remote.set(next), () => undefined); }, ASK_AGAIN_MS);
     return () => clearInterval(timer);
   }, [adding]);
   return adding;

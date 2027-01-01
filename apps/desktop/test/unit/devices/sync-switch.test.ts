@@ -42,7 +42,7 @@ function before() {
   c.repo.upsert(record('dev_alex', { publicKey: 'key_alex', personId: ALEX, pairedAt: T + 1_000, status: 'offline' }));
   c.h.chats.create({ id: SHARED, title: 'Shared', agentIds: ['ag_olga'], people: [ALEX], createdBy: 'human' });
   send(c, SHARED, 'human', 'Hallo Alex', 'msg_shared0000000001');
-  send(c, SHARED, ALEX, 'Hallo Thomas', 'msg_shared0000000002');
+  send(c, SHARED, ALEX, 'Hallo Paul', 'msg_shared0000000002');
 
 
   const e = device(world, 'dev_alex', { key: 'key_alex', owner: 'Alex', at: T });
@@ -63,7 +63,7 @@ function before() {
   // It is from before chats had references: each PC derives the same one for it (migration 159).
   for (const pc of [c, e]) pc.h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [chatRefOf(SHARED, pc.h.chats.get(SHARED)!.createdAt), SHARED]);
   send(e, SHARED, 'owner', 'Hallo Alex', 'msg_shared0000000001');
-  send(e, SHARED, 'human', 'Hallo Thomas', 'msg_shared0000000002');
+  send(e, SHARED, 'human', 'Hallo Paul', 'msg_shared0000000002');
   const own = e.h.chats.create({ title: 'Own', agentIds: ['ag_martin'], createdBy: 'human' }); // stamped under its own lists
   send(e, own.id, 'human', 'Mein eigenes');
   // The CEO's own chat under the same stamp (both devices were user 1 on device 1 of their own lists): what P6 feared.

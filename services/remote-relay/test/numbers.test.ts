@@ -26,7 +26,7 @@ test('a number of a person never looks like an ID from before', () => {
   for (const no of ['', '12345678', '1234567890', '12345678a']) assert.ok(!isPersonNumber(no));
 });
 
-test('a device takes a number, says it has it, and is found under it alone; only number, long form and state are stored', async (t) => {
+test('a device takes a number, says it has it, and is found under it alone; only number and long form are stored, once', async (t) => {
   const { relay, store, from } = await server();
   t.after(() => relay.close());
   const me = person();
@@ -36,9 +36,9 @@ test('a device takes a number, says it has it, and is found under it alone; only
 
   assert.deepEqual(await ask(mine, { t: 'take', person: me.proof }), { t: 'number', yes: true });
   assert.deepEqual(await ask(asker, { t: 'find', id: number }), { t: 'found', entries: [] }, 'taken, but nobody said "I have it"');
-  assert.deepEqual([...store.records], [[number, { long: longOf(me.proof), state: 'taken' }]]);
   assert.deepEqual(await ask(mine, { t: 'have', person: me.proof }), { t: 'number', yes: true });
-  assert.deepEqual([...store.records], [[number, { long: longOf(me.proof), state: 'set up' }]]);
+  assert.deepEqual([...store.records], [[number, { long: longOf(me.proof) }]]);
+  assert.deepEqual(store.calls, ['create'], '"I have it" writes nothing');
 
   const tablet = device();
   const second = added(me.proof, me.first, tablet);
@@ -84,41 +84,13 @@ test('a lost answer locks nobody out: asked again with the same root key it is y
   t.after(() => restarted.relay.close());
   await lose(await restarted.from('203.0.113.1', me.first), 'have');
   assert.equal(store.records.size, 1);
-  assert.equal(store.records.get(numberOf(me.proof))!.state, 'set up');
 
   const other = person();
-  store.records.set(numberOf(other.proof), { long: 'c'.repeat(64), state: 'taken' }); // another root key gave the same nine digits
+  store.records.set(numberOf(other.proof), { long: 'c'.repeat(64) }); // another root key gave the same nine digits
   const late = await from('203.0.113.9', other.first);
   assert.deepEqual(await ask(late, { t: 'take', person: other.proof }), { t: 'number', yes: false });
   assert.deepEqual(await ask(late, { t: 'take', person: other.proof }), { t: 'number', yes: false }, 'also when the server remembers it');
   assert.equal(store.records.get(numberOf(other.proof))!.long, 'c'.repeat(64));
-});
-
-test('"set up" could not be written: whoever took the number still answers for it, others wait for nothing, and it is written later', async (t) => {
-  const { relay, store, clock, lines, from } = await server({ limits: { missesPerHour: 1 } });
-  t.after(() => relay.close());
-  const me = person();
-  const mine = await from('203.0.113.1', me.first);
-  assert.equal((await ask(mine, { t: 'take', person: me.proof })).yes, true);
-  const { setUp } = store;
-  let tries = 0;
-  store.setUp = () => { tries++; return Promise.reject(new Error('no answer')); };
-  for (let index = 0; index < 3; index++) assert.deepEqual(await ask(mine, { t: 'have', person: me.proof }), { t: 'number', yes: true });
-  assert.equal(tries, 1, 'not at every "I have it"');
-  assert.equal(lines.filter((line) => line.includes('was not written')).length, 1);
-  assert.equal((await ask(await from('198.51.100.1'), { t: 'find', id: numberOf(me.proof) })).entries.length, 1);
-  const other = person();
-  assert.equal((await ask(await from('203.0.113.2', other.first), { t: 'take', person: other.proof })).yes, true, 'the database is not left alone for it');
-
-  const no = person();
-  const wrong = await from('203.0.113.1', no.first);
-  assert.equal((await ask(wrong, { t: 'have', person: no.proof })).yes, false);
-  assert.equal((await ask(wrong, { t: 'have', person: no.proof })).code, 'blocked');
-  store.setUp = setUp;
-  clock.now += 5_000;
-  assert.equal(store.records.get(numberOf(me.proof))!.state, 'taken');
-  assert.equal((await ask(mine, { t: 'have', person: me.proof })).yes, true, 'also behind an address that rests');
-  assert.equal(store.records.get(numberOf(me.proof))!.state, 'set up');
 });
 
 test('nobody answers for a number that is not taken, or taken with another root key', async (t) => {
@@ -126,7 +98,7 @@ test('nobody answers for a number that is not taken, or taken with another root 
   t.after(() => relay.close());
   const free = person();
   const stranger = person();
-  store.records.set(numberOf(stranger.proof), { long: 'd'.repeat(64), state: 'set up' }); // the owner's root key gave the same nine digits
+  store.records.set(numberOf(stranger.proof), { long: 'd'.repeat(64) }); // the owner's root key gave the same nine digits
   const a = await from('203.0.113.1', free.first);
   const b = await from('203.0.113.2', stranger.first);
   const no = await ask(a, { t: 'have', person: free.proof });
@@ -201,7 +173,7 @@ test('asking again costs nothing, and a try at a taken number counts for the add
   const mine = await from('203.0.113.1', me.first);
   for (let index = 0; index < 6; index++) assert.equal((await ask(mine, { t: 'take', person: me.proof })).yes, true);
   const hit = person();
-  store.records.set(numberOf(hit.proof), { long: 'e'.repeat(64), state: 'taken' });
+  store.records.set(numberOf(hit.proof), { long: 'e'.repeat(64) });
   assert.equal((await ask(await from('203.0.113.1', hit.first), { t: 'take', person: hit.proof })).yes, false);
   const third = person();
   assert.equal((await ask(await from('203.0.113.1', third.first), { t: 'take', person: third.proof })).code, 'blocked', 'the address had its two');
@@ -214,7 +186,7 @@ test('a take the database breaks off half way gives back its own place in the da
   const numbers = createNumbers({ store, limits: { ...DEFAULT_LIMITS, numbersPerDayTotal: 2 }, now: () => clock, log: () => undefined });
   const claim = (letter: string, number: string): PersonProof => ({ root: '', long: letter.repeat(64), number, links: [] });
   assert.deepEqual(await numbers.take(claim('a', '100000001'), 'x'), { yes: true });
-  store.records.set('100000002', { long: 'f'.repeat(64), state: 'taken' });
+  store.records.set('100000002', { long: 'f'.repeat(64) });
   const { get } = store;
   store.get = () => Promise.reject(new Error('no answer')); // "there is one" came, whose it is did not
   assert.deepEqual(await numbers.take(claim('b', '100000002'), 'y'), { error: 'busy', wait: 5 });

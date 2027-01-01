@@ -11,6 +11,7 @@
 // `built` moves only when the entries changed: the gz is packed again with the last meta's `built` and kept when its sha256
 // is the last one (gzip is the same bytes for the same input on one Node), so an unchanged catalogue changes no file, makes
 // no commit and no upload, and no Autark downloads it again.
+// An entry on the list state/taken-out.json (takeout.mjs) is left out, whatever its source says now.
 // usage: node build.mjs --index <checkout of library-index> --asset <file outside it for catalog.json.gz>
 // Never: reads the network, changes an entry's text, puts the catalogue itself into the branch, or writes anything but the
 // asset, catalog-meta.json, notes/ and signals.json `hidden`.
@@ -25,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { CATALOG_META } from '../../apps/desktop/src/shared/model/library.ts';
-import { ENTRY_ID, readRepos, readShared, readSignals, sha256, writeSignals, writeText } from './index-store.mjs';
+import { ENTRY_ID, readRepos, readShared, readSignals, readTakenOut, sha256, takenOutBy, writeSignals, writeText } from './index-store.mjs';
 
 export const META_FILE = CATALOG_META;
 export const NOTES_DIR = 'notes';
@@ -54,9 +55,12 @@ const best = (a, b) => (GROUP[a.tier] ?? GROUP.open) - (GROUP[b.tier] ?? GROUP.o
 export function buildIndex(dir, { maxEntries = MAX_ENTRIES } = {}) {
   const { repos } = readRepos(dir);
   const signals = readSignals(dir);
+  const isTakenOut = takenOutBy(readTakenOut(dir));
+  let takenOut = 0;
   const all = [];
   const seen = new Set();
   const add = (row, tier) => {
+    if (isTakenOut(row)) { takenOut += 1; return; }
     if (seen.has(row.id)) return; // one id, one entry: the crawled one came first
     seen.add(row.id);
     all.push({ row, tier });
@@ -105,7 +109,7 @@ export function buildIndex(dir, { maxEntries = MAX_ENTRIES } = {}) {
   const shared = entries.filter((entry) => entry.repo === '').length;
   return {
     entries, notes, hidden,
-    counts: { entries: entries.length, crawled: entries.length - shared, shared, rated: notes.size, cut: shown.length - entries.length, max: maxEntries },
+    counts: { entries: entries.length, crawled: entries.length - shared, shared, rated: notes.size, cut: shown.length - entries.length, max: maxEntries, takenOut },
   };
 }
 
@@ -113,7 +117,8 @@ function readMeta(dir) {
   try { return JSON.parse(readFileSync(path.join(dir, META_FILE), 'utf8')); } catch { return undefined; }
 }
 
-const pack = (built, entries) => gzipSync(JSON.stringify({ v: 1, built, entries }), { level: 9 });
+/** The catalogue's bytes: the one form takeout.mjs writes too. */
+export const pack = (built, entries) => gzipSync(JSON.stringify({ v: 1, built, entries }), { level: 9 });
 
 /** Writes the catalogue to `asset` and its meta (`built` moves only when the entries changed), notes/ anew and signals.json
  *  `hidden`; returns the report (the build's commit message). */
@@ -133,7 +138,7 @@ export function writeIndex(dir, index, { asset, now = Date.now() }) {
   writeSignals(dir, signals);
   const c = index.counts;
   return [
-    `library index: ${c.entries} entries – ${c.crawled} from GitHub, ${c.shared} shared by teams; ${c.rated} rated${c.cut ? `; ${c.cut} more left out (at most ${c.max})` : ''}`,
+    `library index: ${c.entries} entries – ${c.crawled} from GitHub, ${c.shared} shared by teams; ${c.rated} rated${c.cut ? `; ${c.cut} more left out (at most ${c.max})` : ''}${c.takenOut ? `; ${c.takenOut} taken out` : ''}`,
     ...Object.entries(index.hidden).filter(([id]) => !(id in was)).map(([id, why]) => `hidden: ${id} – ${why}`),
     ...Object.keys(was).filter((id) => !(id in index.hidden)).map((id) => `shown again: ${id}`),
   ].join('\n');
