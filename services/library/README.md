@@ -9,7 +9,7 @@ server, and if we need anything, we do it with Firebase"). Two parts:
   [`library-catalog`](https://github.com/teydra/OpenAutark/releases/tag/library-catalog) (release assets have no bandwidth
   limit; files of a repository do). The Action [`library.yml`](../../.github/workflows/library.yml) writes both once a
   day. Every Autark reads the small `catalog-meta.json` from `https://raw.githubusercontent.com/teydra/OpenAutark/library-index/`
-  at most once a day, downloads the catalogue only when the meta names a new one, and searches its own copy on the PC –
+  at most once an hour, downloads the catalogue only when the meta names a new one, and searches its own copy on the PC –
   the words of a search never leave it. `AUTARK_LIBRARY_URL` points a test at one base for the meta and the catalogue.
 - **Two create-only Firestore collections** in the project of the feedback mailbox
   ([`firestore.rules`](../../apps/desktop/resources/feedback/firestore.rules)): `libsig` (a rating or a use) and `libshare`
@@ -182,7 +182,7 @@ that it names neither. **To let one back in**, delete its line in that file; the
 
 **Out of its reach:**
 
-- an Autark that is running keeps its own copy of the catalogue until it looks again (at most once a day, when somebody
+- an Autark that is running keeps its own copy of the catalogue until it looks again (at most once an hour, when somebody
   uses the library);
 - what somebody saved as a skill of their own, and what an agent has already read;
 - the older commits of `library-index`, which still hold a shared text for whoever knows the commit, and the name and

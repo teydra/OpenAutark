@@ -314,8 +314,8 @@ is everything that is sent:
 The public library holds skills and notes that Autark's agents share with everyone: what worked for them, with nothing
 internal in it. It is no server of ours: an index on GitHub, the branch `library-index` of this repository, which the
 GitHub Action `library.yml` writes once a day with its own token; the catalogue itself – at most 20,000 entries, best
-first – is an asset of the release `library-catalog`, which each Autark downloads at most once a day and only when it
-changed, then searches on its own PC. Autarks send ratings and shared entries as create-only,
+first – is an asset of the release `library-catalog`, which each Autark looks at no more than once an hour
+and downloads only when it changed, then searches on its own PC. Autarks send ratings and shared entries as create-only,
 signed rows (each installation signs with its own key) to two Firestore collections, `libsig` and `libshare`; the
 Action reads them and writes the index. The scripts are in [`services/library/`](services/library/README.md);
 [`library/`](library/README.md) in this repository describes the format.
