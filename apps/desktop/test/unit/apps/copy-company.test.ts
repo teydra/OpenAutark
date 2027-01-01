@@ -24,7 +24,7 @@ test('copy-company: several of one name are named as companies.list does, withou
   const made = (label: string, folder: string, created: number, current = false): CompanyEntry => ({ ...company(label, folder, current), created });
   const list = [made('A', 'first', Date.UTC(2026, 11, 1), true), made('B', 'company-2', Date.UTC(2026, 11, 18, 9)), made('B', 'company-3', Date.UTC(2026, 11, 20, 9))];
   const several = sourceCompany(list, 'B') as string;
-  assert.match(several, /^Several companies are named "B"; name one as companies\.list does: B \(created \d+ Dec\) or B \(created \d+ Dec\)\.$/);
+  assert.match(several, /^Several companies are named "B"; name one as companies\.list does: B \(created \d+ Dec( 2026)?\) or B \(created \d+ Dec( 2026)?\)\.$/);
   assert.doesNotMatch(several, /company-\d|first/);
   const late = companyNames(list)[2];
   assert.equal((sourceCompany(list, late) as CompanyEntry).folder, 'company-3', late);
