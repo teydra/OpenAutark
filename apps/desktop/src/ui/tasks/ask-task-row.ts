@@ -4,7 +4,7 @@
 // Also the chat an ask's line stands in (lineRoomOf).
 // Owns: these lookups (test/unit/task-center/ask-task-row.test.ts). Never: imports the store, rpc or the DOM.
 
-import type { TaskView } from '../../shared/model/tasks.ts';
+import { roomOf, type TaskView } from '../../shared/model/tasks.ts';
 
 type AskTodo = Pick<TaskView, 'id' | 'parentId' | 'messageId' | 'assigneeKind' | 'widget'>;
 
@@ -19,5 +19,5 @@ export function askTaskIds(todos: readonly AskTodo[], messageId: string, chatId:
   return [...ids];
 }
 
-/** The chat an ask's line stands in: its message's chat, else its task's room (a part's is its task's). */
-export const lineRoomOf = (todo: Pick<TaskView, 'id' | 'parentId' | 'conversationId'>): string => todo.conversationId ?? todo.parentId ?? todo.id;
+/** The chat an ask's line stands in: its message's chat, else its task's room. */
+export const lineRoomOf = (todo: Pick<TaskView, 'id' | 'parentId' | 'conversationId'> & Partial<Pick<TaskView, 'assigneeKind'>>): string => todo.conversationId ?? roomOf(todo);

@@ -8,7 +8,7 @@
 // Never: reads a store or a clock, cuts the question, or words an answer.
 
 import type { UiBlock } from '../blocks/catalog.ts';
-import type { Task } from './tasks.ts';
+import { roomOf, type Task } from './tasks.ts';
 
 /** What an ask view needs to name: a member by id; a task's title by id (its quest), when the caller knows it. */
 export interface AskNames {
@@ -64,7 +64,7 @@ export function askContext(task: Pick<Task, 'notes' | 'widget'>): string {
 }
 
 /** The ask `task` as every view draws it (see the header). */
-export function askView(task: Pick<Task, 'id' | 'title' | 'notes' | 'widget' | 'createdBy' | 'createdAt' | 'parentId' | 'conversationId' | 'messageId'>, names: AskNames): AskView {
+export function askView(task: Pick<Task, 'id' | 'title' | 'notes' | 'widget' | 'createdBy' | 'createdAt' | 'parentId' | 'conversationId' | 'messageId'> & Partial<Pick<Task, 'assigneeKind'>>, names: AskNames): AskView {
   const widget = task.widget as UiBlock | undefined;
   const parentTitle = task.parentId ? names.titleOf?.(task.parentId) : undefined;
   return {
@@ -76,6 +76,6 @@ export function askView(task: Pick<Task, 'id' | 'title' | 'notes' | 'widget' | '
     ...(task.parentId ? { about: { id: task.parentId, title: parentTitle ?? '' } } : {}),
     ...(widget ? { block: widget } : {}),
     since: task.createdAt,
-    ...(task.messageId ? { line: { conversationId: task.conversationId ?? task.parentId ?? task.id, messageId: task.messageId } } : {}),
+    ...(task.messageId ? { line: { conversationId: task.conversationId ?? roomOf(task), messageId: task.messageId } } : {}),
   };
 }

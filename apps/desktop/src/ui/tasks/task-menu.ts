@@ -15,7 +15,7 @@ import { dayZone } from '../lib/day-store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { handBackQuietly } from './BrowserTodo.tsx';
-import { canOpenChat, closeTask, openTaskInChat } from './jump.ts';
+import { canOpenChat, closeTask, openTask, openTaskInChat } from './jump.ts';
 import { act, attempt, decline, later, removeOwn, rename, sendToTeam, setOnlyMe, stopRepeating } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { todoActions } from './todo-actions.ts';
@@ -78,6 +78,8 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   if (own?.sendToTeam) first.push({ label: 'Send to team', onSelect: () => void sendToTeam(task) });
   if (own?.onlyMe) first.push({ label: 'Only me', description: 'I do this one; the AI keeps it in view', checked: Boolean(task.private), onSelect: () => void setOnlyMe(task, !task.private) });
   if (own && task.ledger.repeat) first.push({ label: 'Stop repeating', onSelect: () => void stopRepeating(task) });
+  const parent = task.parentId;
+  if (parent && task.assigneeKind === 'human') first.push({ label: 'Open full quest', onSelect: () => openTask(parent) });
   if (canOpenChat(task.conversationId)) first.push({ label: 'Open the chat it came from', onSelect: () => openTaskInChat(task) });
   first.push({ label: 'Rename…', onSelect: () => void renameTask(task) });
   first.push({ label: 'Undo file changes', description: 'Files it overwrote, back as before (7 days)', onSelect: () => void rpc.call('tasks.undoFiles', { id: task.id })

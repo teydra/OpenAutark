@@ -84,14 +84,14 @@ test('the person\'s answer is their line in that room, a reply to the ask, and w
   assert.equal(wakes[0].conversation_id, id);
 });
 
-test('a part\'s ask stands in its quest\'s room', async () => {
+test('a personal ask keeps its quest but has its own room', async () => {
   const h = setup();
   const quest = String((await h.call('ag_tom', 'tasks.add', { title: 'Release 0.3.22', quest: 'new' })).data?.taskId);
   const id = String((await h.ask({ quest })).data?.taskId);
   const task = h.tasks.get(id)!;
   assert.equal(task.parentId, quest);
   const line = h.chats.message(task.messageId!)!;
-  assert.equal(line.conversationId, quest, 'one log per task: the quest\'s room');
+  assert.equal(line.conversationId, id, 'separate from the quest');
   assert.equal(line.taskId, id, 'the line names the part');
   assert.ok(!h.chats.messages(quest, { limit: 50 }).some((row) => row.kind === 'status' && /^Part: /.test(String(row.meta.status?.text))), 'no "Part:" line beside the asker\'s own');
 });

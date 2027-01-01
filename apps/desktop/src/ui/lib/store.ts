@@ -34,7 +34,7 @@ import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
 import { finishedWindow, replaceTasks, taskViews, tasks, todos } from './task-map.ts';
-import type { Task } from '../../shared/model/tasks.ts';
+import { roomOf } from '../../shared/model/tasks.ts';
 
 export { route, isMobile };
 export { isSending };
@@ -51,8 +51,7 @@ export const loadingSign = signal(false);
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
-/** A task's room: its own id, a part's its top task's (one log per task – runtime/tasks/thread.ts roomOf). */
-export const roomOf = (task: Pick<Task, 'id' | 'parentId'>): string => task.parentId ?? task.id;
+export { roomOf };
 /** The chat on screen: the chat route's, else the open task's room (the task's own id until its row is here). */
 export const shownConversationId = computed<string | null>(() => {
   const at = route.value;

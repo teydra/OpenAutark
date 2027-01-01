@@ -33,7 +33,7 @@ test('a tool ask: the title is the question, the notes the context, who asks, th
   assert.deepEqual(view.about, { id: quest, title: 'Release 0.3.22' });
   assert.equal(view.block?.type, 'choice');
   assert.equal(view.since, task.createdAt);
-  assert.deepEqual(view.line, { conversationId: quest, messageId: task.messageId });
+  assert.deepEqual(view.line, { conversationId: id, messageId: task.messageId });
 });
 
 test('a chat block\'s to-do: its question whole (past the cut title) and the message\'s text with its why as context', () => {

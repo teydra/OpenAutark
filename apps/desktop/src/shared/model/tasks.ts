@@ -27,6 +27,11 @@ export const TASK_KINDS: readonly TaskKind[] = ['quest', 'todo'];
 /** 'team': stored, not yet placed – this PC gives such a row its owner (runtime/tasks/ownership.ts place). */
 export type AssigneeKind = 'team' | 'agent' | 'human';
 
+/** Personal to-dos keep their own conversation (and phone drafts). Agents still work together in the quest. */
+export function roomOf(task: Pick<Task, 'id' | 'parentId'> & Partial<Pick<Task, 'assigneeKind'>>): string {
+  return task.assigneeKind === 'human' ? task.id : task.parentId ?? task.id;
+}
+
 /**
  * Who owns a task, as an id: the one reading. The person is stored without an id (never 'human'); an agent row without
  * one has no owner ('').

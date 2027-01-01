@@ -43,6 +43,7 @@ learned. Usually the best place to start a tour.
 - **Standing work** such as bookkeeping, finding customers or social media goes to an agent of its own, and there is a
   skill for each (`bookkeeping-basics`, `leading-outreach`, `leading-social-media`).
 - **Spaces** keep areas of work and life apart, each with its own agents (`spaces.list`, `spaces.save`).
+- A personal to-do opens its own conversation. Show **More → Open full quest** for the wider history.
 - **Big goals** become a quest with steps, each with an owner and a stated result, and what comes back is checked
   against the goal. Several parts of me work side by side on large jobs (`agents.split`), and one can stay in a task or
   chat for days and answer there.

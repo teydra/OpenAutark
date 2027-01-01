@@ -1,0 +1,1 @@
+- Personal to-dos inside a quest now open their own conversation on phone and desktop. Earlier messages stay in the original history under More → Open full quest. No data move is needed.

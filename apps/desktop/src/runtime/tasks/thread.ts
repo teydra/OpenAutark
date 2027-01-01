@@ -6,7 +6,7 @@
 // history, except a person's line quoted from a chat they do not read (chat/kept-quotes.ts). It is no list row, named by its
 // task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
 // "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
-// (roomFor); a part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
+// (roomFor); an agent’s part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
 // id, and a wake there is on the woken agent's own task (taskInRoom). Older parts' threads stay as they are.
 // Owns: finding and making threads, members and lead, event lines, quoted-line visibility, which threads hold news,
 // and removing a thread. Never: changes the task or takes anyone out of its thread.
@@ -20,7 +20,7 @@ import { hasActiveHuman } from '../../shared/text/chat-sections.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
+import { isFinished, type Task, type TaskView, ownerOf, roomOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
@@ -127,10 +127,7 @@ export function othersRead(s: ThreadDeps, taskId: string): boolean {
   return [...here, ...peopleOf(s, task), ...(top ? peopleOf(s, top) : [])].some((id) => id !== HUMAN_ID);
 }
 
-/** The room a task's work happens in: a top task's own, a part's its top task's (one log per task, P4). */
-export function roomOf(task: Pick<Task, 'id' | 'parentId'>): string {
-  return task.parentId ?? task.id;
-}
+export { roomOf };
 
 /**
  * The task of room `roomId` that `agentId` works on there – what a wake from a line there carries: `about` (the task the
