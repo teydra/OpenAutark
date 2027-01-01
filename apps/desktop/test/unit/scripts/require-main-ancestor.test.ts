@@ -106,7 +106,7 @@ scenario('a shallow checkout gets the history it needs', () => withWorld((w) => 
 scenario('RELEASE_LOCK on main stops a release with its text, also one tagged before the lock', () => withWorld((w) => {
   const checkout = w.clone('locked', w.shas.c);
   git(w.work, 'switch', '--quiet', 'main');
-  writeFileSync(path.join(w.work, 'RELEASE_LOCK'), 'Stop: audit fixes first (Stanislaus, 20.12.)\n');
+  writeFileSync(path.join(w.work, 'RELEASE_LOCK'), 'Stop: audit fixes first (Valentin, 20.12.)\n');
   git(w.work, 'add', 'RELEASE_LOCK');
   git(w.work, 'commit', '--quiet', '-m', 'lock');
   git(w.work, 'push', '--quiet', 'origin', 'main');

@@ -133,7 +133,9 @@ async function setup(props: object, more: { found?: object[]; clis?: object[]; l
   const listeners: Record<string, (event?: unknown) => void> = {};
   /** The flow's six-minute install deadline must not keep the test process alive. */
   const timer = (run: () => void, ms?: number) => { const id = setTimeout(run, ms); (id as unknown as { unref?: () => void }).unref?.(); return id; };
-  const context: Record<string, any> = { document, console, calls, report, listeners, answer: { yes: more.yes ?? true, canShare: more.canShare ?? false }, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
+  /** The look for a local server started later (use-server-look.ts): the page is never `visible` here, so it asks nothing. */
+  const every = (run: () => void, ms?: number) => { const id = setInterval(run, ms); (id as unknown as { unref?: () => void }).unref?.(); return id; };
+  const context: Record<string, any> = { document, console, calls, report, listeners, answer: { yes: more.yes ?? true, canShare: more.canShare ?? false }, list: more.list ?? [], setTimeout: timer, clearTimeout, setInterval: every, clearInterval, addEventListener: () => {}, removeEventListener: () => {}, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
