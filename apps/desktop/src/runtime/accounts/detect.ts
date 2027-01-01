@@ -75,6 +75,9 @@ const cwdOf = (deps: DetectDeps) => deps.cwd ?? os.tmpdir();
 
 const strip = (text: string) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
 
+/** The whole scan and its look at the local servers alone, each with the deps of that moment. */
+export const scans = (deps: () => DetectDeps) => ({ scan: () => detect(deps()), servers: () => probeLocal(deps()) });
+
 export async function detect(deps: DetectDeps): Promise<DetectionReport> {
   const env = deps.env ?? process.env;
   const [clis, localServers, tailscale] = await Promise.all([detectClis(deps, env), probeLocal(deps), detectTailscale(deps, env)]);
