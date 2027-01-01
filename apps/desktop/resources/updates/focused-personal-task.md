@@ -1,1 +1,1 @@
-- Personal to-dos inside a quest now open their own conversation on phone and desktop. Earlier messages stay in the original history under More → Open full quest. No data move is needed.
+- **A to-do for you inside a quest now has its own conversation.** Until now it opened the chat of the whole quest, so you had to read everything there to answer one question. Now you see only what belongs to your to-do, on the PC and on the phone. Earlier messages stay in the quest: More → Open full quest. Nothing has to be set up.
