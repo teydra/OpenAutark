@@ -47,11 +47,16 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
     }
     if (agent.avatar.kind === 'initials' && !has('avatar')) {
       const letters = defaultAvatar(agent.id, next.name);
-      next.avatar = agent.avatar.color === undefined ? letters : { ...letters, color: agent.avatar.color };
+      next.avatar = { ...letters, ...(agent.avatar.color === undefined ? {} : { color: agent.avatar.color }), ...(agent.avatar.chosen ? { chosen: true } : {}) };
     }
   }
   if (has('role')) next.role = cleanText(patch.role ?? '', 'role', ROLE_MAX).trim();
-  if (has('avatar')) next.avatar = checkAvatar(cleanAvatar(patch.avatar));
+  if (has('avatar')) {
+    next.avatar = checkAvatar(cleanAvatar(patch.avatar));
+    // A picture taken away stays away, also after a new colour (org/own-face.ts needsFace); the next picture ends that.
+    if (next.avatar.kind === 'image') delete next.avatar.chosen;
+    else if (agent.avatar.kind === 'image' || agent.avatar.chosen) next.avatar.chosen = true;
+  }
   if (has('mode')) next.mode = cleanMode(patch.mode);
   if (has('skills')) next.skills = cleanSkills(patch.skills ?? []);
   if (has('modelPolicy')) next.modelPolicy = cleanObject(patch.modelPolicy ?? {}, 'model policy');

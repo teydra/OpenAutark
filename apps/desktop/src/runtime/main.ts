@@ -34,7 +34,7 @@ import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { clearBodies } from './engines/claude/bodies.ts';
 import { sendUpdateNote } from './system/update-note.ts';
-import { giveTeamFaceTasks } from './org/own-face.ts';
+import { followPortraitSwitch, giveTeamFaceTasks } from './org/own-face.ts';
 import { givePictureTask } from './org/picture-task.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
@@ -227,6 +227,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   begin('old schedules', () => { try { adoptSchedules(s, core.scheduler); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); } });
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   begin('face tasks', () => { try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } }); // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
+  const offPortraits = begin('portrait switch', () => followPortraitSwitch(s)); // "Agents make their own portrait" (Settings › Company) works at once
   begin('picture task', () => { givePictureTask(s); }); // CEO 17.12.2026: the person's photo and the company's logo are the Manager's real task, once (org/picture-task.ts)
   // RC1: one notice after an update or a crash ("Updated to X · N tasks continued"), read by system.info.
   try { recordStart(s, { version: options.version, interrupted: runs.interrupted, continued }); } catch (error) { log.warn('start notice not stored', { error: String(error) }); }
@@ -314,6 +315,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();
+      offPortraits();
       offHeld();
       offOldLines();
       offProofs();

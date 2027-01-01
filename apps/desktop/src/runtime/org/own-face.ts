@@ -11,6 +11,11 @@
 // A photo the person chose is never replaced (tools/builtin/agent-avatar.ts personPhoto): an agent with a photo and a voice gets no task,
 // one with a photo and no voice gets the task for its voice only. The voice is the last step of the same skill (agents.update
 // voice "auto": the app picks one of this company's calls that no teammate has).
+// Initials can be the wish itself (1.1.113, 01.01.2027: every picture was taken away by hand, and the next start made a second task that
+// brought them back). Two things say so, and then only the voice is the agent's to set: initials or an emoji put in a picture's place
+// (avatar.chosen, kept by org/patch.ts; a stale row leaves no such mark), and the company's switch profile.agentPortraits off
+// (Settings › Company) – also for a new hire. A task that is still open follows at once: it asks for the voice only, or is over.
+// "Make a new portrait" stays: that is the person asking.
 // The task starts in a short wait (FACE_START_MS, staggered for a whole team): a portrait takes minutes, and the person's first chat
 // with a new agent must not stand behind it. It is a delayed start (the task's `at`, tasks/due.ts): at that time the task
 // is open by itself and the agent is woken – a plain wait left it waiting, and agents read that as "not yet" (10.12.2026).
@@ -29,7 +34,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
 import { TaskRepo } from '../tasks/repo.ts';
 
-export type FaceServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' | 'clock'>;
+export type FaceServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' | 'clock'> & { settings?: Pick<RuntimeServices['settings'], 'get'> };
 
 /** How long the task waits before the agent starts, and the step between agents when a whole team gets it (the company open). */
 export const FACE_START_MS = 5 * 60_000;
@@ -57,6 +62,8 @@ export const FACE_TASK_TITLE = 'Give yourself a face and a voice';
 export const FACE_ONLY_TITLE = 'Give yourself a face';
 export const VOICE_ONLY_TITLE = 'Give yourself a voice';
 
+const FACE_DONE = 'agents.list shows my avatar as image and my look line.';
+
 /** The title of the task the person asks for with "Make a new portrait". */
 export const NEW_PORTRAIT_TITLE = 'Make a new portrait';
 
@@ -66,18 +73,43 @@ export const newPortraitKey = (agentId: string, now: number): string => `new-por
 /** Whether the agent still needs a voice: none set yet (a voice the person or an older version set stays). */
 export function needsVoice(agent: Agent): boolean { return !agent.voice?.name; }
 
-/** Whether the agent still needs a face: no portrait image (initials or an emoji stand in). A photo the person chose is an image, so it stays. */
-export function needsFace(agent: Agent): boolean { return agent.avatar.kind !== 'image'; }
+/**
+ * Whether the agent still needs a face: no portrait image (initials or an emoji stand in), and nobody put them there in a picture's
+ * place. A photo the person chose is an image, so it stays.
+ */
+export function needsFace(agent: Agent): boolean { return agent.avatar.kind !== 'image' && agent.avatar.chosen !== true; }
+
+/** The company's switch: whether its agents make a portrait by themselves. On until a person turns it off. */
+export function portraitsOn(settings: FaceServices['settings']): boolean { return settings?.get().profile?.agentPortraits !== false; }
 
 /**
  * What the task says: only what the skill cannot know – to open team/portrait – and why this task exists (the skill holds every
  * step: seeds, look line, the portrait, the photo that stays, no image model yet).
  */
-export function faceTaskNotes(asked: boolean, agent: Agent): string {
-  const needs = [...(needsFace(agent) ? ['face'] : []), ...(needsVoice(agent) ? ['voice'] : [])].join(' and ');
+export function faceTaskNotes(asked: boolean, agent: Agent, face = needsFace(agent)): string {
+  const needs = [...(face ? ['face'] : []), ...(needsVoice(agent) ? ['voice'] : [])].join(' and ');
   const why = asked ? 'The person asked me for a new portrait.' : `I have no ${needs} of my own yet; this task is mine, the person is not asked.`;
-  const dice = asked || needsFace(agent) ? [`Dice the app rolled for my portrait: ${rollDice()}.`] : [];
+  const dice = asked || face ? [`Dice the app rolled for my portrait: ${rollDice()}.`] : [];
   return ['Open team/portrait (knowledge.open team/portrait) and follow it.', why, ...dice].join('\n');
+}
+
+/** The words of the agent's own task, for what it still needs. */
+function ownWords(agent: Agent, face: boolean): Pick<Task, 'title' | 'notes'> & { doneWhen: string } {
+  const notes = faceTaskNotes(false, agent, face);
+  if (!needsVoice(agent)) return { title: FACE_ONLY_TITLE, notes, doneWhen: FACE_DONE };
+  return face ? { title: FACE_TASK_TITLE, notes, doneWhen: 'agents.list shows my avatar as image, my look line and my voice.' }
+    : { title: VOICE_ONLY_TITLE, notes, doneWhen: 'agents.list shows my voice.' };
+}
+
+/** An open task of the agent's own follows the company's wish: initials wanted, it asks for the voice alone or is over; portraits wanted again, it asks for both. */
+function followWish(s: FaceServices, agent: Agent, own: Task[], face: boolean): void {
+  for (const task of own) {
+    if (task.status !== 'open' && task.status !== 'waiting') continue;
+    const asksFace = task.title === FACE_TASK_TITLE || task.title === FACE_ONLY_TITLE;
+    if (face ? task.title !== VOICE_ONLY_TITLE : !asksFace || agent.avatar.kind === 'image') continue; // an image: its own run is at it
+    if (face || needsVoice(agent)) s.tasks.update(task.id, ownWords(agent, face), SYSTEM_ID);
+    else s.tasks.finish(task.id, { status: 'done', summary: 'Initials are wanted here; no portrait is needed.', quiet: true }, SYSTEM_ID);
+  }
 }
 
 /**
@@ -89,22 +121,25 @@ export function faceTaskNotes(asked: boolean, agent: Agent): string {
  */
 export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startInMs?: number; again?: number } = {}): string | undefined {
   const { startInMs = FACE_START_MS, again } = options;
-  if (agent.archivedAt !== undefined || (again === undefined && !needsFace(agent) && !needsVoice(agent))) return undefined;
+  if (agent.archivedAt !== undefined) return undefined;
   try {
+    const face = needsFace(agent) && portraitsOn(s.settings);
+    // The agent's own ones, also those it brought from the PC it lived on before: their key stayed there.
+    const mine = () => new TaskRepo(s.db).onceOnly(ORIGINS.faceAndVoice, agent.id);
+    if (again === undefined && agent.avatar.kind === 'image' && !needsVoice(agent)) return undefined;
     if (homeElsewhere(s, agent.id)) return undefined; // its home PC makes it when that PC runs this version
     const asked = again !== undefined;
     // Before the first answer there is no face task at all: the first-answer callback (main.ts) gives the whole team theirs.
     if (!asked && !firstAnswered(s)) return undefined;
+    if (!asked) followWish(s, agent, mine(), face);
+    if (!asked && !face && !needsVoice(agent)) return undefined;
     const at = s.clock.now() + startInMs; // staggered, so a whole team does not draw at once
     const input = {
-      title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
-      notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent' as const, assigneeId: agent.id,
-      doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
+      ...(asked ? { title: NEW_PORTRAIT_TITLE, notes: faceTaskNotes(true, agent), doneWhen: FACE_DONE } : ownWords(agent, face)), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent' as const, assigneeId: agent.id,
       ...(asked ? {} : { at, waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY } }), // the wait opens at its time (tasks/due.ts)
       origin: ORIGINS.faceAndVoice,
     };
-    // The agent's own ones, also those it brought from the PC it lived on before: their key stayed there.
-    const own = asked ? [] : new TaskRepo(s.db).onceOnly(ORIGINS.faceAndVoice, agent.id);
+    const own = asked ? [] : mine();
     let view: Task = own[0] ?? s.tasks.create(input, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
     // 3.4.24 fix: the once-per-agent task is done, yet the agent has no face or voice now (a sync wiped them, 10.12.2026): one new
     // task, once (a fixed key: tasks.create returns the known one afterwards). A task the person dropped stays dropped.
@@ -123,4 +158,15 @@ export function giveTeamFaceTasks(s: FaceServices): number {
   let given = 0;
   for (const agent of s.org.list()) if (giveOwnFaceTask(s, agent, { startInMs: FACE_START_MS + given * FACE_STAGGER_MS })) given++; // one after the other: 20 agents are not 20 image runs at once
   return given;
+}
+
+/** The switch in Settings › Company works at once: the open tasks follow it, and turned on again it gives the missing ones. */
+export function followPortraitSwitch(s: FaceServices & Pick<RuntimeServices, 'bus' | 'settings'>): () => void {
+  let on = portraitsOn(s.settings);
+  return s.bus.on('settings.updated', () => {
+    const now = portraitsOn(s.settings);
+    if (now === on) return;
+    on = now;
+    giveTeamFaceTasks(s);
+  });
 }

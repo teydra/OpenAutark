@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, faceTaskAgainKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
+import { followPortraitSwitch, giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, faceTaskAgainKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
@@ -133,8 +133,8 @@ test('3.4.24 fix: an agent whose finished task is behind it but who has lost its
   h.tasks.finish(first, { status: 'done', summary: 'Portrait set', quiet: true }, dev.id);
   giveTeamFaceTasks(h.services);
   assert.equal(all(h, dev.id).length, 1, 'face and voice are there: no task');
-  // a stale row from another PC wiped them
-  org.update(dev.id, { avatar: { kind: 'initials', value: 'D' }, voice: null as never });
+  // a stale row from another PC wiped them (the sync writes the row, no edit of the agent)
+  h.db.run("UPDATE agents SET avatar = ?, voice = NULL WHERE id = ?", [JSON.stringify({ kind: 'initials', value: 'D' }), dev.id]);
   giveTeamFaceTasks(h.services);
   const rows = all(h, dev.id);
   assert.equal(rows.length, 2, 'one new task');
@@ -150,6 +150,51 @@ test('3.4.24 fix: an agent whose finished task is behind it but who has lost its
   for (let day = 0; day < 3; day++) { h.clock.advance(24 * 60 * 60_000); giveTeamFaceTasks(h.services); }
   assert.equal(all(h, dev.id).length, 2, 'one more task, once: the fixed key is known');
   assert.equal(all(h, dev.id).find((row) => row.id === again.id)!.client_id, faceTaskAgainKey(dev.id));
+});
+
+test('1.1.113: a picture changed back to initials stays away, also after a new name or colour; only a missing voice is asked for', () => {
+  const { h, org, manager } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  org.update(dev.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'marin' } });
+  h.tasks.finish(all(h, dev.id)[0].id, { status: 'done', summary: 'Portrait set', quiet: true }, dev.id);
+  org.update(dev.id, { avatar: { kind: 'initials', value: 'D' } });
+  org.update(dev.id, { avatar: { kind: 'initials', value: 'D', color: 3 } });
+  org.update(dev.id, { name: 'Robin' });
+  assert.deepEqual(org.get(dev.id)!.avatar, { kind: 'initials', value: 'R', color: 3, chosen: true });
+  giveTeamFaceTasks(h.services);
+  assert.equal(all(h, dev.id).length, 1, 'no second portrait task');
+  org.update(dev.id, { voice: null as never });
+  giveTeamFaceTasks(h.services);
+  const again = h.tasks.get(all(h, dev.id).find((row) => row.client_id === faceTaskAgainKey(dev.id))!.id)!;
+  assert.equal(again.title, VOICE_ONLY_TITLE);
+  assert.doesNotMatch(again.notes, /face of|Dice/);
+  org.update(dev.id, { avatar: { kind: 'image', value: PHOTO } });
+  assert.equal(org.get(dev.id)!.avatar.chosen, undefined, 'a new picture ends it');
+});
+
+test('1.1.113: the company switch off – a hire sets only its voice, open tasks follow at once, "Make a new portrait" still works; on again brings the face back', () => {
+  const { h, org, manager } = rig();
+  const profile: { agentPortraits?: boolean } = {};
+  Object.assign(h.services, { settings: { get: () => ({ profile }) } });
+  const off = followPortraitSwitch(h.services);
+  const turn = (on: boolean) => { profile.agentPortraits = on; h.bus.emit('settings.updated', {} as never); };
+  const hire = (name: string) => org.create({ name, role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const one = (id: string) => h.tasks.get(all(h, id)[0].id)!;
+  const both = hire('Both');
+  const voiced = hire('Voiced');
+  org.update(voiced.id, { voice: { name: 'marin' } });
+  turn(false);
+  assert.deepEqual([one(both.id).title, one(both.id).doneWhen], [VOICE_ONLY_TITLE, 'agents.list shows my voice.']);
+  assert.doesNotMatch(one(both.id).notes, /Dice/);
+  assert.equal(one(voiced.id).status, 'done', 'nothing is left for it to do');
+  const later = hire('Later');
+  assert.equal(one(later.id).title, VOICE_ONLY_TITLE);
+  assert.equal(h.tasks.get(giveOwnFaceTask(h.services, org.get(later.id)!, { again: 7 })!)!.title, NEW_PORTRAIT_TITLE);
+  turn(true);
+  assert.equal(one(later.id).title, FACE_TASK_TITLE);
+  assert.equal(all(h, voiced.id).length, 2, 'its face is wanted again');
+  assert.deepEqual(h.notified, [], 'the person hears nothing');
+  off();
 });
 
 test('3.4.24 fix: a task the person dropped stays dropped – no new one for an agent without a face', () => {

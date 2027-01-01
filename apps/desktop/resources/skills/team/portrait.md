@@ -19,7 +19,9 @@ makes its own portrait.
 - I can make an image: an image tool of my engine's own (agent turns on Codex have Codex's image generation) or `media.image`
   (tools.find shows it when an image model is connected). Without one I write my look line now, set it, and let the task wait
   (waiting on "an image model") until one is connected.
-- `agents.list` shows my `avatar` as `initials` or `emoji`. An `image` is already a face. A photo the person chose stays:
+- `agents.list` shows my `avatar` as `initials` or `emoji`, and my task asks for a face. Initials can be the person's wish: they
+  took the picture away, or the company's switch `profile.agentPortraits` is off. My task then asks for the voice only, and
+  the initials stay. Someone who wants no agent pictures in the whole company: I offer them that switch. An `image` is already a face. A photo the person chose stays:
   `agents.update` refuses to replace it, and I leave the task done.
 
 ## The shared style (the same for every agent, every company)

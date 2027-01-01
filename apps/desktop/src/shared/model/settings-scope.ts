@@ -19,7 +19,7 @@ export type Scope = 'company' | 'user' | 'device' | 'here';
 type Keys<S extends keyof Settings> = Record<keyof NonNullable<Settings[S]> & string, Scope>;
 
 export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope | Keys<S> } = {
-  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user', deviceUse: 'user', companyNote: 'company' },
+  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user', deviceUse: 'user', companyNote: 'company', agentPortraits: 'company' },
   preferences: {
     theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user', pluginsIntroSeen: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',
