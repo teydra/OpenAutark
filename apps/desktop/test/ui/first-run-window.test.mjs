@@ -304,7 +304,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await tile.click();
     await waitHeld('accounts.add');
     await release('accounts.add', { result: { ...account, signInUrl: 'https://example.com/oauth?test=1' } });
-    await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
+    await ai.locator('.model-setup-flow button.first-run-link').waitFor({ timeout: 5_000 });
     await page.evaluate((one) => { window.__planFake.accounts = [one]; }, settled); // every scan lists it from now on
     await pushEvent('account.upserted', settled);
   };
@@ -358,12 +358,12 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await claude.getAttribute('aria-busy'), 'false', 'and on that one only');
   await shot('first-run-04a-plan-installing');
   await waitHeld('accounts.add'); // add installs the missing program itself: no separate install call
-  assert.equal(await ai.locator('button.first-run-link').count(), 0, 'no page yet: the inert placeholder holds the cell');
+  assert.equal(await ai.locator('.model-setup-flow button.first-run-link').count(), 0, 'no page yet: the inert placeholder holds the cell');
   assert.equal(await page.evaluate(() => window.__planFake.calls.includes('accounts.install')), false, 'one install path: accounts.add');
   const fakeAccount = { id: 'acc_fake_codex', provider: 'codex', label: 'Codex', auth: 'cli', state: 'needs_login', priority: 0, enabled: true, detected: false, createdAt: Date.now() };
   await expectStable(page, plansFrame, async () => {
     await release('accounts.add', { result: { ...fakeAccount, signInUrl: 'https://auth.openai.com/oauth/authorize?test=1' } });
-    await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
+    await ai.locator('.model-setup-flow button.first-run-link').waitFor({ timeout: 5_000 });
   });
   assert.ok(await ai.getByRole('button', { name: 'Open sign-in page' }).isVisible(), 'the page the sign-in printed is offered');
   await shot('first-run-04b-plan-sign-in-light');
@@ -373,13 +373,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // the window crossing the phone layout mounts the card again: the sign-in being finished stays (line, link, busy)
   await size(420, 860);
   await page.waitForTimeout(500);
-  await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
+  await ai.locator('.model-setup-flow button.first-run-link').waitFor({ timeout: 5_000 });
   assert.equal(await status.textContent(), '', 'the flow survives the remount (no waiting line, CEO 20.12.2026)');
   await shot('first-run-04c-plan-sign-in-phone');
   await noScroll('plan sign-in phone');
   await size(1280, 820);
   await page.waitForTimeout(500);
-  await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
+  await ai.locator('.model-setup-flow button.first-run-link').waitFor({ timeout: 5_000 });
   assert.equal(await codex.getAttribute('aria-busy'), 'false', 'waiting for the browser, the button works again after the remount (a click opens a fresh sign-in)');
   // the sign-in finished in the browser: the Codex row becomes its account row (with the plan's two limit bars – the
   // rows above the buttons grow by them once; the buttons, the link cell and the line keep their order)
