@@ -120,8 +120,11 @@ namespace AutarkBroker
                 if (!GetExitCodeProcess(child.Process, out code)) throw LastError();
                 // Normal completion releases intentionally backgrounded children. Until this point
                 // an abrupt broker death (cancel/timeout) closes the job and kills everything.
+                // A shell that crashed, or failed once memory was refused, left nothing running on purpose: what it still
+                // waited for would keep its memory with no limit any more (1.1.2027: a type check, 2.9 GB for 20 minutes).
                 lock (jobGate)
                 {
+                    if (Crashed(code) || (refused && code != 0)) TerminateJobObject(job, code);
                     limits.Basic.Flags = 0;
                     if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits))) throw LastError();
                     CloseHandle(job);
@@ -165,6 +168,9 @@ namespace AutarkBroker
             limits.Basic.Flags = known ? KillOnClose | JobMemoryLimit : KillOnClose;
             SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
         }
+
+        // An NTSTATUS error, a failed HRESULT (.NET's FailFast) or an unhandled .NET exception; `exit -1` is none.
+        static bool Crashed(uint code) { return code >= 0x80000000 && code < 0xF0000000; }
 
         static bool MemoryRefused(IntPtr port)
         {

@@ -1,0 +1,27 @@
+# The rules of the feedback database (apps/desktop/resources/feedback/firestore.rules) against the Firestore emulator.
+# They are published by hand, so this is where a mistake in them shows first.
+name: Firestore rules
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/desktop/resources/feedback/firestore.rules
+      - services/firestore-rules/**
+      - .github/workflows/firestore-rules.yml
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Firebase CLI
+        run: npm install --global --no-fund --no-audit firebase-tools@16.0.1
+      - name: Every case against the emulator
+        run: JAVA_HOME="$JAVA_HOME_25_X64" PATH="$JAVA_HOME_25_X64/bin:$PATH" node services/firestore-rules/run.mjs

@@ -35,6 +35,24 @@ export function browserMedia(): GuestMedia {
     if (adjustable && volume) player.volume = volume / 100;
     player.muted = !volume;
   };
+  /** Some browsers refuse a voice that arrives long after the last click: the next click or key starts it, and the page says so. */
+  const refused = new Set<HTMLAudioElement>();
+  let held: (on: boolean) => void = () => undefined;
+  const mark = (player: HTMLAudioElement, no: boolean) => {
+    if (no === refused.has(player)) return;
+    if (no) refused.add(player); else refused.delete(player);
+    held(refused.size > 0);
+  };
+  const start = (player: HTMLAudioElement) => void player.play().then(() => mark(player, false), (error: unknown) => {
+    if ((error as DOMException | undefined)?.name !== 'NotAllowedError' || ![...players.values()].includes(player)) return;
+    mark(player, true);
+    for (const act of ['click', 'keydown']) globalThis.addEventListener?.(act, startRefused, true);
+  });
+  const forgetRefused = () => { for (const act of ['click', 'keydown']) globalThis.removeEventListener?.(act, startRefused, true); };
+  const startRefused = () => {
+    forgetRefused();
+    for (const player of players.values()) if (player.paused && player.srcObject) start(player);
+  };
   let context: AudioContext | undefined;
   let out: MediaStreamAudioDestinationNode | undefined;
   let mic: MediaStream | undefined;
@@ -107,9 +125,10 @@ export function browserMedia(): GuestMedia {
       for (const player of players.values()) {
         apply(player);
         // A tap can also resume sound the browser blocked when the stream arrived.
-        if (volume && player.paused) void player.play().catch(() => undefined);
+        if (volume && player.paused) start(player);
       }
     },
+    onHeld(tell) { held = tell; },
     play(key, stream) {
       const player = players.get(key) ?? (stream ? new Audio() : undefined);
       if (!player) return;
@@ -118,11 +137,13 @@ export function browserMedia(): GuestMedia {
       if (stream) apply(player);
       player.autoplay = true;
       if (player.srcObject !== stream) player.srcObject = stream;
-      if (stream) void player.play().catch(() => undefined); else players.delete(key);
+      if (stream) start(player); else { players.delete(key); mark(player, false); }
     },
     meter: (stream) => analyserMeter(context ?? null, stream, [...players.values()].find((player) => player.srcObject === stream)),
     close() {
       for (const track of mic?.getTracks() ?? []) track.stop();
+      forgetRefused();
+      refused.clear();
       for (const player of players.values()) player.srcObject = null;
       players.clear();
       void context?.close().catch(() => undefined);

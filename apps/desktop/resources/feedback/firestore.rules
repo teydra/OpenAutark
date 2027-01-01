@@ -22,7 +22,9 @@ rules_version = '2';
 //
 // libsig/{id}, libshare/{id}  (04.12.2026, DESIGN-2: the public skill library with no server of ours): what Autarks send to
 //   the library – a rating or a use of an entry (libsig), an entry a team shares (libshare). Create only, one new row per
-//   write, no sign-in; everyone may read them (they become public in the index anyway); nobody changes or deletes a row.
+//   write, no sign-in. Nobody reads, lists, changes or deletes a row through these rules (01.01.2027): what a stranger sends
+//   must not be public before somebody has checked it. Whoever takes rows in (library.yml, the plugin store's daily run)
+//   needs a service account, as for feedback.
 //   Each row is signed by its Autark's own Ed25519 key (`pub` 44, `sig` 88 base64 characters); the daily Action
 //   (.github/workflows/library.yml, services/library/intake.mjs) checks the signature, so these rules check only the shape:
 //   the fields named here, `ts` (the signed time, ms) at most 10 minutes ahead of and 1 day behind the server, `at` the
@@ -89,6 +91,9 @@ service cloud.firestore {
     // Usage: use/2026-11-25-windows-13 { n, dev, d1 … d7 } (hour 13 UTC). d<k> (08.12.2026): of the `dev` devices, how many
     // said they were used on k of the last 7 days – so at most one of them grows in a write, and only together with `dev`.
     // Apps from before send n and dev alone and are accepted as they were.
+    // Room for error reports (01.01.2027): all of this shares 20,000 free writes a day, and a refused write costs none. So a
+    // document takes 25 counts from devices already counted that day (n - dev), then only a device's first one (dev).
+    // On a busy day n is therefore too low, dev and d1 … d7 stay right. An app drops a refused count.
     match /use/{id} {
       allow create, update: if id.matches(today() + '-(windows|mac|linux|android|ios)-' + pad(request.time.hours()))
         && request.resource.data.keys().hasOnly(['n', 'dev', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'])
@@ -96,6 +101,7 @@ service cloud.firestore {
         && request.resource.data.n is int
         && request.resource.data.n == before('n') + 1
         && staysOrOne('dev')
+        && (added('dev') == 1 || before('n') - before('dev') < 25)
         && staysOrOne('d1') && staysOrOne('d2') && staysOrOne('d3') && staysOrOne('d4')
         && staysOrOne('d5') && staysOrOne('d6') && staysOrOne('d7')
         && added('d1') + added('d2') + added('d3') + added('d4') + added('d5') + added('d6') + added('d7') <= added('dev');
@@ -132,8 +138,7 @@ service cloud.firestore {
             && !('stars' in request.resource.data)
             && !('note' in request.resource.data)))
         && librarySigned(request.resource.data);
-      allow get, list: if true;
-      allow update, delete: if false;
+      allow read, update, delete: if false;
     }
 
     // Library: an entry a team shares. libshare/<random id> { v, kind, name, description, body, files?, pub, sig, ts, at }.
@@ -154,8 +159,7 @@ service cloud.firestore {
         && (!('files' in request.resource.data)
           || (request.resource.data.files is map && request.resource.data.files.size() <= 30))
         && librarySigned(request.resource.data);
-      allow get, list: if true;
-      allow update, delete: if false;
+      allow read, update, delete: if false;
     }
 
     match /{document=**} {

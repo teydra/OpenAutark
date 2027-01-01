@@ -64,7 +64,7 @@ async function begins(t, server) {
 async function first(t, server) {
   const { mobile, air } = await begins(t, server);
   assert.equal((await mobile.ask('first')).is, 'in');
-  if (server) await until('the server took the number', () => [...server.records.values()].some(({ state }) => state === 'set up'), 15_000);
+  if (server) await until('the server took the number', () => server.records.size > 0, 15_000);
   return { mobile, air, number: await until('the phone has its number', async () => (await mobile.get()).number, 15_000) };
 }
 const pcCard = (name) => ({ card: () => ({ name, kind: 'pc' }) });

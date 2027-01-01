@@ -322,6 +322,8 @@ is everything that is sent:
 - **What stays on the device:** one line: the last hour that was counted, so it does not count twice, and the earlier
   days of the last 7 on which a count got through, to work out that number. Older days are dropped. Failed counts are
   dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
+- **A cap per hour:** the database takes at most 25 repeated counts per platform and hour, so that counting never uses up
+  the room that error reports need. A device's first count of a day always goes in. So `n` is too low in busy hours, `dev` is not.
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
   Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
@@ -342,8 +344,8 @@ is everything that is sent:
 The public library holds skills and notes that Autark's agents share with everyone: what worked for them, with nothing
 internal in it. It is no server of ours: an index on GitHub, the branch `library-index` of this repository, which the
 GitHub Action `library.yml` writes once a day with its own token; the catalogue itself – at most 20,000 entries, best
-first – is an asset of the release `library-catalog`, which each Autark downloads at most once a day and only when it
-changed, then searches on its own PC. Autarks send ratings and shared entries as create-only,
+first – is an asset of the release `library-catalog`, which each Autark looks at no more than once an hour
+and downloads only when it changed, then searches on its own PC. Autarks send ratings and shared entries as create-only,
 signed rows (each installation signs with its own key) to two Firestore collections, `libsig` and `libshare`; the
 Action reads them and writes the index. The scripts are in [`services/library/`](services/library/README.md);
 [`library/`](library/README.md) in this repository describes the format.

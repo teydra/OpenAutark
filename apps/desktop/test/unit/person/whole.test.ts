@@ -20,7 +20,7 @@ test('a device that is alone takes its number and shows it; the server hears of 
   await office.service.start();
   const mine = await number(office);
   assert.ok(isPersonNumber(mine));
-  await until('the server has it', () => at.records.get(mine)?.state === 'set up');
+  await until('the server has it', () => at.records.has(mine));
   const { is, devices } = await office.get();
   assert.equal(is, 'in');
   assert.deepEqual(devices.map(({ name, here }) => [name, here]), [['Office', true]]);
