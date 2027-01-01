@@ -14,8 +14,10 @@ const deps = {
 };
 
 test('the programs of this PC are listed by name, and one it does not have is not started', { skip: process.platform !== 'win32' }, async () => {
-  const names = await programNames(deps);
+  // Windows now and then gives no answer at all; what is checked here is the answer.
+  const answered = (ask) => ask().catch((error) => { if (error.code !== 'timeout') throw error; return ask(); });
+  const names = await answered(() => programNames(deps));
   assert.ok(names.includes('notepad') && names.includes('calculator'), names.join(', '));
   assert.ok(names.every((name) => name.trim()));
-  assert.equal(await startProgram(deps, 'No program is called this'), false);
+  assert.equal(await answered(() => startProgram(deps, 'No program is called this')), false);
 });

@@ -160,7 +160,7 @@ export class MoonPcSide implements MoonPhoneSide {
       // Read and pressed by itself, a window works in the background too; only a minimized one shows nothing.
       if (found.minimized) await this.politely(() => computer.focusWindow(found!.hwnd, signal, caller));
     } else {
-      if (!(await (ahead?.opened ?? this.deps.launch(name, signal)))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
+      if (!(await ahead?.opened) && !(await this.deps.launch(name, signal))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
       let up = !!ahead; // opened earlier, it may stand there already
       for (const until = this.time() + OPEN_MS; !found && this.time() < until; up = false) {
         if (!up) await this.pause(STEP_MS * 2);
