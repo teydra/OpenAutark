@@ -305,7 +305,7 @@ export class MoonPhone {
     }
   }
 
-  private get locked(): string { return `the ${this.side.pc ? 'PC' : 'phone'} is locked, only the person can open it: stop with x`; }
+  private get locked(): string { return `the ${this.side.pc ? 'PC' : 'phone'} is locked: stop with x and say so`; }
 
   /** What goes to the cursor or to the screen as a whole. */
   private keys(step: MoonStep, screen: MoonScreen, now: Seen): MoonPhoneStep | string {

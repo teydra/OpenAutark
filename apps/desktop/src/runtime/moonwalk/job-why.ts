@@ -31,7 +31,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['page_says', /the page says/],
   ['not_shown', /do not stand on (?:the|any) page/],
   // somebody else, or not allowed
-  ['locked', /is locked, only the person can open it/],
+  ['locked', /is locked: stop with x/],
   ['secret_field', /a secret field: only a saved login goes in there|a secret field, no user name goes in there/],
   ['person_touched', /the person is using the mouse|Android broke the touch off/],
   ['agent_has_it', /another agent has the mouse/],

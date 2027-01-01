@@ -6,6 +6,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { moonLiveOf } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { modeOf } from '../security/policy.ts';
 import { callerOf, type ComputerCaller } from './lease.ts';
 import { computerFor } from './moon-place.ts';
 import { MoonPcSide, type PcHands } from './moon-side.ts';
@@ -27,7 +28,7 @@ export function glanceAhead(s: RuntimeServices, given?: PcHands): void {
   waiting.get(s)?.stop.abort();
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(LOOK_MS)]);
-  const side = new MoonPcSide({ computer, caller: personCaller(), signal, launch: () => Promise.resolve(false) });
+  const side = new MoonPcSide({ computer, caller: personCaller(), signal, launch: () => Promise.resolve(false), trust: modeOf(s.security) === 'trust' });
   const early: Early = { stop, glance: side.glance().catch(() => undefined) }; // the job looks for itself then
   waiting.set(s, early);
   setTimeout(() => { if (waiting.get(s) === early) waiting.delete(s); }, KEEP_MS).unref();

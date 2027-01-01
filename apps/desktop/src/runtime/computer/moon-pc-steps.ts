@@ -6,15 +6,18 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal } from './lease.ts';
 import type { PcReading, PcRow } from './moon-pc-screen.ts';
+import { plain } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { UiNode } from './tree.ts';
 
 /** What a step answers: whether it was done, else why not, and the screen after it. */
 export interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
 
-/** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
+/** The reading's program name for Autark's own windows: no job works there. */
 export const OWN = 'autark (its own window)';
-export const ASKS = new Set(['consent', 'credentialuibroker', 'logonui', 'lockapp']);
+const ASKS = new Set(['consent', 'credentialuibroker', 'logonui', 'lockapp']);
+/** Windows' questions about rights and passwords: a job answers them in Trust AI. */
+export const asksIn = (process: string): boolean => ASKS.has(plain(process).replaceAll(' ', ''));
 
 export const STEP_MS = 120;
 export const STILL_MS = 2500;

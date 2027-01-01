@@ -10,6 +10,7 @@ import { MoonTabPage } from '../browser/moon-page.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { savedLogins } from '../moonwalk/saved-logins.ts';
 import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWorked } from '../moonwalk/work.ts';
+import { modeOf } from '../security/policy.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { MoonBubble } from './moon-bubble.ts';
 import { MoonPhone, type MoonPhoneSide } from './moon-run.ts';
@@ -38,15 +39,15 @@ export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' |
 
 const OWN = 'this is Autark itself, where the person answers: a job touches nothing here';
 const PERMISSION = 'the phone asks here for a permission or an installation: that is not the job\'s to decide, stop with x and say what it asks';
-/** Android's own questions: what an app may do from now on, what gets installed, which password or connection is used. Some makers
+/** Android's own questions, which a job answers in Trust AI: what an app may do from now on, what gets installed, which password or connection is used. Some makers
  *  ask in apps of their own. What the system itself shows is here too: recording the screen is asked there. */
 const PERMITS = /(?:^|\.)(?:permissioncontroller|packageinstaller|systemui|vpndialogs|credentialmanager|companiondevicemanager|certinstaller|permissionmanager)$|^com\.(?:lbe\.security\.miui|miui\.securitycenter|coloros\.securitypermission|samsung\.android\.(?:biometrics\.app\.setting|authfw))$/;
 
 /** The person tapped ✕ on the phone: from then on it refuses every step of this run (app-driver.ts). */
 const isEnded = (error: unknown): boolean => error instanceof WorkforceError && (error.details as { ended?: unknown } | undefined)?.ended === true;
 
-/** The job's hands on one phone. `ended` hears when the person ended it there. */
-export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' | 'step' | 'signal'>, ended: () => void = () => {}): MoonPhoneSide {
+/** The job's hands on one phone. `trust`: Trust AI, Android's own questions are read and answered like any app. `ended` hears when the person ended it there. */
+export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' | 'step' | 'signal'> & { trust?: boolean }, ended: () => void = () => {}): MoonPhoneSide {
   const { phone, serial, only, signal } = work;
   const step: PhoneStepOptions = { ...work.step, signal, screen: undefined };
   const heard = (error: unknown): never => {
@@ -71,7 +72,7 @@ export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' 
     },
     closed(pkg) {
       if (OWN_APP.test(pkg)) return OWN;
-      if (PERMITS.test(pkg)) return PERMISSION;
+      if (!work.trust && PERMITS.test(pkg)) return PERMISSION;
       return only && pkg !== only.id ? `this job may only work in ${only.name}` : undefined;
     },
   };
@@ -99,7 +100,7 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
   moonSeats(services);
   const there = new AbortController();
   const signal = AbortSignal.any([work.signal, there.signal]);
-  const side = phoneSide({ ...work, signal }, () => there.abort(new WorkforceError('cancelled', ENDED)));
+  const side = phoneSide({ ...work, signal, trust: modeOf(services.security) === 'trust' }, () => there.abort(new WorkforceError('cancelled', ENDED)));
   const bubble = new MoonBubble(phone, serial, step);
   let said: string | undefined;
   try {
