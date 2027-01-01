@@ -1,7 +1,7 @@
 // Native iPhone control joins the existing phone driver at the same seam as ADB and the phone app.
 // Owns: routing by the existing device id and runtime composition. Never: a second agent tool vocabulary.
 import type { RuntimeServices } from '../contracts.ts';
-import type { PhoneDriver, PhoneStepOptions } from '../phone/driver.ts';
+import type { PhoneDriver, PhoneOpenTarget, PhoneStepOptions } from '../phone/driver.ts';
 import type { MaintenancePhone } from '../phone/drivers.ts';
 import { NO_ADB_ON_IPHONE } from '../phone/iphone-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -16,10 +16,14 @@ export function withNativeIphone<T extends PhoneDriver & Pick<MaintenancePhone, 
   const route = async (serial?: string) => {
     if (serial) return { serial, driver: service.enabled(serial) ? native : base };
     if (!service.ids().length) return { serial, driver: base };
-    const phones = [...await base.devices(), ...await native.devices()].filter((p) => p.state === 'device');
-    const ids = [...new Set(phones.map((p) => p.serial))];
-    if (ids.length !== 1) throw new WorkforceError('conflict', 'Name the phone device: more than one phone, or no phone, is ready.');
-    return { serial: ids[0], driver: service.enabled(ids[0]) ? native : base };
+    const rows = await base.devices();
+    // An iPhone set up here is itself whichever way is open: with its cable out the step is refused, not handed to its app (see byApp).
+    const mine = new Set([...await native.devices(), ...rows.filter((p) => service.enabled(p.serial))].filter((p) => p.state === 'device').map((p) => p.serial));
+    if (!mine.size) return { serial, driver: base }; // as if none were set up: the base knows its own phones better
+    // A phone whose phone use is off counts too: the step may have been meant for it, and it must not land on the iPhone.
+    const others = rows.some((p) => !service.enabled(p.serial) && (p.state === 'device' || p.state === 'phone use off'));
+    if (others || mine.size > 1) throw new WorkforceError('conflict', 'Name the phone device: more than one phone is connected. No command was sent.');
+    return { serial: [...mine][0], driver: native };
   };
   const stepOf = (id: string | undefined, step?: PhoneStepOptions) => id && service.enabled(id) ? { ...step, signal: service.signal(id, step?.signal) } : step;
   const wrapped = Object.assign({}, base, {
@@ -31,10 +35,14 @@ export function withNativeIphone<T extends PhoneDriver & Pick<MaintenancePhone, 
     const to = await route(serial);
     return to.driver === native ? { why: NO_ADB_ON_IPHONE } : base.adbLink!(serial, open);
   };
+  // Two ways can reach one iPhone. Its app counts in pixels, this one in points, so a step with a place never changes its way:
+  // a point read here would touch somewhere else there. What its app alone knows (its list of entries, and opening one) has no place and goes there.
+  const byApp = (name: string, args: unknown[]) => name === 'entries' || (name === 'open' && Boolean((args[0] as PhoneOpenTarget | undefined)?.iphone));
   // Only methods of PhoneDriver. Others (Android maintenance, second screens) keep their own explicit gates.
   for (const [name, stepIndex] of Object.entries({ state: 0, screenshot: 0, uiTree: 0, tap: 2, swipe: 3, type: 1, key: 1, open: 1, say: 2, appFor: 1, entries: 0, gesture: 2, record: 0, moon: 1 })) {
     (wrapped as unknown as Record<string, unknown>)[name] = async (serial: string | undefined, ...args: unknown[]) => {
-      const selected = await route(serial);
+      let selected = await route(serial);
+      if (selected.driver === native && byApp(name, args)) selected = { ...selected, driver: base };
       const fn = (selected.driver as unknown as Record<string, unknown>)[name];
       if (typeof fn !== 'function') {
         if (name === 'appFor') return undefined;

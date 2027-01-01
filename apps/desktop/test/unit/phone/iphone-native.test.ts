@@ -11,7 +11,9 @@ import { reading, typingSteps } from '../../../src/runtime/iphone-native/backend
 import { NativeHelper } from '../../../src/runtime/iphone-native/install.ts';
 import { IphoneNativeService } from '../../../src/runtime/iphone-native/service.ts';
 import { withNativeIphone } from '../../../src/runtime/iphone-native/wire.ts';
+import { phoneList } from '../../../src/runtime/phone/list.ts';
 import { secondScreens } from '../../../src/runtime/phone/second-screen.ts';
+import { placePhone } from '../../../src/runtime/tools/placement.ts';
 
 const A = '00008140-000A11112222001C'; const B = '00008140-000B33334444001C';
 const screen = { ok: true, outcome: 'done', screen: { width: 402, height: 874 }, apps: [{ pid: 7, name: 'Mail', bundle_id: 'com.apple.mobilemail' }],
@@ -67,17 +69,17 @@ test('typing keeps every letter, sends no {{template}} and presses Return only f
 
 function setUp(answers: (args: string[]) => Answer = () => screen, hand?: string) {
   const data = mkdtempSync(path.join(tmpdir(), 'iphone-native-'));
-  const calls: string[][] = []; let removed = 0;
+  const calls: string[][] = []; let removed = 0; let plugged = true;
   const phone = (id: string, more = {}) => ({ id, kind: 'phone', name: 'iPhone', status: 'linked', ...more }) as unknown as Device;
   const devices = [phone('9'), phone('10')];
   const cli: NativeCommands = {
-    list: async () => [{ udid: A, name: 'iPhone17,1', version: '27.2' }, { udid: B, name: 'iPhone12,1', version: '26.4' }],
-    call: async (udid, args) => { calls.push([udid, ...args]); return finished(answers(args)); },
+    list: async () => !plugged ? [] : [{ udid: A, name: 'iPhone17,1', version: '27.2' }, { udid: B, name: 'iPhone12,1', version: '26.4' }],
+    call: async (udid, args) => { if (!plugged) throw new Error('The iPhone is not reachable.'); calls.push([udid, ...args]); return finished(answers(args)); },
     shot: async () => { throw new Error('no picture here'); },
     doctor: async () => hand, wifi: async () => 'on', stop: async (udid) => { calls.push([udid, 'stop']); },
   };
   const service = new IphoneNativeService(data, () => devices, { installed: () => true, remove: async () => { removed++; } }, cli);
-  return { service, devices, calls, removed: () => removed, end: () => rmSync(data, { recursive: true, force: true }) };
+  return { service, devices, calls, removed: () => removed, cable: (on: boolean) => { plugged = on; }, end: () => rmSync(data, { recursive: true, force: true }) };
 }
 const turnOn = async (service: IphoneNativeService, id = '9') => { await service.setup(id, 'check'); await service.setup(id, 'select', A); return service.setup(id, 'enable'); };
 
@@ -116,6 +118,47 @@ test('an agent opens an app on the iPhone while its Autark app is not in front',
     assert.deepEqual(calls.at(-1), [A, 'launch', 'Mail']);
     assert.deepEqual(await phones.adbLink('R5CT', true), { adb: 'R5CT' }); assert.deepEqual(asked, [['R5CT', true]]);
     screens.stop();
+  } finally { end(); }
+});
+
+test('by its number the iPhone is reached while its Autark app is away, and only while control is on', async () => {
+  const { service, devices, end } = setUp();
+  const pc = { id: 'pc1', kind: 'pc', name: 'PC', n: 1, self: true, status: 'online' } as unknown as Device;
+  Object.assign(devices[0], { n: 7, status: 'offline' });
+  const services = { devices: { list: () => [pc, ...devices], self: () => pc }, phones: { useOf: () => undefined, here: () => ({ app: [], adb: [] }) }, iphoneNative: service };
+  const place = () => placePhone(services as never, { device: 7 }, {} as never) as { error?: string; input?: { serial?: string } };
+  try {
+    assert.match(place().error ?? '', /7 iPhone is not/);
+    await turnOn(service);
+    assert.equal(place().error, undefined); assert.equal(place().input?.serial, '9');
+    const shown = await phoneList({ available: async () => true, devices: () => service.driver.devices(), discover: async () => [] } as never, { services } as never);
+    assert.match(JSON.stringify(shown), /9 · device · iPhone developer connection · iPhone · number 7/);
+    await service.setup('9', 'disable');
+    assert.match(place().error ?? '', /7 iPhone is not/);
+  } finally { end(); }
+});
+
+test('a step that names no phone reaches the iPhone only when no other phone could be meant', async () => {
+  const { service, cable, calls, end } = setUp((args) => (args[0] === 'read' ? screen : { ok: true, sent: true, screen_changed: true }));
+  let rows: Array<{ serial: string; state: string }> = []; const android: unknown[] = [];
+  const base = { available: async () => true, devices: async () => rows, tap: async (...args: unknown[]) => { android.push(args[0]); }, entries: async (serial?: string) => `app ${serial}`, open: async (_: string, target: { iphone?: string }) => `app ${target.iphone}` };
+  const taps = () => calls.filter((c) => c[1] === 'tap').length;
+  try {
+    await turnOn(service);
+    const phones = withNativeIphone(base as never, service) as unknown as Required<typeof base>;
+    await phones.tap(undefined, 5, 5); assert.equal(taps(), 1);
+    for (const state of ['device', 'phone use off']) { rows = [{ serial: 'S23', state }]; await assert.rejects(phones.tap(undefined, 5, 5), /Name the phone/); }
+    rows = [{ serial: '9', state: 'phone use off' }]; await phones.tap(undefined, 5, 5); assert.equal(taps(), 2); // its own app is no other phone
+    // What only its app knows goes there; a place never does.
+    assert.equal(await phones.entries('9'), 'app 9'); assert.equal(await phones.open('9', { iphone: 'settings' }), 'app settings');
+    assert.deepEqual(android, []);
+    // Cable out: an Android on the app and on USB at once is one phone to the base, as without an iPhone.
+    cable(false); (service.driver as unknown as { listed?: unknown }).listed = undefined; rows = [{ serial: 'S23', state: 'device' }, { serial: 'R5CT', state: 'device' }];
+    await phones.tap(undefined, 5, 5); assert.deepEqual(android, [undefined]); assert.equal(taps(), 2);
+    // Its app alone is ready: a point of this way is not handed to it, alone or beside an Android.
+    rows = [{ serial: '9', state: 'device' }]; await assert.rejects(phones.tap(undefined, 5, 5), /not reachable/);
+    rows.push({ serial: 'S23', state: 'device' }); await assert.rejects(phones.tap(undefined, 5, 5), /Name the phone/);
+    assert.deepEqual(android, [undefined]); assert.equal(taps(), 2);
   } finally { end(); }
 });
 

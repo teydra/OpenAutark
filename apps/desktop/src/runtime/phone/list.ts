@@ -62,7 +62,7 @@ export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutp
   const nearby = list.some((d) => d.adb === 'repairing') ? [] : notConnected(await adb.discover().catch(() => []), list);
   const dark = darkStore(ctx);
   const lines = list.map((d) => {
-    const n = d.transport === 'autark-app' ? numberOf(d.serial, ctx) : undefined;
+    const n = d.transport === 'autark-app' || d.transport === 'iphone-native' ? numberOf(d.serial, ctx) : undefined;
     if (d.state === 'phone use off' && isIphone(d.model)) return `- ${d.serial} · Autark app · ${d.model}${n ? ` · number ${n}` : ''}${IPHONE_HINT}`;
     return `- ${d.serial} · ${d.state} · ${d.transport === 'iphone-native' ? 'iPhone developer connection' : d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.adb ? REACH[d.adb] : ''}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (nothing may light it: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
   });
