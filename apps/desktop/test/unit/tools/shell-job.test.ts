@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -190,6 +190,61 @@ test('a command that takes memory as fast as it can is refused more, its turn re
   assert.equal(big.failed, true, big.text);
   assert.match(big.text, /\[Autark\] Windows refused this command more memory/);
 });
+
+// 1.1.2027: PowerShell crashed after the refusal, and the type check below it kept 2.9 GB for 20 minutes.
+for (const [how, last] of [['crashes', "[Environment]::FailFast('out of memory')"], ['fails', 'exit 3']] as const) {
+  test(`a shell that ${how} after Windows refused its command memory leaves nothing of it running`, WIN, async (t) => {
+    const broker = shellJobBroker();
+    assert.ok(broker, 'CI must use the real job wrapper');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-shell crash-'));
+    const ready = path.join(dir, 'ready.json'), stop = path.join(dir, 'stop'), script = path.join(dir, 'hang.cjs');
+    t.after(async () => {
+      writeFileSync(stop, 'stop'); // without the repair both would still run
+      await wait(300);
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    });
+    writeFileSync(script, `
+      const fs = require('node:fs');
+      const [role, ready, stop, parent] = process.argv.slice(2);
+      setInterval(() => { if (fs.existsSync(stop)) process.exit(); }, 50);
+      setTimeout(() => process.exit(), 25_000);
+      if (role === 'child') require('node:child_process').spawn(process.execPath, [__filename, 'leaf', ready, stop, process.pid], { stdio: 'ignore', windowsHide: true });
+      else {
+        fs.writeFileSync(ready + '.part', JSON.stringify([Number(parent), process.pid]));
+        fs.renameSync(ready + '.part', ready);
+      }
+    `);
+    const quoted = [script, 'child', ready, stop].map((arg) => `"${arg}"`).join(' ');
+    const command = [
+      `Start-Process -FilePath ${quote(process.execPath)} -ArgumentList ${quote(quoted)} -WindowStyle Hidden;`,
+      `while (-not (Test-Path -LiteralPath ${quote(ready)})) { Start-Sleep -Milliseconds 50 }`,
+      `& ${quote(process.execPath)} -e 'const kept = []; for (let i = 0; i < 60; i++) kept.push(Buffer.alloc(20 * 1048576, 1))';`,
+      last,
+    ].join(' ');
+    const { file, args } = windowsShell(command);
+    const memory = { least: 500 * 1024 ** 2, keep: Number.MAX_SAFE_INTEGER };
+    const child = spawn(broker, shellJobArgs(file, args, memory), { cwd: dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    t.after(() => child.kill());
+    let said = '';
+    child.stdout.resume();
+    child.stderr.on('data', (data: Buffer) => { said += data; });
+    const [code] = await once(child, 'exit');
+    assert.ok(said.includes(MEMORY_REFUSED), said);
+    assert.ok(how === 'crashes' ? code >= 0x80000000 : code === 3, `exit ${code}`);
+    const pids: number[] = JSON.parse(readFileSync(ready, 'utf8'));
+    // Windows' own list: a process that hangs while it ends keeps its memory, though process.kill(pid, 0) no longer finds it.
+    const list = `@(Get-CimInstance Win32_Process -Filter '${pids.map((pid) => `ProcessId=${pid}`).join(' OR ')}').ProcessId -join ' '`;
+    let left = '';
+    for (let i = 0; i < 5; i++) {
+      const asked = spawnSync(file, ['-NoProfile', '-NonInteractive', '-Command', list], { encoding: 'utf8', windowsHide: true });
+      assert.equal(asked.status, 0, asked.stderr);
+      left = asked.stdout.trim();
+      if (!left) return;
+      await wait(500);
+    }
+    assert.fail(`still running after the crash: ${left} of ${pids.join(' ')}`);
+  });
+}
 
 test('a redirected Start-Process child survives a successful shell exit', WIN, async (t) => {
   assert.ok(shellJobBroker(), 'CI must use the real job wrapper');
