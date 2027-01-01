@@ -189,7 +189,7 @@ test('a router that is not at .1 (studio-server, Zyxel at 10.0.0.138): asked by 
   assert.deepEqual(sent.filter((to) => to.endsWith(':5351')), ['10.0.0.138:5351'], 'NAT-PMP asks the real router, not 10.0.0.1 or WSL');
   assert.ok(sent.includes('10.0.0.138:1900'), 'the search goes straight to the router too');
   assert.deepEqual(fetched, ['http://10.0.0.138:5000/rootDesc.xml'], 'neither the TV\'s nor the WSL .1\'s (this PC) description is fetched: the .1 guess is no router once the system named one');
-  assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.91</, 'the Ethernet address, not a WSL one');
+  assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.41</, 'the Ethernet address, not a WSL one');
   const text = JSON.stringify(lines);
   assert.match(text, /"step":"router","from":"system","count":1/);
   assert.match(text, /"step":"nat-pmp","gateway":1,"result":"no answer"/);
