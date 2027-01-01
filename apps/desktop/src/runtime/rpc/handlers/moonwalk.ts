@@ -13,7 +13,6 @@ import { startPcMoon } from '../../computer/moon-person.ts';
 import { PC_RULES } from '../../computer/moon-rules.ts';
 import { placeNow } from '../../computer/moon-place.ts';
 import { maybePart, startInParts } from '../../computer/moon-start.ts';
-import { overAfter } from '../../moonwalk/cut.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
 import { PC_PLACE, wordFell, wordsTaken } from '../../moonwalk/still-speaking.ts';
 import { canMoon, warmMoon } from '../../moonwalk/warm.ts';
@@ -78,7 +77,7 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. Without `pc`, from a phone: `apps` = the names under its icons, and `words` brings back `app`, the one of them they surely ask for, for the phone to open. `ends`, with `words`: nothing gets ready or opens, it only brings back `over`, the ms of silence after which the command in them is finished, or nothing where it may go on. ready false: no account here can work.',
+    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. Without `pc`, from a phone: `apps` = the names under its icons, and `words` brings back `app`, the one of them they surely ask for, for the phone to open. `ends`, with `words`: nothing gets ready or opens, it only tells that a word fell, so a running job takes no step that can\'t be undone until they are silent. ready false: no account here can work.',
     properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] }, words: { type: ['string', 'null'], maxLength: 4000 }, apps: { type: ['array', 'null'], maxItems: 400, items: { type: 'string', maxLength: 80 } }, ends: { type: ['boolean', 'null'] } }, additionalProperties: false,
   } }, async (params, ctx) => {
     personsTabs(ctx);
@@ -89,12 +88,10 @@ export function register(table: HandlerTable): void {
     const apps = optStrings(o, 'apps', { maxItems: 400, max: 80 });
     if (pc && apps) throw new WorkforceError('bad_request', '`apps` are a phone\'s: leave out `pc`.');
     if (optBool(o, 'ends')) {
-      if (!words) throw new WorkforceError('bad_request', '`ends` asks about `words`: give them.');
+      if (!words) throw new WorkforceError('bad_request', '`ends` goes with `words`: give them.');
       if (!canMoon(ctx.services)) return { ready: false }; // the job runs elsewhere, and so do these words
       wordFell(ctx.services, pc ? PC_PLACE : callersPhone(ctx).id);
-      // An answer to a job's question is no command: "yes" may be all of it or the beginning.
-      const over = moonLiveOf(ctx.services).mine()?.ask ? undefined : overAfter(ctx.services, words);
-      return { ready: true, ...(over === undefined ? {} : { over }) };
+      return { ready: true };
     }
     if (apps) keepApps(ctx.services, callersPhone(ctx).id, apps);
     if (pc && optBool(o, 'look')) glanceAhead(ctx.services);
@@ -133,17 +130,17 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.heard', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'How the person\'s words for a Moonwalk job were heard, for its log: never the words. `firm`, `ago`: ms from the end of their speech until the words stood, and until this call.',
-    properties: { id: { type: 'string', maxLength: 128 }, way: { type: 'string', enum: ['line', 'pieces', 'typed'] }, read: { type: ['string', 'null'], enum: ['whole', 'line', null] }, firm: { type: ['number', 'null'], minimum: 0, maximum: 600000 }, ago: { type: ['number', 'null'], minimum: 0, maximum: 600000 } },
+    type: 'object', description: 'How the person\'s words for a Moonwalk job were heard, for its log: never the words. `firm`, `late`, `ago`: ms from the end of their speech until the words stood, until the live line\'s last word came, and until this call.',
+    properties: { id: { type: 'string', maxLength: 128 }, way: { type: 'string', enum: ['line', 'pieces', 'typed'] }, read: { type: ['string', 'null'], enum: ['whole', 'line', null] }, firm: { type: ['number', 'null'], minimum: 0, maximum: 600000 }, late: { type: ['number', 'null'], minimum: 0, maximum: 600000 }, ago: { type: ['number', 'null'], minimum: 0, maximum: 600000 } },
     required: ['id', 'way'], additionalProperties: false,
   } }, (params, ctx) => {
     personsTabs(ctx);
     const o = input(params);
-    onlyKeys(o, ['id', 'way', 'read', 'firm', 'ago']);
+    onlyKeys(o, ['id', 'way', 'read', 'firm', 'late', 'ago']);
     const time = { min: 0, max: 600_000 };
     moonLiveOf(ctx.services).heard({
       id: text(o, 'id', { max: 128 }), way: oneOf(o, 'way', ['line', 'pieces', 'typed'] as const), read: optOneOf(o, 'read', ['whole', 'line'] as const),
-      firm: optNum(o, 'firm', time), ago: optNum(o, 'ago', time),
+      firm: optNum(o, 'firm', time), late: optNum(o, 'late', time), ago: optNum(o, 'ago', time),
     });
   });
 

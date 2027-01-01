@@ -129,8 +129,9 @@ const line = moonLine({
   lost: () => ear.lost(),
 });
 setInterval(() => line.tick(),100);
+const lags = []; // how late the line's last words came: the next ear goes on from there
 const newEar = () => moonEar({
-  line,
+  line, lags,
   async hear(samples, before, live) {
     const bytes = pcm16Wav([pcm16Bytes(samples)],16000);
     let bin = '';
@@ -141,7 +142,7 @@ const newEar = () => moonEar({
   },
   live(words) {
     wordAt = Date.now();
-    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).then(({over}) => { if (over) ear.over(words,over); }).catch(() => {});
+    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).catch(() => {});
     live = words; now();
   },
   part(words, how) {

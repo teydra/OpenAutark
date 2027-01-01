@@ -71,12 +71,12 @@ export class MoonStory {
   }
 
   /** How the words came, told by the phone or the window that heard them, right after they went to the job. */
-  heard({ way, read, firm, ago }: Omit<MoonwalkHeard, 'id'>): void {
+  heard({ way, read, firm, late, ago }: Omit<MoonwalkHeard, 'id'>): void {
     const spoken = ago === undefined ? undefined : this.start.now() - ago;
     const begun = this.spoken === undefined && this.first === undefined;
     if (begun) this.spoken = spoken;
     this.log.info('moonwalk heard', {
-      way, ...(read ? { read } : {}), ...(firm === undefined ? {} : { firm }),
+      way, ...(read ? { read } : {}), ...(firm === undefined ? {} : { firm }), ...(late === undefined ? {} : { late }),
       ...(begun ? (spoken === undefined ? {} : { start: Math.max(0, this.from - spoken) }) : { more: true }),
     });
   }

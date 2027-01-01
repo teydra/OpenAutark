@@ -168,11 +168,11 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
 - **Ahead.** With an OpenAI key an app opens while its name is still being said. The app tells the names under its icons once (`moonwalk.warm`, `apps`) and
   the words as they come (`words`); Luna sees only the names that stand in those words, and `app` in the answer is one it is sure of. The app opens it itself
   (`UseService.openAhead`), never behind the lock, and the job begins in it (`runtime/phone/moon-ahead.ts`). Nothing but opening goes ahead of the whole sentence.
-- **Where a command ends.** While the live line is up, the app asks with each new word whether the command is complete (`moonwalk.warm`, `ends`). A small net of our
-  own in the runtime (`runtime/moonwalk/cut.ts`, `resources/moonwalk/cut.bin`) answers with `over`, the ms of silence that are enough then; `MoonEar.over` drops it
-  as soon as they speak on. Words alone tell it, no model is asked. The PC's ear asks the same runtime code, so both cut alike. Without the line, or while a job waits for an
-  answer, a pause ends the command as before. What nothing takes back (send, delete, a key) waits until they have been silent for 700 ms and the job has all their words
-  (`runtime/moonwalk/still-speaking.ts`).
+- **Where a command ends.** On the live line it ends once they have been silent for as long as the line's last words lately took, and a spare (`MoonEar.Lags`; the PC's
+  ear `main/moon-ear.ts` does the same): the second highest lateness of the last eight orders and 250 ms, at least 600 ms, at most 1250 ms, 750 ms at first. Words
+  that surely go on ("open Paint and") wait at least 1000 ms. How late the last word came stands in the job's log (`moonwalk heard`, `late`, ms only). Without the line a
+  pause of 600 ms ends the command. What nothing takes back (send, delete, a key) waits until they have been silent for 700 ms and the job has all their words
+  (`runtime/moonwalk/still-speaking.ts`): for that the app tells the runtime of each new word (`moonwalk.warm`, `ends`).
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
