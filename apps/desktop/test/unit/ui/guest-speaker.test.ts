@@ -87,19 +87,29 @@ test('a voice the browser refused to start is heard from the next click on', asy
     t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name); });
   }
   const settled = () => new Promise((resolve) => setImmediate(resolve));
-  const { players, play, media, refuses } = guest(t);
+  const { players, play, media, refuses, room } = guest(t);
   refuses.on = true;
   play('Momo');
   await settled();
+  assert.equal(room.state.soundHeld, true, 'the page says so');
   page.dispatchEvent(new Event('keydown')); // a key that counts for nothing: still refused
   await settled();
   assert.equal(players[0].paused, true);
+  assert.equal(room.state.soundHeld, true);
   refuses.on = false;
   page.dispatchEvent(new Event('click'));
   assert.equal(players[0].paused, false);
+  await settled();
+  assert.equal(room.state.soundHeld, false, 'and stops saying it once the voice plays');
   const { plays } = players[0];
   page.dispatchEvent(new Event('click'));
   assert.equal(players[0].plays, plays, 'later clicks leave it alone');
+  refuses.on = true;
+  play('Lena');
+  await settled();
+  assert.equal(room.state.soundHeld, true);
+  media.play('Lena', null);
+  assert.equal(room.state.soundHeld, false, 'nobody left to hear: nothing to say');
   media.close();
 });
 
