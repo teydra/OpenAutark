@@ -5,8 +5,8 @@
    "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
   },
   "libsig": {
-   "at": "2026-12-18T01:09:15.482Z",
-   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/f2816838-4a02-4c47-83c5-2d17ae894d62"
+   "at": "2026-12-31T19:28:15.338Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/f7100f60-67cd-4e05-a1d9-579aceeb28c4"
   }
  },
  "ratings": {
@@ -19,6 +19,9 @@
   }
  },
  "uses": {
+  "accessibility-engineering": [
+   "243c50e97df38764"
+  ],
   "api-documentation-generator--davila7": [
    "bc4cc20a7e2650f6"
   ],
@@ -30,6 +33,9 @@
   ],
   "firebase--davila7": [
    "bc4cc20a7e2650f6"
+  ],
+  "frontend-design": [
+   "243c50e97df38764"
   ],
   "openmotion-retro-print-poster": [
    "192bfae5fbf07abc"
