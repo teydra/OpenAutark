@@ -72,8 +72,8 @@ export function startOf(task: StartTask, roomId: string, lines: readonly RoomLin
   // Older versions wrote a personal ask into the quest. When its own room has loaded
   // without that line, draw the question and controls from the task instead.
   if (task.messageId && lineRoomOf(task) === roomId && (!task.parentId || task.id !== roomId || lines.some(line => line.id === task.messageId))) return null; // an ask: its asker's line stands here (a tool ask names no chat)
-  // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
-  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
+  // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer; so does one whose line and answer stand in its quest's chat.
+  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && (!task.messageId || (task.parentId !== undefined && task.id === roomId))));
   const quoted = quotedRequest(task, lines);
   const typed = wordsStand(task, lines);
   const stands = quoted ?? typed;
