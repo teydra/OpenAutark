@@ -118,7 +118,7 @@ test('the start holds exactly these steps back, in this order', () => {
   assert.deepEqual(steps, [
     'prepare shells', 'begin Manager', 'begin archived chats', 'begin private chats', 'begin text feed',
     'begin text reviews', 'begin tasks given twice', 'begin feed tasks', 'begin data tasks', 'begin first answer', 'begin GitHub sign-in',
-    'begin company picture', 'begin old schedules', 'begin face tasks', 'begin picture task',
+    'begin company picture', 'begin old schedules', 'begin face tasks', 'begin portrait switch', 'begin picture task',
     'begin timed tasks and watches', 'prepare plan proofs', 'prepare plan readings', 'prepare models', 'begin public library',
     'prepare AI tools', 'prepare newer AI tools', 'prepare PowerShell 7',
   ]);
