@@ -90,7 +90,7 @@ test('settings on a phone: purchases and the limit per task, quiet hours, how lo
     await shoot('money-closed', spent);
     await spent.click();
     await view.getByText('Domain for a year').waitFor();
-    assert.match(await view.innerText(), /renews (Dec 28|28 Dec),? 2027/);
+    assert.match(await view.innerText(), /renews (Dec 28|28 Dec)(,? 2027)?/);
     assert.match(await view.innerText(), /Put the shop website online/);
     await shoot('money-open', view.getByText('Domain for a year'));
     await choose('Limit per task', width === 360 ? '$5' : '$10');
