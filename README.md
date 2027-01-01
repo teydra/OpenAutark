@@ -85,9 +85,8 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   double-click alone does nothing). Autark needs libnss3, libasound2, `fusermount3` (package `fuse3`), a working
   Chromium sandbox and a system keyring (GNOME Keyring or KWallet). It does not need libfuse2.
 
-  If Autark says it needs an unlocked keyring: unlock it (usually by signing in to your desktop with your password),
-  then choose **Try again**. If the system has no keyring, install GNOME Keyring or KWallet, sign out and in again, and
-  start Autark.
+  If Autark can’t open your password store: sign out of your desktop, sign in again with your password (this usually
+  unlocks the keyring) and start Autark. If the system has no keyring, install GNOME Keyring or KWallet first.
 - **Android:** open the APK on the phone and allow your browser to install apps once.
 - **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
   The [iPhone page](https://openautark.com/download/iphone/) shows the steps. The version in the store today cannot reach a
