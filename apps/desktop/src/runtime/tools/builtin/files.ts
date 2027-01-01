@@ -26,7 +26,7 @@ import { realpathSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
-import { failure, json, text } from '../types.ts';
+import { failure, json, ownerKey, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
@@ -413,11 +413,11 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
     refusedNow: (ctx, args) => (args.commands !== undefined ? batchRefusal(args, ctx.agent?.id) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '', ctx.agent?.id) : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
-    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? waitLine(args.wait, ctx.agent?.id ?? '', args.background) : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? waitLine(args.wait, ownerKey(ctx), args.background) : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
-      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '', ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
-      const away = args.background && (ctx.fromPc || !ctx.agent?.id) ? failure('A background command runs on its agent\'s own PC; run it there or without background.') : undefined;
+      if (args.stop) return stopBackground(args.stop, ownerKey(ctx), ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
+      const away = args.background && (ctx.fromPc || ctx.fromCompany !== undefined || !ctx.agent?.id) ? failure(ctx.fromCompany === undefined ? 'A background command runs on its agent\'s own PC; run it there or without background.' : 'A background command runs in its agent\'s own company. Here it runs without background: past its time it goes on under an id, and wait and stop reach it in this company.') : undefined;
       if (args.wait) return args.background ? away ?? toBackground(args.wait, ctx, args.timeoutSeconds) : (await waitBackground(args.wait, ctx, args.seconds)) ?? waitHeld(args.wait, ctx, args.seconds);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);

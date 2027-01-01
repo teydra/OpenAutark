@@ -18,6 +18,7 @@ import { guestRunId } from '../../../src/runtime/tools/guest.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -229,6 +230,52 @@ test('5.1.22: a command a linked PC\'s call left running here ends too', async (
   await turnOver();
   assert.match(textOf(await answer), /wait: "run_\w+"/, 'its call has its answer, it runs on');
   assert.deepEqual([signals.length, signals[0].aborted], [1, false]);
+  stop.stop();
+  assert.equal(signals[0].aborted, true);
+});
+
+test('1.1.114: what an agent of another company ran here never counts as the work of the agent here with its id', async () => {
+  const { h, services, runs } = rig();
+  await runCompanyTool(services, { name: 'shell.exec', args: ARGS, agentId: 'ag_tom', agentName: 'Jonas', runId: 'run_b', callId: 'k1', from: 'Side Shop' }, signal());
+  const guestRun = runs.get(guestRunId({ runId: 'run_b' }, { kind: 'company', id: 'Side Shop' }))!;
+  assert.equal(guestRun.agentId, 'company:Side Shop:ag_tom');
+  // One written before the fix, under the bare id.
+  runs.guestRun({ id: 'run_g_old', agentId: 'ag_tom', trigger: 'event', origin: { source: 'company:Side Shop', label: 'Jonas in Side Shop' }, summary: 'Tool calls' });
+  const repo = new RunRepo(h.db);
+  assert.equal(repo.get('run_g_old')?.agentId, 'ag_tom');
+  assert.deepEqual(repo.listByAgent('ag_tom', 10).map((run) => run.id), ['run_own']);
+});
+
+test('1.1.114: a command another company\'s call left running outlasts that call, is that agent\'s alone, and ends at "Stop all" here', async (t: TestContext) => {
+  const { services, registry, stop, call } = stopRig();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const signals: AbortSignal[] = [];
+  const shell = fileTools({ shell: (_command, options) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: null, kill: () => true });
+    options.signal?.addEventListener('abort', () => child.emit('close', null), { once: true });
+    signals.push(options.signal!);
+    return child as never;
+  } }).find((item) => item.name === 'shell.exec')!;
+  registry.register({ ...shell, name: 'shell.long' });
+  const connection = new AbortController();
+  const answer = runCompanyTool(services, call({ command: 'npm test' }, 'shell.long'), connection.signal);
+  await turnOver();
+  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  await turnOver();
+  const said = textOf(await answer);
+  const id = /wait: "(run_\w+)"/.exec(said)![1];
+  assert.match(said, /It runs in that company: wait and stop go there with the same company\./);
+  assert.doesNotMatch(said, /background: true/);
+  connection.abort(); // the call's connection closes with its answer
+  assert.deepEqual([signals.length, signals[0].aborted], [1, false]);
+
+  // The agent of this company, or of a third one, with the same id.
+  for (const from of ['Side Shop', 'Third Shop']) {
+    const asked = { ...call({ stop: id }, 'shell.long'), from };
+    const other = from === 'Side Shop' ? await runRemoteTool(services, asked, 'dev_note', signal()) : await runCompanyTool(services, asked, signal());
+    assert.match(textOf(other), /No command run_\w+ of mine runs now/);
+  }
+  assert.equal(signals[0].aborted, false);
   stop.stop();
   assert.equal(signals[0].aborted, true);
 });

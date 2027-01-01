@@ -118,8 +118,9 @@ async function lastOf(file: string, chars: number): Promise<string> {
 const lastSaid = async (run: Running, chars: number): Promise<string> => [await lastOf(run.file, chars), run.news.open()].filter(Boolean).join('\n').slice(-chars);
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds` – at once when it shows no sign of work any more. Undefined when this agent has none of that id running and no
- *  end of it to read. */
+ *  end of it to read – as never for another company's agent: it has none here, only its id may be one of ours. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
+  if (ctx.fromCompany !== undefined) return undefined;
   const run = background.get(id);
   if (!run) return endedUnread(id, ctx);
   if (!run.done || run.agentId !== ctx.agent?.id) return undefined;
