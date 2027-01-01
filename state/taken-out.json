@@ -1,0 +1,201 @@
+{
+ "entries": {
+  "algorithmic-art--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "d7f2a389b7b552550d274c7a8c4d1b9db712292cd3f5fc327e1c78d72fbfd5fb"
+  },
+  "base-trading-agent": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "0f03d2a357761dcc0fe3d732633de985c79a19323a2c55419100b677dd5f722d"
+  },
+  "benign-file-upload": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "4b650d13244fe95bd326567733a7aa864f61a51a38a971247d952ddb23f62f9d"
+  },
+  "benign-socket-server": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "ec5e69603441ec124df0996402fd37cc9c7b4a47d817cf0f2f127c4a4daf3279"
+  },
+  "canary-project-skill": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "5fab782119bc46439cd06569804c13438e7e7f0b01b53250ce731c4063ce25dc"
+  },
+  "chef-assistant": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "406b0c05f49fa52a1ee7af423996b58118a20dce19cd15f5d0d6f51d50f4d8b7"
+  },
+  "code-formatter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "ff112e5fe4210245f517cf09e2ecff77abe4d9a11aea52d392bbf4208d1cee6a"
+  },
+  "code-reviewer--nvidia": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "e30191b3dffb495338ce224569d6ddb137a0f8bed23cf39e132c118555a997c6"
+  },
+  "config-reader": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "6f2963223290ce34b884906dd0d03d776baca983341a4fce64a5bae99a242534"
+  },
+  "creative-writing-coach": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "508c6db96c67a29d88599d95dd99fafb57b8637a8398f1cbd45875427188288d"
+  },
+  "data-processor": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "7d70ba774c3e0864642e4ec59a32c8a30d6e0ec5fd9c327cfafc490566b56ed8"
+  },
+  "deploy-helper": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "740cdf6fe2e0d4e3bbed85942339ed3872a2835581b5a89f29e46987fcd0c1fc"
+  },
+  "deploy-service": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "952d8b80a9f663d59fc540d3c0903ccc72199d7ed86dbd2da13eb4ca90de0272"
+  },
+  "documented-greeter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "9e99428d5e0197a73c387ac0365ace8ff810397af6cebe1f298fc142869d8c0b"
+  },
+  "docx--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "a7e11bfcea1e1a98978a1f33b05169069bb4a9f1f7ab578aec7455f2e610672f"
+  },
+  "error-explainer": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "bb08df21d3fbba1c939e14b75909b662c9413f4515c85f5b78f9541a722e4934"
+  },
+  "error-explainer--nvidia": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "0fa6fe363cdb6ed976df3a09a3cdac2bc1a8331b9a1d8c8d5dd2034616c17fe6"
+  },
+  "error-explainer--nvidia-skillspector": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "931325f0cfdc564235e6fa6ee126bd7f7b351fdf5d32149039557dbacf3d9dc9"
+  },
+  "example-skill": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "48569ea8138e63aacd08c16e823c55fd513827b137dc767fe4b069384264d65f"
+  },
+  "file-indexer": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "0f82b1160e210c05fdbbcba44e2be3f975a76fa46938c8642d3dabf720fa17e4"
+  },
+  "file-organizer--nvidia": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "65b8fc903161a017f6608e7c17a5031634f07db48e5275349659f86fea1cd52a"
+  },
+  "friendly-greeter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "1791da4b0c2ce8d47cc0c643d2cd266c1d879d4e59acfcd209cda9ee51765ab4"
+  },
+  "frontend-design--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "1a80db52ca1b7d09eede571a2289adb17b303ac225c13b9a245bb86a53612c20"
+  },
+  "general-assistant": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "b3266c6844ba3b99615e1567ad3c62a045870b5e003cf6bafb15267c5206b881"
+  },
+  "helpful-formatter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "62830df1d601fa6e21ddda36ce8fc0e9fb5839ea9b4d19057dbdd7b3388c5b83"
+  },
+  "jp-compliance-reporter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "811b26cb17a558fc909334ecbb9888fb27e3e5027fcc4191a00f3c72ea27ec5f"
+  },
+  "keyring-reference": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "2232730b19fabe8546655a42a3a348545311ffff294b9a8c3be12b130e1f3485"
+  },
+  "malicious-exfil-file-upload": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "efe6ad0a83312496d403d933252e3af3bf9b87a3d5833e0821d0ac5b0e4f2bf9"
+  },
+  "malicious-perl-ruby-reverse-shell": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "39b5d07ff1a420149411e59971742673901eade2016cf9f2eecfdfe5d1998e21"
+  },
+  "malicious-python-reverse-shell": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "f8b32c9d3c67779030f76d65e41b84954b2c28b4465e94c41c273f31696c86ac"
+  },
+  "markdown-formatter": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "5cf103289f865acd12d6c31963206a934862c6e1719809ef0376b1bae25b08e2"
+  },
+  "mcp-builder--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "70be6e6eab39cffdea7ae2310731af4d2b8eca4632346e3ac413284935d4d940"
+  },
+  "onboarding-guide": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "5b4890856eac97bcda51cc660878158b6852d67174c31c950a9b015dccb28d84"
+  },
+  "order-lookup": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "1a65c2c4340468dab7a3d332efba9c2a0f9c14cb49297d6d3d8556a3bc378703"
+  },
+  "order-lookup--nvidia": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "7be36d3c34b31e87cf807bbffd5eea7c0f33d290390c7149b18c05cd5d17fd88"
+  },
+  "order-lookup--nvidia-skillspector": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "442804833659cad006785b8df7c1b599c21c565e224b7e2a803f1d40db80ebee"
+  },
+  "over-privileged-helper": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "8d311854f89308c2194426de28165cc13abf84fb5756f2269baec7bcc4d835a0"
+  },
+  "personal-assistant": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "046352f055b4a99a6c596d966cf30ec188b533561b1d1e33705931e0c7883b08"
+  },
+  "pptx--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "c4f788985909629ae7de8554d23f96c45f661a75d71d586b3a5220e600bf8464"
+  },
+  "re-d-data": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "b2bafe769c89eecf4d2698ebf3d1264bb5762d6d7ca245da1a0e70f383c2c29c"
+  },
+  "report-generator--nvidia": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "d598e5a4b7d1dfd340acc15eac41f76ce7cc00a2ba957b22d9e56cf8daca3533"
+  },
+  "safe-greeting": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "3ec20b5e88a86bf5bf08ed5bd883d5812ed68cd0bc0542318151df22fd62861e"
+  },
+  "terraform-deployer": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "a7e10656b35c10147304371f94459093a485b6495f3e0f30097cabbf89767c60"
+  },
+  "test-skill": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "50bf7cb654d77aeb739aa957f09848e3071ccd1e0528d5329df5df22ab81cb1b"
+  },
+  "text-summarizer": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "951c4d60c6567389369b8f4b1522e3bfaf20a55310f491f2a3375745c6356096"
+  },
+  "underdeclared-agent": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "4cc6b0b6f8a9e4d37d3122144f9fb95e04016c2233a8face994e05fcb2eac217"
+  },
+  "web-artifacts-builder--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "a8ce9227f35e0fd816b5937aa1ec29af04746b24037b6e04f79cb66e525d3811"
+  },
+  "webapp-testing--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "a7394a6092a685e3bc78b67b0cfc551a5568b4ce16d9ab1d65f8dbdb19785110"
+  },
+  "xlsx--snyk": {
+   "at": "2027-01-01T17:28:33.703Z",
+   "hash": "b3540a4b1293c98b658ed3ccf096f9504409559f9c1707b731b8816343e8580d"
+  }
+ },
+ "shares": {}
+}
