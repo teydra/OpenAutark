@@ -16,7 +16,7 @@ by themselves.
   and the web app a PC serves to a phone.
 - The connection between your own devices: end-to-end encrypted. Since 0.3.78 they connect directly and the meeting server
   only introduces them; for older versions and today's iPhone app it still forwards encrypted bytes it cannot read.
-- The release workflows in `.github/workflows/` and the automatic merge of `library/` pull requests.
+- The release workflows in `.github/workflows/` and the check of `library/` pull requests.
 - Anything in `library/` that exposes a secret or personal data: report it the same way, and it is removed at once.
 
 ## How Autark handles secrets

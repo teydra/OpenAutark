@@ -42,11 +42,10 @@ Autark's settings.json. In Secure mode the app asks you before each share, in Tr
    entry to `shared/` on the branch `library-index` as CC0 1.0. A name belongs to the key that shared it first; ratings
    and uses come the same way (collection `libsig`).
 
-**By pull request.** The workflow [`library-automerge.yml`](../.github/workflows/library-automerge.yml) merges a pull
-request to this folder by itself when it only adds new entries – `library/<kind>/<name>/SKILL.md` in a folder that
-does not exist yet – and its secret scan (a pattern check, then gitleaks) finds nothing. That scan looks for leaked
-secrets, not for harmful instructions, and no person reads the entry first. A change to an existing
-entry, and anything else, waits for a maintainer.
+**By pull request.** Add one new file, `library/<kind>/<name>/SKILL.md`, and open a pull request. The check
+[`library-check.yml`](../.github/workflows/library-check.yml) looks at its name and size and scans the text for leaked
+secrets. Then a maintainer reads the entry and merges it by hand; no pull request merges by itself. Once merged, it joins
+the index with the next daily run.
 
 An entry that should not be here – a secret, personal data, something harmful – is reported as described in
 [SECURITY.md](../SECURITY.md) and removed.

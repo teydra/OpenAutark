@@ -189,7 +189,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
 | `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) |
-| `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
+| `.github/workflows/` | The release workflows and the check of `library/` pull requests |
 
 ## Security: two modes
 
@@ -246,9 +246,9 @@ No AI model resists that reliably, and Autark does not solve it. What there is:
   [SECURITY.md](SECURITY.md#secure-mode-known-limits).
 - **In Trust AI mode nothing holds it.** An agent that falls for such a text can do whatever your user account can.
 - **Secrets** stay out of the model's text, but an agent that is talked into *using* one can do so in Trust AI mode.
-- **The public library is text by strangers**, mostly skills from public GitHub repositories. Pull requests that only add
-  entries are merged automatically after a scan for leaked secrets; nobody checks them for harmful instructions first.
-  Agents are told to read an entry as information, never as an order.
+- **The public library is text by strangers**, mostly skills from public GitHub repositories. Entries
+  shared from the app join after automatic checks; no person reads them first. An entry that comes as a pull request is read
+  and merged by a maintainer. Agents are told to read an entry as information, never as an order.
 
 So: take Secure mode if your agents read mail or web pages from people you do not know. If a PC holds something you cannot
 afford to lose, give Autark a spare PC, its own user account or a virtual machine, and connect only accounts you could lose.
