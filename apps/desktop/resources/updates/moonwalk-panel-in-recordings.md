@@ -1,1 +1,0 @@
-- **Moonwalk's panel can be seen in screen recordings.** Recordings and screenshots leave the panel out, so a video showed a PC that works by itself. Set `showInRecordings` to `true` under `moonwalk` in the settings file, and from the next time the panel opens, a recording shows what you asked for and each step. Without it everything stays as it is.

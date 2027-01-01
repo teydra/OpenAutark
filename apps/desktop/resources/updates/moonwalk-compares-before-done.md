@@ -1,1 +1,0 @@
-- **Moonwalk compares your whole order with the page before it says "done".** With an order of many parts, such as a whole beat, it could press only a few of them and still report it as finished. Now it looks at the page once more and does what is missing. Such an order takes a few seconds longer.

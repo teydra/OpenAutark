@@ -1,1 +1,0 @@
-- **You can now finish the setup without an AI plan, and Autark notices a local model that you start later.** Until now "Continue" stayed grey until an AI answered, and an Ollama or LM Studio that you started after Autark had to be added by hand. Nothing has to be set up.
