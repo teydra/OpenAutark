@@ -90,7 +90,7 @@ ${pageHero({
         <h2 id="coding-agents">${site.name} vs. coding agents</h2>
         <p>OpenAI Codex and Claude Code are excellent at one focused job: reading a code base, changing it, running commands and checking the result. They come from the model providers themselves and improve quickly.</p>
         <h3>Where ${site.name} is different</h3>
-        <p>${site.name} does not compete with them. It uses them as engines. Every agent’s work runs through the official Codex or Claude Code tool, signed in with your own account, each account in its own folder. The app does not read or copy those tokens. Around them it adds what a single coding session lacks:</p>
+        <p>${site.name} does not compete with them. It uses them as engines. Every agent’s work runs through the official Codex or Claude Code tool, signed in with your own account, each account in its own folder. With a ChatGPT plan the app also uses that sign-in itself for small decisions, dictation and live voice (<a href="${root}access/#accounts">how</a>). Around them it adds what a single coding session lacks:</p>
         <ul>
           <li>a persistent team with names, roles and delegation, and not only for code: research, marketing, finance and a private secretary;</li>
           <li>one inbox for tasks, your own to-dos and a calendar, and wake-ups on schedules and events;</li>
@@ -137,7 +137,7 @@ ${pageHero({
         <ul>
           <li><strong>Young.</strong> The releases with the full agent company date from October 2026. Most features are proven by automated tests; testing on real devices, with real accounts and over whole nights is still under way.</li>
           <li><strong>Signing.</strong> Version <span data-rel="windows-v">${rel.windows.version}</span> of the Windows installer is code-signed, though SmartScreen may warn once while the new certificate builds reputation. Both Mac downloads contain the same app, notarized by Apple. ${release.renamed ? 'The Mac update that replaces itself has not run on a real Mac yet' : 'Mac updates are a manual download for now'}.</li>
-          <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access and text steers them; three switches can make the app ask before its own tools spend, message or post, and before the pay, send or post buttons it recognises in its browser. Secure mode asks before every command, but leaves a site open after you allow it always, does not check what an allowed command touches, and has no spending limit: it refuses stored cards and the pay or order buttons it recognises in its browser, but a purchase it cannot see or recognise is not stopped by code. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
+          <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access, text guides them and the app holds no step. Secure mode asks before every command, but leaves a site open after you allow it always, does not check what an allowed command touches, and has no spending limit: it refuses stored cards and the pay or order buttons it recognises in its browser, but a purchase it cannot see or recognise is not stopped by code. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
           <li><strong>A vague request is still a gamble.</strong> How much an agent does on its own varies by model and by run. Sometimes it asks where it could have found out.</li>
           <li><strong>One of your computers has to be on.</strong> Agents keep working from the tray with the window closed, but only while a computer of your company is on.</li>
           <li><strong>Built for one person first.</strong> You can invite colleagues, but this is early; products built for teams are further along.</li>
@@ -167,7 +167,7 @@ ${pageHero({
       <div><span class="eyebrow" data-reveal><span class="eyebrow__n">02</span> Try it</span>
       <h2 class="h2" data-reveal style="margin-top:22px">See for yourself, <em>on your own plans.</em></h2></div>
       <div data-reveal style="--d:1">
-        <p class="lead">A free download with no account and no subscription from us. You need a ChatGPT plan, a paid Claude plan, an API key or a local model.</p>
+        <p class="lead">A free download with no account and no subscription from us. You need a paid ChatGPT or Claude plan, an API key or a local model.</p>
         <div class="btns" style="margin-top:28px">${downloadButton(root)}<a class="btn btn--ghost btn--lg" href="${root}how-it-works/">How it works${icon('arrow', 'ic--move')}</a></div>
       </div>
     </div>

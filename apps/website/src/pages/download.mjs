@@ -53,7 +53,7 @@ ${pageHero({
       <h2 id="needs">What you need</h2>
       <ul>
         <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. Your phone joins a company on your computer, or an Android phone runs one by itself.</li>
-        <li><strong>At least one AI.</strong> A ChatGPT plan (used through OpenAI Codex), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
+        <li><strong>At least one AI.</strong> A paid ChatGPT plan (Plus or higher, used through OpenAI Codex; Free and Go may work, we have not tested them), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
         <li><strong>An internet connection</strong> for your AI provider, for updates and for the local search model, which is downloaded the first time it is needed (about 135 MB).</li>
       </ul>
 
@@ -65,7 +65,7 @@ ${pageHero({
 
       <h2 id="first">The first start</h2>
       <ol>
-        <li><strong>Connect one AI.</strong> Sign in through the official tool of your provider; the app can install Codex or Claude Code for you and tests them with a real answer. Each added account lives in its own folder.</li>
+        <li><strong>Connect one AI.</strong> Sign in through the official tool of your provider; the app can install Codex or Claude Code for you. Each added account lives in its own folder.</li>
         <li><strong>Type your name and company,</strong> and press Start.</li>
         <li><strong>Choose a mode and answer the first questions.</strong> Trust AI or Secure, then your manager asks a few questions, among them whether to set up this PC itself.</li>
       </ol>

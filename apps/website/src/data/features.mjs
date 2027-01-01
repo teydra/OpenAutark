@@ -77,7 +77,7 @@ export const groups = [
     lead: 'Autark is not another AI subscription. It runs on your existing plans through the official tools of each provider.',
     items: [
       { id: 'plans', icon: 'plan', title: 'ChatGPT and Claude plans', status: 'available',
-        text: 'Agents work through Codex with your ChatGPT plan and through Claude Code with a paid Claude plan. Add as many accounts per provider as you like. The app can install either tool for you and test it with a real answer.' },
+        text: 'Agents work through Codex with a paid ChatGPT plan (Plus or higher; Free and Go may work) and through Claude Code with a paid Claude plan (Pro or Max). Add as many accounts per provider as you like. The app can install either tool for you.' },
       { id: 'acp-plans', icon: 'plug', title: 'Gemini CLI, Copilot CLI, Kimi Code', status: 'available',
         text: 'Built on the Agent Client Protocol: they sign in and run under the same rule as the other plans. Early: we have never seen them in a live run.' },
       { id: 'routing', icon: 'route', title: 'The right model for each turn', status: 'available',
@@ -180,7 +180,7 @@ export const groups = [
     lead: 'You choose how far agents go. In Trust AI mode they may do everything your user account can and text steers them; in Secure mode the app asks you first.',
     items: [
       { id: 'security-modes', icon: 'bolt', title: 'Trust AI and Secure', status: 'available',
-        text: 'Trust AI: agents work with your rights, guided by agreements you write; three switches can make the app ask before its own tools spend, message or post, and before the pay, send or post buttons it recognises in its browser. Secure: the app asks before every command, and before apps, your phone, messages, posts and sign-ins; a declined step does not run, and the app refuses stored cards and the pay or order buttons it recognises. A purchase or post it cannot see or recognise is not stopped by code. Read what each means before you install.' },
+        text: 'Trust AI: agents work with your rights, guided by agreements you write; the app itself holds no step. Secure: the app asks before every command, and before apps, your phone, messages, posts and sign-ins; a declined step does not run, and the app refuses stored cards and the pay or order buttons it recognises. A purchase or post it cannot see or recognise is not stopped by code. Read what each means before you install.' },
       { id: 'first-question', icon: 'chat', title: 'The first questions', status: 'next',
         text: 'Your manager’s first message asks a few questions: language, how independently to work, whether to set up this PC itself, names and structure. Your answers steer the team; they change no setting.' },
       { id: 'money-skill', icon: 'coin', title: 'Spending, as a skill', status: 'next',

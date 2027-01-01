@@ -3,7 +3,8 @@
 ## Reporting a vulnerability
 
 Please report security problems privately through GitHub: **Security → Report a vulnerability** in this repository
-(a private advisory that only the maintainers see). Do not open a public issue for them.
+(a private advisory that only the maintainers see). No GitHub account, or the button is missing? Write to
+**hello@teydralab.com** with "Security" in the subject. Please do not open a public issue for them.
 
 Helpful in a report: the Autark version (Settings → About), the operating system, what an attacker can reach or do, and
 the steps to see it. You get an answer within a few days; a fix ships as a normal update, which installed apps pick up
@@ -13,20 +14,47 @@ by themselves.
 
 - The desktop app and its downloads in this repository's releases (Windows, Mac, Linux), the Android app, the iPhone app
   and the web app a PC serves to a phone.
-- The connection between your own devices (end-to-end encrypted; the meeting point only forwards encrypted bytes).
+- The connection between your own devices: end-to-end encrypted. Since 0.3.78 they connect directly and the meeting server
+  only introduces them; for older versions and today's iPhone app it still forwards encrypted bytes it cannot read.
 - The release workflows in `.github/workflows/` and the automatic merge of `library/` pull requests.
 - Anything in `library/` that exposes a secret or personal data: report it the same way, and it is removed at once.
 
 ## How Autark handles secrets
 
-- Sign-ins to AI plans go through the providers' own command-line tools; Autark does not read their tokens. Between your
-  own PCs they travel only inside the encrypted device link.
+- Sign-ins to AI plans have their own section: [Sign-ins to AI plans](#sign-ins-to-ai-plans).
 - Stored secrets are encrypted with the system keychain (Windows DPAPI, macOS Keychain, the Linux secret service).
   Agents see a secret's ID, never its value; logs and prompts carry no secret values.
-- Every download is listed with its SHA-256 in `SHA256SUMS.txt`, and the updater checks the SHA-512 of each update file
+- Every download the website offers is listed with its SHA-256 in [`SHA256SUMS.txt`](https://openautark.com/get/checksums), and the updater checks the SHA-512 of each update file
   before it installs it.
 - Autark's own access values are masked like stored secrets (see "Masking what a tool prints" below): the owner token of
   the running app, the owner tokens in the `runtime.json` of every company on the PC and the wake key in `wake.json`.
+
+## Sign-ins to AI plans
+
+You sign in through the providers' own command-line tools (Codex, Claude Code and others), and each account you add has its
+own folder. What Autark itself does with those sign-ins:
+
+- **It uses the ChatGPT sign-in directly.** For small decisions, dictation and live voice, Autark reads the access token
+  that Codex keeps and calls OpenAI with it itself, without starting Codex. Codex alone renews it. Autark uses no other
+  provider's plan sign-in this way; Claude's goes only through Claude Code.
+- **Two of these addresses are not documented by OpenAI:** small decisions go to
+  `chatgpt.com/backend-api/codex/responses`, dictation to `chatgpt.com/backend-api/transcribe`. What goes there is the text
+  to decide on and the recording to write down. OpenAI can change or close them at any time. Live voice uses
+  `api.openai.com`.
+- **It copies sign-ins between PCs.** If you link another PC of your own, the sign-in files go there so that the plan works on
+  both. PCs of other people in your company get them only if you choose to share that plan with them; whoever has the
+  copy can use your plan. Sign-ins that macOS keeps in its Keychain are not copied.
+- **Your paired Android phone** gets the short-lived ChatGPT access token for dictation, never the token that renews it.
+- **On the way it is end-to-end encrypted.** Your devices check each other's keys when you pair them, so our meeting server
+  cannot read a sign-in. Nothing sends one to us.
+- **On disk** these files lie as the providers' tools leave them, readable for programs that run under your user account,
+  and that includes an agent in Trust AI mode.
+
+The code: [`login-token.ts`](apps/desktop/src/runtime/calls/voice/login-token.ts),
+[`lean-codex.ts`](apps/desktop/src/runtime/engines/lean-codex.ts),
+[`plan-transcribe.ts`](apps/desktop/src/runtime/voice/plan-transcribe.ts),
+[`logins.ts`](apps/desktop/src/runtime/devices/sync/kinds/logins.ts) and
+[`voice-plan.ts`](apps/desktop/src/runtime/rpc/handlers/voice-plan.ts).
 
 ## Masking what a tool prints
 
@@ -60,6 +88,13 @@ Known limits – the masking finds a value, not an intention:
   see the files as before; the file permissions of `runtime.json` (owner only) are the protection there. A token that
   was printed before this masking existed stays in the transcripts it was printed in; restarting the app issues a new one.
 - **The in-memory person token** (`personToken`, never written to a file) and device keys are not part of this list.
+
+## Trust AI mode: no step is held
+
+In Trust AI mode the app asks before nothing: agents work with the rights of your user account, and what you wrote guides
+them without blocking them. An agent talked into something by a web page or a mail is not stopped either
+([prompt injection](README.md#prompt-injection-what-stops-it-and-what-does-not)). That is how this mode is meant, so it is not a
+vulnerability by itself. A way to get past Secure mode, or into someone's Autark from outside, is one.
 
 ## Secure mode: known limits
 

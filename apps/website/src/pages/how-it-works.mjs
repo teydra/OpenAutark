@@ -38,7 +38,7 @@ function setupSteps(rel) {
   return [
     { name: 'Download the installer', text: `Get the free download from the download page: Windows (about ${rel.windows.sizeMb} MB), macOS or Linux. No account needed.` },
     { name: 'Install it', text: "The Windows installer is signed, but Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”. The Mac DMG is notarized; the ZIP is not." },
-    { name: 'Connect one AI', text: 'Sign in through the provider’s official tool: Codex for a ChatGPT plan, Claude Code for a paid Claude plan. The app can install either for you and tests it with a real answer. An API key or a local model works too.' },
+    { name: 'Connect one AI', text: 'Sign in through the provider’s official tool: Codex for a paid ChatGPT plan, Claude Code for a paid Claude plan. The app can install either for you. An API key or a local model works too.' },
     { name: 'Type your name and company', text: "Choose the mode (Trust AI or Secure) and press Start. The manager’s first message then asks a few questions, among them how independently to work." },
     { name: 'Answer, then hand over work', text: "Answer what matters to you, tell the AI what you want off your plate, and type or dictate tasks into the inbox or simply into the chat." },
   ];
@@ -63,7 +63,7 @@ export default function (rel) {
       isPartOf: { '@id': `${url}#webpage` },
       tool: [
         { '@type': 'HowToTool', name: 'A PC with Windows, macOS or Linux' },
-        { '@type': 'HowToTool', name: 'A ChatGPT plan, a paid Claude plan, an API key or a local model server' },
+        { '@type': 'HowToTool', name: 'A paid ChatGPT plan, a paid Claude plan, an API key or a local model server' },
       ],
       step: steps.map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: s.name, text: s.text, url: `${url}#setup-${i + 1}` })),
     }],
@@ -132,7 +132,7 @@ ${pageHero({
         ${h2('engines')}
         <p>${site.name} does not sell you AI. Agents think with the plans you already have, through each provider’s official command-line tool, signed in with your own accounts:</p>
         <ul>
-          <li><strong>A ChatGPT plan</strong> through OpenAI Codex${st('plans')}.</li>
+          <li><strong>A paid ChatGPT plan</strong> (Plus or higher; Free and Go may work) through OpenAI Codex${st('plans')}.</li>
           <li><strong>A paid Claude plan</strong> through Claude Code. Claude Free cannot run agents.</li>
           <li><strong>Gemini CLI, GitHub Copilot CLI and Kimi Code</strong>${st('acp-plans')} over the Agent Client Protocol. Built, but we have never seen them in a live run.</li>
           <li><strong>API keys and local models</strong>${st('apis')}: OpenAI, Anthropic, Google, OpenRouter and others, Ollama, LM Studio, llama.cpp, vLLM. Early: built, no recorded live run.</li>
@@ -194,7 +194,7 @@ ${pageHero({
         <dl class="kv">
           <dt>Your company</dt><dd>Chats, tasks, runs and accounts in a local database; agents, memory, settings and connectors as plain files in the data folder.${st('local')}</dd>
           <dt>Passwords, keys</dt><dd>Encrypted by your operating system. Agents use <code>secret://</code> IDs, and values stay out of prompts.${st('vault')}</dd>
-          <dt>AI sign-ins</dt><dd>Kept by the official Codex and Claude Code tools, one folder per added account. The app does not read the tokens.</dd>
+          <dt>AI sign-ins</dt><dd>Kept by the official Codex and Claude Code tools, one folder per added account. The app itself uses only the ChatGPT one, for small decisions, dictation and live voice, and copies sign-ins to your other PCs, end-to-end encrypted. <a href="${root}access/#accounts">Details</a></dd>
           <dt>Your phone</dt><dd>On Android, link your user with My ID, then add a company separately, or start one on the phone. On iPhone, use the code for <em>iPhone or older Autark app</em> to connect to one company.${st('phone')}</dd>
           <dt>Other PCs</dt><dd>Joined with your My ID; your devices are equal and each holds every change, so agents can work where the files are.${st('remote')}</dd>
           <dt>Our servers</dt><dd>In the direct-only version the meeting server reserves IDs and introduces devices. It does not carry chats, files or calls. If the network blocks a direct connection, try the same local network. For meetings, a linked company PC can pass on encrypted sound, video and screen sharing. You can run your own meeting server for company connections; My ID still uses ours.</dd>

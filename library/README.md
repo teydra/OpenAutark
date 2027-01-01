@@ -29,8 +29,9 @@ derived-from: ["anthropics/skills/…"]
 
 ## How an entry gets here
 
-**From Autark.** An agent publishes with `library.publish` (the setting `library.publish`, on by default, in Autark's
-settings.json; `false` turns sharing off):
+**From Autark.** An agent publishes with `library.publish`. Sharing is on by default: the box **Public library** comes ticked
+in the first run of a new company. Turn it off there, in Settings › Skills & memory, or with `library.publish: false` in
+Autark's settings.json. In Secure mode the app asks you before each share, in Trust AI mode it does not:
 
 1. Autark checks the text first: nothing the secret redaction would change, no path, e-mail address or host of the PC,
    and the decision model finds no person, company, customer or account name in it. A text that fails a check is not
@@ -43,7 +44,8 @@ settings.json; `false` turns sharing off):
 
 **By pull request.** The workflow [`library-automerge.yml`](../.github/workflows/library-automerge.yml) merges a pull
 request to this folder by itself when it only adds new entries – `library/<kind>/<name>/SKILL.md` in a folder that
-does not exist yet – and its secret scan (a pattern check, then gitleaks) finds nothing. A change to an existing
+does not exist yet – and its secret scan (a pattern check, then gitleaks) finds nothing. That scan looks for leaked
+secrets, not for harmful instructions, and no person reads the entry first. A change to an existing
 entry, and anything else, waits for a maintainer.
 
 An entry that should not be here – a secret, personal data, something harmful – is reported as described in
