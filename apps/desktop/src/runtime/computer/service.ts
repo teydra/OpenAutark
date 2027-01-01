@@ -47,6 +47,7 @@ import { programNames, startProgram, type OpenDeps } from './moon-open.ts';
 import { PcPrograms } from './programs.ts';
 import { parsePreview, parseWindow, parseWindowNodes, windowId, type WindowInfo, type WindowNodes } from './helper-answers.ts';
 import { MonitorCheck } from './linux-monitor.ts';
+import { modeOf } from '../security/policy.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 export interface ComputerDeps {
@@ -82,7 +83,7 @@ export class ComputerService {
   /** B-055 Q10: one agent at a time holds mouse and keyboard on this PC. */
   readonly lease: PointerLease;
   readonly windowMemory: WindowMemory;
-  readonly own = new OwnWindows({ now: () => this.now(), helper: () => this.helper(), platform: () => this.platform });
+  readonly own = new OwnWindows({ now: () => this.now(), helper: () => this.helper(), platform: () => this.platform, trust: () => modeOf(this.deps.services?.().security) === 'trust' });
   private readonly pointers: ScreenPointers;
   private readonly input: PointerInput;
   private readonly refCounter: RefCounter = { next: 1 };
