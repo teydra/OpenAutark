@@ -79,7 +79,7 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /rpc\.call\('remote\.cancel'\)/);
   assert.doesNotMatch(rows, /remote\.name|Your name|TextField/, 'CEO 16.12.2026: nobody types a name on the joining side');
   assert.match(rows, /<span class="remote-code-big"/, 'the code big');
-  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
+  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => \(codes \? rpc\.call\('remote\.state'\) : rpc\.call\('remote\.state', \{ codes: false \}\)\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
 test('the codes: Company ID and the device code, each with its QR on show and Copy; no button makes a new Company ID', () => {
@@ -177,4 +177,14 @@ test('texts say "a device" – never "your PC", "the PC" or "Choose PC"', () => 
   for (const file of ['settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'onboarding/ConnectCard.tsx', 'onboarding/ChoiceCard.tsx', 'team/PersonView.tsx', 'App.tsx']) {
     assert.doesNotMatch(code(file), /your PC|the PC\b|Choose PC/i, file);
   }
+});
+
+// A plain remote.state lets devices in for a while and so asks the home router (rpc/join-codes.test.ts), in "Set up team again" too
+test('the first run asks whether its company is being added without saying that codes are on screen; the pages with codes still say so', () => {
+  const adding = code('onboarding/AddingCard.tsx');
+  assert.match(adding, /useConnectState\(undefined, false\)/);
+  assert.deepEqual(adding.match(/rpc\.call\('remote\.state'[^)]*\)/g), ["rpc.call('remote.state', { codes: false })"]);
+  const rows = code('settings/connect-rows.tsx');
+  assert.match(rows, /useConnectState\(wait\?: number, codes = true\)/);
+  for (const file of ['settings/AddPanel.tsx', 'settings/DevicesGroup.tsx']) assert.match(code(file), /useConnectState\(\)/, file);
 });
