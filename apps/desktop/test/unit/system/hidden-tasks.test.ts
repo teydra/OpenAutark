@@ -9,17 +9,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { headlessAction, hideConsoleTasks, type TaskAction } from '../../../src/runtime/system/hidden-tasks.ts';
 
-const task = (extra: Partial<TaskAction>): TaskAction => ({ path: '\\', name: 'job', execute: 'powershell.exe', arguments: '-NoProfile -WindowStyle Hidden -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', logonType: 'Interactive', userId: 'Heess', ...extra });
+const task = (extra: Partial<TaskAction>): TaskAction => ({ path: '\\', name: 'job', execute: 'powershell.exe', arguments: '-NoProfile -WindowStyle Hidden -File C:\\Users\\Haase\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', logonType: 'Interactive', userId: 'Haase', ...extra });
 
 test('a hidden-wanting console task is wrapped, keeping its program and arguments', () => {
-  assert.deepEqual(headlessAction(task({}), 'Heess'), { execute: 'C:\\Windows\\System32\\conhost.exe', arguments: '--headless "powershell.exe" -NoProfile -WindowStyle Hidden -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1' });
-  const py = headlessAction(task({ execute: 'C:\\Python312\\python.exe', arguments: '"C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"' }), 'Heess');
-  assert.equal(py?.arguments, '--headless "C:\\Python312\\python.exe" "C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"');
-  assert.ok(headlessAction(task({ execute: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe"', arguments: '-NonInteractive -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', userId: 'PC\\Heess' }), 'Heess'));
+  assert.deepEqual(headlessAction(task({}), 'Haase'), { execute: 'C:\\Windows\\System32\\conhost.exe', arguments: '--headless "powershell.exe" -NoProfile -WindowStyle Hidden -File C:\\Users\\Haase\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1' });
+  const py = headlessAction(task({ execute: 'C:\\Python312\\python.exe', arguments: '"C:\\Users\\Haase\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"' }), 'Haase');
+  assert.equal(py?.arguments, '--headless "C:\\Python312\\python.exe" "C:\\Users\\Haase\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"');
+  assert.ok(headlessAction(task({ execute: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe"', arguments: '-NonInteractive -File C:\\Users\\Haase\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', userId: 'PC\\Haase' }), 'Haase'));
 });
 
 test('what stays as it is', () => {
-  const stays = (extra: Partial<TaskAction>) => assert.equal(headlessAction(task(extra), 'Heess'), undefined, JSON.stringify(extra));
+  const stays = (extra: Partial<TaskAction>) => assert.equal(headlessAction(task(extra), 'Haase'), undefined, JSON.stringify(extra));
   stays({ path: '\\Microsoft\\Windows\\' });
   stays({ execute: 'C:\\WINDOWS\\System32\\conhost.exe', arguments: '--headless powershell.exe -WindowStyle Hidden' });
   stays({ execute: 'pythonw.exe' }); // no console
@@ -35,13 +35,13 @@ test('one sweep changes only what counts and notes the old action; a failing lis
   const scripts: string[] = [];
   const notes: string[] = [];
   const listed = [task({ name: 'a' }), task({ name: 'b', execute: 'pythonw.exe' })];
-  const changed = await hideConsoleTasks({ user: 'Heess', note: async (line) => { notes.push(line); }, powershell: async (script) => { scripts.push(script); return scripts.length === 1 ? JSON.stringify(listed) : ''; } });
+  const changed = await hideConsoleTasks({ user: 'Haase', note: async (line) => { notes.push(line); }, powershell: async (script) => { scripts.push(script); return scripts.length === 1 ? JSON.stringify(listed) : ''; } });
   assert.deepEqual(changed, ['\\a']);
   assert.equal(scripts.length, 2);
   assert.match(scripts[1]!, /New-ScheduledTaskAction -Execute 'C:\\Windows\\System32\\conhost\.exe' -Argument '--headless "powershell\.exe" /);
   assert.match(scripts[1]!, /Set-ScheduledTask -TaskPath '\\' -TaskName 'a' -Action \$a/);
   assert.match(notes[0]!, /was `powershell\.exe -NoProfile -WindowStyle Hidden/);
-  assert.deepEqual(await hideConsoleTasks({ user: 'Heess', note: async () => undefined, powershell: async () => { throw new Error('no'); } }), []);
+  assert.deepEqual(await hideConsoleTasks({ user: 'Haase', note: async () => undefined, powershell: async () => { throw new Error('no'); } }), []);
 });
 
 test("the app's own child processes always start without a console; only known GUI apps show their window", () => {

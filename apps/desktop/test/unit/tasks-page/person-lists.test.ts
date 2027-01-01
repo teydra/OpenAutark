@@ -28,7 +28,7 @@ test('only the person\'s own to-dos, and others\' work that waits for them', () 
     task('the agent works', agent),
     task('the agent waits for me', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'the logo' } }),
     task('the agent waits for another', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'ag_mira', since: NOW, why: 'the review' } }),
-    task('a colleague\'s', { assigneeId: 'per_meral0001' }),
+    task('a colleague\'s', { assigneeId: 'per_mira00001' }),
     task('a quest', { kind: 'quest' }),
     task('tomorrow', { at: DAY_END + 9 * 3_600_000 }),
     task('at nine', { at: NOW + 1000 }),
@@ -39,16 +39,16 @@ test('only the person\'s own to-dos, and others\' work that waits for them', () 
 });
 
 test('a colleague\'s list holds their to-dos and what waits for them, never this device\'s person\'s', () => {
-  const meral = 'per_meral0001';
+  const mira = 'per_mira00001';
   const lists = myLists([
     task('own'),
-    task('asked of Meral', { assigneeId: meral, createdBy: 'ag_lukas' }),
-    task('Meral\'s own', { assigneeId: meral, createdBy: meral }),
-    task('waits for Meral', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: meral, since: NOW, why: 'the logo' } }),
+    task('asked of Mira', { assigneeId: mira, createdBy: 'ag_lukas' }),
+    task('Mira\'s own', { assigneeId: mira, createdBy: mira }),
+    task('waits for Mira', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: mira, since: NOW, why: 'the logo' } }),
     task('waits for me', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'the logo' } }),
-  ], [], NOW, DAY_START, DAY_END, meral);
-  assert.deepEqual(titles(lists.todo), ['asked of Meral', 'Meral\'s own']);
-  assert.deepEqual(titles(lists.waiting), ['waits for Meral']);
+  ], [], NOW, DAY_START, DAY_END, mira);
+  assert.deepEqual(titles(lists.todo), ['asked of Mira', 'Mira\'s own']);
+  assert.deepEqual(titles(lists.waiting), ['waits for Mira']);
 });
 
 test('work a to-do of the person already asks about is that to-do, not a second row', () => {

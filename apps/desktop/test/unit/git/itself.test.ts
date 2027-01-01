@@ -1,4 +1,4 @@
-// 6.1.34 (24.12.2026: 254 of 327 wrapper starts on teydra-server came from agents' PowerShell commands): on Windows the
+// 6.1.34 (24.12.2026: 254 of 327 wrapper starts on studio-server came from agents' PowerShell commands): on Windows the
 // runtime's own git calls and `git` in an agent's command are git itself, not Git for Windows' wrapper – where git
 // itself lies, the line windowsShell puts first, and against the real git of a Windows PC: who git's parent is (git
 // names it in its own trace), and that a hook, an alias, ssh, a login helper and the settings see the same as through
@@ -149,7 +149,7 @@ test('a hook, an alias, ssh, a login helper and the settings are the same as thr
   const probe = call(itself, ['-c', 'alias.probe=!echo ok', 'probe']);
   if (probe.out.trim() !== 'ok') {
     assert.ok(!process.env.GITHUB_ACTIONS, `sh has to start on GitHub: ${probe.err}`);
-    t.skip(`sh does not start on this PC (Smart App Control blocks it on teydra-server): ${probe.err.trim().slice(0, 200)}`);
+    t.skip(`sh does not start on this PC (Smart App Control blocks it on studio-server): ${probe.err.trim().slice(0, 200)}`);
     return;
   }
 

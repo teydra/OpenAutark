@@ -243,7 +243,7 @@ function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number })
 }
 
 /**
- * Writes the copy to `part`. 20.12.2026 (0.3.71 on teydra-server): VACUUM INTO took 26 s to 165 s per company – it
+ * Writes the copy to `part`. 20.12.2026 (0.3.71 on studio-server): VACUUM INTO took 26 s to 165 s per company – it
  * rebuilds every table and index, with temp_store = MEMORY on a PC with 1.6 GB free, while every company of the PC
  * did the same at once – and the window stayed empty that long; the same 213 MB copied as a file took 1 s instead of
  * 4. With the WAL emptied into the database file and this connection holding the write lock, that file alone is

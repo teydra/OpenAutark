@@ -21,13 +21,13 @@ import { SLEEPER_FILE, WAKER_DIR } from '../../../src/shared/model/launch.ts';
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-wake-cleanup-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-const ROAMING = 'C:\\Users\\Heess\\AppData\\Roaming';
+const ROAMING = 'C:\\Users\\Haase\\AppData\\Roaming';
 const C7 = `${ROAMING}\\Autark Companies\\company-7`;
-const EXE = 'C:\\Users\\Heess\\AppData\\Local\\Programs\\Autark\\Autark.exe';
-const NATIVE = 'C:\\Users\\Heess\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\AutarkWakeHelper.exe';
+const EXE = 'C:\\Users\\Haase\\AppData\\Local\\Programs\\Autark\\Autark.exe';
+const NATIVE = 'C:\\Users\\Haase\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\AutarkWakeHelper.exe';
 const native = (wake: string): ProcessInfo => ({ name: 'AutarkWakeHelper.exe', commandLine: `"${NATIVE}" "${wake}" --app "${EXE}" -- --company=company-7` });
 
-test('a wake helper is told by its image and the wake.json it names – exactly this folder\'s, as the live one on teydra-server', () => {
+test('a wake helper is told by its image and the wake.json it names – exactly this folder\'s, as the live one on studio-server', () => {
   assert.equal(isHelperOf(native(`${C7}\\wake.json`), C7), true, 'the native helper of company-7');
   assert.equal(isHelperOf({ name: 'AutarkWakeHelper.exe', commandLine: `${NATIVE} ${C7.toLowerCase()}\\WAKE.json --app ${EXE}` }, C7), true, 'unquoted, other case');
   assert.equal(isHelperOf({ name: 'Autark.exe', commandLine: `"${EXE}" "C:\\...\\runtime\\sleeper.mjs" "${C7}\\wake.json" -- --company=company-7` }, C7), true, 'the Node helper');

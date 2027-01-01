@@ -15,7 +15,7 @@ const GERMAN = `    GUID der Energieeinstellung: bd3b718a-0680-4d9d-8ab2-e1d2b4a
       Index der möglichen Einstellung: 002
     Index der aktuellen Wechselstromeinstellung: 0x00000001
     Index der aktuellen Gleichstromeinstellung: 0x00000000
-`; // teydra-server, 16.12.2026
+`; // studio-server, 16.12.2026
 
 test('wake timers: on mains here, off on battery; "important only" counts as off; unreadable says nothing', () => {
   assert.deepEqual(parseWakeTimers(GERMAN), { ac: true, battery: false });

@@ -82,8 +82,8 @@ const SAME: Array<[string, string, Args, Args]> = [
   ['a tap under its oldest name', 'phone.click', { x: 540, y: 1210 }, { action: 'tap', x: 540, y: 1210 }],
   ['a swipe', 'phone.swipe', { x1: 500, y1: 1600, x2: 500, y2: 600, durationMs: 400 }, { action: 'swipe', x: 500, y: 1600, toX: 500, toY: 600, durationMs: 400 }],
   ['a lock pattern', 'phone.swipe', { x1: 1, y1: 2, x2: 5, y2: 6, via: [{ x: 3, y: 4 }] }, { action: 'swipe', x: 1, y: 2, toX: 5, toY: 6, via: [{ x: 3, y: 4 }] }],
-  ['typing', 'phone.type', { text: 'Hees' }, { action: 'type', value: 'Hees' }],
-  ['typing under the old field name', 'phone.type', { text: 'Hees' }, { action: 'type', text: 'Hees' }],
+  ['typing', 'phone.type', { text: 'Haas' }, { action: 'type', value: 'Haas' }],
+  ['typing under the old field name', 'phone.type', { text: 'Haas' }, { action: 'type', text: 'Haas' }],
   ['back', 'phone.key', { key: 'back' }, { action: 'press', key: 'back' }],
   ['enter', 'phone.key', { key: 'enter' }, { action: 'press', key: 'enter' }],
   ['home', 'phone.key', { key: 'home' }, { action: 'press', key: 'home' }],
@@ -115,12 +115,12 @@ test('a tap names its app for a kept yes, a tap on the bubble never does, and ty
   assert.equal(await scope('phone.act', { steps: [{ action: 'tap', x: 1, y: 2 }] }), undefined, 'steps: no kept yes for one app');
   const tap = await r.call('phone.act', { action: 'tap', x: 1, y: 2 });
   assert.equal(tap.gate[0]!.job, 'use');
-  const typed = await r.call('phone.act', { action: 'type', value: 'Hees' });
+  const typed = await r.call('phone.act', { action: 'type', value: 'Haas' });
   assert.equal(typed.gate[0]!.job, undefined, 'typing: no job, as phone.type');
 });
 
 test('several actions as steps: one card for the batch, done in order, each line under its number', BOUNDED, async () => {
-  const now = await rig().call('phone.act', { steps: [{ action: 'tap', x: 540, y: 1210 }, { action: 'type', value: 'Hees' }, { action: 'press', key: 'enter' }] });
+  const now = await rig().call('phone.act', { steps: [{ action: 'tap', x: 540, y: 1210 }, { action: 'type', value: 'Haas' }, { action: 'press', key: 'enter' }] });
   assert.equal(now.out.isError ?? false, false, now.text);
   assert.equal(now.gate.filter((need) => need.capability === 'phone').length, 1, 'one card');
   assert.equal(now.gate[0]!.summary, 'Batch of 3: Tap the phone at 540,1210; Type 4 characters on the phone; Press enter on the phone');
@@ -136,9 +136,9 @@ test('several actions as steps: one card for the batch, done in order, each line
 test('Secure mode asks under both names, and a no moves nothing on the phone', BOUNDED, async () => {
   for (const [name, args] of [
     ['phone.key', { key: 'enter' }], ['phone.act', { action: 'press', key: 'enter' }],
-    ['phone.type', { text: 'Hees' }], ['phone.act', { action: 'type', value: 'Hees' }],
+    ['phone.type', { text: 'Haas' }], ['phone.act', { action: 'type', value: 'Haas' }],
     ['phone.tap', { x: 1, y: 2 }], ['phone.act', { action: 'tap', x: 1, y: 2 }],
-    ['phone.act', { steps: [{ action: 'tap', x: 1, y: 2 }, { action: 'type', value: 'Hees' }] }],
+    ['phone.act', { steps: [{ action: 'tap', x: 1, y: 2 }, { action: 'type', value: 'Haas' }] }],
   ] as Array<[string, Args]>) {
     const r = rig({ mode: 'secure', switches: { phone: 'ask' } });
     const held = r.call(name, args);
@@ -178,7 +178,7 @@ test('one action or steps: a mix, a field of another action or a wrong step runs
     [{ action: 'tap', x: 1, y: 2, steps: [{ action: 'tap', x: 1, y: 2 }] }, /one action or steps: with steps, action, x, y goes into a step/],
     [{ x: 1, y: 2 }, /"action" is missing – or steps/],
     [{ action: 'press', key: 'back', x: 1 }, /press takes key, not x\./],
-    [{ action: 'type', value: 'Hees', bubble: true }, /type takes value, box, not bubble\./],
+    [{ action: 'type', value: 'Haas', bubble: true }, /type takes value, box, not bubble\./],
     [{ action: 'press' }, /press needs key/],
     [{ action: 'type' }, /type needs value/],
     [{ action: 'tap', x: 1 }, /tap needs x and y, in phone pixels/],
@@ -212,7 +212,7 @@ test('a linked PC gets the call in the words it knows, and only what it cannot d
     [{ action: 'tap', x: 1, y: 2, serial: 'S1' }, 'phone.tap', { x: 1, y: 2, serial: 'S1' }],
     [{ action: 'tap', x: 1, y: 2, bubble: true }, 'phone.tap', { x: 1, y: 2, bubble: true }],
     [{ action: 'swipe', x: 1, y: 2, toX: 3, toY: 4, durationMs: 400 }, 'phone.swipe', { x1: 1, y1: 2, x2: 3, y2: 4, durationMs: 400 }],
-    [{ action: 'type', value: 'Hees', waitFor: { text: 'Sent' } }, 'phone.type', { text: 'Hees', waitFor: { text: 'Sent' } }],
+    [{ action: 'type', value: 'Haas', waitFor: { text: 'Sent' } }, 'phone.type', { text: 'Haas', waitFor: { text: 'Sent' } }],
     [{ action: 'press', key: 'back' }, 'phone.key', { key: 'back' }],
   ] as Array<[Args, string, Args]>) {
     assert.deepEqual(wire('phone.act', args), { name, args: old }, JSON.stringify(args));

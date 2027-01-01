@@ -261,7 +261,7 @@ test('review 907: the person\'s picture is one in all their companies here – t
   assert.equal(a.store.get().profile.avatarFileId, undefined, 'removed, it is gone in both');
 });
 
-test('review 907, ORENDA\'s shape: a company of another profile with the same name shares no picture and no value of the person', (t) => {
+test('review 907, Kobalt\'s shape: a company of another profile with the same name shares no picture and no value of the person', (t) => {
   const here = pc(t, { 'company-1': withPicture('Ada', 'a'), 'company-4': company('Ada', { preferences: { theme: 'light' } }) });
   bind(path.join(here.dir, 'company-1'), { id: '11111111-1111-4111-8111-111111111111', storeId: '11111111-1111-4111-8111-111111111111' });
   bind(path.join(here.dir, 'company-4'), { id: '44444444-4444-4444-8444-444444444444', storeId: '44444444-4444-4444-8444-444444444444' });

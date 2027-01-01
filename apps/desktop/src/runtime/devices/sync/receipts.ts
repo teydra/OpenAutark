@@ -40,7 +40,7 @@ export function lineReceipts(s: Pick<RuntimeServices, 'db' | 'org' | 'numbers'>,
     if (member.kind !== 'agent') continue;
     let home: string | undefined;
     try { home = s.org.get(member.member_id)?.deviceId; } catch { continue; }
-    // No deviceId = it runs on the PC whose store this is (sync keeps an agent's own PC as no id: tables.ts; all 25 agents of teydra-server have none), and this PC holds the line it answers for.
+    // No deviceId = it runs on the PC whose store this is (sync keeps an agent's own PC as no id: tables.ts; all 25 agents of studio-server have none), and this PC holds the line it answers for.
     pcOf.set(member.member_id, home ? numberOf(home) : 'none');
   }
   // The cursor counts only for an agent that runs on THIS PC. Where another PC runs it, the cursor in this store is a copy that starts at "what is here" (sync/tables.ts) and says nothing; its mark here is what that PC answered (had-ask.ts).

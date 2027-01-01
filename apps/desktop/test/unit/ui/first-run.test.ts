@@ -175,10 +175,10 @@ test('the Welcome card asks nothing about old data', () => {
 });
 
 test('a company made with "New company" asks neither its name nor the person again on the About card (CEO 20.12.2026)', () => {
-  assert.equal(asksNames(true, { name: 'Stanislaus', company: 'Teydra Lab' }), false);
-  assert.equal(asksNames(true, { name: 'Stanislaus', company: '' }), true, 'one still missing is asked');
+  assert.equal(asksNames(true, { name: 'Valentin', company: 'Teydra Lab' }), false);
+  assert.equal(asksNames(true, { name: 'Valentin', company: '' }), true, 'one still missing is asked');
   assert.equal(asksNames(true, undefined), true);
-  assert.equal(asksNames(false, { name: 'Stanislaus', company: 'Teydra Lab' }), true, 'a first company or Set up again shows both, as before');
+  assert.equal(asksNames(false, { name: 'Valentin', company: 'Teydra Lab' }), true, 'a first company or Set up again shows both, as before');
   const card = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
   assert.match(card, /\{names && <div class="first-run-fields">/);
 });

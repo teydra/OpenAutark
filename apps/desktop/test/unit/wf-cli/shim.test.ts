@@ -289,7 +289,7 @@ test('the written shim runs wf.mjs with this node, its arguments and ELECTRON_RU
   // Git Bash (Claude Code's shell on Windows), from a folder under its /tmp mount.
   const bash = win ? gitBash() : undefined;
   const first = bash ? spawnSync(bash, ['-c', "wf call 'two words'"], { env, encoding: 'utf8' }) : undefined;
-  // task_ss5jx8n6 (teydra-server 02.12.2026): Smart App Control blocks PortableGit's bash.exe – exit 0xC0E90002, no output.
+  // task_ss5jx8n6 (studio-server 02.12.2026): Smart App Control blocks PortableGit's bash.exe – exit 0xC0E90002, no output.
   // Such a PC has no Git Bash to run the shim in (agents use PowerShell there, engines/posix-shell.ts); cmd above still runs.
   if (bash && first && isCodeIntegrityBlock(first.status)) t.diagnostic(`Git Bash blocked by Smart App Control: ${bash}`);
   else if (bash && first) {

@@ -54,7 +54,7 @@ const textOf = (result: ToolOutput) => String((result.content[0] as { text: stri
 
 test('tasks.add when {notification}: needs words, is trimmed, and reads like a sentence', async (t) => {
   const { f, call } = setup(t);
-  const made = await call({ text: 'Anna wrote – tell Stanislaus.', when: { notification: { app: ' whatsapp ', from: 'Anna' } } });
+  const made = await call({ text: 'Anna wrote – tell Valentin.', when: { notification: { app: ' whatsapp ', from: 'Anna' } } });
   assert.ok(!made.isError, textOf(made));
   assert.match(out(made).watches, /a notification comes in "whatsapp" from "Anna"/);
   assert.deepEqual(f.services.tasks.get(out(made).taskId)!.ledger.watch?.on, { notification: { app: 'whatsapp', from: 'Anna' } });

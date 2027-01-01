@@ -1,4 +1,4 @@
-// Which bash works on this Windows PC (task_ss5jx8n6, 02.12.2026: on teydra-server, Windows 11 26300, Smart App Control
+// Which bash works on this Windows PC (task_ss5jx8n6, 02.12.2026: on studio-server, Windows 11 26300, Smart App Control
 // blocks PortableGit's sh.exe and bash.exe – the process starts and ends at once with exit 0xC0E90002 = 3236495362, a
 // CodeIntegrity status, no error and no output; customers with Smart App Control meet the same).
 // Agents and engines run their commands in PowerShell already (tools/builtin/files.ts windowsShell; Claude Code turns
@@ -12,7 +12,7 @@
 // The answer goes into SystemInfo.posixShell, from which Settings › General names a PC without any bash (ui/settings/bash-view.ts).
 // Owns: the CodeIntegrity exit code, the Git Bash and WSL lookup, the one probe per process and its cached answer.
 // Never: changes a security setting, installs anything, or starts Git Bash more than once per process (the probe is
-// memoized; on teydra-server every Git Bash start costs a kernel token).
+// memoized; on studio-server every Git Bash start costs a kernel token).
 
 import { spawn } from '../../host/child-process.ts';
 import { statSync } from 'node:fs';

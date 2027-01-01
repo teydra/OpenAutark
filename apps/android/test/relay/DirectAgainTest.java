@@ -117,7 +117,7 @@ public final class DirectAgainTest {
     private static void likely() {
         java.util.function.Supplier<List<int[]>> nets = Door.nets;
         try {
-            Known known = new Known(fp -> fp.equals("none") ? Collections.<String>emptyList() : Collections.singletonList("http://10.0.0.91:60983"));
+            Known known = new Known(fp -> fp.equals("none") ? Collections.<String>emptyList() : Collections.singletonList("http://10.0.0.41:60983"));
             Door.nets = () -> Collections.singletonList(new int[] { DirectPipe.ipv4("http://10.0.0.103:1"), 24 });
             check(known.likely("pc") && !known.likely("none") && !known.likely(null), "in the PC's Wi-Fi");
             Door.nets = Collections::emptyList;
@@ -130,10 +130,10 @@ public final class DirectAgainTest {
 
     /** The phone's own networks go first, the rest keeps the PC's order; names and IPv6 are never "near". */
     private static void nearFirst() {
-        List<String> pc = Arrays.asList("http://100.111.101.27:60983", "http://10.0.0.91:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net");
+        List<String> pc = Arrays.asList("http://100.101.102.27:60983", "http://10.0.0.41:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net");
         int home = DirectPipe.ipv4("http://10.0.0.103:1");
         List<String> ordered = DirectPipe.nearFirst(pc, Collections.singletonList(new int[] { home, 24 }));
-        check(ordered.get(0).equals("http://10.0.0.91:60983") && ordered.subList(1, ordered.size()).equals(Arrays.asList("http://100.111.101.27:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net")), "the home LAN's address first, the rest in the PC's order: " + ordered);
+        check(ordered.get(0).equals("http://10.0.0.41:60983") && ordered.subList(1, ordered.size()).equals(Arrays.asList("http://100.101.102.27:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net")), "the home LAN's address first, the rest in the PC's order: " + ordered);
         check(DirectPipe.nearFirst(pc, Collections.<int[]>emptyList()).equals(pc), "no own networks known: the PC's order");
         check(DirectPipe.nearFirst(pc, Collections.singletonList(new int[] { home, 0 })).equals(pc), "a /0 network matches nothing");
         // a PC on this phone itself: its loopback address stays before one on this phone's own network, and no interface is read for it

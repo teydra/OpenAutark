@@ -69,7 +69,7 @@ const savedLegacy = (dir: string, name: string) => {
 };
 
 test('finding 1: persons who share the old plan store are not one person – no common id, no offered sign-in', () => {
-  const p = pc('one-store', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('one-store', ['Isa', 'Stan Haas', 'Stan Haas']);
   savedLegacy(p.dir, 'Isa');
   const stans = p.home('acc_stan');
   p.book(2, [stans]);
@@ -79,7 +79,7 @@ test('finding 1: persons who share the old plan store are not one person – no 
 });
 
 test('finding 2: a home stays its person\'s after the last row, and after the company itself, is gone', () => {
-  const p = pc('last-row', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('last-row', ['Isa', 'Stan Haas', 'Stan Haas']);
   const stans = p.home('acc_stan');
   p.book(2, [stans]);
   for (const n of [1, 2, 3]) p.start(n);
@@ -92,7 +92,7 @@ test('finding 2: a home stays its person\'s after the last row, and after the co
 });
 
 test('finding 2: a sign-in no readable company names is unknown, and unknown is offered to nobody', () => {
-  const p = pc('orphan', ['Isa', 'Stan Hees']);
+  const p = pc('orphan', ['Isa', 'Stan Haas']);
   p.home('acc_loose');
   p.book(2, [p.home('acc_stan')]);
   const db = path.join(p.company(2).dataDir, 'workforce.db');
@@ -104,7 +104,7 @@ test('finding 2: a sign-in no readable company names is unknown, and unknown is 
 });
 
 test('finding 3: a home another person ever used, or of unknown use, is not purged and keeps its files', () => {
-  const p = pc('history', ['Isa', 'Stan Hees']);
+  const p = pc('history', ['Isa', 'Stan Haas']);
   const [both, loose] = [p.home('acc_both'), p.home('acc_loose')];
   p.book(1, [both]);
   p.book(2, [both]);
@@ -118,7 +118,7 @@ test('finding 3: a home another person ever used, or of unknown use, is not purg
 });
 
 test('finding 3: a new sign-in never goes into a folder that is another person\'s or nobody\'s known; the own one is found again', () => {
-  const p = pc('claim', ['Isa', 'Stan Hees']);
+  const p = pc('claim', ['Isa', 'Stan Haas']);
   savedLegacy(p.dir, 'Isa'); // both in one plan store
   for (const n of [1, 2]) p.start(n);
   const claim = (n: number, id: string, synced = false) => claimHome(p.company(n), p.logins, 'claude', id, synced);
@@ -137,7 +137,7 @@ test('finding 3: a new sign-in never goes into a folder that is another person\'
 });
 
 test('finding 4: the picker has one entry per shown person, and creates the company for exactly that one', () => {
-  const p = pc('picker', ['Isa', 'Stan Hees', 'Kim']);
+  const p = pc('picker', ['Isa', 'Stan Haas', 'Kim']);
   savedLegacy(p.dir, 'Isa');
   for (const n of [1, 2, 3]) p.start(n);
   const shown = p.entries(1).map(({ profile }) => profile!);
@@ -151,7 +151,7 @@ test('finding 4: the picker has one entry per shown person, and creates the comp
 
 test('finding 5: a missing, blank or malformed name proves nobody – the company is on its own, and a name it gets later joins it to no one either', () => {
   for (const [label, text] of [['missing', undefined], ['blank', '{"profile":{"name":"  "}}'], ['malformed', '{"profile":{"name":7}}']] as const) {
-    const p = pc('name-' + label, ['Isa', undefined, 'Stan Hees']);
+    const p = pc('name-' + label, ['Isa', undefined, 'Stan Haas']);
     if (text) writeFileSync(path.join(p.company(2).dataDir, 'settings.json'), text);
     const own = p.home('acc_late');
     p.book(2, [own]);
@@ -161,7 +161,7 @@ test('finding 5: a missing, blank or malformed name proves nobody – the compan
     assert(![p.person(1), p.person(3)].includes(p.person(2)), `${label}: nobody's calendar or phone`);
     assert.deepEqual(p.offered(2), ['acc_late'], `${label}: what it uses today, nothing else`);
     const alone = p.bindingOf(2);
-    p.settings(2, 'Stan Hees');
+    p.settings(2, 'Stan Haas');
     p.start(2);
     assert.deepEqual(p.bindingOf(2), alone);
     assert.notEqual(p.person(2), p.person(3), `${label}: that takes the person's own word`);
@@ -171,7 +171,7 @@ test('finding 5: a missing, blank or malformed name proves nobody – the compan
 });
 
 test('finding 6: a new company in a removed one\'s folder is not taken for the old one', () => {
-  const p = pc('reused', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('reused', ['Isa', 'Stan Haas', 'Stan Haas']);
   p.start(1);
   const { dataDir } = p.company(2);
   renameSync(dataDir, path.join(tmp, 'reused-away')); // kept, so its file number is not given out again
@@ -185,7 +185,7 @@ test('finding 6: a new company in a removed one\'s folder is not taken for the o
 });
 
 test('finding 6: a damaged record changes no binding, and is not made up again from today\'s names', () => {
-  const p = pc('damaged-record', ['Isa', 'Stan Hees', 'Kim']);
+  const p = pc('damaged-record', ['Isa', 'Stan Haas', 'Kim']);
   p.book(3, [p.home('acc_kim')]);
   for (const n of [1, 2]) p.start(n);
   const before = [1, 2].map(p.bindingOf);
@@ -203,7 +203,7 @@ test('finding 6: a damaged record changes no binding, and is not made up again f
 });
 
 test('finding 7: each person\'s binding has an id of its own that an older app reads; the plan store stands beside it', () => {
-  const p = pc('old-reader', ['Isa', 'Stan Hees', 'Kim']);
+  const p = pc('old-reader', ['Isa', 'Stan Haas', 'Kim']);
   savedLegacy(p.dir, 'Isa');
   for (const n of [1, 2, 3]) p.start(n);
   assert.equal(new Set([1, 2, 3].map((n) => p.bindingOf(n).id)).size, 3, '0.3.67 compares and renames by this field alone');
@@ -233,7 +233,7 @@ test('finding 8: companies starting at once come to one person, whatever their n
 });
 
 test('finding 8: while the decision cannot be kept for all, no company is bound by its own look', () => {
-  const p = pc('not-kept', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('not-kept', ['Isa', 'Stan Haas', 'Stan Haas']);
   const blocked = path.join(p.dir, '.profiles');
   writeFileSync(blocked, 'no folder');
   assert.deepEqual([1, 2].map(p.start), [p.logins, p.logins]);
@@ -246,7 +246,7 @@ test('finding 8: while the decision cannot be kept for all, no company is bound 
 });
 
 test('third review 1: having run a home once is no permission for the sign-in another person makes in it later', () => {
-  const p = pc('left-home', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('left-home', ['Isa', 'Stan Haas', 'Stan Haas']);
   const both = p.home('acc_both');
   p.book(1, [both]);
   p.book(2, [both]);
@@ -276,7 +276,7 @@ test('third review 1: a copy its PC took back is offered to no other company, al
 });
 
 test('third review 1: a new sign-in never runs in a home another person has run too', async () => {
-  const p = pc('new-sign-in', ['Isa', 'Stan Hees']);
+  const p = pc('new-sign-in', ['Isa', 'Stan Haas']);
   const both = p.home('acc_both');
   p.book(1, [both]);
   p.book(2, [both]);
@@ -299,7 +299,7 @@ for (const [label, gone, left] of [
   ['deleted-marker', (file: string) => rmSync(file), 'marker'], ['emptied-marker', (file: string) => writeFileSync(file, ''), 'marker'],
 ] as const) {
   test(`third review 2: a ${label.split('-')[0]} record is no first start, told by the ${left} it left: names join nobody and give nobody a sign-in`, () => {
-    const p = pc('lost-' + label, ['Isa', 'Stan Hees', 'Kim', 'Kim']);
+    const p = pc('lost-' + label, ['Isa', 'Stan Haas', 'Kim', 'Kim']);
     p.book(2, [p.home('acc_stan')]);
     p.book(3, [p.home('acc_kim')]);
     for (const n of left === 'bindings' ? [1, 2] : [2]) p.start(n);
@@ -309,7 +309,7 @@ for (const [label, gone, left] of [
     if (left === 'bindings') { for (const name of readdirSync(profiles)) if (name !== 'owners.db') rmSync(path.join(profiles, name)); } // the bindings alone
     else rmSync(p.company(2).dataDir, { recursive: true }); // no company left with a binding of this version
     const rest = left === 'bindings' ? [1, 2, 3, 4] : [1, 3, 4];
-    p.settings(3, 'Stan Hees'); // today's names are not the ones first seen
+    p.settings(3, 'Stan Haas'); // today's names are not the ones first seen
     for (const n of rest) assert.equal(p.start(n), p.bindingOf(n).storeId === 'legacy' ? p.logins : path.join(p.logins, '.profiles', p.bindingOf(n).storeId!));
     if (left === 'bindings') assert.deepEqual([1, 2].map((n) => [p.bindingOf(n), p.person(n)]), before, 'who was settled stays so');
     assert.equal(new Set([...rest.map(p.person), before[1]![1]]).size, 4, 'and each unsettled company is on its own');
@@ -320,7 +320,7 @@ for (const [label, gone, left] of [
 }
 
 test('third review 3: a name the shared old profile may have written into a company is no proof of its person', () => {
-  const p = pc('overwritten', ['Isa', 'Isa', 'Stan Hees', 'Stan Hees', 'Isa']);
+  const p = pc('overwritten', ['Isa', 'Isa', 'Stan Haas', 'Stan Haas', 'Isa']);
   savedLegacy(p.dir, 'Isa'); // a rename reached company 2, whoever its person is, and missed 3 and 4
   writeFileSync(path.join(p.company(5).dataDir, '.local-profile.json'), '{"id":"legacy","company":"Made for her"}');
   for (const n of [1, 2, 3, 4]) p.book(n, [p.home('acc_' + n)]);
@@ -455,7 +455,7 @@ function accountsOf(p: ReturnType<typeof pc>, n: number, more: HarnessOptions = 
 }
 
 test('third review 5: the CLI sign-in of this PC is offered only to the person it is known to be of', async () => {
-  const p = pc('default-login', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('default-login', ['Isa', 'Stan Haas', 'Stan Haas']);
   const all = [1, 2, 3].map((n) => accountsOf(p, n));
   for (const h of all) assert.deepEqual(await h.found(), [], 'two persons here: whose it is cannot be told');
   await assert.rejects(all[0]!.service.add({ provider: 'claude', detected: true }), { code: 'not_found' });
@@ -497,7 +497,7 @@ for (const [label, harm] of [['damaged', (file: string) => writeFileSync(file, '
 }
 
 test('third review 5: signing out of a home another person runs too leaves it and signs out this company alone', async () => {
-  const p = pc('shared-sign-out', ['Isa', 'Stan Hees']);
+  const p = pc('shared-sign-out', ['Isa', 'Stan Haas']);
   const both = p.home('acc_both');
   for (const n of [1, 2]) p.book(n, [both, undefined]);
   const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [ReturnType<typeof accountsOf>, ReturnType<typeof accountsOf>];
@@ -526,7 +526,7 @@ test('third review 5: one person\'s companies still sign out together', async ()
 });
 
 test('third review 5: a new sign-in replaces no CLI sign-in another person runs too', async () => {
-  const p = pc('default-sign-in', ['Isa', 'Stan Hees']);
+  const p = pc('default-sign-in', ['Isa', 'Stan Haas']);
   for (const n of [1, 2]) p.book(n, [undefined]);
   const [isa] = [1, 2].map((n) => accountsOf(p, n));
   await isa!.service.login('acc_default');
@@ -538,7 +538,7 @@ test('third review 5: a new sign-in replaces no CLI sign-in another person runs 
 });
 
 test('third review 5: a failed Codex copy takes no sign-in from the default home that may be another person\'s', () => {
-  const p = pc('retake', ['Isa', 'Stan Hees']);
+  const p = pc('retake', ['Isa', 'Stan Haas']);
   const isa = accountsOf(p, 1);
   const own = path.join(p.logins, 'codex', 'acc_codex');
   const login = (dir: string, who: string | undefined, day: number) => {
@@ -586,7 +586,7 @@ const claudeLogin = (token: string, expiresAt = 1893456000000) => ({ claudeAiOau
 
 for (const [label, left] of [['missing', undefined], ['emptied', '{}'], ['another', JSON.stringify(claudeLogin('old', 1793900000000))]] as const) {
   test(`fourth review 2: a sign-in from a linked PC goes into no home another person runs too (${label} login there)`, async () => {
-    const p = pc('arrives-' + label, ['Isa', 'Stan Hees']);
+    const p = pc('arrives-' + label, ['Isa', 'Stan Haas']);
     const both = p.home('acc_both');
     const file = path.join(both, '.credentials.json');
     if (left === undefined) rmSync(file); else writeFileSync(file, left);
@@ -606,7 +606,7 @@ for (const [label, left] of [['missing', undefined], ['emptied', '{}'], ['anothe
 }
 
 test('fourth review 2: a newer file of the very login both persons run stays in their home; one person\'s home takes any', async () => {
-  const p = pc('arrives-same', ['Isa', 'Stan Hees']);
+  const p = pc('arrives-same', ['Isa', 'Stan Haas']);
   const both = path.join(p.logins, 'codex', 'acc_codex');
   mkdirSync(both, { recursive: true });
   const login = (token: string, day: number) => codexLogin('both', token, day);
@@ -635,7 +635,7 @@ const acpSays = (...states: Array<'ok' | 'needs_login' | 'error'>): HarnessOptio
 });
 
 test('fourth review 4: a CLI with one sign-in per PC is added by hand only where that sign-in is not another person\'s', async () => {
-  const p = pc('one-per-pc', ['Isa', 'Stan Hees']);
+  const p = pc('one-per-pc', ['Isa', 'Stan Haas']);
   const [isa, stan] = [1, 2].map((n) => accountsOf(p, n, acpSays('ok'))) as [Accounts, Accounts];
   await assert.rejects(stan.service.add({ provider: 'copilot' }), /another person/);
   assert.deepEqual(stan.repo.list(), [], 'and leaves no account behind');
@@ -646,7 +646,7 @@ test('fourth review 4: a CLI with one sign-in per PC is added by hand only where
 });
 
 test('fourth review 4: where nobody is signed in to that CLI, its first person can be, in each company of theirs', async () => {
-  const p = pc('one-per-pc-free', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const p = pc('one-per-pc-free', ['Isa', 'Stan Haas', 'Stan Haas']);
   const [isa, stan, other] = [1, 2, 3].map((n) => accountsOf(p, n, acpSays('needs_login', 'ok'))) as [Accounts, Accounts, Accounts];
   assert.equal((await stan.service.add({ provider: 'copilot' })).home, undefined);
   await assert.rejects(isa.service.add({ provider: 'copilot' }), /another person/, 'it is his from then on');
@@ -665,7 +665,7 @@ test('fourth review 4: where nobody is signed in to that CLI, its first person c
 test('fourth review 4: a plan that arrives from a linked PC never runs on a CLI sign-in that may be another person\'s', () => {
   const take = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, existed = false) =>
     TABLE.get('accounts')!.write!({ id, provider, label: id, auth: 'cli', state: 'unknown', home: null, priority: 0, enabled: 1, detected: 0, created_at: 1 } as never, { s: servicesOf(p, n, h), first: false } as never, existed);
-  const p = pc('arrives-default', ['Isa', 'Stan Hees']);
+  const p = pc('arrives-default', ['Isa', 'Stan Haas']);
   const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
   take(p, 2, stan, 'acc_gemini', 'gemini-cli');
   take(p, 2, stan, 'acc_copilot', 'copilot');
@@ -707,7 +707,7 @@ const loseRecord = (p: ReturnType<typeof pc>) => rmSync(path.join(p.dir, '.profi
 
 for (const [label, left, token] of [['missing', undefined, undefined], ['emptied', {}, undefined], ['unnamed', codexLogin(undefined, 'r1', 1), 'r1'], ['another', codexLogin('stan', 'r1', 1), 'r1']] as const) {
   test(`fifth review 1: a failed Codex copy brings no sign-in into a home another person runs too (${label} login there)`, async () => {
-    const p = pc('retake-into-' + label, ['Isa', 'Stan Hees']);
+    const p = pc('retake-into-' + label, ['Isa', 'Stan Haas']);
     const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
     assert(claimDefault(p.company(1), 'codex', true), 'the default home is proven hers');
     const codex = codexHome(p, [isa, stan]);
@@ -725,7 +725,7 @@ for (const [label, left, token] of [['missing', undefined, undefined], ['emptied
 
 test('fifth review 1: the same user\'s newer sign-in still refreshes a shared Codex copy, whoever is recorded', () => {
   for (const lost of [false, true]) {
-    const p = pc('retake-same-' + lost, ['Isa', 'Stan Hees']);
+    const p = pc('retake-same-' + lost, ['Isa', 'Stan Haas']);
     const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
     const codex = codexHome(p, all);
     if (lost) loseRecord(p);
@@ -763,7 +763,7 @@ const onePerPc = (state: 'ok' | 'needs_login') => {
 
 for (const provider of ['copilot', 'antigravity'] as const) {
   test(`fifth review 2: an account from before starts no sign-in where the PC's only one is or may be another person's (${provider})`, async () => {
-    const p = pc('one-sign-in-' + provider, ['Isa', 'Stan Hees']);
+    const p = pc('one-sign-in-' + provider, ['Isa', 'Stan Haas']);
     const acp = onePerPc('needs_login');
     const all = [1, 2].map((n) => accountsOf(p, n, acp.options)) as [Accounts, Accounts];
     for (const h of all) h.repo.save(row('acc_old', { provider, auth: 'cli', state: 'needs_login' }));
@@ -779,7 +779,7 @@ for (const provider of ['copilot', 'antigravity'] as const) {
 
   test(`fifth review 2: with the record lost an account from before starts no sign-in; a new one does where nobody is signed in (${provider})`, async () => {
     for (const state of ['ok', 'needs_login'] as const) for (const before of [true, false]) {
-      const p = pc(`one-unknown-${provider}-${state}-${before}`, ['Isa', 'Stan Hees']);
+      const p = pc(`one-unknown-${provider}-${state}-${before}`, ['Isa', 'Stan Haas']);
       const acp = onePerPc(state);
       const [isa] = [1, 2].map((n) => accountsOf(p, n, acp.options)) as [Accounts, Accounts];
       if (before) isa.repo.save(row('acc_old', { provider, auth: 'cli', state: 'needs_login' }));
@@ -806,7 +806,7 @@ for (const provider of ['copilot', 'antigravity'] as const) {
 
 test('fifth review 3: two users of one Codex workspace are two sign-ins – a linked PC never writes one over the other', async () => {
   for (const lost of [false, true]) {
-    const p = pc('workspace-' + lost, ['Isa', 'Stan Hees']);
+    const p = pc('workspace-' + lost, ['Isa', 'Stan Haas']);
     const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
     const codex = codexHome(p, all);
     if (lost) loseRecord(p);
@@ -821,7 +821,7 @@ test('fifth review 3: two users of one Codex workspace are two sign-ins – a li
 
 for (const [label, here, comes] of [['here', undefined, 'stan'], ['arriving', 'isa', undefined]] as const) {
   test(`fifth review 3: a Codex login that does not say whose it is (the one ${label}) is not mixed with another person's`, async () => {
-    const p = pc('unnamed-' + label, ['Isa', 'Stan Hees']);
+    const p = pc('unnamed-' + label, ['Isa', 'Stan Haas']);
     const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
     const codex = codexHome(p, all);
     codex.here(codexLogin(here, 'r1', 1));
@@ -842,7 +842,7 @@ for (const [label, here, comes] of [['here', undefined, 'stan'], ['arriving', 'i
 }
 
 test('a newer login of another user here is neither overwritten nor sent back', async () => {
-  const p = pc('newer-other', ['Isa', 'Stan Hees']);
+  const p = pc('newer-other', ['Isa', 'Stan Haas']);
   const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
   const codex = codexHome(p, all);
   const comes = (who: string, at: number) => arrive(p, 2, all[1], 'acc_codex', 'codex', 'auth.json', codexLogin(who, 'old', 1), at);
@@ -853,7 +853,7 @@ test('a newer login of another user here is neither overwritten nor sent back', 
 });
 
 test('a signed-out CLI with one sign-in per PC is free only while no unrecorded company here may run it', async () => {
-  const p = pc('unread-company', ['Isa', 'Stan Hees']);
+  const p = pc('unread-company', ['Isa', 'Stan Haas']);
   const file = path.join(p.company(2).dataDir, 'workforce.db');
   const whole = readFileSync(file);
   writeFileSync(file, 'not a database, as long as a header needs to be '.repeat(40));
