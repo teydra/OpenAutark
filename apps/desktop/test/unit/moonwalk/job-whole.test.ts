@@ -42,6 +42,26 @@ control('a sentence about the thing that is pressed costs nothing', drums(), [an
 control('a sentence sends it back only once', drums(), [answer('101 shows the bass', finish), answer('101 shows the bass', finish)], beat,
   (r) => r.end === 'answer' && r.worker === 2 && !count(r, press));
 
+// A piano (1.1.2027): no key shows that it was pressed. In five of eight jobs the whole melody was played again.
+const piano = (): Site => A(['C', 'D', 'E', 'F', 'G'].map((note) => B(note)));
+const tune = { url: null, job: 'Play E F G F E D.' };
+const melody = ['102', '103', '104', '103', '102', '101'];
+const played = '= "The melody is played."';
+/** How often the worker hears that the page only shows nothing. */
+const silent = (r: Played): number => sent(r).split('this page shows nothing for them').length - 1;
+
+point(905, 'a melody on a page that shows no press is played once: the worker hears that it went, and its next = holds', piano(),
+  [answer(...melody, played), played], tune, (r) => r.end === 'answer' && r.worker === 2 && count(r, press) === 6 && silent(r) === 1);
+point(906, 'the worker hears it without a = of its own too, and not that it is stuck', piano(), [answer(...melody), played], tune,
+  (r) => r.end === 'answer' && r.worker === 2 && !r.strong && count(r, press) === 6 && silent(r) === 1);
+point(907, 'the stronger model hears that the presses went, when the worker stops all the same', piano(),
+  [answer(...melody), 'x "I see no change."'], { ...tune, strong: [played] },
+  (r) => r.end === 'answer' && r.strong === 1 && count(r, press) === 6 && /never send them again/.test(sent(r)));
+point(908, 'played again all the same, it ends there', piano(), [answer(...melody, played), answer(...melody, played), played], tune,
+  (r) => r.end === 'answer' && r.worker === 2 && count(r, press) === 12);
+control('one press that changes nothing is still no proof', piano(), [answer('102', played), 'x "It does nothing."', 'x "It does nothing."'], tune,
+  (r) => r.end === 'stopped' && /does not show yet/.test(sent(r)) && !silent(r));
+
 test('the log tells how many lines were passed over, and no word of them', async () => {
   const infos: Record<string, unknown>[] = [];
   const times = stepTimes({ info: (_msg, data) => { infos.push(data as Record<string, unknown>); } }, { apps: false, pc: false });

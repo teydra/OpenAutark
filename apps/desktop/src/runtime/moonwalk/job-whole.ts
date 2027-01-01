@@ -15,12 +15,21 @@ const MANY = 4;
 
 const COMPARE = 'read first what the page shows now and compare it with every part of the JOB. Send only what is missing; if nothing is, = again';
 
+/** A piano shows nothing when it is played: "nothing changed" had the same melody played again, by the worker or by the stronger model (1.1.2027). */
+const SILENT = 'this page shows nothing for them, as a piano does not. Do not send them again. If they were all the JOB needs, = now';
+/** Told like this, the worker is not stuck. */
+export const isSilent = (why: string): boolean => why.includes(SILENT);
+
 /** These lines of a page as one text to find words in. */
 const among = (lines: string[]): Seen[] => [{ url: '', text: bare(lines.join(' ')), head: '', lines }];
 
 export class JobWhole extends JobState {
   /** The things this answer pressed on the page the worker saw. */
   private readonly pressed = new Set<number>();
+  /** Presses and keys of this answer, the same one twice counted twice. */
+  private many = 0;
+  /** A page took a whole series and showed nothing for it: the worker knows. */
+  protected silent = false;
   /** Lines of this answer that begin with a thing of the page and were passed over as talk. */
   private passed: { n: number; line: string }[] = [];
   /** What the worker was sent back for already. */
@@ -29,11 +38,13 @@ export class JobWhole extends JobState {
   /** A new answer begins. */
   protected newAnswer(): void {
     this.pressed.clear();
+    this.many = 0;
     this.passed = [];
   }
 
   /** This command goes now. */
   protected goes(c: MoonLine): void {
+    if (c.do === 'press' || c.do === 'key') this.many += 1;
     if (c.do === 'press' && c.n !== undefined && c.ahead === undefined) this.pressed.add(c.n);
   }
 
@@ -51,6 +62,13 @@ export class JobWhole extends JobState {
     if (!open.length) return null;
     for (const { line } of open) this.sentBack.add(line);
     return `these lines pressed nothing: ${open.slice(0, 12).map(({ line }) => `"${line.replaceAll('"', "'")}"`).join(', ')}. A press is the number alone in its line. Send those the JOB needs, then = again`;
+  }
+
+  /** A whole series went, none of it refused, and the page looks as before. One press without an effect may have missed; a series is one the page does not show. */
+  protected unseen(): string | null {
+    if (this.many < MANY || this.failed.length) return null;
+    this.silent = true;
+    return `all ${this.many} presses of your last answer went through, and ${SILENT}`;
   }
 
   /** Why a = right behind presses is not believed yet, although the page took them. `before`: the page the worker decided on. */

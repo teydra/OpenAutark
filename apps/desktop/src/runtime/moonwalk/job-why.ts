@@ -26,6 +26,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['changed', /the screen changed: look again/],
   ['unknown', /refused without a reason known here/],
   ['silent', /answered only now|still working on it/],
+  ['silent_page', /this page shows nothing for them/],
   ['nothing_changed', /the page did not change|nothing changed on the page|changed nothing on this screen/],
   ['page_asks', /asks something first|a window opened/],
   ['page_says', /the page says/],
