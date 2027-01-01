@@ -206,7 +206,7 @@ export type Added = { grant: object } | { ask: true; code: string } | { off: tru
 declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this device (name, codes, numbers, findable), the devices asking here, and this device's own request. */
-    'remote.state': { params: void; result: RemoteState };
+    'remote.state': { params: { codes?: boolean } | void; result: RemoteState };
     /** Owner: "+" › Connect to an existing company – is a device of the company this code names reachable, and is it not here already? Asks nobody to accept. */
     'remote.find': { params: { code: string }; result: { ok: true } };
     /** Owner: "Enter a code" – a Company ID or My ID (or the QR's link); `name`: the name I propose for my person (Company ID). */

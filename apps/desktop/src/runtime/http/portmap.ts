@@ -9,8 +9,8 @@
 // The router is the system's default gateway (http/gateway.ts, 08.12.2026); the first-host guess only when that is
 // unreadable. Each step of a try says its why in one info line ('port mapping step'), never with an address in it;
 // a try that ends like the one before (a lease renewal, a retry) is only counted, so the log shows changes.
-// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) maps its port the same way while the app runs, for
-// UDP and TCP; its lease is short, so that a PC that loses its power leaves no open port behind.
+// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) maps its port the same way while another device is linked or
+// a meeting needs it, for UDP and TCP; its lease is short, so that a PC that loses its power leaves no open port behind.
 // Owns: finding the router, mapping, renewing and removing one port, and the public base URL it gives; the pace of such an
 // address (PortKeeper, also for http/pinhole.ts and http/outside-address.ts).
 // 1.1.2027: and a port for each try of a device that joins (devices/rendezvous/join-door.ts), gone when the try ends.

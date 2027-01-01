@@ -82,7 +82,7 @@ import { fail } from './pair-proof.ts';
 import { JoinDoors, joinPortMap, type OpenJoinDoor } from './rendezvous/join-door.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { CompanyWays } from './rendezvous/meet.ts';
-import { passThrough } from '../calls/relay/relay-wiring.ts';
+import { passThrough, relayForGuests } from '../calls/relay/relay-wiring.ts';
 import { kvTexts } from './rendezvous/text-store.ts';
 import { TextChats } from './rendezvous/text-chats.ts';
 import { Texts } from './rendezvous/texts.ts';
@@ -229,7 +229,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   const finding = new AppFinder({ log: s.log, on: () => !!testRelays() || (Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing)), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const pairing = new Pairing({ finding, timers: realTimers, now: () => s.clock.now() });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
-  const doors = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) });
+  const doors = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true), awaited: (on) => relayForGuests(s, on) });
   const guests = new GuestLinks(s, doors, new GuestAsks(s, { mesh, mine, answer: (chat, guest, accept) => doors.say(chat, guest, accept) }));
   const remote = new RemoteService({
     db: s.db, finding, pairing, seal: s.host, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,

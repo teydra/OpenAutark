@@ -23,7 +23,7 @@ import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { sameUser } from '../../root/local-users.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
-import { input, optText, pairLine, text } from '../params.ts';
+import { input, optBool, optText, pairLine, text } from '../params.ts';
 import type { HandlerContext, HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
@@ -54,8 +54,12 @@ export function register(table: HandlerTable): void {
   table.add('remote.state', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'Owner: this device (name, codes, numbers, findable), the devices asking here, and this device\'s own request.',
-    properties: {},
-  } }, (_params, ctx) => { const { remote } = ctx.extras; remote.codesShown(); return remote.state(); }); // 11.12.2026: the codes are on screen – the linking window
+    properties: { codes: { type: 'boolean', description: 'false: the caller shows no codes, so this device does not start listening for others.' } },
+  } }, (params, ctx) => {
+    const { remote } = ctx.extras;
+    if (optBool(input(params ?? {}), 'codes') !== false) remote.codesShown(); // 11.12.2026: the codes are on screen – the linking window
+    return remote.state();
+  });
   table.add('remote.find', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner: is the company this code names not on this PC already? Asks nobody to accept ("+" › Connect to an existing company, before a new company is made here).',

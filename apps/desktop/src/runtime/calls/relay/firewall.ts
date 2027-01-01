@@ -2,7 +2,7 @@
 // listens is met with "Do you want to allow this app …?"; in the middle of a meeting nobody shall see that, and a relay
 // behind a "no" helps nobody. So the rules are read first, and a PC without a rule for this very program does not relay.
 // The rule is there as a rule: set up with the lock-screen service (resources/broker/install.ps1), or made by Windows when
-// the person answered its question at the peer listener, which listens on the same network from the first start on.
+// the person answered its question at the peer listener, which listens on the same network once a device is linked.
 // Reading needs no administrator rights. Other systems ask nobody when a signed app listens.
 // Owns: reading that answer. Never: a change to the firewall.
 
