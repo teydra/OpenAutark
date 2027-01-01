@@ -280,7 +280,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const serverModel = { ...(await rpc.call('models.list')).find((model) => model.available), id: 'ollama/qwen3:8b', provider: 'ollama', model: 'qwen3:8b', name: 'qwen3:8b' };
   const runs = (on) => page.evaluate(([one, account, model]) => { Object.assign(window.__planFake, { servers: one ? [one] : [], accounts: one ? [account] : null, models: one ? [model] : null }); }, [on ? server : null, serverAccount, serverModel]);
   await runs(true);
-  await ai.locator('.account-row', { hasText: 'Ollama' }).waitFor({ timeout: 15_000 });
+  await ai.locator('.connection-row', { hasText: 'Ollama' }).waitFor({ timeout: 15_000 });
   await ai.getByRole('button', { name: 'Continue', exact: true }).waitFor({ timeout: 5_000 });
   await goesOn('Continue', 'the local model answers');
   assert.equal(await waits.textContent(), '', 'and the line is gone');
