@@ -62,10 +62,11 @@ for (const mode of ['trust', 'secure'] as const) {
     ]);
   });
 
-  test(`${mode} mode: the yes to an order is never an agent's`, async (t) => {
+  test(`${mode} mode: the yes to an order is ${mode === 'trust' ? "an agent's too" : "never an agent's"}`, async (t) => {
     const { reached, call } = await door(t, mode);
-    for (const scope of [OTTO, { kind: 'owner' } as ClientScope, ASIDE]) assert.equal(await call(scope, YES), 'forbidden');
-    assert.deepEqual(reached, []);
+    for (const scope of [OTTO, { kind: 'owner' } as ClientScope]) assert.equal(await call(scope, YES), mode === 'trust' ? 'done' : 'forbidden');
+    assert.equal(await call(ASIDE, YES), 'forbidden', "beside the phone's own screen");
+    assert.equal(reached.length, mode === 'trust' ? 2 : 0);
   });
 }
 

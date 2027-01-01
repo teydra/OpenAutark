@@ -43,7 +43,7 @@ export function register(table: HandlerTable): void {
     return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}), readOn: readerDevice(ctx) }, HUMAN_ID);
   });
   table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'an unsent task line left from when the Tasks page and the phone bubble shared one', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
-  table.add('tasks.now', { agent: 'person', params: {
+  table.add('tasks.now', { agent: 'person-secure', params: {
     type: 'object',
     description: 'what matters to the owner right now: due to-dos and chats with unread lines, the most pressing first; later marks a row that can wait. rank: wait for the AI\'s order. all: every open to-do, planned ones too.',
     properties: { rank: { type: 'boolean' }, all: { type: 'boolean' } },

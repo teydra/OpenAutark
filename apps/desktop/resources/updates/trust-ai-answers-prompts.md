@@ -1,0 +1,1 @@
+- **In Trust AI, Moonwalk also answers the questions of Windows and Android.** Until now a job stopped at Install, Allow or the Windows question whether a program may make changes, and left the press to you. Now it presses them when the job needs it and goes on where it was. In Secure mode these questions stay with you, as before. Nothing has to be set up.

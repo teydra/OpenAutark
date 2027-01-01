@@ -71,9 +71,14 @@ export function whyNot(p: Refusal, n: number, name: string): string | null {
   return null;
 }
 
+/** What tells a thing from all others but its exact like: the words as they are, so two that differ only in a hidden value stay two. */
+export const likeness = ({ kind, name, about, place }: EyesItem): string => `${kind}|${name}|${about}${place ? `|${place}` : ''}`;
+
 export class MoonLooks {
   /** Kind, name, place and which of its like → its number. It lives as long as the job, so a thing keeps its number across pages. */
   private readonly numbers = new Map<string, number>();
+  /** Number → the key it stands under in `numbers`. */
+  private readonly keys = new Map<number, string>();
   private next = 100;
   private count = 0;
   private things = new Map<number, MoonThing>();
@@ -93,18 +98,24 @@ export class MoonLooks {
   /** Everything that leaves this side goes through here. */
   clean(text: string, hidden: MoonHidden): string { return hidden.redact(this.veil.safe(text)); }
 
-  view(read: EyesRead | null, dialog: PageDialog | null, hidden: MoonHidden, more: { pending: boolean; held?: string | undefined }): MoonView {
+  /** `kept`: things of this reading that are surely still those of the last one, by place in both; they keep their numbers whatever else reads differently. */
+  view(read: EyesRead | null, dialog: PageDialog | null, hidden: MoonHidden, more: { pending: boolean; held?: string | undefined; kept?: ReadonlyMap<number, number> | undefined }): MoonView {
     if (read?.codes) this.keep(read, read.codes, hidden);
     const d = dialog ? dialogRead(dialog, this.here) : read!;
     const safe = (text: string | undefined): string => this.clean(text ?? '', hidden);
     const seen = new Map<string, number>();
-    const things = d.items.map((item, i): MoonThing => {
-      const base = `${item.kind}|${item.name}|${item.about}${item.place ? `|${item.place}` : ''}`; // the words as they are: two that differ only in a hidden value stay two
+    const keys = d.items.map((item) => {
+      const base = likeness(item);
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
+      return `${base}|${nth}`;
+    });
+    const last = new Map([...this.things.values()].map(({ i, n }) => [i, n]));
+    for (const [i, before] of more.kept ?? []) this.carry(last.get(before), keys[i]);
+    const things = d.items.map((item, i): MoonThing => {
       const name = safe(item.name);
       return {
-        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name,
+        n: this.number(keys[i]!), i, kind: item.kind, state: safe(item.state), name,
         what: item.about ? `${name} in "${safe(item.about)}"` : name,
         to: safe(item.to),
       };
@@ -135,11 +146,21 @@ export class MoonLooks {
     for (const run of codes.loose) if (holdsCode(run.boxes, run.sure, hidden.known())) for (const i of run.items) if (read.items[i]) read.items[i]!.state = HIDDEN_STATE;
   }
 
+  /** The number goes on under the thing's new key, and the old key stands for it no longer: whatever reads so now is another thing. */
+  private carry(n: number | undefined, key: string | undefined): void {
+    if (n === undefined || key === undefined) return;
+    const old = this.keys.get(n);
+    if (old !== undefined && this.numbers.get(old) === n) this.numbers.delete(old);
+    this.numbers.set(key, n);
+    this.keys.set(n, key);
+  }
+
   private number(key: string): number {
     const known = this.numbers.get(key);
     if (known !== undefined) return known;
     const n = this.next;
     this.numbers.set(key, n);
+    this.keys.set(n, key);
     this.next = n + 1 === 900 ? 1000 : n + 1;
     return n;
   }

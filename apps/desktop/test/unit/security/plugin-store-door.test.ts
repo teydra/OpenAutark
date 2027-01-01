@@ -73,11 +73,12 @@ for (const mode of ['trust', 'secure'] as const) {
     assert.deepEqual([inPlugins(w), s.asked], [[], []]);
   });
 
-  test(`${mode} mode: stars and switching on again are the person's own click`, async (t) => {
+  test(`${mode} mode: stars and switching on again are the person's${mode === 'trust' ? ', and an agent does them too' : ' own click'}`, async (t) => {
     const { as, wf } = await door(t, mode);
     const aside = as({ kind: 'device', deviceId: 'dev_phone', secure: true, aside: true } as never);
     for (const client of [wf, as({ kind: 'owner' }), aside]) {
-      for (const [method, params] of [['plugins.rate', { id: ID, stars: 5 }], ['plugins.again', { id: ID }]] as const) assert.equal((await refusal(client.call(method, params)))?.code, 'forbidden', method);
+      const code = mode === 'trust' && client !== aside ? 'not_found' : 'forbidden';
+      for (const [method, params] of [['plugins.rate', { id: ID, stars: 5 }], ['plugins.again', { id: ID }]] as const) assert.equal((await refusal(client.call(method, params)))?.code, code, method);
     }
     for (const [method, params] of [['plugins.rate', { id: ID, stars: 5 }], ['plugins.again', { id: ID }]] as const) {
       assert.equal((await refusal(as(PERSON).call(method, params)))?.code, 'not_found', 'the person gets as far as the plugin that is not here');

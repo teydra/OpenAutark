@@ -387,8 +387,8 @@
    ]
   },
   "skills/autark/plugins-store.md": {
-   "v": 9,
-   "sha256": "3536efc9d1bf98ab5d0f01643c4a870594ee91f8294aaa19119e985124645c00",
+   "v": 10,
+   "sha256": "c9049e37f1b25eee9db30a59209e3395def060b764369ebfaad8217497403743",
    "minApp": "0.3.76",
    "uses": [
     "plugins.find",
@@ -476,8 +476,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 5,
-   "sha256": "21ca1ba7a751085f6687dc5bf6be65fb3489fcc47c4fb7a18850b8862c974bab",
+   "v": 6,
+   "sha256": "0f200f85d7302a7700b0fde1506d860cdcbfa542e8221af723f07ac6e0528900",
    "minApp": "0.3.76",
    "uses": [
     "agents.list",
@@ -545,8 +545,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 8,
-   "sha256": "f52d8761896899fa7ef9ecabbd569e693f695287b4a32a266e2ccab727e7b590",
+   "v": 9,
+   "sha256": "86c857cc14338d6ca510e31a706a44e6b07e961d680d059ba1876da21cff75b8",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -635,8 +635,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 8,
-   "sha256": "6f451a902ee8af534f806ea312afcd11e3ba2a3aa546e631cbd5b4d76d51d5eb",
+   "v": 9,
+   "sha256": "09832fdef91d146eeb48994f35370326f3bd6d7d2fbb7a10e4cf34949100a50c",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
@@ -658,8 +658,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 23,
-   "sha256": "f3310b24646f2219ad83bc9087a5342faa3b7add0293132ef2453470d7552b8a",
+   "v": 24,
+   "sha256": "b848863dc0ff68507f5a0ce5ac6ac3a8ccb3722b7919a573f8a9d91a1e509566",
    "minApp": "0.3.78-beta.4",
    "uses": [
     "browser.act",
@@ -693,8 +693,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 7,
-   "sha256": "672f41cbfb987a0885d97f66c49299a9bf16b78f576a886fca4e622af3995ccd",
+   "v": 8,
+   "sha256": "b8b5936fc12c2f552fcb0f3bf307c5c1baf5bf85f9f10b5a349ff1513123f316",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",

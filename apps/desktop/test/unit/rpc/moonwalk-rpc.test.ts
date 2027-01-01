@@ -28,20 +28,34 @@ function rig(more: Record<string, unknown> = {}) {
   return { table, run, live: moonLiveOf(services) };
 }
 
-test('the owner and their phone on a secure line reach every method, nobody else does', async () => {
+const WINDOW_ONLY = ['moonwalk.heard', 'moonwalk.warm']; // the window's own plumbing: what it heard, and its warm start
+const SAMPLE = { 'moonwalk.start': { job: 'x' }, 'moonwalk.heard': { id: 'x', way: 'typed' }, 'moonwalk.say': { id: 'x', text: 'x' } } as Record<string, object>;
+
+test('the owner and their phone on a secure line reach every method; in Secure mode an agent reaches none', async () => {
   const { table, run } = rig();
   assert.deepEqual(table.methods(), METHODS);
   for (const method of METHODS) {
     const { rule } = table.get(method)!;
-    assert.equal(table.needOf(method), 'person', method);
+    assert.equal(table.needOf(method), WINDOW_ONLY.includes(method) ? 'person' : 'person-secure', method);
     assert.equal(scopeDenial(rule, OWNER), undefined, method);
     assert.equal(scopeDenial(rule, PHONE), undefined, method);
     assert.equal(scopeDenial(rule, { kind: 'device', deviceId: 'dev_phone' }), 'insecure', method);
     for (const other of [{ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }, { kind: 'peer', deviceId: 'pc' }, { kind: 'agent', agentId: 'a', runId: 'r' }] as ClientScope[]) {
       assert.equal(scopeDenial(rule, other), 'scope', `${method}: ${other.kind}`);
     }
-    await assert.rejects(run(method, ({ 'moonwalk.start': { job: 'x' }, 'moonwalk.heard': { id: 'x', way: 'typed' }, 'moonwalk.say': { id: 'x', text: 'x' } } as Record<string, object>)[method] ?? {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
+    await assert.rejects(run(method, SAMPLE[method] ?? {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
   }
+});
+
+test('in Trust AI an agent sees the jobs and stops one; a guest and a plugin still do not', async () => {
+  const { run, live } = rig({ security: { current: () => ({ mode: 'trust' }) }, settings: { get: () => ({ security: { mode: 'trust' } }) }, org: { get: () => ({ id: 'ag_bo', name: 'Bo' }) } });
+  const job = live.begin({ job: 'How many?', step: 'reading a.example' });
+  assert.deepEqual((await run('moonwalk.state', undefined, AGENT)).jobs.map((x) => x.id), [job.id]);
+  for (const scope of [{ ...AGENT, guest: true }, { kind: 'owner', plugin: 'day' }] as ClientScope[]) await assert.rejects(run('moonwalk.stop', { id: job.id }, scope), { code: 'forbidden' });
+  assert.equal(job.signal.aborted, false);
+  await run('moonwalk.stop', { id: job.id }, AGENT);
+  assert.equal(job.signal.aborted, true);
+  job.end();
 });
 
 test('the list as news reaches the owner and their phone, never an agent or a page\'s own code: it holds their order and answer', () => {

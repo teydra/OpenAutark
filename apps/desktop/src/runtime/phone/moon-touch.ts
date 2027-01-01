@@ -22,6 +22,8 @@ export interface MoonNode extends PhoneNode {
   login?: boolean;
   /** A PC: a secret field of the browser itself, not of the page it shows. */
   apart?: boolean;
+  /** A PC: the element itself, the same in every reading while it is there. */
+  rid?: string;
   heading?: boolean;
   /** This list goes on below, or above. */
   down?: boolean;

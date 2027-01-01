@@ -86,7 +86,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
   read.nodes.forEach((node, i) => {
     while (popups[part + 1] && popups[part + 1]!.from <= i) {
       part += 1;
-      starts.push({ bounds: box(read.nodes[popups[part]!.from]!.rect!), name: read.nodes[popups[part]!.from]!.name || 'the open menu', from: nodes.length });
+      starts.push({ bounds: box(read.nodes[popups[part]!.from]!.rect!), name: popups[part]!.beside ?? (read.nodes[popups[part]!.from]!.name || 'the open menu'), from: nodes.length });
     }
     const hwnd = part < 0 ? read.hwnd : popups[part]!.hwnd;
     const above = node.p >= 0 && node.p < i ? place[node.p] ?? -1 : -1;
@@ -95,7 +95,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
     const bounds = wide(node) ? box(node.rect!) : undefined;
     if (node.offscreen || !bounds || bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) { place[i] = parent; return; }
     const source: PcRow = { hwnd, node };
-    const state = { bounds, ...(node.disabled ? { enabled: false } : {}), ...(node.focused ? { focused: true } : {}) };
+    const state = { bounds, ...(node.rid ? { rid: node.rid } : {}), ...(node.disabled ? { enabled: false } : {}), ...(node.focused ? { focused: true } : {}) };
     const id = node.aid && !/^\d+$/.test(node.aid) ? node.aid : undefined;
 
     if (typed(node) || node.password) {
@@ -151,7 +151,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
   return {
     screen: {
       id, nodes, pkg: window.process, site: pcSite(read, window.process), title: read.title, window: read.hwnd, width: Math.max(1, width), height: Math.max(1, height),
-      covers: starts, ...(starts.length ? { front: true } : {}),
+      covers: starts, ...(popups.some((one) => one.beside === undefined) ? { front: true } : {}),
     },
     rows, origin: { x, y },
   };

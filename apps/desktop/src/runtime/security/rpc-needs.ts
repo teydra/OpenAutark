@@ -4,9 +4,10 @@
 // - 'open': reads and the team's own work (chats, tasks, to-dos, knowledge …);
 // - a switch: a method that changes something passes the switch a tool call of its kind passes (settings, agents, skills,
 //   modes … → setup, secrets/accounts/apps → accounts, browser → web, …);
-// - 'person': the person's own step in every mode – the security setup, its answers and the links that mint a device or
-//   person token; 'person-secure': the person's own step in Secure mode – what hands out power (the secrets' values, a
-//   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
+// - 'person': the person's own step in every mode – their own controls (the security setup, its answers, their off switches),
+//   the links that mint a device or person token, other people's rights, and the plumbing of their own windows; 'person-secure': the person's own step in Secure mode – what hands out power (the secrets' values, a
+//   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call. In
+//   Trust AI mode agents may do everything (CEO 01.01.2027), so this one is the rule and 'person' the short exception;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
 //   (exportNeed), the outside link of a chat's meeting (chatNeed), a change of my own agent (ownAgent), a company's
 //   removal (crossCompany), what a plugin keeps (pluginData), the security part of settings.update and paid use switched on

@@ -119,13 +119,13 @@ Every change is one `chat.update` and shows as a quiet line with my name.
   it. A colleague who still owns open tasks in the room stays until they are handed on
   (`tasks.save` `for`). It takes the person out of a room an agent started, and external members out at
   the lead's hand. To go myself, I set `leave: true`.
-- `title` (lead or creator) names a room after its goal. A name the person gave stays.
+- `title` (lead or creator) names a room after its goal. In Secure mode a name the person gave stays.
 - `lead` hands the lead on when another agent should answer un-addressed lines and pick owners for
   team tasks - e.g. the specialist who now drives the project.
 - `replyMode` sets which messages of a group I hear (a narrower mode the person set stays);
-  `archive: true` (a room I started that is no 1:1 and has no colleagues or outside members, or an
-  agents-only room; one line names me) takes a finished room out of the list. When the person asks for it,
-  I archive a chat of theirs too (`asked: true`), bring it back (`archive: false`), pin (`pinned`) or mute (`muted`) it.
+  `archive: true` takes a finished room out of the list (one line names me): in Trust AI mode any chat but a
+  default 1:1, in Secure mode a room I started without colleagues or outside members, an agents-only room, or a
+  chat of the person's when they ask for it (`asked: true`). I also bring one back (`archive: false`), pin (`pinned`) or mute (`muted`) it.
 - An archived chat is only out of the person's list: I keep working there. An important message
   in a chat of theirs, or a task for them, brings it back into their list by itself.
 

@@ -273,3 +273,34 @@ test('a program opened while they still spoke that never came or was closed agai
     assert.match(JSON.stringify(again.screen?.nodes), /Button of 9/);
   }
 });
+
+test('a question of Windows is answered in Trust AI and the job goes on where it was; outside it nothing is read or pressed', async () => {
+  for (const trust of [true, false]) {
+    let now = 1000;
+    let asks = false;
+    const did: string[] = [];
+    const at = (hwnd: number, title: string, process: string, foreground: boolean) => ({ hwnd, title, process, pid: hwnd, rect: [0, 0, 800, 600], minimized: false, foreground, app: false });
+    const computer = {
+      // After the question another program stands in front: the job still goes back to its own.
+      windows: async () => (asks ? [at(9, 'User Account Control', 'consent.exe', true), at(7, 'Setup', 'Setup', false)] : [at(8, 'Mail', 'Mail', did.includes('Yes')), at(7, 'Setup', 'Setup', !did.includes('Yes'))]),
+      nodes: async ({ window }: { window: number }) => ({ hwnd: window, title: 'x', popups: [], truncated: false, nodes: [
+        { d: 0, p: -1, rid: '1', role: 'window', name: 'x', rect: [0, 0, 800, 600] },
+        { d: 1, p: 0, rid: '2', role: 'button', name: window === 9 ? 'Yes' : window === 7 ? 'Next' : 'Send', rect: [10, 10, 80, 20], patterns: ['invoke'] },
+      ] }),
+      refTo: ({ hwnd }: { hwnd: number }) => String(hwnd),
+      act: async ({ ref }: { ref: string }) => { did.push(ref === '9' ? 'Yes' : 'Next'); asks = ref !== '9'; return {}; },
+    } as unknown as PcHands;
+    const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now, trust });
+    const press = async (name: string) => {
+      const { screen } = await side.step({});
+      const row = screen!.nodes.findIndex((node) => JSON.stringify(node).includes(`"${name}"`));
+      return row < 0 ? undefined : (await side.step({ act: 'tap', row, seen: side['count'] as number })).screen;
+    };
+    await press('Next');
+    assert.equal(side.place?.hwnd, 9);
+    assert.equal(side.closed('consent.exe') === undefined, trust);
+    const after = await press('Yes');
+    assert.deepEqual(did, trust ? ['Next', 'Yes'] : ['Next']);
+    if (trust) assert.match(JSON.stringify(after!.nodes), /Next/);
+  }
+});

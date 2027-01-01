@@ -166,19 +166,19 @@ test('rename: the lead or creator only, never over a name the person gave', asyn
   assert.equal(h.chats.get(chatId)?.title, 'Offsite venues');
 });
 
-test('rename in Trust AI mode (CEO 21.12.2026): a name the person gave changes when they asked for it – this company\'s own agent only, never a guest', async () => {
+test('rename in Trust AI mode (CEO 01.01.2027): any chat it is in, also one the person named – this company\'s own agent only, never a guest', async () => {
   const h = setup();
   (h.services as { security?: unknown }).security = { current: () => ({ mode: 'trust' }) };
   const chatId = await h.room();
   h.chats.update(chatId, { title: 'Offsite venues' }, HUMAN_ID);
-  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again' })).text, /The person named this chat.*asked: true/);
   assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again', asked: true }, { fromPc: 'Laptop' })).text, /The person named this chat; only they rename it/, 'a linked PC\'s call');
   const standIn = { ...h.org.get('ag_ava')!, name: 'Ava (Other Co)' }; // tools/guest.ts: another company's agent, its id named by that company
   assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again', asked: true }, { agent: standIn })).text, /only they rename it/, 'another company\'s agent');
-  assert.match((await h.run('ag_ben', 'chat.update', { chat: chatId, title: 'Again', asked: true })).text, /Only this chat's lead or creator can rename it/, 'the lead rule stays');
   assert.equal(h.chats.get(chatId)?.title, 'Offsite venues');
-  assert.equal((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Venues 2027', asked: true })).failed, false);
+  assert.equal((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Venues 2027' })).failed, false);
   assert.equal(h.chats.get(chatId)?.title, 'Venues 2027');
+  assert.equal((await h.run('ag_ben', 'chat.update', { chat: chatId, title: 'Venues', asked: true })).failed, false, 'neither lead nor creator; an asked from before is no error');
+  assert.equal(h.chats.get(chatId)?.title, 'Venues');
 });
 
 test('app-owned chats keep their members, name and lead', async () => {

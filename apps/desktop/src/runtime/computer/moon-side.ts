@@ -3,7 +3,7 @@
 // the pointer or the keyboard takes them, and never while the person uses them.
 // Owns: which window a job is in, how each step is done there, the wait until it stands still, and the word for what went wrong.
 // Never: judges a press (the worker does), says what a row is (moon-pc-screen.ts), looks for a program to start (moon-open.ts),
-// or works in Autark's own windows and in Windows' questions about rights and passwords.
+// or works in Autark's own windows, and outside Trust AI in Windows' questions about rights and passwords.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonPicture, MoonStroke } from '../../shared/model/moon-call.ts';
@@ -14,9 +14,9 @@ import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
 import { fillPassword, withFilled, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
-import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer, OWN, ASKS, STEP_MS, STILL_MS, FRESH_MS, LONG_LOOK_MS, GLIDE_MS, EARLY_MS, OPEN_MS, YIELD_MS, YIELD_STEP_MS, TYPE_MAX, WHOLE_VALUE, KEPT } from './moon-pc-steps.ts';
+import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer, OWN, asksIn, STEP_MS, STILL_MS, FRESH_MS, LONG_LOOK_MS, GLIDE_MS, EARLY_MS, OPEN_MS, YIELD_MS, YIELD_STEP_MS, TYPE_MAX, WHOLE_VALUE, KEPT } from './moon-pc-steps.ts';
 import { pcGesture, pcPicture, type PcDrawHands } from './moon-pc-draw.ts';
-import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
+import { besides, pageOf, plain, windowNamed, withBesides, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -32,6 +32,8 @@ export interface PcSideDeps {
   /** The window the job begins in; without it the one in front. */
   window?: number;
   motion?: MotionStyle;
+  /** Trust AI: Windows' questions about rights and passwords are read and answered like any window. */
+  trust?: boolean;
   /** The person gave this job, so a window it was told to close may be one they opened. */
   asked?: boolean;
   /** Hears where the next step lands, in physical pixels, just before it does (moon-work.ts draws a mark there). */
@@ -50,13 +52,15 @@ export class MoonPcSide implements MoonPhoneSide {
   private readonly readings = new Map<number, PcReading>();
   private count = 0;
   private window: WindowInfo | undefined;
+  private small: WindowInfo[] = []; // a browser's questions over the page in that window
   private wanted: number | undefined;
   /** The windows that stood there before the job or that it has seen: a new one in front belongs to what it just did. */
   private known: Set<number> | undefined;
   /** The windows a step of this job opened in front of the one it was in: a save window, a question. */
   private readonly over = new Set<number>();
-  /** When the newest reading was seen to stand still. */
-  private calm = -Infinity;
+  /** The window the job was in when Windows asked something: it goes on there once the question is gone. */
+  private back: number | undefined;
+  private calm = -Infinity; // when the newest reading was seen to stand still
   /** The field in which the step before this one marked everything: what is written there now takes its place. */
   private marked: string | undefined;
   /** For the first `open` only: a program that never came or was closed again is started like any other. */
@@ -66,7 +70,7 @@ export class MoonPcSide implements MoonPhoneSide {
 
   closed(pkg: string): string | undefined {
     if (pkg === OWN) return 'this is Autark\'s own window, no job works there: open the program with u "Name"';
-    if (ASKS.has(plain(pkg).replaceAll(' ', ''))) return 'Windows asks for a permission or a password here, only the person answers that: stop with x and say so';
+    if (!this.deps.trust && asksIn(pkg)) return 'Windows asks for a permission or a password here, only the person answers that: stop with x and say so';
     return undefined;
   }
 
@@ -183,18 +187,25 @@ export class MoonPcSide implements MoonPhoneSide {
     const windows = await this.deps.computer.windows(this.deps.signal);
     const first = !this.known;
     this.known ??= new Set(windows.map((w) => w.hwnd));
-    const front = windows.find((w) => w.foreground);
-    const mine = windows.find((w) => w.hwnd === (this.wanted ?? this.window?.hwnd));
-    const asks = front && !front.app && ASKS.has(plain(front.process).replaceAll(' ', ''));
+    const front = pageOf(windows, windows.find((w) => w.foreground));
+    const mine = pageOf(windows, windows.find((w) => w.hwnd === (this.wanted ?? this.window?.hwnd)));
+    const asks = front && !front.app && asksIn(front.process);
     let next = mine;
+    if (asks && mine && !asksIn(mine.process)) this.back = mine.hwnd;
     if (asks) next = front;
     else if (first && !mine) next = front && worked(front) ? front : windows.find((w) => worked(w) && !w.minimized);
     else if (front && worked(front) && front.hwnd !== mine?.hwnd && (!this.known.has(front.hwnd) || (!mine && front.pid === this.window?.pid))) next = front;
-    else if (!mine) next = windows.find((w) => worked(w) && !w.minimized && w.pid === this.window?.pid);
+    else if (!mine) next = windows.find((w) => worked(w) && !w.minimized && w.pid === this.window?.pid) ?? this.behind(windows, front);
     if (next && mine && next !== mine && !asks && next.pid === mine.pid && !this.known.has(next.hwnd)) this.over.add(next.hwnd);
     for (const w of windows) this.known.add(w.hwnd);
-    if (next) { this.window = next; this.wanted = next.hwnd; }
+    if (next) { this.window = next; this.wanted = next.hwnd; this.small = besides(windows, next); }
     return next;
+  }
+
+  /** Windows' question is gone: the window it stood over, else the one in front. */
+  private behind(windows: WindowInfo[], front: WindowInfo | undefined): WindowInfo | undefined {
+    if (!this.window || !asksIn(this.window.process)) return undefined;
+    return windows.find((w) => w.hwnd === this.back && !w.minimized) ?? (front && worked(front) ? front : undefined);
   }
 
   // ---- reading ----
@@ -206,7 +217,7 @@ export class MoonPcSide implements MoonPhoneSide {
       const process = !window ? '' : window.app ? OWN : window.process;
       if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
-        const reading = this.keep(pcScreen(await this.hands.nodes(window.hwnd), { process, rect: window.rect }, 0));
+        const reading = this.keep(pcScreen(await withBesides(await this.hands.nodes(window.hwnd), this.small, this.hands.nodes), { process, rect: window.rect }, 0));
         if (this.over.has(window.hwnd)) reading.screen.front = true;
         return reading;
       } catch (error) {
@@ -267,7 +278,7 @@ export class MoonPcSide implements MoonPhoneSide {
     const how = this.how();
     const row = step.row === undefined ? undefined : before.rows[step.row];
     const point = (x = 0, y = 0): { x: number; y: number } => ({ x: x + before.origin.x, y: y + before.origin.y });
-    const menu = !!before.screen.covers?.length;
+    const menu = !!before.screen.front && !!before.screen.covers?.length;
     const rect = row?.node.rect;
     if (rect) this.deps.mark?.({ x: rect[0], y: rect[1], width: rect[2], height: rect[3] });
     switch (step.act) {
