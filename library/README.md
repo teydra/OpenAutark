@@ -42,10 +42,13 @@ Autark's settings.json. In Secure mode the app asks you before each share, in Tr
    entry to `shared/` on the branch `library-index` as CC0 1.0. A name belongs to the key that shared it first; ratings
    and uses come the same way (collection `libsig`).
 
+Since 1 January 2027 the daily run is paused: new entries wait until we have checked them, and new ratings wait with them.
+Everything already in the library stays readable. A sent row can be read by anyone at once, also before it is listed.
+
 **By pull request.** Add one new file, `library/<kind>/<name>/SKILL.md`, and open a pull request. The check
 [`library-check.yml`](../.github/workflows/library-check.yml) looks at its name and size and scans the text for leaked
 secrets. Then a maintainer reads the entry and merges it by hand; no pull request merges by itself. Once merged, it joins
-the index with the next daily run.
+the index with the next run.
 
 An entry that should not be here – a secret, personal data, something harmful – is reported as described in
 [SECURITY.md](../SECURITY.md) and removed.

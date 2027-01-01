@@ -17,7 +17,8 @@ by themselves.
 - The connection between your own devices: end-to-end encrypted. Since 0.3.78 they connect directly and the meeting server
   only introduces them; for older versions and today's iPhone app it still forwards encrypted bytes it cannot read.
 - The release workflows in `.github/workflows/` and the check of `library/` pull requests.
-- Anything in `library/` that exposes a secret or personal data: report it the same way, and it is removed at once.
+- Anything in the public library that exposes a secret or personal data: report it the same way, and we take it out of the
+  library. Older copies can remain, for example in the Git history, so replace a secret that got out.
 
 ## How Autark handles secrets
 
