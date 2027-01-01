@@ -152,6 +152,7 @@
       "extendInfo": {
         "NSAccessibilityUsageDescription": "Autark uses the Accessibility permission to operate other apps for you – click, type and read their controls – when you ask its agents to work on this Mac.",
         "NSMicrophoneUsageDescription": "Autark uses the microphone for calls with your agents, dictation and the floating to-do button.",
+        "NSLocalNetworkUsageDescription": "Autark connects directly to your other PCs, your phone and the guests of your meetings through your home network. Without this, it may reach some of them more slowly or not at all.",
         "NSCameraUsageDescription": "Apps in the Autark workspace can ask for the camera, for example to record a video.",
         "NSAppleEventsUsageDescription": "Autark asks other apps to open documents and windows when you ask its agents to, and asks Terminal to run the sign-in of an AI engine such as Claude Code or Codex.",
         "NSDesktopFolderUsageDescription": "Autark's agents open files on your Desktop when you ask them to. Turn on Full Disk Access for Autark once in System Settings, and macOS stops asking for each folder.",

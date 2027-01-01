@@ -16,7 +16,10 @@ import { watchNetwork } from '../../devices/net-change.ts';
 import { EVERY_LINK } from '../../devices/mesh-methods.ts';
 import { PassDesk, PhonePasses, type Passage } from '../../devices/pass.ts';
 import { removedHere } from '../../devices/removed-here.ts';
+import { hasRelayPhone } from '../../devices/rendezvous/phone.ts';
+import { DevicesRepo } from '../../devices/repo.ts';
 import { links } from '../../devices/sync/home.ts';
+import { hasLinkedPc } from '../../http/peer-server.ts';
 import { Pinhole } from '../../http/pinhole.ts';
 import { PortMap, unreachableIp } from '../../http/portmap.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -32,10 +35,10 @@ import type { Word } from './turn.ts';
 const METHOD = 'calls.relay';
 /** The PC that holds the call may have to open a relay first. */
 const LOGIN_MS = 25_000;
-/** So long after the start the firewall's rules are read ahead of the first meeting. */
+/** So long after the start the firewall's rules are read ahead of the first meeting, and the port opens if somebody may need it. */
 export const READ_AHEAD_MS = 20_000;
 
-interface Parts { host: RelayHost; desk: RelayDesk; pass: PassDesk; phones: PhonePasses; log: CallLog; rings: Rings; stop: () => void }
+interface Parts { host: RelayHost; desk: RelayDesk; pass: PassDesk; phones: PhonePasses; log: CallLog; rings: Rings; guests: (awaited: boolean) => void; stop: () => void }
 const wired = new WeakMap<object, Parts>();
 
 /** The address a test profile relays at; without one it never relays, so that no test opens a port or asks a router. */
@@ -51,18 +54,22 @@ const mayRelay = (s: RuntimeServices): boolean => {
   return peer === 'lan' && meetingRelay !== false && relayProgram() !== undefined;
 };
 
+/** Another device is linked, online or not: the peer listener's own rule (devices/connect.ts). */
+const anotherDevice = (s: RuntimeServices): boolean => quiet(() => { const all = new DevicesRepo(s.db).list(); return hasLinkedPc(all) || hasRelayPhone(all); }, false);
+
 /** The router lets the peer listener through already: its outside address is among this PC's own. */
 const mapped = (s: RuntimeServices): boolean => quiet(() => (s.devices.self().addresses ?? []).some((url) => {
   const { hostname } = new URL(url);
   return /^\d+(?:\.\d+){3}$/.test(hostname) && !unreachableIp(hostname);
 }), false);
 
-function relayHost(s: RuntimeServices, firewall?: () => Promise<boolean>): RelayHost {
+function relayHost(s: RuntimeServices, wanted: () => boolean, firewall?: () => Promise<boolean>): RelayHost {
   const kv = new KvRepo(s.db);
   const address = testAddress();
   return new RelayHost({
     log: () => s.log,
     enabled: () => mayRelay(s),
+    wanted,
     firewall: firewall ?? (address ? () => Promise.resolve(true) : firewallAsksNobody()),
     start: (events) => new RelayProcess(events),
     portmap: (protocol) => new PortMap({ log: () => s.log, lease: RELAY_LEASE_S, protocol, title: 'Autark meeting', spare: 4 }),
@@ -104,7 +111,11 @@ async function serve(s: RuntimeServices, { host, desk }: Parts, params: unknown,
 
 /** `firewall`: a test's own answer for firewall.ts. */
 export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: { log: CallLog; rings: Rings; firewall?: () => Promise<boolean> }): void {
-  const host = relayHost(s, firewall);
+  let awaited = false; // a running meeting's link is open to guests
+  const wanted = () => awaited || anotherDevice(s);
+  const host = relayHost(s, wanted, firewall);
+  let before = wanted();
+  const look = () => { const now = wanted(); if (now !== before) { before = now; void host.look().catch(() => undefined); } };
   const ask = (pc: string, op: RelayOp, params: object, ms: number) => Promise.resolve().then(() => s.devices.call(pc, METHOD, { op, ...params }, undefined, ms));
   const desk = new RelayDesk({ log: () => s.log, now: () => s.clock.now(), pcs: () => pcsNow(s), ask, legs: (conversationId, callId) => legsHere(s, conversationId, callId) });
   const pass = new PassDesk({ log: () => s.log, now: () => s.clock.now(), self: () => thisPc(s), pcs: () => pcsNow(s), ask });
@@ -112,12 +123,14 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: {
   const offEnd = log.onEnd((_conversationId, callId) => { void desk.end(callId); });
   const offNet = watchNetwork(() => { void host.networkChanged(); });
   // Reading the firewall's rules took up to 17 seconds on a busy PC (25.12.2026). Asked for the first time by a guest who
-  // needs the relay, that guest sat there without a sound for so long; read before, the answer is there, and the port is open.
+  // needs the relay, that guest sat there without a sound for so long; read before, the answer is there.
+  // It asks this PC only, never the network.
   const ahead = () => { void host.offer().catch(() => undefined); };
   const early = setTimeout(() => { void host.offer().then(() => host.keepOpen()).catch(() => undefined); }, READ_AHEAD_MS);
   early.unref?.();
   const offStart = log.onStart(ahead); // a no is read again after a while (firewall.ts)
-  const parts: Parts = { host, desk, pass, phones, log, rings, stop: () => { clearTimeout(early); offStart(); offEnd(); offNet(); desk.stop(); phones.stop(); pass.stop(); void host.stop(); } };
+  const offDevices = s.bus.on('device.upserted', look);
+  const parts: Parts = { host, desk, pass, phones, log, rings, guests: (on) => { awaited = on; look(); }, stop: () => { clearTimeout(early); offDevices(); offStart(); offEnd(); offNet(); desk.stop(); phones.stop(); pass.stop(); void host.stop(); } };
   wired.set(s, parts);
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
@@ -125,6 +138,9 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: {
 
 /** This PC passes the sound of a meeting on, also one that another PC holds. */
 export const relaysMeeting = (services: object): boolean => (wired.get(services)?.host.running ?? 0) > 0;
+
+/** A running meeting's link is open to guests here, or none is any more: for them the port is open before the first one needs it. */
+export const relayForGuests = (services: object, awaited: boolean): void => wired.get(services)?.guests(awaited);
 
 /** Two logins at a PC of the company that passes on, for two devices that found no direct way (undefined: no PC can now). Whoever asks ends it. `guest`: for a meeting's guest. */
 export const passThrough = (services: object, guest = false): Promise<Passage | undefined> => wired.get(services)?.pass.get(guest) ?? Promise.resolve(undefined);
