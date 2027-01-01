@@ -23,7 +23,7 @@ import type { UiNode } from './tree.ts';
 
 export type PcHands = Pick<ComputerService, 'windows' | 'focusWindow' | 'act' | 'click' | 'drag' | 'draw' | 'screenshot' | 'type' | 'key' | 'nodes' | 'refTo'>;
 
-export interface PcSideDeps {
+export interface PcSideDeps extends Pick<PcDrawHands, 'aside'> {
   computer: PcHands;
   caller: ComputerCaller;
   signal: AbortSignal;
@@ -126,7 +126,7 @@ export class MoonPcSide implements MoonPhoneSide {
   picture(): Promise<MoonPicture> { return pcPicture(this.drawHands(), this.readings.get(this.count)); }
 
   private drawHands(): PcDrawHands {
-    return { computer: this.deps.computer, signal: this.deps.signal, how: () => this.how(), front: () => this.front(), politely: (go) => this.politely(go) };
+    return { computer: this.deps.computer, signal: this.deps.signal, aside: this.deps.aside, how: () => this.how(), front: () => this.front(), politely: (go) => this.politely(go) };
   }
 
   /** Reads the window in front for a job that may come; presses nothing. */

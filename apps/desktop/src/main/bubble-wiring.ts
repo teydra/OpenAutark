@@ -51,6 +51,8 @@ export interface BubbleWiring {
   wake(): void;
   /** Where Moonwalk's panel stands while it is open (DIP). */
   moonBounds(): { x: number; y: number; width: number; height: number } | undefined;
+  /** Moonwalk takes a picture of the screen (true), or has it (false): its panel stays out of it. */
+  moonAside(on: boolean): Promise<void> | undefined;
   close(): void;
 }
 
@@ -127,6 +129,7 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
     keeps: () => opened ? !lock?.waited : !!lock && !lock.held && why !== 'first' && why !== 'failed',
     wake: () => opened?.wake(),
     moonBounds: () => opened?.moon?.bounds(),
+    moonAside: on => opened?.moon?.aside(on),
     close: () => { clearTimeout(waiting); opened?.close(); lock?.dispose(); },
   };
 }

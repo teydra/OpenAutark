@@ -73,6 +73,7 @@ export interface HostServicesDeps extends TimerHooks {
   picture?(ask: Args<'picture'>): Promise<Result<'picture'>>; // 22.12.2026: main/picture-window.ts
   look?(ask: Args<'plugin.look'>): Promise<Result<'plugin.look'>>; // 25.12.2026: main/plugin-look.ts
   macRights?(need: MacRight): void; // 22.12.2026: main/mac-rights/rights.ts
+  moonAside?(on: boolean): Promise<void> | undefined; // main/moon-window.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -186,11 +187,9 @@ export class HostServices {
         if (pdf.length > PDF_LIMITS.bytes) throw new WorkforceError('bad_request', `The PDF is too large (${Math.ceil(pdf.length / 1e6)} MB; the limit is ${PDF_LIMITS.bytes / 1e6} MB). Use fewer or smaller pictures and print again.`);
         return { data: ownBytes(pdf) } satisfies Result<'pdf.print'>;
       }
-      case 'meeting':
-        if (!this.deps.meeting) throw new WorkforceError('unavailable', 'Meetings of other services need the desktop app.');
+      case 'meeting': if (!this.deps.meeting) throw new WorkforceError('unavailable', 'Meetings of other services need the desktop app.');
         return this.deps.meeting(args as unknown as Args<'meeting'>);
-      case 'picture':
-        if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
+      case 'picture': if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
         return this.deps.picture(args as unknown as Args<'picture'>);
       case 'plugin.look': if (!this.deps.look) throw new WorkforceError('unavailable', 'Drawing a dashboard needs the desktop app.');
         return this.deps.look(args as unknown as Args<'plugin.look'>);
@@ -200,6 +199,7 @@ export class HostServices {
         this.deps.macRights?.(need);
         return { ok: true } satisfies Result<'mac.rights'>;
       }
+      case 'moon.aside': await this.deps.moonAside?.(args.on === true); return { ok: true } satisfies Result<'moon.aside'>;
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field
