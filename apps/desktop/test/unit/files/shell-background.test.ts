@@ -77,6 +77,29 @@ test('background: a split part wakes on its parent task; a linked PC refuses it;
   assert.equal(wakes.length, 1, 'a waited command wakes nobody');
 });
 
+test('1.1.114: an agent of another company starts no background command here, and reaches none of the agent here with its id', async () => {
+  const { shell, children } = fakeShell();
+  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+  const wakes: WakeRequest[] = [];
+  const said = (output: unknown) => ((output as { content: { text: string }[] }).content[0]).text;
+  const guest = () => context(wakes, new AbortController(), { fromCompany: 'Side Shop' });
+  const refused = await tool.run({ command: 'build', background: true }, guest());
+  assert.equal(refused.isError, true);
+  assert.match(said(refused), /without background/);
+  assert.equal(children.length, 0, 'nothing started');
+
+  const id = /bg_\w+/.exec(said(await tool.run({ command: 'build', background: true }, context(wakes, new AbortController()))))![0];
+  for (const args of [{ wait: id, seconds: 1 }, { stop: id }]) {
+    const answer = await tool.run(args, guest());
+    assert.equal(answer.isError, true);
+    assert.match(said(answer), /^No command bg_\w+ of mine runs/);
+  }
+  children[0].end(0);
+  await settle();
+  assert.equal(wakes.length, 1, 'its own agent hears its end');
+  assert.equal((await tool.run({ wait: id, seconds: 1 }, guest())).isError, true, 'its end is not read by the other one either');
+});
+
 test('background: Autark restarts while it runs – the next start wakes its task once, outcome unknown; an ended one leaves no row', async (t) => {
   const h = harness();
   h.org.add(agent('ag_anton', 'Anton'));
