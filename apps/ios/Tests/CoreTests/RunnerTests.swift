@@ -85,7 +85,8 @@ final class RunnerWireTests: XCTestCase {
     }
 
     func testTimeLimits() {
-        XCTAssertEqual(RunnerWire.limitMs(.state), 5000)
+        XCTAssertEqual(RunnerWire.limitMs(.state), 15_000)
+        XCTAssertEqual(RunnerWire.limitMs(.button("home")), 10_000)
         XCTAssertEqual(RunnerWire.limitMs(.tree(bundle: nil, maxNodes: 1, maxDepth: 1, all: false)), 20_000)
         XCTAssertEqual(RunnerWire.limitMs(.tap(x: 1, y: 1, count: 1, holdMs: 800)), 5800)
         XCTAssertEqual(RunnerWire.limitMs(.swipe([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 1, y: 1, t: 300)])), 5300)
@@ -175,8 +176,8 @@ final class RunnerRequestTests: XCTestCase {
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 5.0], ["x": 2.0, "y": 2.0, "t": 9.0]]]), .badRequest, "first t not 0")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 0.0]]]), .badRequest, "t not rising")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "y": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 10_001.0]]]), .badRequest, "too long")
-        let many: [Any] = (0..<33).map { ["x": 1.0, "y": 1.0, "t": Double($0)] }
-        XCTAssertEqual(failure(["op": "swipe", "points": many]), .badRequest, "33 points")
+        let many: [Any] = (0...RunnerWire.swipePointsMax).map { ["x": 1.0, "y": 1.0, "t": Double($0)] }
+        XCTAssertEqual(failure(["op": "swipe", "points": many]), .badRequest, "one point too many")
         XCTAssertEqual(failure(["op": "swipe", "points": [["x": 1.0, "t": 0.0], ["x": 2.0, "y": 2.0, "t": 9.0]]]), .badRequest, "point without y")
     }
 
@@ -241,6 +242,10 @@ final class RunnerRequestTests: XCTestCase {
         XCTAssertTrue(portrait.contains(x: 0, y: 0))
         XCTAssertFalse(portrait.contains(x: 402, y: 10))
         XCTAssertFalse(portrait.contains(x: -0.1, y: 10))
+        // a tilted iPhone with an upright app stays upright; the numbers are UIInterfaceOrientation's
+        XCTAssertEqual(RunnerScreen.lies(wide: false, device: "landscape_left"), "portrait")
+        XCTAssertEqual(RunnerScreen.lies(wide: true, device: "landscape_right"), "landscape_right")
+        XCTAssertEqual(["portrait", "landscape_left", "landscape_right"].map { RunnerScreen(width: 1, height: 1, scale: 1, orientation: $0).interface }, [1, 3, 4])
         XCTAssertEqual(Json.write(portrait.json), "{\"height\":874,\"orientation\":\"portrait\",\"scale\":3,\"width\":402}")
         XCTAssertEqual(RunnerScreen.round1(344.46), 344.5)
     }
@@ -296,6 +301,30 @@ final class RunnerTreeTests: XCTestCase {
         XCTAssertEqual(all.nodes[5]["label"] as? String, "Far below")
         XCTAssertEqual(all.nodes[6]["p"] as? Int, 5)
         XCTAssertFalse(all.truncated)
+    }
+
+    /// Safari on its side, scrolled 641 points (run 53044978765): the box around the page is gone from the screen, its lines are not.
+    func testWhatIsSeenInsideABoxThatScrolledAwayStays() {
+        let wide = RunnerScreen(width: 874, height: 402, scale: 3, orientation: "landscape_left")
+        let page = RunnerElement(type: "WebView", frame: RunnerRect(x: 0, y: 0, width: 874, height: 402), children: [
+            RunnerElement(type: "Other", label: "box", frame: RunnerRect(x: 62, y: -633, width: 874, height: 402), children: [
+                RunnerElement(type: "StaticText", label: "Line 1", frame: RunnerRect(x: 78, y: -118, width: 60, height: 22)),
+                RunnerElement(type: "Other", label: "no frame", children: [
+                    RunnerElement(type: "StaticText", label: "Line 5", frame: RunnerRect(x: 78, y: 42, width: 60, height: 22), children: [
+                        RunnerElement(type: "StaticText", label: "inside line 5"),
+                    ]),
+                ]),
+                RunnerElement(type: "StaticText", label: "Line 60", frame: RunnerRect(x: 78, y: 2242, width: 60, height: 22)),
+                RunnerElement(type: "StaticText", label: "status", frame: RunnerRect(x: 70, y: 8, width: 546, height: 18)),
+            ]),
+            RunnerElement(type: "Button", label: "after", frame: RunnerRect(x: 400, y: 360, width: 60, height: 30)),
+        ])
+        let app = RunnerElement(type: "Application", label: "Safari", frame: RunnerRect(x: 0, y: 0, width: 874, height: 402), children: [page])
+        let seen = RunnerTree.flatten(roots: [(app, "com.apple.mobilesafari")], screen: wide, maxNodes: 1500, maxDepth: 40, all: false)
+        XCTAssertEqual(seen.nodes.map { $0["label"] as? String }, ["Safari", nil, "Line 5", "inside line 5", "status", "after"])
+        XCTAssertEqual(seen.nodes.map { $0["p"] as? Int }, [-1, 0, 1, 2, 1, 1])
+        XCTAssertEqual(seen.nodes.map { $0["d"] as? Int }, [0, 1, 2, 3, 2, 2])
+        XCTAssertFalse(seen.truncated)
     }
 
     func testLimitsTruncate() {
@@ -395,6 +424,22 @@ final class RunnerFrontTests: XCTestCase {
         front.didOpen("com.apple.Preferences")
         XCTAssertEqual(front.find(isForeground: { $0 == "com.apple.Preferences" }, budget: { true }), "com.apple.Preferences", "opened again: asked again")
         XCTAssertFalse(front.left.contains("com.apple.Preferences"))
+    }
+
+    /// Run 52969590615: Safari, opened by a link, stood in SpringBoard's tree as a card; the agent got the home screen instead.
+    func testTheCardOnTheScreenNamesTheApp() {
+        let screen = RunnerRect(x: 0, y: 0, width: 402, height: 874), small = RunnerRect(x: 60, y: 90, width: 280, height: 610)
+        let safari = "card:com.apple.mobilesafari:sceneID:com.apple.mobilesafari-1B17", settings = "card:com.apple.Preferences:sceneID:com.apple.Preferences-default"
+        XCTAssertEqual(RunnerFront.cards([(safari, screen)], screen: screen), ["com.apple.mobilesafari"])
+        XCTAssertEqual(RunnerFront.cards([(safari, small), (settings, small), ("card:", screen)], screen: screen), [], "the app switcher shows no app in front")
+        var front = RunnerFront()
+        XCTAssertNil(front.shown([]), "no card ever seen: this iOS says nothing")
+        front.didOpen("com.apple.Preferences")
+        front.didOpenLink()
+        XCTAssertEqual(front.shown(["com.apple.mobilesafari"]), "com.apple.mobilesafari")
+        XCTAssertEqual(front.shown([]), RunnerTree.springboard, "swiped home without our button")
+        XCTAssertEqual(front.shown(["com.apple.Preferences"]), "com.apple.Preferences", "an icon was tapped")
+        XCTAssertEqual(front.shown(["com.apple.mobilesafari", "com.apple.Preferences"]), "com.apple.Preferences", "in between: the app before")
     }
 
     /// CI run 44951831619: after a link Safari was visible but never said runningForeground, Settings (behind it) still did.
@@ -499,6 +544,25 @@ final class RunnerSwipeTests: XCTestCase {
         XCTAssertNil(RunnerSwipe.outside([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 401.9, y: 873.9, t: 1)], screen: screen))
         XCTAssertEqual(RunnerSwipe.outside([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 402, y: 10, t: 1)], screen: screen)?.x, 402)
         XCTAssertEqual(RunnerSwipe.offsets([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 0, y: 0, t: 250)]), [0, 0.25])
+    }
+
+    func testPointsKeepTheirDistanceAndTheShapeItsCorners() {
+        // a quick scroll: fewer points, the same way in the same time
+        let quick = RunnerSwipe.spaced(RunnerSwipe.glide(fromX: 201, fromY: 611, toX: 201, toY: 262, durationMs: 300))
+        XCTAssertEqual(quick.first, RunnerPoint(x: 201, y: 611, t: 0))
+        XCTAssertEqual(quick.last, RunnerPoint(x: 201, y: 262, t: 300))
+        XCTAssertGreaterThanOrEqual(quick.count, 5)
+        // a zigzag drawn faster than the points may follow each other: every corner stays, it takes longer
+        let zigzag = (0...20).map { RunnerPoint(x: Double($0) * 10, y: $0 % 2 == 0 ? 100 : 160, t: $0 * 10) }
+        let drawn = RunnerSwipe.spaced(zigzag)
+        XCTAssertEqual(drawn.map { $0.x }, zigzag.map { $0.x })
+        XCTAssertEqual(drawn.last?.t, 20 * RunnerSwipe.gapMs)
+        // a finger that rests before it moves still rests
+        let rest = RunnerSwipe.spaced([RunnerPoint(x: 5, y: 5, t: 0), RunnerPoint(x: 5, y: 5, t: 600), RunnerPoint(x: 5, y: 100, t: 900)])
+        XCTAssertEqual(rest.map { $0.t }, [0, 600, 900])
+        for way in [quick, drawn, RunnerSwipe.spaced([RunnerPoint(x: 0, y: 0, t: 0), RunnerPoint(x: 9, y: 9, t: 1)])] {
+            for i in 1..<way.count { XCTAssertGreaterThanOrEqual(way[i].t - way[i - 1].t, RunnerSwipe.gapMs) }
+        }
     }
 
     func testGlideStartsAndEndsExactlyRisesAndArcs() {

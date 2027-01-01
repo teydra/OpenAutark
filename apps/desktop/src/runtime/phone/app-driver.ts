@@ -26,7 +26,7 @@ import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
-import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
+import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP, openedInSight } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { NEEDS_BUBBLE_APP, NEEDS_MOON_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
@@ -39,7 +39,7 @@ import { str, num, treeReply, woke } from './app-reply.ts';
 export { safeNode } from './app-reply.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
-import { phoneAway, phoneGone, phoneLate } from './late.ts';
+import { phoneAway, phoneGone, phoneLate, phoneWaits } from './late.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -209,10 +209,10 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** The same read-only 'state' step with `place`: also whether the front is the home screen and which app an open would start; the person's bubble
-   *  line stays for my next wait. An app before that ignores the extra words and an iPhone has no such step: there a package or a name stands for itself. */
+   *  line stays for my next wait. An app before that ignores the extra words and an iPhone without its control part has no such step: there a package or a name stands for itself. */
   async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
     const named = open?.package ? { package: open.package } : open?.app ? { app: open.app } : {};
-    const seen = isIphone(this.hardwareModel(this.pick(serial))) ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
+    const seen = isIphone(this.hardwareModel(this.pick(serial))) && this.useOf(this.pick(serial)) !== 'on' ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
     const target = str(seen?.target?.pkg, 200);
     if (target) return { pkg: target, label: str(seen?.target?.title, 200) };
     if (open?.package) return { pkg: open.package };
@@ -261,7 +261,7 @@ export class AppPhones implements PhoneDriver {
       return placeOf(target.shortcut.place, async () => this.ask(this.pick(device), 'state', { aside: false, place: true }, step, 6_000));
     }
     const args = target.iphone !== undefined ? { shortcut: { id: target.iphone } } : target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    return openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? '');
+    return openedInSight(openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? ''), this.useOf(this.pick(serial)) === 'on');
   }
 
   /** What the app can start on its phone: it is asked for every settings page there is, and answers with those it has. */
@@ -348,7 +348,7 @@ export class AppPhones implements PhoneDriver {
       return Promise.reject(new WorkforceError('conflict', 'The person is using Moonwalk on this phone. Wait until it ends.'));
     }
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
-    const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
+    const deadline = phoneWaits(op, isIphone(this.hardwareModel(deviceId)), limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, op === 'type' ? String(args.text).length * 100 : Number(args.durationMs) || 0); // 11 characters took 1.1 s in the Simulator
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, room: step.room }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)

@@ -90,19 +90,27 @@ public enum RunnerTree {
 
     /// The flat list. `roots`: the app (and, when a system dialog lies over it, SpringBoard's dialog as a second root), each with
     /// the bundle id it belongs to. Nodes deeper than `maxDepth` (root = 0) and nodes past `maxNodes` are left out and set
-    /// `truncated`. Without `all`, a node whose frame lies wholly outside the screen is left out with everything below it
-    /// (not counted as truncated); roots and nodes without a usable frame always stay.
+    /// `truncated`. Without `all`, a node whose frame lies wholly outside the screen is left out (not counted as truncated), and what
+    /// is on the screen below it moves up to the nearest node that stays: Safari puts a page into a box of one screen's size that
+    /// scrolls away with it, while the lines inside are still to be seen. Roots always stay; a node without a usable frame stays
+    /// unless the one above it was left out.
     public static func flatten(roots: [(element: RunnerElement, app: String)], screen: RunnerScreen, maxNodes: Int, maxDepth: Int, all: Bool) -> Result {
         var nodes = [JSONObject]()
         var truncated = false
-        // Iterative depth-first walk (a deep tree must not exhaust the stack): (element, parent index, depth, app of a root).
+        // Iterative depth-first walk (a deep tree must not exhaust the stack): (element, parent index, depth, app of a root, whether
+        // the element right above was left out).
         for root in roots.prefix(2) {
-            var stack: [(RunnerElement, Int, Int, String?)] = [(root.element, -1, 0, root.app)]
+            var stack: [(RunnerElement, Int, Int, String?, Bool)] = [(root.element, -1, 0, root.app, false)]
             while let item = stack.popLast() {
-                let (element, parent, depth, app) = item
+                let (element, parent, depth, app, orphan) = item
                 if nodes.count >= maxNodes { truncated = true; break }
-                if depth > 0, !all, let frame = element.frame, frame.isUsable, !frame.isEmpty, !frame.intersects(width: screen.width, height: screen.height) {
-                    continue
+                if depth > 0, !all {
+                    var away = orphan
+                    if let frame = element.frame, frame.isUsable, !frame.isEmpty { away = !frame.intersects(width: screen.width, height: screen.height) }
+                    if away {
+                        for child in element.children.reversed() { stack.append((child, parent, depth, nil, true)) }
+                        continue
+                    }
                 }
                 let index = nodes.count
                 nodes.append(node(element, index: index, parent: parent, depth: depth, app: app))
@@ -110,7 +118,7 @@ public enum RunnerTree {
                     if !element.children.isEmpty { truncated = true }
                     continue
                 }
-                for child in element.children.reversed() { stack.append((child, index, depth + 1, nil)) }
+                for child in element.children.reversed() { stack.append((child, index, depth + 1, nil, false)) }
             }
             if nodes.count >= maxNodes && !stack.isEmpty { truncated = true }
             if truncated && nodes.count >= maxNodes { break }
@@ -124,6 +132,7 @@ public enum RunnerTree {
         let secure = e.type == "SecureTextField"
         if secure {
             n["secure"] = true // never a value, not even dots
+            if !e.value.isEmpty && e.value != e.placeholder { n["filled"] = true }
         } else if !e.value.isEmpty {
             n["value"] = cut(e.value, textMax)
         }
@@ -169,8 +178,10 @@ public enum RunnerTree {
 /// Safari, opened by a link and visible, never did. So the runner trusts its own actions first – `open` with a bundle id (activate
 /// and wait) puts that app in front, the home button puts SpringBoard in front, a link leaves it unknown – and asks `state` only
 /// about apps it has no reason to think left the front: an app that went to the background through our own home button, link or
-/// another `open` is not asked again until it is opened again. Taps that switch apps (a link inside an app, an icon on the home
-/// screen) are not seen: the answer then stays the app before, until the PC opens one (the PC's phone.open does). Unknown is nil.
+/// another `open` is not asked again until it is opened again. Unknown is nil.
+/// Better than all of it is what SpringBoard's own tree says (`cards`, run 52969590615, iOS 18 Simulator): the app that fills the
+/// screen is there as `card:<bundle id>:sceneID:…`, on the home screen no card is. That also sees a tap on an icon or a link. Where
+/// an iOS names no cards, the way above stays.
 public struct RunnerFront {
     public var last: String?
     public private(set) var opened = [String]()
@@ -178,7 +189,37 @@ public struct RunnerFront {
     /// Apps that went to the background through our own action (not asked again until opened again).
     public private(set) var left = Set<String>()
 
+    /// This iOS names the app in front by its card (seen at least once): from then on "no card" means the home screen.
+    public private(set) var cardsNamed = false
+
     public init() {}
+
+    /// The bundle ids of the cards that fill the screen; the small ones of the app switcher do not count.
+    public static func cards(_ found: [(id: String, frame: RunnerRect?)], screen: RunnerRect?) -> [String] {
+        guard let screen = screen, screen.width > 0, screen.height > 0 else { return [] }
+        var out = [String]()
+        for card in found {
+            let parts = card.id.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count >= 2, parts[0] == "card", !parts[1].isEmpty, let frame = card.frame,
+                  frame.width >= screen.width * 0.95, frame.height >= screen.height * 0.95 else { continue }
+            if !out.contains(String(parts[1])) { out.append(String(parts[1])) }
+        }
+        return out
+    }
+
+    /// What SpringBoard shows now. nil: this iOS has not named a card yet, so it says nothing.
+    public mutating func shown(_ cards: [String]) -> String? {
+        guard let first = cards.first else {
+            guard cardsNamed else { return nil }
+            didPressHome()
+            return RunnerTree.springboard
+        }
+        cardsNamed = true
+        let before = last ?? ""
+        let app = cards.contains(before) ? before : first // two only while one app gives way to another
+        if app != before { didOpen(app) }
+        return app
+    }
 
     /// `open` with a bundle id succeeded: that app is in front, every other app went behind it.
     public mutating func didOpen(_ bundle: String) {
