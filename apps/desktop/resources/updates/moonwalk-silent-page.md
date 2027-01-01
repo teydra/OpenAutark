@@ -1,0 +1,1 @@
+- **Moonwalk plays a melody once on a piano in the browser, not twice.** Such a page does not show that a key was pressed. Until now Moonwalk took that for a failure and often started again. Now it knows that its presses went through, and ends. Nothing has to be set up.

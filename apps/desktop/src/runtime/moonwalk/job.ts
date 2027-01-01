@@ -22,6 +22,7 @@ import type { MoonFound, MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
 import { brokeOff } from './job-ends.ts';
+import { isSilent } from './job-whole.ts';
 import { handsOn, takesBack } from './display.ts';
 import { digitOn } from './pad.ts';
 import { JobDraw } from './job-draw.ts';
@@ -312,11 +313,14 @@ class Walk extends JobDraw {
     const meanwhile = this.tellWorker();
     const unheard = this.unheard;
     this.unheard = false;
+    const went = failed.filter(isSilent);
+    const open = failed.filter((why) => !isSilent(why));
     return page.safe([
       head,
-      this.help && !this.help.asked ? `YOU TAKE OVER THIS SPOT from a quicker model that is stuck here (${this.help.why}). Find the way it did not see. Stop with x only when there is none.\n` : '',
+      this.help && !this.help.asked ? `YOU TAKE OVER THIS SPOT from a quicker model that is stuck here (${this.help.why}). ${this.silent ? 'The presses that changed nothing went through, this page only does not show them: never send them again. ' : ''}Find the way it did not see. Stop with x only when there is none.\n` : '',
       added ? `THE PERSON ADDS TO THE JOB: ${added}\n` : '',
-      failed.length ? `NOT DONE: ${failed.join('; ')}\n` : '',
+      went.length ? `DONE: ${went.join('; ')}\n` : '',
+      open.length ? `NOT DONE: ${open.join('; ')}\n` : '',
       did.length && !messages.length ? `DONE by the program: ${did.join(', ')}\n` : '',
       unheard ? 'NOTHING OF YOUR LAST ANSWER RAN.\n' : '',
       meanwhile.length && messages.length ? `PRESSED MEANWHILE by the program for this JOB: ${meanwhile.join(', ')}. Go on from here.\n` : '',

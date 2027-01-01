@@ -4,7 +4,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
-import { linesOf, notYet, place } from './job-shown.ts';
+import { linesOf, notYet, place, UNMOVED } from './job-shown.ts';
 import { handsOn, told } from './display.ts';
 import { Stopped } from './job-state.ts';
 import { errorCode } from './job-story.ts';
@@ -88,11 +88,13 @@ export class JobEnds extends JobWhole {
         this.failed.push(`= : ${open}`);
         return;
       }
-      if (no) {
-        this.failed.push(`= : ${no}`);
+      const known = this.silent; // told once; a = behind a series holds then
+      const unseen = no === UNMOVED ? this.unseen() : null;
+      if (no && !(unseen && known)) {
+        this.failed.push(unseen ?? `= : ${no}`);
         return;
       }
-      const part = how === 'done' ? this.notWhole(c.shown, before, now) : null;
+      const part = how === 'done' && !unseen ? this.notWhole(c.shown, before, now) : null;
       if (part) {
         this.failed.push(`= : ${part}`);
         return;

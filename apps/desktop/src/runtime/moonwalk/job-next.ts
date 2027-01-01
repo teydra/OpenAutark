@@ -6,6 +6,7 @@ import { heldBack, thingFor } from './ahead.ts';
 import { act, didOf, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
 import { handsOn, numberTexts, takesBack } from './display.ts';
 import { JobEnds } from './job-ends.ts';
+import { isSilent } from './job-whole.ts';
 import type { Read } from './job-page.ts';
 import type { MoonEnd } from './job-result.ts';
 import type { MoonFound, MoonMove } from './types.ts';
@@ -241,8 +242,13 @@ export class JobNext extends JobEnds {
    */
   protected judge(before: Read, excused: boolean): void {
     const moved = !same(before, this.at.last);
+    // A page that shows nothing for a whole series is no spot to be stuck at; the worker hears it with the next content.
+    if (!moved && !this.end && this.acted && !this.silent) {
+      const why = this.unseen();
+      if (why) this.failed.push(why);
+    }
     // "Read first what lies behind it" is no failure: the step before it went.
-    const falls = this.failed.filter((why) => !/^= : .*read first what/.test(why)).map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
+    const falls = this.failed.filter((why) => !/^= : .*read first what/.test(why) && !isSilent(why)).map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
     const again = falls.some((one) => this.fell.has(one));
     for (const one of falls) this.fell.add(one);
     if (this.help) {
@@ -252,7 +258,7 @@ export class JobNext extends JobEnds {
       this.fell.clear();
       return;
     }
-    this.still = moved || excused ? 0 : this.still + 1;
+    this.still = moved || excused || this.failed.some(isSilent) ? 0 : this.still + 1;
     if (this.helpless || !(falls.length || this.still)) return;
     if (again || this.still >= STILL_MOST) this.help = { why: again ? 'the same thing was not done again' : 'its last answers changed nothing on this screen', asked: 0 };
     this.onTrouble?.();
