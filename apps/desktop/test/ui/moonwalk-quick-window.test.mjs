@@ -36,10 +36,11 @@ test('the shortcut listens at once, works while the person speaks, answers in th
     const out = await serve(new Request(req.url().replace('https://moon.test/', 'wf-file://moon/'), { method: req.method(), body: req.postData() }));
     await route.fulfill({ status: out.status, contentType: out.headers.get('content-type'), body: (await out.text()).replace('connect-src wf-file://moon','connect-src https://moon.test') });
   });
+  let sized; // the browser closes only after the page has its last size
   class Panel extends EventEmitter {
     constructor(options) { super(); panel = this; this.box = { x: options.x, y: options.y, width: options.width, height: options.height }; }
     getBounds() { return this.box; }
-    setBounds(box) { this.box = box; void page.setViewportSize({ width: box.width, height: box.height }); }
+    setBounds(box) { this.box = box; sized = Promise.all([sized, page.setViewportSize({ width: box.width, height: box.height })]); }
     webContents = Object.assign(new EventEmitter(), { isLoading: () => false, setWindowOpenHandler: nothing, executeJavaScript: code => page.evaluate(code) });
     async loadURL() { await page.goto('https://moon.test/'); this.webContents.emit('did-finish-load'); }
     isDestroyed() { return false; }
@@ -155,5 +156,6 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   change({ ...job, id: 'spoken', step: 'Moving on' });
   assert.equal(panel, undefined, 'a step does not reopen a dismissed window');
   assert.equal(away(), 1, 'a running job keeps what was opened for it');
+  await sized;
   assert.deepEqual(errors, []);
 });

@@ -2,6 +2,7 @@
 // Owns: the one short process of resources/computer/windows-open.ps1 and its answer. Never: looks for the window that comes up
 // (moon-side.ts does), runs a command line, a path or a file, or hands a program anything.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 
 /** The Start menu is read in one or two seconds, on a PC under load in more. */
@@ -17,13 +18,13 @@ export interface OpenDeps {
   platform: NodeJS.Platform;
 }
 
-/** True: Windows was told to start it. False: this PC has no program of that name, or it could not be asked. */
+/** True: Windows was told to start it. False: this PC has no program of that name. Throws when Windows gave no answer: that says nothing about the program. */
 export async function startProgram(deps: OpenDeps, name: string, signal?: AbortSignal): Promise<boolean> {
   const wanted = name.trim().slice(0, NAME_MAX);
   return !!wanted && (await asked(deps, { name: wanted }, signal)).opened === true;
 }
 
-/** The names of the programs this PC could start. None: it is no Windows PC, or it could not be asked. */
+/** The names of the programs this PC could start. None: it is no Windows PC. Throws as above. */
 export async function programNames(deps: OpenDeps, signal?: AbortSignal): Promise<string[]> {
   const { names } = await asked(deps, { list: true }, signal);
   try {
@@ -33,7 +34,8 @@ export async function programNames(deps: OpenDeps, signal?: AbortSignal): Promis
 }
 
 async function asked({ supervisor, script, platform }: OpenDeps, request: object, signal?: AbortSignal): Promise<{ opened?: unknown; names?: unknown }> {
-  if (platform !== 'win32' || signal?.aborted) return {};
+  signal?.throwIfAborted();
+  if (platform !== 'win32') return {};
   const lease = supervisor.spawn({
     command: 'powershell.exe',
     args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
@@ -52,5 +54,10 @@ async function asked({ supervisor, script, platform }: OpenDeps, request: object
     clearTimeout(limit);
     signal?.removeEventListener('abort', stop);
   }
-  try { return (JSON.parse(stdout.trim()) ?? {}) as { opened?: unknown; names?: unknown }; } catch { return {}; }
+  signal?.throwIfAborted();
+  let answer: { opened?: unknown; names?: unknown; message?: unknown };
+  // In 1 of 26 runs on a build machine nothing came in 15 seconds, where two to five are usual (1.1.2027).
+  try { answer = (JSON.parse(stdout.trim()) ?? {}) as typeof answer; } catch { throw new WorkforceError('timeout', 'Windows did not answer when asked for the program. It may still be there: try once more.'); }
+  if (answer.message) throw new WorkforceError('unavailable', `Windows could not do it: ${String(answer.message)}`);
+  return answer;
 }

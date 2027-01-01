@@ -243,7 +243,10 @@ test('a program opened while they still spoke is waited for, not started again',
   const later = await begin(900);
   assert.match(later.shows, /Button of 9/);
   assert.ok(later.took >= 900 && later.looks < 15, `${later.looks} looks`);
-  await assert.rejects(begin(0, false), /no program "Mail"/);
+  // Opened ahead, Windows gave no answer: that says nothing about the program, so the job asks for it itself.
+  const unanswered = await begin(0, false);
+  assert.deepEqual(unanswered.started, ['Mail']);
+  assert.match(unanswered.shows, /Button of 9/);
 });
 
 test('a program opened while they still spoke that never came or was closed again is started when it is asked for once more', async () => {
