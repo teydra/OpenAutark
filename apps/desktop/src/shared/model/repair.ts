@@ -21,6 +21,15 @@ export function needsKeyring(code: StartProblemCode | string | undefined): boole
   return code === 'keyring_unavailable' || code === 'keyring_locked';
 }
 
+/**
+ * Whether closing the window over the start notice quits Autark. Its words say "close Autark and open it again", and an app that
+ * went on in the tray would only show the same failed start again. Not where it goes on by itself: a password window that is open,
+ * a crash loop.
+ */
+export function closeQuits(state: RepairState): boolean {
+  return state.active && !!state.problem && state.problem.code !== 'keyring_locked' && state.problem.code !== 'crash_loop';
+}
+
 export interface StartProblem {
   code: StartProblemCode;
   /** Short, redacted English text of the underlying error (never a stack trace or a secret). */

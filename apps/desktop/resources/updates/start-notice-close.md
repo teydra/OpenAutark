@@ -1,0 +1,1 @@
+- **When Autark cannot start, for example because the disk is full or Linux has no password store, closing its window now really ends it.** Until now it went on in the background, and opening it again only showed the same message. Nothing has to be set up.
