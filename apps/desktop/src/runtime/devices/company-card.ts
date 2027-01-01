@@ -11,7 +11,7 @@
 // yet. So the note goes out with the version its line in the change list has (sync/feed.ts), and a member's PC leaves one
 // that is older than what another PC of the company gave it (outdated). Once that PC is out of the company, what it did not
 // sync is no longer the company's: the others are asked again (askAll).
-// New meeting entry (calls.roomDefaults) travels as one unit, versioned separately like the note. Older cards omit it.
+// New meeting entry (calls.roomDefaults) and profile.agentPortraits (1.1.113) travel each with its own version, like the note. Older cards omit them.
 // The CEO's name and picture go the same way (5.1.58), from the first CEO's own PC only – another CEO's PC would name
 // that one. A member's PC keeps them for its people list (people/company-people.ts), never in its person's profile.
 // So does everyone else's picture (5.1.59): every PC of the company names each person with the avatar of their row, and
@@ -56,7 +56,7 @@ const CHANGED = 'company.card.changed';
 /** kv: which PC gave each company setting, its version there, and the joining it belongs to (joinedAt). */
 const TAKEN = 'company.card';
 const NOTE = 'note';
-interface Card { company: string; logo: string | null; note?: string; roomDefaults?: RoomDefaults; ceo?: CompanyCeo; people?: CardPerson[] }
+interface Card { company: string; logo: string | null; note?: string; roomDefaults?: RoomDefaults; portraits?: boolean; ceo?: CompanyCeo; people?: CardPerson[] }
 /** A person other than the first CEO, by the company's id, and how their row draws them. */
 interface CardPerson { id: string; avatar: Avatar | null }
 /** A picture that still has to come: whose, what is to be kept once it is here, and its file. */
@@ -80,7 +80,7 @@ export interface CardDeps {
  * company. A PC from before the note says nothing of it (undefined): the one here stays. So does the CEO where the card
  * says none: another CEO's PC, or an app before 5.1.58. And so do the colleagues' pictures without `people`: before 5.1.59.
  */
-const ENTRY = 'roomDefaults';
+const [ENTRY, PORTRAITS] = ['roomDefaults', 'portraits'];
 /** The largest logo or picture that travels, and how long one answer may take. */
 const PICTURE_MAX = 25 * 1024 * 1024;
 interface NoteAt { l: number; at: number }
@@ -162,7 +162,7 @@ export class CompanyCard {
     const ceo = this.ceo(profile);
     return {
       company: explicitCompanyName(profile?.company), logo: logo && FILE_ID.test(logo) ? logo : null, note: profile?.companyNote?.trim() ?? '',
-      roomDefaults: roomDefaults(calls?.roomDefaults), ...(ceo ? { ceo } : {}), people: this.people(),
+      roomDefaults: roomDefaults(calls?.roomDefaults), portraits: profile?.agentPortraits !== false, ...(ceo ? { ceo } : {}), people: this.people(),
     };
   }
 
@@ -197,7 +197,8 @@ export class CompanyCard {
         return { l: line?.l ?? 0, at: line?.at ?? 0 };
       };
       return {
-        ...card, noteAt: version('settings', 'profile.companyNote'), entryAt: version('settings', 'calls.roomDefaults'), ...(card.ceo ? { ceoAt: ceoChanged(s.db) } : {}),
+        ...card, noteAt: version('settings', 'profile.companyNote'), entryAt: version('settings', 'calls.roomDefaults'),
+        portraitsAt: version('settings', 'profile.agentPortraits'), ...(card.ceo ? { ceoAt: ceoChanged(s.db) } : {}),
         people: card.people.map((person) => ({ ...person, ...version('people', person.id) })),
       };
     }
@@ -231,7 +232,7 @@ export class CompanyCard {
   /** The company's PCs whose card was not taken yet; every one once a PC that gave something is out of the company. */
   private askAll(): void {
     const { db } = this.deps.s;
-    const gave = [this.had(NOTE), this.had(ENTRY), keptCeo(db), ...keptPeople(db).values()].flatMap((had) => (had ? [had.from] : []));
+    const gave = [this.had(NOTE), this.had(ENTRY), this.had(PORTRAITS), keptCeo(db), ...keptPeople(db).values()].flatMap((had) => (had ? [had.from] : []));
     const out = [...new Set(gave)].some((pc) => !ofCompany(db, pc));
     for (const { record, link } of links(db)) {
       if (link.kind !== 'employer') continue;
@@ -291,6 +292,9 @@ export class CompanyCard {
         s.settings.update({ calls: { roomDefaults: card.roomDefaults } });
       }
       new KvRepo(s.db).set(TAKEN, ENTRY, { ...card.entryAt, from: id, joined: joinedAt(s.db) }, Date.now());
+    }
+    if (card.portraits !== undefined && !this.outdated(id, this.had(PORTRAITS), card.portraitsAt)) {
+      this.keep({ agentPortraits: card.portraits }); new KvRepo(s.db).set(TAKEN, PORTRAITS, { ...card.portraitsAt, from: id, joined: joinedAt(s.db) }, Date.now());
     }
     const before = keptCeo(s.db);
     // an empty name never takes a kept one away
@@ -396,13 +400,14 @@ export class CompanyCard {
   }
 
   /** Writes the value unless it is there already (a value set a moment ago counts). */
-  private keep(value: { company: string } | { logoFileId: string | null } | { companyNote: string | null }): void {
+  private keep(value: { company: string } | { logoFileId: string | null } | { companyNote: string | null } | { agentPortraits: boolean }): void {
     const { settings } = this.deps.s;
     settings.latest?.();
     const { profile } = settings.get();
     const same = 'company' in value ? profile?.company === value.company
       : 'companyNote' in value ? (profile?.companyNote || null) === value.companyNote
-        : (profile?.logoFileId ?? null) === value.logoFileId;
+        : 'agentPortraits' in value ? (profile?.agentPortraits !== false) === value.agentPortraits
+          : (profile?.logoFileId ?? null) === value.logoFileId;
     if (!same) settings.update({ profile: value as Partial<Profile> }); // null: none, as in the settings file
   }
 
@@ -420,18 +425,19 @@ function readPerson(value: unknown): Array<CardPerson & NoteAt> {
   return isPersonId(id) ? [{ id: id as string, avatar: drawable(avatar), l: time(l), at: time(at) }] : [];
 }
 
-function readCard(answer: unknown): Omit<Card, 'people'> & { people?: Array<CardPerson & NoteAt>; noteAt: NoteAt; entryAt: NoteAt; ceoAt: NoteAt } {
+function readCard(answer: unknown): Omit<Card, 'people'> & { people?: Array<CardPerson & NoteAt>; noteAt: NoteAt; entryAt: NoteAt; portraitsAt: NoteAt; ceoAt: NoteAt } {
   type Times = { l?: unknown; at?: unknown } | null;
-  const { company, logo, note, noteAt, roomDefaults: entry, entryAt, ceo, ceoAt, people } = (answer ?? {}) as {
-    company?: unknown; logo?: unknown; note?: unknown; noteAt?: Times; roomDefaults?: unknown; entryAt?: Times;
+  const { company, logo, note, noteAt, roomDefaults: entry, entryAt, portraits, portraitsAt, ceo, ceoAt, people } = (answer ?? {}) as {
+    company?: unknown; logo?: unknown; note?: unknown; noteAt?: Times; roomDefaults?: unknown; entryAt?: Times; portraits?: unknown; portraitsAt?: Times;
     ceo?: { name?: unknown; avatar?: unknown } | null; ceoAt?: Times; people?: unknown;
   };
   const name = typeof ceo?.name === 'string' ? ceo.name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120) : '';
   const avatar = drawable(ceo?.avatar);
   return {
     noteAt: { l: time(noteAt?.l), at: time(noteAt?.at) },
-    entryAt: { l: time(entryAt?.l), at: time(entryAt?.at) },
+    entryAt: { l: time(entryAt?.l), at: time(entryAt?.at) }, portraitsAt: { l: time(portraitsAt?.l), at: time(portraitsAt?.at) },
     ...(validRoomDefaults(entry) && entry.company && entry.restricted ? { roomDefaults: roomDefaults(entry) } : {}),
+    ...(typeof portraits === 'boolean' ? { portraits } : {}),
     ceoAt: { l: time(ceoAt?.l), at: time(ceoAt?.at) },
     ...(ceo && typeof ceo === 'object' ? { ceo: { name, avatar } } : {}), // also without a name: a picture, or none any more
     ...(Array.isArray(people) ? { people: people.slice(0, PEOPLE_MAX).flatMap(readPerson) } : {}),

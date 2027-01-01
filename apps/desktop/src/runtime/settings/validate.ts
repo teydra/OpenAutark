@@ -137,6 +137,7 @@ export function validateSettings(s: Settings): void {
   if (typeof p.deviceUse === 'string') p.deviceUse = p.deviceUse.replaceAll('\r\n', '\n');
   if (p.deviceUse !== undefined && (typeof p.deviceUse !== 'string' || p.deviceUse.length > DEVICE_USE_MAX || /[\u0000-\u0008\u000b-\u001f]/.test(p.deviceUse))) bad('profile.deviceUse', `text up to ${DEVICE_USE_MAX} characters`);
   if (typeof p.companyNote === 'string') p.companyNote = p.companyNote.replaceAll('\r\n', '\n');
+  if (p.agentPortraits !== undefined) boolean(p.agentPortraits, 'profile.agentPortraits');
   if (p.companyNote !== undefined && (typeof p.companyNote !== 'string' || p.companyNote.length > COMPANY_NOTE_MAX || /[\u0000-\u0008\u000b-\u001f]/.test(p.companyNote))) bad('profile.companyNote', `text up to ${COMPANY_NOTE_MAX} characters`);
 
   const ui = s.preferences;

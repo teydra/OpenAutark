@@ -19,6 +19,7 @@ export interface Avatar {
   kind: 'initials' | 'emoji' | 'image';
   value: string; // initials/emoji text, or a file id for an image
   color?: number; // palette index 0..5 (UI maps to the Codex-like avatar palette)
+  chosen?: true; // initials or an emoji put in a picture's place on purpose: no portrait is made for them (org/own-face.ts)
 }
 
 /**

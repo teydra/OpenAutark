@@ -311,6 +311,30 @@ test('new meeting defaults travel to a seat independently of the note, not backw
   assert.equal(member.profile().companyNote, 'New note');
 });
 
+test('1.1.113: "no portraits" reaches a seat, both ways, and a newer note from another PC does not turn it', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
+  const mark = (node: Node, l: number) => new Feed(node.db, () => 0).put('settings', 'profile.agentPortraits', { l, at: 100 * l, by: idOf(node) });
+  mark(a, 50);
+  company.settings.update({ profile: { agentPortraits: false } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(member.profile().agentPortraits, false);
+
+  const { c, studio } = await otherPc(t, b);
+  noted(c, 90, 9_000);
+  studio.settings.update({ profile: { companyNote: 'New note' } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'New note');
+  assert.equal(member.profile().agentPortraits, false, 'the other PC never set it');
+
+  mark(a, 60);
+  company.settings.update({ profile: { agentPortraits: true } });
+  await quiet();
+  assert.equal(member.profile().agentPortraits, true);
+});
+
 test('a company of their own keeps its own name, logo, note and entry defaults', async (t) => {
   const { b, company, member, quiet, relink } = await pair(t, { own: true });
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
@@ -402,7 +426,7 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
   assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 },
-    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 }, ceo: { name: "Laptop's person", avatar: null }, ceoAt: { l: 0, at: 0 }, people: [] }, "and not the owner's own note");
+    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 }, portraits: true, portraitsAt: { l: 0, at: 0 }, ceo: { name: "Laptop's person", avatar: null }, ceoAt: { l: 0, at: 0 }, people: [] }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));

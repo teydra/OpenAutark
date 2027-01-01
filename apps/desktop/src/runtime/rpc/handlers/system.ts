@@ -102,7 +102,7 @@ function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
 
 /** A phone can still have Settings open from before this PC joined. Sending the same card back is not an edit. */
 function checkCompanyCard({ db, settings }: RuntimeServices, profile: SettingsPatch['profile'] | null): void {
-  if (profile !== null && profile?.company === undefined && profile?.logoFileId === undefined) return;
+  if (profile !== null && profile?.company === undefined && profile?.logoFileId === undefined && profile?.agentPortraits === undefined) return;
   if (!takesCompanyCard(db)) return;
   const current = (settings.latest?.() ?? settings.get()).profile;
   const rename = (profile === null || profile?.company !== undefined) && (profile?.company ?? '') !== current.company;
@@ -110,6 +110,11 @@ function checkCompanyCard({ db, settings }: RuntimeServices, profile: SettingsPa
   if (rename || logo) {
     throw new WorkforceError('forbidden', 'A CEO changes the company name and logo in Settings on their device.', {
       details: { section: 'profile', key: rename ? 'company' : 'logoFileId', memberPc: true },
+    });
+  }
+  if ((profile === null || profile?.agentPortraits !== undefined) && (profile?.agentPortraits ?? true) !== (current.agentPortraits ?? true)) {
+    throw new WorkforceError('forbidden', 'A CEO chooses in Settings on their device whether agents make their own portrait.', {
+      details: { section: 'profile', key: 'agentPortraits', memberPc: true },
     });
   }
 }

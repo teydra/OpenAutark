@@ -93,8 +93,8 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Meetings', scope: 'user', about: 'your own Teams, Zoom or Google Meet addresses', file: SETTINGS_FILE, keys: ['meetings'], methods: [],
   },
   team: {
-    title: 'Team', scope: 'company', about: 'the company\'s name and logo, entry for new meetings, its people and agents (agents: the tools agents.*)',
-    file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId', 'calls.roomDefaults'], methods: ['companies.list', 'spaces.save'],
+    title: 'Team', scope: 'company', about: 'the company\'s name and logo, whether its agents make their own portrait, entry for new meetings, its people and agents (agents: the tools agents.*)',
+    file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId', 'profile.agentPortraits', 'calls.roomDefaults'], methods: ['companies.list', 'spaces.save'],
   },
   models: {
     title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, Moonwalk\'s model, voice and calls, how the AI works',

@@ -21,6 +21,8 @@ export interface Profile {
   deviceUse?: string;
   /** What holds for everyone in the company, on every PC of it, a member's too (devices/company-card.ts). Trust AI guidance only. */
   companyNote?: string;
+  /** Whether the company's agents make a portrait by themselves (undefined = yes); off: initials, and only the voice is theirs to set (org/own-face.ts). */
+  agentPortraits?: boolean;
 }
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */

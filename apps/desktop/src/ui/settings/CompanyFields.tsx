@@ -2,7 +2,7 @@
 // beside the open company opens it on the PC and the phone (Stanislaus 27.12.2026: not needed in Settings), and the head of
 // Settings only where the profile menu has no company list (a phone's browser). The same rights everywhere: a change needs
 // canEditOwnerSettings, a new picture file access too (own-profile.tsx PictureRow).
-// Owns: these two rows, entry for new meetings and their panel. Never: a right or a way of saving of its own.
+// Owns: these two rows, whether agents make their own portrait, entry for new meetings and their panel. Never: a right or a way of saving of its own.
 
 import { effect, signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
@@ -15,7 +15,7 @@ import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, session } from '../lib/session.ts';
 import { loadSystemInfo, settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { useLoad } from '../lib/use-load.ts';
-import { act, Group, Row, Select, TextField } from './controls.tsx';
+import { act, Group, Row, Select, TextField, Toggle } from './controls.tsx';
 import { PictureRow } from './own-profile.tsx';
 import { companyList } from './settings-lists.ts';
 import { platform } from '../lib/platform.ts';
@@ -50,18 +50,18 @@ export function useCompanyEditor(active = true) {
 
 // A blur or upload can outlive Settings. Keep each choice for this stay on this PC, not for one mount
 // of the header. Joining a company ends that stay even if the same person later leaves it again.
-export interface Editor { here: typeof session.value; deviceId: string; dataDir: string; name: number; picture: number; company: number; restricted: number }
+export interface Editor { here: typeof session.value; deviceId: string; dataDir: string; name: number; picture: number; company: number; restricted: number; portraits: number }
 const editing = signal<Editor | null>(null);
 effect(() => {
   const here = session.value, info = systemInfo.value;
   if (!canEditOwnerSettings() || !info || info.seat) { editing.value = null; return; }
   const before = editing.peek();
   if (before && before.here === here && before.deviceId === info.deviceId && before.dataDir === info.dataDir) return;
-  editing.value = { here, deviceId: info.deviceId, dataDir: info.dataDir, name: 0, picture: 0, company: 0, restricted: 0 };
+  editing.value = { here, deviceId: info.deviceId, dataDir: info.dataDir, name: 0, picture: 0, company: 0, restricted: 0, portraits: 0 };
 });
 
 /** The PC can know of a join before its event reaches the window. Ask again before uploading and before saving. */
-function begin(editor: Editor, field: 'name' | 'picture' | MeetingAccess) {
+function begin(editor: Editor, field: 'name' | 'picture' | 'portraits' | MeetingAccess) {
   const choice = ++editor[field];
   const current = () => editing.peek() === editor && editor[field] === choice;
   return async () => {
@@ -93,6 +93,20 @@ function MeetingEntry({ editor }: { editor: Editor }) {
   );
 }
 
+function Portraits({ editor }: { editor: Editor }) {
+  const save = (on: boolean) => {
+    const maySave = begin(editor, 'portraits');
+    void act(async () => {
+      if (await maySave()) await updateSettings({ profile: { agentPortraits: on } });
+    }, 'Could not save');
+  };
+  return (
+    <Row label="Agents make their own portrait" hint="Off: agents keep their initials, new ones too. Pictures they have stay.">
+      <Toggle label="Agents make their own portrait" checked={settings.value?.profile.agentPortraits !== false} onChange={save} />
+    </Row>
+  );
+}
+
 function CompanyFields({ editor }: { editor: Editor }) {
   const company = settings.value?.profile.company?.trim() ?? '';
   const rename = (name: string) => {
@@ -108,6 +122,7 @@ function CompanyFields({ editor }: { editor: Editor }) {
     <>
       <Row label="Company name"><TextField label="Company name" value={company} onCommit={rename} /></Row>
       <PictureRow label="Company logo" field="logoFileId" face={<CompanyLogo size={36} />} begin={() => begin(editor, 'picture')} />
+      <Portraits editor={editor} />
       <MeetingEntry editor={editor} />
     </>
   );

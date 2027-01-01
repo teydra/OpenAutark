@@ -91,7 +91,7 @@ export async function avatarPatch(ctx: ToolContext, target: Agent, avatar: Avata
   const color = avatar.color ?? target.avatar.color;
   if (avatar.fileId !== undefined) return portrait(ctx, target, avatar.fileId, color);
   if (avatar.emoji !== undefined && avatar.emoji !== '' && !EMOJI.test(avatar.emoji)) return 'avatar.emoji must be a single emoji.';
-  if (avatar.emoji === '') return { kind: 'initials', value: initials(target.name), ...(color !== undefined ? { color } : {}) };
+  if (avatar.emoji === '') return { kind: 'initials', value: initials(target.name), chosen: true, ...(color !== undefined ? { color } : {}) };
   if (avatar.emoji !== undefined) return { kind: 'emoji', value: avatar.emoji, ...(color !== undefined ? { color } : {}) };
   return { ...target.avatar, ...(color !== undefined ? { color } : {}) };
 }

@@ -50,6 +50,7 @@ export function cleanAvatar(value: unknown): Agent['avatar'] {
     if (!Number.isInteger(value.color) || (value.color as number) < 0 || (value.color as number) >= PALETTE_SIZE) bad('Choose a valid avatar color.', 'avatar');
     avatar.color = value.color as number;
   }
+  if (value.chosen === true) avatar.chosen = true;
   return avatar;
 }
 

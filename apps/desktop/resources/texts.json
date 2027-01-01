@@ -1083,8 +1083,8 @@
    ]
   },
   "skills/team/portrait.md": {
-   "v": 1,
-   "sha256": "81b19beb02127ffc7e3ad174108431f4b1e587d408100706eb5c60187a01072c",
+   "v": 2,
+   "sha256": "8892cd4aef78dc8546e41effccf57d0e5edb49b35ba6f5e37f2112e45b045a4f",
    "minApp": "0.3.75",
    "uses": [
     "agents.list",
