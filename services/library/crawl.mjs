@@ -54,6 +54,8 @@ const MAX_SKILL_MD = 1_000_000;
 export const MIN_OPEN_STARS = 3;
 const DISCOVER_PAGES = { tag: 10, open: 3 };
 const SKIP_DIRS = new Set(['.git', '.github', 'node_modules']);
+/** A skill below one of these is a project's test material, not meant for use; a security scanner keeps real malware there. */
+const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'testdata', 'test-data', 'fixtures', '__fixtures__', 'benchmarks']);
 const REPO_NAME = /^(?!\.{1,2}\/)(?!.*\/\.{1,2}$)[\w.-]+\/[\w.-]+$/;
 const PLAIN_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
 const ALIASES = new Map([
@@ -218,6 +220,14 @@ function sharePayload(skill, info, source, commit) {
   };
 }
 
+/** True when a folder above the skill is a test folder. The skill's own folder may be called `test`, and a source `path` that
+ *  leads into a test folder was chosen on purpose: only what lies below it counts. */
+export function inTests(relative, paths) {
+  const below = (base) => (base === '' ? relative : relative === base ? '' : relative.startsWith(`${base}/`) ? relative.slice(base.length + 1) : null);
+  const rests = (paths?.length ? paths : ['']).map(below).filter((rest) => rest !== null);
+  return rests.length > 0 && rests.every((rest) => rest.split('/').slice(0, -1).some((name) => TEST_DIRS.has(name.toLowerCase())));
+}
+
 const within = (relative, paths) => !paths?.length || paths.some((base) => base === '' || relative === base || relative.startsWith(`${base}/`));
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -227,7 +237,7 @@ export function newReport() {
   return {
     repos: { seen: 0, changed: 0, unchanged: 0, archived: 0, gone: 0, missing: 0 },
     skills: { taken: 0, updated: 0, unchanged: 0, gone: 0 },
-    skipped: { size: 0, invalid: 0, fork: 0, duplicate: 0, cap: 0, refused: 0, symlink: 0, excluded: 0 },
+    skipped: { size: 0, invalid: 0, fork: 0, duplicate: 0, cap: 0, refused: 0, symlink: 0, excluded: 0, test: 0 },
     unresolved: [], stopped: '',
   };
 }
@@ -270,14 +280,16 @@ export async function crawlRepo(ctx, source, info) {
     else await lib.repoWrite({ ...record, ...extra });
   };
 
-  if (info.archived && known.head && !force) {
+  // Listed before the crawler left test folders out: read once more, also without a change, so that they leave the index.
+  const again = force || known.entries.some((entry) => inTests(entry.path, source.paths));
+  if (info.archived && known.head && !again) {
     report.repos.archived += 1;
     await send({ head: known.head });
     return;
   }
   const skipFork = info.fork && tier !== 'curated';
   if (skipFork) report.skipped.fork += 1;
-  if (!skipFork && known.head && !force) {
+  if (!skipFork && known.head && !again) {
     const same = info.pushed && info.pushed === known.pushed ? known.head : await ctx.headOf(info);
     if (same && same === known.head) {
       report.repos.unchanged += 1;
@@ -300,6 +312,7 @@ export async function crawlRepo(ctx, source, info) {
         for (const folder of skillFolders(start, { dots: true })) folders.add(folder);
       }
       for (const folder of [...folders].sort()) {
+        if (inTests(path.relative(tree.dir, folder).split(path.sep).join('/'), source.paths)) { report.skipped.test += 1; continue; }
         const got = takeSkill(tree.dir, folder, info);
         if (got.skip) {
           report.skipped[got.skip] += 1;
