@@ -15,7 +15,7 @@ import type { TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
 
-const ALLOWED = { text: 'Stanislaus answered my request "Run: install Chrome": Allow once. The same step goes through now – once.', at: 1, reason: 'answer' as const };
+const ALLOWED = { text: 'Valentin answered my request "Run: install Chrome": Allow once. The same step goes through now – once.', at: 1, reason: 'answer' as const };
 const ASKED = 'I asked for your OK; I go on once you answer.';
 const CALL = '[ran Bash: {"command":"winget install Google.Chrome"}]';
 
@@ -48,7 +48,7 @@ test('3.4.25: after an approval the person waits in the chat it asked from – a
 
 test('3.4.25: after a declined request the person waits too', async () => {
   const h = rig();
-  await h.finish(CALL, { notes: [{ ...ALLOWED, text: 'Stanislaus declined my request "Run: install Chrome".' }] });
+  await h.finish(CALL, { notes: [{ ...ALLOWED, text: 'Valentin declined my request "Run: install Chrome".' }] });
   assert.deepEqual(h.tomLines(h.chat.id), [ASKED, '(failed)']);
 });
 

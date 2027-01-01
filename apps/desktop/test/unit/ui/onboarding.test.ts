@@ -3,7 +3,7 @@
 // not 'done' and a card change writes the step together with the card's own choice; the removed setup-chip
 // and setup-notice files stay removed. About you asks only the name and the company (kept in the card's draft over
 // a remount), there is no permission question, and Start calls onboarding.start without params. The AI card's
-// Continue waits until a model can answer: there is no Skip; B-085: it has Back (to the choice), and the About card's
+// Continue always goes on, and says "without AI" while nothing can answer (01.01.2027): there is no Skip; B-085: it has Back (to the choice), and the About card's
 // security mode rows are checked in security-model.test.ts and security-mode.test.ts.
 
 import { test } from 'node:test';
@@ -118,9 +118,9 @@ test('About you asks for name and company – no language (CEO 14.12.2026: Engli
   assert.doesNotMatch(card, /permissions|PC_USE|Who uses this PC/, 'no permission question on the card: the Manager asks in the chat');
 });
 
-test('the AI card has no Skip: Continue waits until a model can answer', () => {
+test('the AI card has no Skip and no dead end: Continue always goes on, and says when that is without AI', () => {
   const card = readFileSync(path.join(root, 'src/ui/onboarding/AiCard.tsx'), 'utf8');
-  assert.match(card, /const silent = noUsableModel\(models\.value, accounts\.value\)/);
-  assert.match(card, /disabled=\{silent \|\| busy !== null\}/);
+  assert.match(card, /const without = continueWithoutAi\(models\.value, accounts\.value\)/);
+  assert.match(card, /disabled=\{busy !== null\} onClick=\{\(\) => move\('next'\)\}>\{without \? CONTINUE_WITHOUT_AI : 'Continue'\}/);
   assert.doesNotMatch(card, /Skip/);
 });

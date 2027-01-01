@@ -111,8 +111,8 @@ test('2.1.83: a Company ID join that names nobody cannot be accepted until it do
   const humans = () => a.numbers.users().filter((user) => user.kind === 'human' && user.status !== 'removed');
   const before = humans().length;
   const users: number[] = [];
-  // ORENDA: DESKTOP-JPMISCG joined four times, each a new key, and each Accept made one more person called "DESKTOP-JPMISCG"
-  for (const [at, device] of ['DESKTOP-JPMISCG', 'DESKTOP-JPMISCG', "Alpha's owner"].entries()) {
+  // In the field: DESKTOP-7QX2MLN joined four times, each a new key, and each Accept made one more person called "DESKTOP-7QX2MLN"
+  for (const [at, device] of ['DESKTOP-7QX2MLN', 'DESKTOP-7QX2MLN', "Alpha's owner"].entries()) {
     const dev = await world.add(device, `http://10.0.0.${at + 2}:47812`, { setUp: false });
     await world.ask(dev, companyId);
     const row = a.remote.state().incoming[0]!;

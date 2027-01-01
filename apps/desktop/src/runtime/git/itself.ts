@@ -1,6 +1,6 @@
 // Git itself instead of its wrapper (6.1.34). Git for Windows puts <root>\cmd on PATH (some setups <root>\bin): the
 // git.exe there only sets a few variables and starts <root>\mingw64\bin\git.exe. That second process doubles the time of
-// a short call (134 against 71 ms, teydra-server 24.12.2026), and Windows keeps an access token for good each time a
+// a short call (134 against 71 ms, studio-server 24.12.2026), and Windows keeps an access token for good each time a
 // program ends that had started another one (242,586 of them, 503 MB, after 30 hours). Since 2.26 git sets the same
 // variables itself when MSYSTEM is not set (compat/mingw.c setup_windows_environment), so hooks, aliases and ssh see
 // what they see through the wrapper. PATH stays as it is: mingw64\bin on it would show agents 44 more programs.

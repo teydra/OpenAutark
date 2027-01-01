@@ -125,7 +125,7 @@ test('Delete… asks: from this device, or the person from the company – on th
       window.toPage = (message) => port1.postMessage(JSON.stringify(message)); // the app sends JSON strings
       window.postMessage('autark-port', location.origin, [port2]);
     });
-    const list = [{ id: 'lab', name: 'Teydra Lab', current: true, person: 'Stanislaus' }, { id: 'north', name: 'Northlight Studio', person: 'Kim' }];
+    const list = [{ id: 'lab', name: 'Teydra Lab', current: true, person: 'Valentin' }, { id: 'north', name: 'Northlight Studio', person: 'Kim' }];
     await page.evaluate((rows) => { window.toPage({ t: 'status', connected: true }); window.toPage({ t: 'companies', list: rows }); }, list);
     const menuButton = page.getByRole('button', { name: 'Profile menu' });
     await menuButton.click();

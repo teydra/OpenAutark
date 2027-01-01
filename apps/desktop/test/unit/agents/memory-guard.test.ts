@@ -1,5 +1,5 @@
 // The memory guard of 08.12.2026 (agents/dispatch-memory.ts, agents/memory-relief.ts, system/memory-reading.ts, the Memory
-// line of root/status.ts) – after 07.12.2026 on teydra-server: turns waited 53 agent-hours (up to 90 min each) and the app
+// line of root/status.ts) – after 07.12.2026 on studio-server: turns waited 53 agent-hours (up to 90 min each) and the app
 // died at 18:36 with Windows' commit charge used up while RAM looked free.
 // - Windows commit below its headroom holds turns although RAM is free; Linux/macOS pressure holds them too;
 // - Autark frees its own memory first: relief runs before a turn waits, at most once a minute, and the queue is checked the
@@ -24,7 +24,7 @@ const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const CHROME: HeavyApp = { name: 'chrome', bytes: 2.4 * GIB };
 const CHATGPT: HeavyApp = { name: 'ChatGPT', bytes: 1.0 * GIB };
-const TOTAL = 12 * 1024 * MIB; // teydra-server
+const TOTAL = 12 * 1024 * MIB; // studio-server
 
 function gateWith(patch: Partial<MemoryDeps> & { free?: number } = {}) {
   let now = 0;
@@ -65,7 +65,7 @@ test('Windows: commit below 1 GiB holds a turn although RAM is free, and the tur
 });
 
 test('Windows: turns are held only below 1 GiB of commit still available (not at 90 % used), and each recent start is debited 420 MiB', async () => {
-  // teydra-server, 08.12.2026 14:54: commit limit 28 396 MB; 1 GiB of headroom let turns start up to 96 % (peak 96.7 %)
+  // studio-server, 08.12.2026 14:54: commit limit 28 396 MB; 1 GiB of headroom let turns start up to 96 % (peak 96.7 %)
   const limit = 28_396 * MIB;
   let available = 900 * MIB; // 96.8 % used: critical
   let now = 0;

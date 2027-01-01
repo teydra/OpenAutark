@@ -1,4 +1,4 @@
-// Konrad 27.11.2026 (ORENDA): a company agent moved to an employee's PC runs there only on the plans its company shares with
+// Konrad 27.11.2026: a company agent moved to an employee's PC runs there only on the plans its company shares with
 // that PC (routing/company-plans.ts) – never on the person's own plan; with none here its turn fails with a visible reason.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

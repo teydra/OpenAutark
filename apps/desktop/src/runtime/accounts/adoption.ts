@@ -53,6 +53,8 @@ export interface AdoptionDeps {
   /** One check in the account monitor's serial queue. */
   checkOnce(id: string): void;
   scan(): Promise<DetectionReport>;
+  /** The scan's look at the local servers alone (detect.ts probeLocal). */
+  servers?(): Promise<DetectionReport['localServers']>;
   /** Has an installed CLI of this report left or moved since its scan (detect.ts programsChanged – the periodic check's own lookup, no login round trip). */
   programsChanged(report: DetectionReport): Promise<boolean>;
   env(): NodeJS.ProcessEnv;
@@ -136,6 +138,25 @@ export class Adoption {
     return this.view(report);
   }
 
+  /**
+   * 01.01.2027 (3.1.125): only this PC's local servers again, without the programs and logins – cheap enough for an open
+   * model page to ask every few seconds, so an Ollama started after Autark shows up by itself. An account that failed is
+   * checked again once its server is back or got its first model.
+   */
+  async servers(): Promise<DetectionReport> {
+    if (!this.report || this.detecting || this.deps.demo || !this.deps.servers) return this.detect(false);
+    const localServers = await this.deps.servers();
+    const before = new Set(this.report.localServers.filter((server) => server.models.length).map((server) => serverKey(server.provider, server.baseUrl)));
+    this.report = { ...this.report, localServers };
+    this.adoptServers(localServers);
+    const ready = localServers.filter((server) => server.models.length && !before.has(serverKey(server.provider, server.baseUrl)));
+    for (const account of this.deps.repo.list()) {
+      if (!account.enabled || (account.state !== 'error' && account.state !== 'unreachable')) continue;
+      if (ready.some((server) => server.provider === account.provider && sameServer(account, server))) this.deps.checkOnce(account.id);
+    }
+    return this.view(this.report);
+  }
+
   /** The same for the logins on their other devices. What takes longer than a look may wait comes after it, and stays an offer once the company is set up. */
   private async bringOwn(report: DetectionReport): Promise<void> {
     if (this.deps.demo || !this.deps.starts?.()) return;
@@ -205,9 +226,7 @@ export class Adoption {
    * installed again and an environment key that is set again; a key that is gone is 'needs_login'.
    */
   adopt(report: DetectionReport): void {
-    const { repo, dismissed } = this.deps;
-    const existing = repo.list();
-    const gone = new Set(dismissed.list());
+    const existing = this.deps.repo.list();
     for (const cli of report.clis) {
       if (!CLI_PROVIDERS.has(cli.provider as ProviderId)) continue;
       const provider = cli.provider as ProviderId;
@@ -215,16 +234,24 @@ export class Adoption {
       const signInChanged = own?.enabled && cli.loggedIn !== undefined && cli.loggedIn === (own.state === 'needs_login');
       if (own && signInChanged) this.deps.checkOnce(own.id);
     }
-    for (const server of report.localServers) {
-      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && sameServer(a, server))) continue;
-      this.deps.save(this.deps.blank(server.provider, { auth: 'local', baseUrl: server.baseUrl, state: 'ok', detected: true }));
-    }
+    this.adoptServers(report.localServers);
     const installed = new Set<string>(report.clis.filter((cli) => cli.path).map((cli) => cli.provider)); // a CLI missing at a failed turn may be back
     for (const account of existing.filter((a) => a.state === 'error' && a.enabled && installed.has(a.provider))) this.deps.checkOnce(account.id);
     for (const account of existing.filter((a) => a.auth === 'env' && a.enabled)) { // the variable may be gone or back since the last start
       const set = envKey(account, this.deps.env()) !== undefined;
       if (!set && account.state !== 'needs_login') this.deps.save({ ...account, state: 'needs_login', checkMessage: KEY_GONE });
       else if (set && account.state === 'needs_login') this.deps.checkOnce(account.id);
+    }
+  }
+
+  /** A running server becomes an account once, except a dismissed one. One without a model cannot answer: its check says so. */
+  private adoptServers(servers: DetectionReport['localServers']): void {
+    const existing = this.deps.repo.list();
+    const gone = new Set(this.deps.dismissed.list());
+    for (const server of servers) {
+      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && sameServer(a, server))) continue;
+      const account = this.deps.save(this.deps.blank(server.provider, { auth: 'local', baseUrl: server.baseUrl, state: 'ok', detected: true }));
+      if (!server.models.length) this.deps.checkOnce(account.id);
     }
   }
 

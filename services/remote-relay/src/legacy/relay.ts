@@ -37,8 +37,8 @@
 // answers for it, on a connection of its own that is found under that number alone; new devices ask to join (asks.ts). The
 // challenge says `numbers: 1`. Every older ID is found and served exactly as before.
 // Owns: connections, registration, the pin/company presence graph with addresses, tunnel and request
-// forwarding, limits and keepalive pings and beats. Never: stores anything (the number store keeps a person's number, the
-// hash of its root key and its state, nothing about a device), logs keys/addresses/content, decrypts, or shares anything between
+// forwarding, limits and keepalive pings and beats. Never: stores anything (the number store keeps a person's number and
+// the hash of its root key, nothing about a device), logs keys/addresses/content, decrypts, or shares anything between
 // devices that neither pin each other nor share a company.
 
 import { createHmac, randomBytes, randomInt } from 'node:crypto';

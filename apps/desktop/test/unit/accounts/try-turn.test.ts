@@ -188,11 +188,11 @@ test('missing: "… is not installed" (the account goes to error); Codex that co
 
 test('plan: a plan text marks the account error; a Claude Free account is answered without a turn', async () => {
   const r = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Your plan does not include Codex.\nUpgrade to Plus at chatgpt.com.') });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_a'), { ok: false, reason: 'plan', message: 'Your plan does not include Codex.' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_a'), { ok: false, reason: 'plan', message: 'Your plan does not include Codex.', why: 'plan' });
   assert.deepEqual(r.marks, [['unavailable', 'acc_a', 'error']], 'no cooling for a plan that cannot run it');
 
   const free = rig({ accounts: [acct('acc_f', { provider: 'claude', state: 'error', plan: 'free' })], models: [model('claude:claude-small', { engine: 'claude', accounts: ['acc_f'] })] });
-  assert.deepEqual(await tryAccount(free.deps, 'acc_f'), { ok: false, reason: 'plan', message: CLAUDE_FREE_PLAN });
+  assert.deepEqual(await tryAccount(free.deps, 'acc_f'), { ok: false, reason: 'plan', message: CLAUDE_FREE_PLAN, why: 'plan' });
   assert.equal(free.runs.length, 0);
 
   const plus = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Upgrade to Plus to use Codex.') });

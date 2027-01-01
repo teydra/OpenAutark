@@ -57,9 +57,9 @@ import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates
 import { movedCodexHome } from './turn-reports.ts';
 import { isPaidLock } from './paid-lock.ts';
 
-/** The hold's `why` from a billing error's details: any refusal but a payment ('licence', 'verify' – 20.12.2026). */
+/** The hold's `why` from a billing error's details: any refusal but a payment. */
 function holdWhy(why: unknown): { why?: NonNullable<AccountHold['why']> } {
-  return why === 'licence' || why === 'verify' ? { why } : {};
+  return why === 'licence' || why === 'verify' || why === 'plan' ? { why } : {};
 }
 
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;

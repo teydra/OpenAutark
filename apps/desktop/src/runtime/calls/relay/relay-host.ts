@@ -4,9 +4,11 @@
 // It has two kinds of rooms: a meeting, and a link of two devices (devices/pass.ts), each with its own caps. A room nobody
 // renews any more, because the PC that holds it went away, ends by itself (LEASE_MS, LINK_LEASE_MS).
 //
-// The port is open while this PC runs (keepOpen): the home router is asked to let it through (UDP and TCP, IPv4 and IPv6),
-// and the person's switch closes it and takes the router's mapping back. Without a login a stranger gets nothing there
-// (turn.ts). Without a router that lets it through, this PC has nothing to give: it closes again and says so for a while
+// The port is kept open (keepOpen) while somebody may need it: another device of the company is linked, or a meeting waits for
+// guests (wanted). Until then the home router is asked nothing: a fresh Autark asked it during the setup, and a Mac laid
+// "Allow Autark to find devices on local networks?" over the first card (1.1.2027). Kept open, the router lets it through (UDP
+// and TCP, IPv4 and IPv6), and the person's switch or the last device's leave closes it and takes the router's mapping back.
+// Without a login a stranger gets nothing there (turn.ts). Without a router that lets it through, this PC has nothing to give: it closes again and says so for a while
 // instead of trying at every ask. It opens nothing where Windows would ask the person about it (firewall.ts).
 //
 // It decides nothing about people: who is in a meeting and gets a login, and which PC relays, says the PC that holds the
@@ -35,7 +37,8 @@ const SWEEP_MS = 15_000;
 /** How long the first ask waits for the router; later ones get what came meanwhile. */
 const ROUTER_MS = 4_000;
 const UNREACHABLE_MS = 10 * 60_000;
-/** Where the port cannot stay open, that is tried again after this, or in another network; an ask tries it sooner. */
+/** Where no router lets the port through, that is tried again after this, or in another network; an ask tries it sooner. A
+ *  refusal, such as a firewall rule still missing, is looked at again after UNREACHABLE_MS: an answer on the screen changes it. */
 const KEEP_AGAIN_MS = 60 * 60_000;
 /** A PC somebody reached from outside counts as proven for this long, while it is in the same network. */
 const PROVEN_MS = 30 * 24 * 60 * 60_000;
@@ -66,6 +69,8 @@ export interface HostDeps {
   log: () => Logger;
   /** The person lets meetings run through this PC, and it listens on its network at all. */
   enabled: () => boolean;
+  /** Somebody may need the port soon, so it is kept open without a room too. A room opens it in any case. */
+  wanted: () => boolean;
   /** Listening asks nobody on this PC (firewall.ts). */
   firewall: () => Promise<boolean>;
   start: (events: RelayEvents) => RelayPort;
@@ -122,8 +127,11 @@ export class RelayHost {
     return no ? { no } : { proven: this.proven(await this.addresses()), mapped: Boolean(this.open) || this.deps.mapped() };
   }
 
-  /** The port opens now and stays open while this PC runs and its person lets it. */
+  /** From now on the port is open while it is `wanted` and the person lets it. */
   keepOpen(): Promise<void> { this.keeping = true; this.watch(); return this.inTurn(() => this.keep()); }
+
+  /** `wanted` changed: the port opens or closes now, not at the next beat. */
+  look(): Promise<void> { return this.inTurn(() => this.sweep()); }
 
   /** These are the logins of `by`'s meeting from now on (all of them), or the two of a `link`; opens the relay when it is not open. Renews it too. */
   hold(by: string, room: string, words: readonly Word[], link = false): Promise<RelayPlace | { no: RelayNo }> { return this.inTurn(() => this.take(by, room, words, link)); }
@@ -159,6 +167,7 @@ export class RelayHost {
   async stop(): Promise<void> { this.keeping = false; this.meetings.clear(); this.links.clear(); await this.inTurn(() => this.close()); }
 
   private get idle(): boolean { return !this.meetings.size && !this.links.size; }
+  private get kept(): boolean { return this.keeping && this.deps.enabled() && this.deps.wanted(); }
 
   private watch(): void {
     this.timer ??= setInterval(() => { void this.inTurn(() => this.sweep()); }, SWEEP_MS);
@@ -166,9 +175,9 @@ export class RelayHost {
   }
 
   private async keep(): Promise<void> {
-    if (!this.keeping || this.open || !this.deps.enabled() || this.now() < this.keepAgain) return;
+    if (!this.kept || this.open || this.now() < this.keepAgain) return;
     this.keepAgain = this.now() + KEEP_AGAIN_MS;
-    if (await this.refusal()) return;
+    if (await this.refusal()) { this.keepAgain = this.now() + UNREACHABLE_MS; return; }
     const open = await this.begin().catch(() => undefined);
     if (open && !this.outside(open).length) await this.close();
   }
@@ -306,14 +315,14 @@ export class RelayHost {
   private async sweep(): Promise<void> {
     const now = this.now();
     const enabled = this.deps.enabled();
-    if (!enabled) this.keepAgain = 0; // switched on again: at the next beat
+    if (!this.kept) this.keepAgain = 0; // wanted or switched on again: at once
     await this.drop([...this.meetings, ...this.links].filter(([, held]) => held.until <= now || !enabled).map(([id]) => id));
     await this.keep();
   }
 
   private async drop(ids: readonly string[]): Promise<void> {
     for (const id of ids) if (this.meetings.delete(id) || this.links.delete(id)) await this.open?.relay.hold(id, []).catch(() => undefined);
-    if (this.idle && !(this.keeping && this.deps.enabled())) await this.close();
+    if (this.idle && !this.kept) await this.close();
   }
 
   private async close(): Promise<void> {

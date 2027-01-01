@@ -1,4 +1,4 @@
-// ORENDA 02.12.2026 (task_6qgdrg87, Konrad; on the Schlank state): the company's PC writes a line to an agent that runs on an employee-linked PC
+// 02.12.2026 (task_6qgdrg87, Konrad; on the Schlank state): the company's PC writes a line to an agent that runs on an employee-linked PC
 // (the server): the line arrived there and started no turn – the writer's PC (rightly) wakes nobody there, and the
 // receiving PC only delivered lines from an employee's PC. Now the home PC delivers a synced line from a person like a local one:
 // once per message, for the newest unanswered line of a chat only, never for an old or answered one, nothing on the sender.

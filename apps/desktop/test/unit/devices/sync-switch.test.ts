@@ -32,17 +32,17 @@ function hire(pc: Device, id: string, name: string, at: number): void {
 const send = (pc: Device, chat: string, authorId: string, body: string, clientId?: string) =>
   pc.h.chats.send({ conversationId: chat, authorId, authorKind: 'human', body, ...(clientId ? { clientId } : {}) });
 
-/** The company's CEO PC (ORENDA) and the employee's PC from before, as they stood before this release. */
+/** The company's CEO PC and the employee's PC from before, as they stood before this release. */
 function before() {
   const world = new World();
-  const c = device(world, 'dev_orenda', { key: 'key_orenda', owner: 'Thomas Breitenbaum', at: T });
+  const c = device(world, 'dev_kobalt', { key: 'key_kobalt', owner: 'Paul Birkenfeld', at: T });
   c.h.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at, joined_at) VALUES (?, 'Alex Doe', 'Sales', 'active', '{}', ?, ?, ?)`, [ALEX, T, T, T]);
   hire(c, 'ag_olga', 'Olga', T);
   c.numbers.users(); // the person and the agent take their numbers
   c.repo.upsert(record('dev_alex', { publicKey: 'key_alex', personId: ALEX, pairedAt: T + 1_000, status: 'offline' }));
   c.h.chats.create({ id: SHARED, title: 'Shared', agentIds: ['ag_olga'], people: [ALEX], createdBy: 'human' });
   send(c, SHARED, 'human', 'Hallo Alex', 'msg_shared0000000001');
-  send(c, SHARED, ALEX, 'Hallo Thomas', 'msg_shared0000000002');
+  send(c, SHARED, ALEX, 'Hallo Paul', 'msg_shared0000000002');
 
 
   const e = device(world, 'dev_alex', { key: 'key_alex', owner: 'Alex', at: T });
@@ -50,20 +50,20 @@ function before() {
   hire(e, 'ag_martin', 'Martin', T - 10_000);
   hire(e, 'ag_lena', 'Lena', T - 9_000);
   hire(e, 'ag_olga', 'Olga', T); // the company's agent, as the old sync brought it
-  new KvRepo(e.h.db).set('sync.origin', 'agents/ag_olga', 'dev_orenda', T);
+  new KvRepo(e.h.db).set('sync.origin', 'agents/ag_olga', 'dev_kobalt', T);
   e.numbers.users();
   e.repo.upsert(record('dev_note', { publicKey: 'key_note', joinedAs: 'ceo', pairedAt: T - 8_000, status: 'offline' })); // its own CEO notebook
   e.repo.upsert(record('dev_phone1', { kind: 'phone', role: 'client', publicKey: 'key_phone1', pairedAt: T - 7_000, status: 'offline' }));
-  e.repo.upsert(record('dev_orenda', { publicKey: 'key_orenda', joinedAs: 'employee', pairedAt: T + 1_000 })); // the employer's PC: no number here
+  e.repo.upsert(record('dev_kobalt', { publicKey: 'key_kobalt', joinedAs: 'employee', pairedAt: T + 1_000 })); // the employer's PC: no number here
   // The company's chat in the person's terms (the old sync's people/perspective.ts): the CEO is 'owner', the person 'human'.
   e.h.chats.create({ id: SHARED, title: 'Shared', agentIds: ['ag_olga'], createdBy: 'human' });
   e.h.db.run(`UPDATE conversations SET created_by = 'owner' WHERE id = ?`, [SHARED]);
   e.h.db.run(`INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES (?, 'owner', 'human', 'owner', 0, ?)`, [SHARED, T]);
-  new KvRepo(e.h.db).set('sync.origin', `conversations/${SHARED}`, 'dev_orenda', T);
+  new KvRepo(e.h.db).set('sync.origin', `conversations/${SHARED}`, 'dev_kobalt', T);
   // It is from before chats had references: each PC derives the same one for it (migration 159).
   for (const pc of [c, e]) pc.h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [chatRefOf(SHARED, pc.h.chats.get(SHARED)!.createdAt), SHARED]);
   send(e, SHARED, 'owner', 'Hallo Alex', 'msg_shared0000000001');
-  send(e, SHARED, 'human', 'Hallo Thomas', 'msg_shared0000000002');
+  send(e, SHARED, 'human', 'Hallo Paul', 'msg_shared0000000002');
   const own = e.h.chats.create({ title: 'Own', agentIds: ['ag_martin'], createdBy: 'human' }); // stamped under its own lists
   send(e, own.id, 'human', 'Mein eigenes');
   // The CEO's own chat under the same stamp (both devices were user 1 on device 1 of their own lists): what P6 feared.
@@ -77,12 +77,12 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   t.after(() => { c.stop(); e.stop(); });
   assert.equal(ceoOnly.id, own.id, `before: two different chats under one stamp (${own.id}) – why stamps waited`);
   assert.deepEqual(e.numbers.self(), { user: 1, device: 1 }, 'before: a company of its own');
-  assert.equal(e.core.peer('dev_orenda'), undefined, 'the employer\'s PC has no number here yet');
+  assert.equal(e.core.peer('dev_kobalt'), undefined, 'the employer\'s PC has no number here yet');
   new AccountRepo(e.h.db).save(row('acc_mine', { provider: 'codex', auth: 'cli', thisPcOnly: true, onlyFor: { ref: 'human', at: 5 } }));
   const tables = ['conversations', 'messages', 'members', 'agents', 'people', 'tasks'];
   const kept = new Map(tables.map((table) => [table, rowsOf(e.h.db, table)]));
 
-  e.core.online('dev_orenda'); // the employer's PC came online: the switch first, then the link-up
+  e.core.online('dev_kobalt'); // the employer's PC came online: the switch first, then the link-up
   c.core.online('dev_alex');
   await quiet(world);
 
@@ -124,8 +124,8 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   // Each link is one company's: by the numbers list, access by user. The CEO PC's own link-up, refused while the employee's
   // PC had not switched, starts again as soon as the switched PC's link-up reaches it (lists.ts linkBack) – not after its
   // pause (PACE.link, a second and more), which a line the CEO writes meanwhile would wait for.
-  assert.deepEqual([e.core.peer('dev_orenda')?.user.role, c.core.peer('dev_alex')?.user.ref], ['ceo', ALEX]);
-  assert.ok(new KvRepo(e.h.db).get('sync.pos', 'dev_orenda'), 'the employee\'s PC pulled from the CEO PC');
+  assert.deepEqual([e.core.peer('dev_kobalt')?.user.role, c.core.peer('dev_alex')?.user.ref], ['ceo', ALEX]);
+  assert.ok(new KvRepo(e.h.db).get('sync.pos', 'dev_kobalt'), 'the employee\'s PC pulled from the CEO PC');
   assert.ok(new KvRepo(c.h.db).get('sync.pos', 'dev_alex'), 'and the CEO PC from it, at once');
   assert.equal(linkOf(c.repo.get('dev_note'))?.kind, 'employee', 'the person\'s notebook came with the lists: the person\'s PC on the CEO\'s, never one of the CEO\'s own');
   assert.equal(c.repo.get('dev_note')?.personId, ALEX);
@@ -135,13 +135,13 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
 test('after the switch the person sees exactly their part, in their own terms; the CEO and the person\'s agents are named on the other side', async (t) => {
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
-  e.core.online('dev_orenda');
+  e.core.online('dev_kobalt');
   c.core.online('dev_alex');
   await quiet(world);
   const alex = c.numbers.userOf(ALEX)!.n;
 
   // Names (the users list carries them): the CEO on the person's PC, the person's agents on the CEO's.
-  assert.deepEqual([e.numbers.user(1)?.name, e.numbers.user(1)?.role], ['Thomas Breitenbaum', 'ceo'], 'the CEO by name, not "CEO"');
+  assert.deepEqual([e.numbers.user(1)?.name, e.numbers.user(1)?.role], ['Paul Birkenfeld', 'ceo'], 'the CEO by name, not "CEO"');
   assert.deepEqual([e.numbers.user(alex)?.name, e.numbers.user(alex)?.role], ['Alex', 'member'], 'its own user: the person');
   const martin = c.numbers.userOf('ag_martin');
   assert.deepEqual([martin?.name, martin?.kind, martin?.status], ['Martin', 'ai', 'active'], 'the person\'s agent by name on the CEO\'s PC, not a removed id');
@@ -172,7 +172,7 @@ test('after the switch the person sees exactly their part, in their own terms; t
 test('a member\'s device cannot place the company\'s CEO PC: a join answer from a device that may not place this one is not taken', async (t) => {
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
-  e.core.online('dev_orenda');
+  e.core.online('dev_kobalt');
   c.core.online('dev_alex');
   await quiet(world);
   const lists = { users: e.numbers.users(), devices: e.numbers.devices({ withRemoved: true }) };

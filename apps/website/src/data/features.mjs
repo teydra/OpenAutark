@@ -77,7 +77,7 @@ export const groups = [
     lead: 'Autark is not another AI subscription. It runs on your existing plans through the official tools of each provider.',
     items: [
       { id: 'plans', icon: 'plan', title: 'ChatGPT and Claude plans', status: 'available',
-        text: 'Agents work through Codex with your ChatGPT plan and through Claude Code with a paid Claude plan. Add as many accounts per provider as you like. The app can install either tool for you and test it with a real answer.' },
+        text: 'Agents work through Codex with a paid ChatGPT plan (Plus or higher; Free and Go may work) and through Claude Code with a paid Claude plan (Pro or Max). Add as many accounts per provider as you like. The app can install either tool for you.' },
       { id: 'acp-plans', icon: 'plug', title: 'Gemini CLI, Copilot CLI, Kimi Code', status: 'available',
         text: 'Built on the Agent Client Protocol: they sign in and run under the same rule as the other plans. Early: we have never seen them in a live run.' },
       { id: 'routing', icon: 'route', title: 'The right model for each turn', status: 'available',
@@ -165,7 +165,7 @@ export const groups = [
     lead: 'Reach your company from a phone or another computer when your devices can connect directly.',
     items: [
       { id: 'voice', icon: 'mic', title: 'Dictation and calls', status: 'available',
-        text: 'Dictate instead of typing. Call an agent inside a chat, optionally with OpenAI Realtime and your own key. Early.' },
+        text: 'Dictate instead of typing. Call an agent inside a chat, optionally live with your ChatGPT plan or your own OpenAI key. Early.' },
       { id: 'local-voice', icon: 'wave', title: 'Local speech', status: 'available',
         text: 'Speech-to-text and reading aloud with models that run on your own computer, downloaded when you pick them.' },
       { id: 'phone', icon: 'phone', title: 'Your phone', status: 'available',
@@ -180,13 +180,13 @@ export const groups = [
     lead: 'You choose how far agents go. In Trust AI mode they may do everything your user account can and text steers them; in Secure mode the app asks you first.',
     items: [
       { id: 'security-modes', icon: 'bolt', title: 'Trust AI and Secure', status: 'available',
-        text: 'Trust AI: agents work with your rights, guided by agreements you write; three switches can make the app ask before its own tools spend, message or post, and before the pay, send or post buttons it recognises in its browser. Secure: the app asks before every command, and before apps, your phone, messages, posts and sign-ins; a declined step does not run, and the app refuses stored cards and the pay or order buttons it recognises. A purchase or post it cannot see or recognise is not stopped by code. Read what each means before you install.' },
+        text: 'Trust AI: agents work with your rights, guided by agreements you write; the app itself holds no step. Secure: the app asks before every command, and before apps, your phone, messages, posts and sign-ins; a declined step does not run, and the app refuses stored cards and the pay or order buttons it recognises. A purchase or post it cannot see or recognise is not stopped by code. Read what each means before you install.' },
       { id: 'first-question', icon: 'chat', title: 'The first questions', status: 'next',
         text: 'Your manager’s first message asks a few questions: language, how independently to work, whether to set up this PC itself, names and structure. Your answers steer the team; they change no setting.' },
       { id: 'money-skill', icon: 'coin', title: 'Spending, as a skill', status: 'next',
         text: 'How agents weigh a purchase is written in a skill with reference points and examples: roughly under 20 euros, above that, higher prices. In Trust AI mode a guide you can edit, not a limit in code; in Secure mode the app refuses stored cards and the pay or order buttons it recognises in its browser, but a purchase it cannot see or recognise is not stopped by code.' },
       { id: 'vault', icon: 'key', title: 'Secrets by ID', status: 'available',
-        text: 'Passwords and keys are encrypted with your operating system’s protection. Agents work with IDs like secret://github, values stay out of prompts, and known values are masked in tool output. Every secret works everywhere; none is tied to a site.' },
+        text: 'Passwords and keys are encrypted with your operating system’s protection. Agents work with IDs like secret://github, values stay out of prompts, and known values are masked in the output of Autark’s own tools; what a provider’s own command-line tool reads or runs by itself is not covered. Every secret works everywhere; none is tied to a site.' },
       { id: 'import-pw', icon: 'import', title: 'Password import', status: 'available',
         text: 'Import the export file from your browser or password manager once. Your agents then describe and organise the entries by ID, with the values out of their prompts. The export file itself is plain text: delete it afterwards.' },
       { id: 'stop', icon: 'stop', title: 'Stop all agent work', status: 'available',
@@ -198,7 +198,7 @@ export const groups = [
   {
     id: 'yours',
     title: 'Yours, on your computer',
-    lead: 'No account with us, no cloud of ours. Your company is a folder and a database on your own disk.',
+    lead: 'No account to create. Your company is a folder and a database on your own disk.',
     items: [
       { id: 'local', icon: 'pc', title: 'Local-first', status: 'available',
         text: 'Chats, tasks, memory, agents and the secrets catalog are stored on your PC. What your agents read for a task goes to the AI providers you connect.' },
@@ -209,7 +209,7 @@ export const groups = [
       { id: 'repair', icon: 'refresh', title: 'A repair screen', status: 'available',
         text: 'If a start or an update fails repeatedly, the app opens a repair screen instead of leaving you with nothing.' },
       { id: 'updates', icon: 'refresh', title: 'Quiet updates', status: 'available',
-        text: `On Windows and Linux a small icon appears when an update exists; one click installs it and restarts. ${RENAMED ? 'On macOS the app replaces itself where macOS allows it.' : 'On macOS the icon leads to the download for now.'}` },
+        text: `New versions download by themselves, and the app restarts to install one once the PC has been idle for a minute; one click does it at once. A .deb installs only on your click, with your password. ${RENAMED ? 'On macOS the app replaces itself where macOS allows it.' : 'On macOS the icon leads to the download for now.'}` },
       { id: 'mac-update', icon: 'apple', title: 'Mac updates without a new download', status: 'next',
         text: RENAMED
           ? 'The Mac app is built to replace itself at an update. A Mac with a version from before the rename gets this one once by hand. It has never run on a real Mac yet, and it falls back to the manual download if macOS refuses.'

@@ -45,7 +45,7 @@ const STEP_PROPS = {
 };
 const STEPS_PROP = {
   type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object' },
-  description: 'In place of one action: several, in order, each with the fields of one action, e.g. [{action: "tap", x: 540, y: 1210}, {action: "type", value: "Hees"}, {action: "press", key: "enter"}]. A step may carry its own waitFor.',
+  description: 'In place of one action: several, in order, each with the fields of one action, e.g. [{action: "tap", x: 540, y: 1210}, {action: "type", value: "Haas"}, {action: "press", key: "enter"}]. A step may carry its own waitFor.',
 };
 
 interface Fields {

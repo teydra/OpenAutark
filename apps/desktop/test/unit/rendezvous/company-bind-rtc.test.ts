@@ -43,8 +43,7 @@ async function registration(t: TestContext, pair = async (_from: string, _body: 
       records.set(id, long);
       return true;
     },
-    get: async (id: string) => records.has(id) ? { long: records.get(id), state: 'taken' } : undefined,
-    setUp: async () => {},
+    get: async (id: string) => records.has(id) ? { long: records.get(id) } : undefined,
   } });
   const common = { log: silentLog, now, timers, events: { ...events, pair }, stun: () => [] };
   const caller = new RelayClient({ ...common, socket: (url) => new WebSocket(url), identity: await DeviceIdentity.load({ ...deps, db: other }) });

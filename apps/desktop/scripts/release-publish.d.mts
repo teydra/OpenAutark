@@ -11,10 +11,12 @@ export function approvalOf(approvals: unknown, approvers?: string[]): { login: s
 export function draftOf(releases: unknown, tag: string): { id: number; beta: boolean };
 export function publishBody(beta: boolean): { draft: false; prerelease: boolean; make_latest: 'true' | 'false' };
 export function neededFiles(tag: string): string[];
+export const SUMS: 'SHA256SUMS.txt';
+export function sumsText(assets: Array<{ name: string; digest?: string | null }>): string;
 export function publishRelease(options?: {
   tag?: string;
   env?: Record<string, string | undefined>;
   dryRun?: boolean;
   call?: (method: string, url: string, body?: unknown) => Promise<unknown>;
   sourceGate?: (options: { tag: string; headMustBeTag: boolean }) => unknown;
-}): Promise<{ tag: string; approvedBy: string | null; published: boolean; note?: string }>;
+}): Promise<{ tag: string; approvedBy: string | null; published: boolean; sums: number; note?: string }>;

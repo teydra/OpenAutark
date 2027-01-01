@@ -1,6 +1,6 @@
 // 0.3.19 (task_0c6aet8h, claude/status.ts STATUS_REUSE_MS): the monitor reads every Claude plan each minute while any agent
 // works, and each read started `auth status` and the probe – two cold starts of the CLI, the runtime's most frequent process
-// starts on teydra-server. A background check now starts only the probe while the last `auth status` said signed in less
+// starts on studio-server. A background check now starts only the probe while the last `auth status` said signed in less
 // than STATUS_REUSE_MS ago and the probe reads limits through that sign-in; anything else asks `auth status` as before.
 // With real stand-in processes (fake-claude-login.mjs) and the real supervisor; time is a test clock.
 // Owns: these assertions only. Never: a real Claude Code binary, a real home or sign-in.

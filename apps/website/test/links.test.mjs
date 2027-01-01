@@ -29,7 +29,8 @@ test('the footer on every page links the company, the founder, their channels an
 test('never the old LinkedIn address, never a private Instagram', () => {
   for (const html of [privacy(release.fallback), about(release.fallback)]) {
     assert.ok(!html.includes('364966432'), 'old LinkedIn address');
-    assert.ok(!html.includes('heesstanislaus'), 'private Instagram');
+    const instagram = [...html.matchAll(/instagram\.com\/([\w.]+)/g)].map((m) => m[1]);
+    assert.ok(instagram.every((name) => ['teydralab', 'stanislaus.hees'].includes(name)), `only the public Instagram accounts: ${instagram}`);
   }
   const config = readFileSync(new URL('../src/config.mjs', import.meta.url), 'utf8');
   assert.ok(!/linkedin\.com\/in\/stanislaus-hees-\d/.test(config));

@@ -16,7 +16,7 @@
 // Beta (CEO 20.12.2026): input.ends true after a round (chat.send with done: true) ends the turn done without another request.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
-import { KEY_MISSING, type Account, type EngineId } from '../../../shared/model/providers.ts';
+import { KEY_MISSING, PROVIDER_NAMES, SERVER_HAS_NO_MODEL, type Account, type EngineId } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -106,6 +106,14 @@ class TurnUsage {
   }
 }
 
+/** No answer at all: a local server has to be started first (01.01.2027, 3.1.125), anything else is the connection. */
+function unreachableText(account: Account): string {
+  const name = PROVIDER_NAMES[account.provider];
+  if (LOCAL_PROVIDERS.has(account.provider)) return `${name} does not answer. Start ${name}, then try again.`;
+  if (localRuntime(account)) return 'The server at this address does not answer. Start it, then try again.';
+  return 'Could not reach the provider. Check the connection and try again.';
+}
+
 export abstract class HttpEngine implements Engine {
   abstract readonly id: EngineId;
   readonly caps: EngineCaps = { sessions: false, dynamicTools: true, mcp: false, images: true, rebase: false, structured: true, ownTools: false, history: true };
@@ -172,8 +180,8 @@ export abstract class HttpEngine implements Engine {
     const base = endpointFor(account);
     const key = await this.deps.apiKey(account);
     const keyPath = this.keyCheckPath(base);
-    if (keyPath) await (await this.get(`${base}${keyPath}`, key)).body?.cancel().catch(() => {});
-    const response = await this.get(`${base}${this.modelsPath()}`, key);
+    if (keyPath) await (await this.get(`${base}${keyPath}`, key, account)).body?.cancel().catch(() => {});
+    const response = await this.get(`${base}${this.modelsPath()}`, key, account);
     const data = await readJson(response, MODEL_LIST_BYTES) as { data?: unknown };
     if (!Array.isArray(data?.data)) throw new HttpEngineError({ code: 'unavailable', message: 'The server did not return a supported model list.' });
     const ids = data.data
@@ -185,11 +193,11 @@ export abstract class HttpEngine implements Engine {
   }
 
   /** One GET with the key (12 s); a refusal reads like a refused turn's (common.ts). */
-  private async get(url: string, key: string | undefined): Promise<Response> {
+  private async get(url: string, key: string | undefined, account: Account): Promise<Response> {
     let response: Response;
     try {
       response = await this.fetchFn(url, { headers: { Accept: 'application/json', ...this.authHeaders(key) }, redirect: 'error', signal: AbortSignal.timeout(12_000) });
-    } catch (error) { throw noAnswer('Could not reach the provider. Check the connection and try again.', error); }
+    } catch (error) { throw noAnswer(unreachableText(account), error); }
     if (!response.ok) throw new HttpEngineError(await refusal(response));
     return response;
   }
@@ -218,7 +226,7 @@ export abstract class HttpEngine implements Engine {
     if (!key && this.keyRequired(account)) return { state: 'needs_login', message: KEY_MISSING };
     try {
       const models = await this.listModels(account);
-      return models.length ? { state: 'ok', plan: LOCAL_PROVIDERS.has(account.provider) ? 'local' : 'api' } : { state: 'error', message: 'The server is reachable, but no models are available.' };
+      return models.length ? { state: 'ok', plan: LOCAL_PROVIDERS.has(account.provider) ? 'local' : 'api' } : { state: 'error', message: SERVER_HAS_NO_MODEL };
     } catch (error) {
       const data = error instanceof HttpEngineError ? error.data : undefined;
       if (data?.code === 'rate_limited') return { state: 'cooling', message: data.message };

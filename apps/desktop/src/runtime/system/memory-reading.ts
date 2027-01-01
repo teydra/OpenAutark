@@ -2,7 +2,7 @@
 // Memory line of STATUS.md (root/status.ts). The one home of every memory reading (Vera's review of #293):
 // - available RAM: os.freemem, on macOS free + inactive + speculative pages from vm_stat (available()).
 // - Windows: the commit charge – RAM plus page file that programs have been promised. When it runs out, Windows refuses
-//   allocations and programs crash although RAM still looks free (07.12.2026 on teydra-server: commit at 98.9 % for an hour,
+//   allocations and programs crash although RAM still looks free (07.12.2026 on studio-server: commit at 98.9 % for an hour,
 //   the "not enough virtual memory" popup at 08:36, Autark gone without a word at 18:36 together with Windows Terminal and
 //   PowerShell). Main reads it (process.getSystemMemoryInfo: swapTotal/swapFree are GlobalMemoryStatusEx's
 //   ullTotalPageFile/ullAvailPageFile – the commit limit and the commit still available) through the host op 'memory.info'.

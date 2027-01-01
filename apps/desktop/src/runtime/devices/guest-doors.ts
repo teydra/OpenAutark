@@ -27,6 +27,8 @@ export interface GuestDoorsDeps {
   offer(to: string, offer: GuestOffer | GuestLook | GuestAnswer): void;
   /** Two logins at a PC of the company that passes on; undefined: none can now. */
   through?(): Promise<Passage | undefined>;
+  /** A running meeting waits for guests at one of the doors, or at none any more. */
+  awaited?(on: boolean): void;
   timers?: Timers;
 }
 interface Asked { one: Try; answer(sdp: string | undefined): void }
@@ -46,6 +48,7 @@ export class GuestDoors {
   private readonly timers: Timers;
   private readonly doors = new Map<string, Door>();
   private readonly off: () => void;
+  private awaits = false;
 
   constructor(deps: GuestDoorsDeps) {
     this.deps = deps;
@@ -65,6 +68,7 @@ export class GuestDoors {
     if (took) this.release(id);
     if (!door || took) door = this.add(id, { key, inCall, root, place });
     door.inCall = inCall;
+    this.look();
     this.timers.clear(door.lease);
     door.lease = this.timers.set(() => this.shut(id), GUEST_DOOR_FOR);
     return { on: !!door.way, holds: true, took };
@@ -131,6 +135,12 @@ export class GuestDoors {
     this.timers.clear(door.lease);
     door.way?.close();
     for (const passing of door.passages) this.leave(door, passing);
+    this.look();
+  }
+
+  private look(): void {
+    const on = [...this.doors.values()].some(({ inCall }) => inCall);
+    if (on !== this.awaits) this.deps.awaited?.(this.awaits = on);
   }
   private leave(door: Door, passing: Passing): void { if (door.passages.delete(passing)) passing.passage.end(); }
   /** The passage this try goes through: known by the login this PC asked for, never by the guest's number. */

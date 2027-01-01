@@ -15,7 +15,7 @@ import { OWNER, TestClient, rpcFixture, settle } from './s1-helpers.ts';
 
 const ROW: RemoteIncoming = {
   id: 'rr_0123456789abcdef', kind: 'company', deviceKind: 'pc', deviceId: 'dev_note', name: 'Notebook', fingerprint: 'f'.repeat(64),
-  types: true, digits: 8, expiresAt: Date.UTC(2026, 11, 21, 16, 30), user: { n: 1, name: 'Stanislaus' }, as: '1:Stanislaus',
+  types: true, digits: 8, expiresAt: Date.UTC(2026, 11, 21, 16, 30), user: { n: 1, name: 'Valentin' }, as: '1:Valentin',
 };
 const STATE: RemoteState = {
   self: { deviceId: 'dev_desk', name: 'Desk', fingerprint: 'a', findable: true }, incoming: [ROW],
@@ -49,6 +49,19 @@ test('a waiting row and its notice name no code for anybody: the person reads it
     assert.deepEqual(client.events('remote.updated').map((e) => (e.data as RemoteState).incoming), [[ROW]], who);
     assert.deepEqual(client.events('notify').map((e) => (e.data as { title: string }).title), ['Notebook asks to join'], who);
   }
+});
+
+test('remote.state opens the linking window for whoever shows the codes, not for a read that says it shows none', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  let shown = 0;
+  Object.assign(f.extras.remote!, { codesShown: () => { shown++; } });
+  const client = new TestClient(f.server, PERSON.window!);
+  assert.deepEqual((await client.call<RemoteState>('remote.state', { codes: false })).incoming, [ROW], 'the same answer');
+  assert.equal(shown, 0);
+  await client.call('remote.state');
+  await client.call('remote.state', {});
+  assert.equal(shown, 2);
 });
 
 test('remote.decide accepts only for the person; a wf declines there and is pointed to devices.decide for Accept', async (t) => {

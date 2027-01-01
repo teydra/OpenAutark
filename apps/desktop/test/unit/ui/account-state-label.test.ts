@@ -51,4 +51,6 @@ test('plan tile does not say Connected when its only CLI account needs sign-in',
   assert.equal(planTileConnected('claude', [waiting, { ...signedIn, provider: 'codex' }, { ...signedIn, auth: 'api_key' }]), false);
   assert.equal(planTileConnected('claude', [waiting, signedIn]), true);
   assert.equal(planTileConnected('claude', [waiting, { ...signedIn, state: 'cooling' }]), true);
+  assert.equal(planTileConnected('claude', [{ ...signedIn, state: 'error', plan: 'free' }]), false, 'Claude Free cannot run agents');
+  assert.equal(planTileConnected('claude', [{ ...signedIn, state: 'disabled', hold: { reason: 'billing', why: 'plan', since: 1 } }]), false, 'the provider refused this plan');
 });

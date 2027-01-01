@@ -32,7 +32,7 @@ interface Options {
 }
 
 /** A company on a machine of its own with a real log, a pretend phone, and scripted answers of Luna and Claude. */
-async function rig({ worker, luna, self = { id: 'dev_pc', name: 'teydra-server', caps: {} }, noScreen = false }: Options) {
+async function rig({ worker, luna, self = { id: 'dev_pc', name: 'studio-server', caps: {} }, noScreen = false }: Options) {
   const h = await company([entered('acc_key', 'anthropic'), ...(luna ? [entered('acc_openai', 'openai')] : [])]);
   const phone = new PretendPhone(HOME, { pkg: 'com.launcher', title: 'Home', window: 8 });
   phone.onAct = (act, node) => {
@@ -96,7 +96,7 @@ test('a job that ends badly tells the whole story in order, and none of its word
 
   assert.ok(story.every(({ data }) => data.job === id.slice(0, 8)), 'every line carries the job');
   assert.deepEqual(story.slice(0, 2).map(({ msg }) => msg), ['moonwalk start', 'moonwalk heard']);
-  assert.deepEqual(story[0]!.data, { job: id.slice(0, 8), on: 'phone', who: 'person', ran: 'pc', device: 'teydra-server' });
+  assert.deepEqual(story[0]!.data, { job: id.slice(0, 8), on: 'phone', who: 'person', ran: 'pc', device: 'studio-server' });
   const heard = story[1]!.data;
   assert.deepEqual([heard.way, heard.read, heard.firm, heard.late], ['line', 'whole', 420, 180]);
   assert.ok((heard.start as number) >= 500, 'from the end of their speech to the start of the job');
@@ -165,7 +165,7 @@ test('the person\'s stop, a phone that is gone: each has its own reason', async 
 test('the first line says which machine did the work: the phone by itself or a PC, and its name', async () => {
   const inPhone = { id: S23.id, name: 'Galaxy S23 Linux', caps: { onPhone: 'arm64' } };
   for (const [options, ran, device] of [
-    [{}, 'pc', 'teydra-server'],
+    [{}, 'pc', 'studio-server'],
     [{ self: inPhone, noScreen: true }, 'phone', 'Galaxy S23 Linux'],
     [{ self: { ...inPhone, caps: {} }, noScreen: true }, 'phone', 'Galaxy S23 Linux'], // before it learned so itself: the app is right beside it
   ] as const) {

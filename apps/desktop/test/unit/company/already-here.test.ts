@@ -59,11 +59,11 @@ test('another folder with the same company key: refused, named as the menu names
   const p = pc();
   try {
     p.company(null, 'key-teydra', 'Teydra Lab');
-    p.company('company-4', 'key-orenda', 'ORENDA Nachfolge GmbH');
+    p.company('company-4', 'key-kobalt', 'Kobalt Nachfolge GmbH');
     p.company('company-5', undefined, ''); // the fresh folder that asks to join
-    assert.equal(storedCompanyKey(p.folder('company-4')), 'key-orenda', 'the public half is read from the stored key row');
-    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), alreadyHereText('ORENDA Nachfolge GmbH'));
-    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), 'This company is already on this PC (ORENDA Nachfolge GmbH). Open it there; to join it again, remove that copy first.');
+    assert.equal(storedCompanyKey(p.folder('company-4')), 'key-kobalt', 'the public half is read from the stored key row');
+    assert.equal(alreadyHere(p.app('company-5'), 'key-kobalt'), alreadyHereText('Kobalt Nachfolge GmbH'));
+    assert.equal(alreadyHere(p.app('company-5'), 'key-kobalt'), 'This company is already on this PC (Kobalt Nachfolge GmbH). Open it there; to join it again, remove that copy first.');
     assert.equal(alreadyHere(p.app('company-5'), 'key-other'), undefined, 'a company not on this PC');
     assert.equal(alreadyHere(p.app('company-5'), 'key-teydra'), alreadyHereText('Teydra Lab'), 'the first folder counts too');
   } finally { p.done(); }
@@ -73,31 +73,31 @@ test('a removed folder and this very folder do not count; a folder without a rea
   const p = pc();
   try {
     p.company(null, 'key-teydra', 'Teydra Lab');
-    const gone = p.company('company-4', 'key-orenda', 'ORENDA Nachfolge GmbH');
+    const gone = p.company('company-4', 'key-kobalt', 'Kobalt Nachfolge GmbH');
     writeFileSync(path.join(gone, REMOVED_FILE), JSON.stringify({ at: 1 }));
-    p.company('company-5', 'key-orenda', 'ORENDA Nachfolge GmbH');
-    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), undefined, 'the removed copy does not count, nor this folder (a join again after a reset)');
+    p.company('company-5', 'key-kobalt', 'Kobalt Nachfolge GmbH');
+    assert.equal(alreadyHere(p.app('company-5'), 'key-kobalt'), undefined, 'the removed copy does not count, nor this folder (a join again after a reset)');
     mkdirSync(p.folder('company-6'));
     writeFileSync(path.join(p.folder('company-6'), 'settings.json'), '{}');
     assert.equal(storedCompanyKey(p.folder('company-6')), undefined, 'no db: no key, nothing thrown');
     assert.equal(alreadyHere(p.app('company-6'), 'key-other'), undefined);
-    assert.equal(alreadyHere({ dataDir: p.folder('company-5') }, 'key-orenda'), undefined, 'no other companies known (headless, a test profile)');
+    assert.equal(alreadyHere({ dataDir: p.folder('company-5') }, 'key-kobalt'), undefined, 'no other companies known (headless, a test profile)');
   } finally { p.done(); }
 });
 
 test('a copy whose device was removed from the company does not stop a join: the folder still has its key, but this PC is not in it', () => {
   const p = pc();
   try {
-    p.company('company-4', 'key-orenda', 'ORENDA Nachfolge GmbH');
+    p.company('company-4', 'key-kobalt', 'Kobalt Nachfolge GmbH');
     p.company('company-5', undefined, '');
     const db = new DatabaseSync(path.join(p.folder('company-4'), 'workforce.db'));
     const mark = (value: string | undefined) => { if (value) db.prepare('INSERT INTO kv VALUES (?, ?, ?, ?)').run('company', 'removed-here', value, 1); else db.exec("DELETE FROM kv WHERE key = 'removed-here'"); };
     mark(JSON.stringify({ key: 'this-device', at: 1, by: 'another-device' }));
-    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), undefined);
+    assert.equal(alreadyHere(p.app('company-5'), 'key-kobalt'), undefined);
     assert.equal(storedCompanyKey(p.folder('company-4')), undefined, 'not a company of this PC');
-    assert.equal(storedKey(p.folder('company-4')), 'key-orenda', 'the folder is not taken for an empty one');
+    assert.equal(storedKey(p.folder('company-4')), 'key-kobalt', 'the folder is not taken for an empty one');
     mark(undefined);
-    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), alreadyHereText('ORENDA Nachfolge GmbH'), 'added again: it counts');
+    assert.equal(alreadyHere(p.app('company-5'), 'key-kobalt'), alreadyHereText('Kobalt Nachfolge GmbH'), 'added again: it counts');
     db.close();
   } finally { p.done(); }
 });

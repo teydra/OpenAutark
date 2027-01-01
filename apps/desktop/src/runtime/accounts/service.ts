@@ -25,7 +25,7 @@ import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type PhoneCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { keySwapped, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
-import { detect as scan, programsChanged } from './detect.ts';
+import { programsChanged, scans } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
@@ -121,7 +121,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), log: deps.log, checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs, bring: () => plansToBring(deps), starts: () => companyStarts(deps) !== undefined,
       whose: (provider, home) => planWho({ provider, home }), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
-      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
+      ...scans(() => ({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps })),
     });
     if (!deps.demo) { this.signers.recover(this.repo.list()); for (const account of ownAtFirst(deps, this.repo.list())) this.repo.save(account); } // whose alone the plans from before are
     this.removed = new RemovedLogins({
@@ -227,6 +227,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** The last detection's report without a new scan (RT7: readers that follow every rescan), dismissed entries marked; undefined before the first. */
   lastDetection(): DetectionReport | undefined { return this.adoption.cached(); }
+  detectLocal(): Promise<DetectionReport> { return this.adoption.servers(); } // only the local servers again: an open model page asks every few seconds
 
   // created_at is fixed on insert. Add, Add again and Use all follow a known Remove even if the other clock is ahead.
   private blank(provider: ProviderId, patch: Partial<Account>, after = patch.auth === 'cli' && isPlanProvider(provider) ? this.removed.lastRemoval(provider) : 0): Account {

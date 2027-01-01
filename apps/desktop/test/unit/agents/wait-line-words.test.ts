@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { awayText } from '../../../src/runtime/agents/dispatch-wait-lines.ts';
 
 test('the away line names the agent and its PC, never "this PC", and ends as a whole sentence', () => {
-  const text = awayText('Konrad', 'teydra-server');
-  assert.equal(text, "Konrad works on teydra-server, and that PC can't be reached right now. Your message waits and goes to Konrad as soon as the PC is back.");
+  const text = awayText('Konrad', 'studio-server');
+  assert.equal(text, "Konrad works on studio-server, and that PC can't be reached right now. Your message waits and goes to Konrad as soon as the PC is back.");
   assert.doesNotMatch(text, /this PC/i);
   assert.match(text, /\.$/);
 });

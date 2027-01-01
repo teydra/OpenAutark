@@ -5,7 +5,7 @@
 //   came or went. Without one for QUIET_MS the command is quiet: whoever started it hears that once, and nothing is stopped.
 //   After a new sign it can be reported again, each time only after twice the silence: a server that is used now and then
 //   would else wake its agent all day.
-// - Measured on teydra-server: within a minute a sleeping command has 0 ms and 0 bytes, the quietest working one had 0 ms but
+// - Measured on studio-server: within a minute a sleeping command has 0 ms and 0 bytes, the quietest working one had 0 ms but
 //   17,906 bytes. So a command is quiet only when both are nearly zero (CPU_MS, IO_BYTES a minute).
 // - All processes are listed at most once a minute for all commands together, and only while one has shown nothing for a
 //   minute. One already reported is looked at every QUIET_MS only, and one whose next report is further away less often, so a

@@ -154,7 +154,7 @@ export function companySection(services: RuntimeServices, { agent, mode }: Omit<
 const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = { on: 'phone use on', off: 'phone use off', away: 'not connected' };
 
 /**
- * "PCs: teydra-server (device 1), laptop (device 3, online). Phones: Pixel (device 4, phone use on), one more over ADB on this
+ * "PCs: studio-server (device 1), laptop (device 3, online). Phones: Pixel (device 4, phone use on), one more over ADB on this
  * PC (<serial>). Removed: old phone (device 2)." The removed ones, newest first, because their numbers still stand at older lines.
  */
 export function devicesLine(services: RuntimeServices): string {

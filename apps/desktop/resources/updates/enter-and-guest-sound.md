@@ -1,0 +1,2 @@
+- **Moonwalk's Enter goes through again after typing, for example in a search box.** It could be held back, because Moonwalk compared the field with the one that had the focus before it typed.
+- **A guest in a meeting hears the others after the next click or key press when the browser blocks sound at first.** The page says so until then. Before, the guest could see everyone and hear nothing.

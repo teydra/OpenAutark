@@ -37,7 +37,7 @@ test('the words', () => {
   assert.equal(pcOffLine(konrad, { waiting: true, error: 'Autark did not start on Tower. Try again, or open it there.' }),
     'Konrad runs on Tower. Autark did not start on Tower. Try again, or open it there. The work waits there until it is back.', 'why the last start brought nothing comes first');
   for (const known of [{}, { waiting: true }, { waiting: false }]) assert.doesNotMatch(pcOffLine(konrad, known), /Tower is off/, 'nobody can know that from here');
-  assert.equal(moveHereLabel('teydra-server'), 'Move to teydra-server');
+  assert.equal(moveHereLabel('studio-server'), 'Move to studio-server');
   assert.equal(moveHereLabel(undefined), 'Move to this PC');
 });
 

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import { PROOF_MS, RETRY_MS, startProofs } from '../../../src/runtime/accounts/proof.ts';
+import { tryShared } from '../../../src/runtime/accounts/try-turn.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import type { ProviderId } from '../../../src/shared/model/providers.ts';
 import { setup as acpSetup } from '../engines/acp-fixture.ts';
@@ -29,7 +30,7 @@ function plan(says: string, provider: ProviderId = 'antigravity') {
   };
   const check = async () => { await h.service.monitor.checkNow(ID); for (let i = 0; i < 20; i++) await h.settle(); };
   return {
-    h, agent, notes, check, start: () => startProofs(deps as never), prompts: () => acp.requests('session/prompt').length,
+    h, agent, notes, check, start: () => startProofs(deps as never), card: () => tryShared(deps as never, ID), prompts: () => acp.requests('session/prompt').length,
     account: () => h.service.get(ID)!, routed: () => selectCandidates(h.service.list(), 'acp', h.clock.now()).map((account) => account.id),
     end: () => acp.engine.dispose(),
   };
@@ -53,6 +54,20 @@ test('a plan that refuses every prompt: the check alone says ok, its first turn 
   p.h.service.update(ID, { enabled: true });
   await p.check();
   assert.deepEqual([p.account().state, p.account().hold, p.routed(), p.prompts()], ['ok', undefined, [ID], 2], 'proven again: the refusal is gone');
+  stop();
+  await p.end();
+});
+
+test('the AI card and the proof ask at the same moment after a sign-in: one turn, one answer for both (01.01.2027)', async () => {
+  const p = plan(REFUSED);
+  const stop = p.start();
+  const card = p.card(); // the card's question is under way when the check says ok
+  await p.check();
+  const answer = await card;
+  assert.deepEqual([answer.ok, !answer.ok && answer.reason, !answer.ok && answer.why, p.prompts()], [false, 'plan', 'licence', 1]);
+  assert.equal(p.account().hold?.why, 'licence');
+  const later = await p.card(); // asked just after: the reason, not "switched off", and no second turn
+  assert.deepEqual([!later.ok && later.reason, !later.ok && later.why, p.prompts()], ['plan', 'licence', 1]);
   stop();
   await p.end();
 });

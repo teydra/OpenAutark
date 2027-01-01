@@ -29,7 +29,7 @@ function world(t: { after(fn: () => void): void }) {
 }
 
 test('only a line that may hold a people fact asks the model', () => {
-  for (const line of ['Ihre Mail ist maria.hees@example.de', 'Ruf ihn an: +49 171 2345678', 'Meine Mutter hat geschrieben', 'my brother lives in Graz', 'Geburtstag am 3. Mai']) {
+  for (const line of ['Ihre Mail ist maria.haas@example.de', 'Ruf ihn an: +49 171 2345678', 'Meine Mutter hat geschrieben', 'my brother lives in Graz', 'Geburtstag am 3. Mai']) {
     assert.ok(mayHoldFact(line), line);
   }
   for (const line of ['Bau das Release 0.3.71', 'Wie spät ist es?', 'Version 2.10.4 is out', 'Schick mir den Bericht',
@@ -42,8 +42,8 @@ test('the mother\'s mail lands in her one note; a later line adds to it, a known
   const { services, send, notes, facts } = world(t);
   const prompts: string[] = [];
   const replies = [
-    [{ name: 'Stanislaus\'s mother', relation: 'Mother of Stanislaus', facts: ['Mail: maria.hees@example.de'] }],
-    [{ name: 'Maria Hees', relation: 'Mother of Stanislaus', facts: ['Mail: maria.hees@example.de', 'Birthday: 3 May'] }],
+    [{ name: 'Valentin\'s mother', relation: 'Mother of Valentin', facts: ['Mail: maria.haas@example.de'] }],
+    [{ name: 'Maria Haas', relation: 'Mother of Valentin', facts: ['Mail: maria.haas@example.de', 'Birthday: 3 May'] }],
     [],
   ];
   services.splitHelper = async (request) => {
@@ -53,17 +53,17 @@ test('the mother\'s mail lands in her one note; a later line adds to it, a known
   };
   assert.equal(await facts.capture(send('Bau bitte das Release')), 0);
   assert.equal(prompts.length, 0, 'no fact word: no model');
-  assert.equal(await facts.capture(send('Die Mail meiner Mutter ist maria.hees@example.de, speicher sie')), 1);
+  assert.equal(await facts.capture(send('Die Mail meiner Mutter ist maria.haas@example.de, speicher sie')), 1);
   assert.match(prompts[0], /Bau bitte das Release\n#\d+ .*: Die Mail meiner Mutter/, 'the lines before go along');
   const [first] = notes();
-  assert.equal(first.title, 'Stanislaus\'s mother');
-  assert.match(first.text, /^Mother of Stanislaus\.\n- Mail: maria\.hees@example\.de \(chat ".*" #\d+, \d{4}-\d{2}-\d{2}\)$/);
+  assert.equal(first.title, 'Valentin\'s mother');
+  assert.match(first.text, /^Mother of Valentin\.\n- Mail: maria\.haas@example\.de \(chat ".*" #\d+, \d{4}-\d{2}-\d{2}\)$/);
   assert.ok(first.tags?.includes('person'));
 
   assert.equal(await facts.capture(send('Sie heißt Maria, Geburtstag hat meine Mutter am 3. Mai')), 1);
   const after = notes();
   assert.equal(after.length, 1, 'the same mail: the same person, no second note');
-  assert.equal(after[0].text.match(/maria\.hees@example\.de/g)?.length, 1);
+  assert.equal(after[0].text.match(/maria\.haas@example\.de/g)?.length, 1);
   assert.match(after[0].text, /- Birthday: 3 May \(chat/);
   assert.equal(await facts.capture(send('Danke, und die Adresse brauchen wir nicht')), 0);
 });
@@ -75,7 +75,7 @@ test('a failing or missing model writes nothing; a final line on the bus is take
   services.splitHelper = false as unknown as Helper;
   assert.equal(await facts.capture(send('Mein Bruder: tom@example.com')), 0);
   let asked = 0;
-  services.splitHelper = async () => { asked++; return { structured: { people: [{ name: 'Tom', relation: 'Brother of Stanislaus', facts: ['Mail: tom@example.com'] }] }, text: '' }; };
+  services.splitHelper = async () => { asked++; return { structured: { people: [{ name: 'Tom', relation: 'Brother of Valentin', facts: ['Mail: tom@example.com'] }] }, text: '' }; };
   facts.start();
   t.after(() => facts.stop());
   const line = send('Mein Bruder Tom: tom@example.com');

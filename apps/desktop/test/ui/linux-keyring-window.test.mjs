@@ -48,6 +48,11 @@ test('Linux password store: plain next step, the runtime\'s line behind Technica
       if (shots) await page.screenshot({ path: path.join(shots, 'keyring-plain-words-more.png') });
       await details.locator('summary').click();
       assert.equal(await details.evaluate(el => el.open), false);
-    } finally { await app.close(); }
+      // "then open Autark again" has to be a new start: closing this window ends the app instead of leaving it in the tray.
+      const child = app.process();
+      const ended = new Promise(resolve => { if (child.exitCode !== null) resolve(true); else child.once('exit', () => resolve(true)); });
+      await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) if (window.isVisible()) window.close(); }).catch(() => undefined);
+      assert.equal(await Promise.race([ended, new Promise(resolve => { setTimeout(() => resolve(false), 15_000).unref(); })]), true, 'closing the notice quits');
+    } finally { await app.close().catch(() => undefined); }
   } finally { await rm(profile, { recursive: true, force: true }); }
 });

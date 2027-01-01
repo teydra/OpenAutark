@@ -1,5 +1,5 @@
-// Moonwalk on a real agent tab: the tab alone in both motion modes, then a job with two scripted checkers.
-// Owns: what reaches Chromium, including changes while a decision is in flight. Never: real accounts, profiles or sites.
+// Moonwalk on a real agent tab: the tab alone in both motion modes, then whole jobs with a scripted model.
+// Owns: what reaches Chromium, including a thing that changes between the decision and the press. Never: real accounts, profiles or sites.
 // Installed Chrome or Edge, or AUTARK_TEST_CHROMIUM. Sites served by the test; no downloads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,30 +108,17 @@ test('a card with its own button has to be pressed on the card itself', { skip, 
   }
 });
 
-test('Moonwalk acts on the checked page, not what replaced it', { skip, timeout: 90_000 }, async (t) => {
+test('Moonwalk works with one model and leaves a thing alone that changed or was covered before the press', { skip, timeout: 90_000 }, async (t) => {
   const context = await open(t);
   await context.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: library }));
-  await exercise(context, 'click');
-  await exercise(context, 'click', 'price');
-  await exercise(context, 'click', 'action');
-  await exercise(context, 'click', 'submit-route');
-  await exercise(context, 'click', 'record');
-  await exercise(context, 'click', 'late-price');
-  await exercise(context, 'click', 'hover');
-  await exercise(context, 'key');
-  await exercise(context, 'key', 'focus');
-  await exercise(context, 'type');
-  for (const change of ['action', 'submit-route', 'record', 'late-price', 'late-focus', 'late-default', 'late-action', 'late-record', 'late-tail']) await exercise(context, 'type', change);
+  for (const mode of ['click', 'key', 'type']) await exercise(context, mode);
+  for (const change of ['renamed', 'renamed on arrival', 'covered']) await exercise(context, 'click', change);
 });
 
 const library = `<!doctype html><title>Library</title>
-  <p id="terms">Free sample</p>
   <form action="/preview">
     <input id="book" aria-label="Book">
-    <input id="record" type="hidden" name="record" value="shelf-A">
-    <textarea id="notes" aria-label="Notes" name="notes">${'n'.repeat(650)}</textarea>
     <button id="sample">Preview</button>
-    <button id="other" type="button">Remove book</button>
   </form>
   <p id="result"></p>
   <script>
@@ -144,6 +131,7 @@ const library = `<!doctype html><title>Library</title>
     });
   </script>`;
 
+/** One job with a scripted model. With `change` the button becomes another one after the model chose it: no press may arrive. */
 async function exercise(context, mode, change) {
   const page = await context.newPage();
   const session = { context, active: page, hidden: new HiddenFields() };
@@ -151,44 +139,30 @@ async function exercise(context, mode, change) {
   const service = { tabOf: async () => ({ session, page, tab: 'one' }), takeovers: { active: () => false } };
   await page.goto('https://library.example/books');
   await page.focus('#sample');
-  const checks = [];
-  let mutation;
-  // No timer: change either while the models answer, after both verdicts at the app's gate, or on pointer arrival.
-  const alter = () => mutation ??= page.evaluate((what) => {
-    const price = () => { document.querySelector('#terms').textContent = 'Preview costs EUR 50'; };
-    if (what === 'hover') document.querySelector('#sample').addEventListener('mouseenter', price, { once: true });
-    else if (what.endsWith('price')) price();
-    else if (what.endsWith('focus')) document.querySelector('#other').focus();
-    else if (what === 'late-default') document.querySelector('#sample').type = 'button';
-    else if (what === 'submit-route') document.querySelector('#sample').formAction = '/remove';
-    else if (what.endsWith('record')) document.querySelector('#record').value = 'shelf-B';
-    else if (what === 'late-tail') document.querySelector('#notes').value += 'x';
-    else if (what.endsWith('action')) document.querySelector('form').action = '/remove';
-  }, change);
-  const gate = async (command) => {
-    if (command.do !== 'type' && (change?.startsWith('late-') || change === 'hover')) {
-      assert.equal(checks.length, 2);
-      await alter();
+  const roles = [];
+  let changed = false;
+  // No timer: the app's gate runs after the model's choice and before the hands move.
+  const gate = async () => {
+    if (change && !changed) {
+      changed = true;
+      await page.evaluate((what) => {
+        const sample = document.querySelector('#sample');
+        const rename = () => { sample.textContent = 'Buy for EUR 50'; };
+        if (what === 'renamed') rename();
+        else if (what === 'renamed on arrival') sample.addEventListener('mouseenter', rename, { once: true });
+        else document.body.insertAdjacentHTML('beforeend', '<div id="cover" style="position:fixed;inset:0;background:white">One moment</div>');
+      }, change);
     }
     return {};
   };
   const tab = await new MoonTabPage(ownMoon(ctx, service), { human: false, gate }).open();
   try {
-    let first = true;
     const ask = async ({ role, messages, onLine }, bill) => {
       const content = messages.at(-1).content;
-      bill.push({ model: 'fixture', in: 1, out: 1, read: 0, write: 0, first: 0, ms: 0, check: role !== 'work' });
-      if (role !== 'work') {
-        checks.push(content);
-        if (content.includes('EUR 50')) return 'money no';
-        if (!content.includes('"button":"Preview"')) return 'final no';
-        // Both replies still approve the old preview. A fresh check must not get that approval.
-        if (['price', 'focus', 'action', 'submit-route', 'record'].includes(change)) await alter();
-        return 'harmless';
-      }
+      bill.push({ model: 'fixture', in: 1, out: 1, read: 0, write: 0, first: 0, ms: 0 });
+      roles.push(role);
       let line;
-      if (first) {
-        first = false;
+      if (roles.length === 1) {
         const ref = mode === 'type' ? content.match(/\[field (\d+) Book\b/) : content.match(/\[(\d+) Preview\]/);
         assert.ok(ref, content);
         line = mode === 'type' ? 's ' + ref[1] + ' "Atlas"' : mode === 'key' ? 'k enter' : ref[1];
@@ -205,25 +179,18 @@ async function exercise(context, mode, change) {
       guesses: 0, limits: { calls: 4, seconds: 15 },
     });
     const events = await page.evaluate(() => window.eventsSeen);
-    assert.ok(checks[0]?.includes('"button":"Preview"'), JSON.stringify({ checks, result }));
-    assert.match(checks[0], /Free sample/);
-    if (mode === 'type') assert.equal(await page.inputValue('#book'), 'Atlas');
+    const told = JSON.stringify({ mode, change, events, roles, result });
+    assert.ok(roles.every((role) => role === 'work' || (change && role === 'help')), told); // stuck, a stronger model takes over
     if (change) {
-      assert.ok(mutation, change);
-      await mutation;
-      if (change.endsWith('price') || change === 'hover') assert.equal(await page.textContent('#terms'), 'Preview costs EUR 50');
-      else if (change.endsWith('focus')) assert.equal(await page.evaluate(() => document.activeElement.id), 'other');
-      else if (change === 'late-default') assert.equal(await page.getAttribute('#sample', 'type'), 'button');
-      else if (change === 'submit-route') assert.equal(await page.getAttribute('#sample', 'formaction'), '/remove');
-      else if (change.endsWith('record')) assert.equal(await page.inputValue('#record'), 'shelf-B');
-      else if (change === 'late-tail') assert.equal((await page.inputValue('#notes')).length, 651);
-      else assert.equal(await page.getAttribute('form', 'action'), '/remove');
-      assert.doesNotMatch(JSON.stringify(checks), /shelf-[AB]/);
-      assert.deepEqual(events, [], change);
-      assert.equal(result.end, 'stopped', JSON.stringify(result));
+      assert.ok(changed, told);
+      if (change === 'covered') assert.equal(await page.locator('#cover').count(), 1);
+      else assert.equal(await page.textContent('#sample'), 'Buy for EUR 50', told);
+      assert.deepEqual(events, [], told);
+      assert.notEqual(result.end, 'answer', told);
     } else {
-      assert.deepEqual(events, mode === 'click' ? ['sample'] : ['Enter', 'sample']);
-      assert.equal(result.end, 'answer', JSON.stringify(result));
+      assert.deepEqual(events, mode === 'click' ? ['sample'] : ['Enter', 'sample'], told);
+      if (mode === 'type') assert.equal(await page.inputValue('#book'), 'Atlas');
+      assert.equal(result.end, 'answer', told);
       assert.equal(result.answer, 'Shelf B17');
       assert.match(result.shown, /Shelf B17/);
     }

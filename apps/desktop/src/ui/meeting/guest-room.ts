@@ -60,6 +60,7 @@ export class GuestRoom {
     this.media = media;
     this.changed = changed;
     this.finder = finder;
+    media.onHeld?.((soundHeld) => this.set({ soundHeld }));
   }
 
   private set(next: Partial<GuestState>): void {
@@ -410,7 +411,7 @@ export class GuestRoom {
     for (const person of this.state.people) this.hear(person.id, null);
     this.release();
     this.shares = []; this.relays = [];
-    this.set({ phase: 'over', gone, people: [], recording: undefined, speaking: new Set(), problem: undefined });
+    this.set({ phase: 'over', gone, people: [], recording: undefined, speaking: new Set(), problem: undefined, soundHeld: undefined });
   }
 }
 

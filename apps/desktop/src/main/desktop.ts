@@ -52,7 +52,7 @@ import { watchRest } from './company-rest.ts'; import { MediaArm } from './secur
 import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { desktopStop } from './shutdown.ts'; import { onOwnScreen, onPassingScreen, systemdEnds } from './linux-service.ts'; import { applyWaker, helperRuns, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
+import { desktopStop, quitOverNotice } from './shutdown.ts'; import { onOwnScreen, onPassingScreen, systemdEnds } from './linux-service.ts'; import { applyWaker, helperRuns, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates } from './updates-wiring.ts';
 import { updateFromElsewhere } from './updates/update-elsewhere.ts';
@@ -345,8 +345,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     renderer,
     state: await loadWindowState(paths.windowState),
     saveState: state => { void saveWindowState(paths.windowState, state); },
-    // Close ≠ quit: the picker, tray and runtime keep running until Quit.
-    onClosed: () => media.disarm(),
+    // Close ≠ quit: the picker, tray and runtime keep running until Quit. Only over the start notice it is: the next open is then a new start.
+    onClosed: () => { media.disarm(); void quitOverNotice(() => link.rpc.call('repair.state'), () => Boolean(mainWindow.browserWindow), stop); },
     onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); offerRights(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
     log: line => log.line(line),
   });

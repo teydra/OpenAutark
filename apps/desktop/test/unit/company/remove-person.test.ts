@@ -1,4 +1,4 @@
-// 2.1.83 (ORENDA, 21.12.2026): a person whose PC joined by Company ID and whose access ended stayed for ever – people.remove
+// 2.1.83 (21.12.2026): a person whose PC joined by Company ID and whose access ended stayed for ever – people.remove
 // refused anyone who had joined, and their PC stayed in the company's devices list (device 9 of a revoked person), which
 // people.removeDevice did not know (it knew person tokens only). Now: revoking takes their PCs out of the devices list too,
 // a revoked person goes for good with people.remove (a stale PC row first), and people.removeDevice removes a PC of theirs
@@ -66,11 +66,11 @@ test('2.1.83: a revoked person whose PC stayed in the devices list goes for good
   await settle();
   const { people, call } = ceoDesk(a);
   const lukas = await joins(world, a, people, 'Lukas', 2);
-  const twice = await joins(world, a, people, 'DESKTOP-JPMISCG', 3); // a person named like the PC, as ORENDA got four
+  const twice = await joins(world, a, people, 'DESKTOP-7QX2MLN', 3); // a person named like the PC, as a customer got four
   await assert.rejects(call('people.remove', { id: lukas.id }), /has joined: remove their access first/, 'an active member is revoked first');
 
-  people.revoke(twice.id); // ORENDA: revoked before 2.1.83 – the access ended, the PC row stayed
-  assert.deepEqual(listed(a, twice.user), [twice.row], 'the stale row ORENDA saw');
+  people.revoke(twice.id); // as in the field: revoked before 2.1.83 – the access ended, the PC row stayed
+  assert.deepEqual(listed(a, twice.user), [twice.row], 'the stale row the customer saw');
   assert.deepEqual(await call('people.remove', { id: twice.id }), { ok: true });
   assert.equal(people.get(twice.id), undefined, 'the person is gone');
   assert.deepEqual(listed(a, twice.user), [], 'and their PC left the devices list');

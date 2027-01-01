@@ -10,6 +10,7 @@ import { HttpEngineError } from '../../../src/runtime/engines/http/common.ts';
 import { CONTINUE_CUT } from '../../../src/runtime/engines/http/base.ts';
 import { MAX_LISTED_MODELS } from '../../../src/runtime/engines/shared.ts';
 import type { ToolContent } from '../../../src/runtime/tools/types.ts';
+import { SERVER_HAS_NO_MODEL } from '../../../src/shared/model/providers.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, sseEvent, sseHead, type Recorded } from './http-fixture.ts';
 
@@ -24,6 +25,21 @@ async function setup(route: (req: Recorded, res: ServerResponse, index: number) 
   const acc = account({ provider: 'compatible', auth: 'api_key', baseUrl: `${server.url}/v1`, ...patch });
   return { server, engine, acc };
 }
+
+test('01.01.2027: asking a server that does not answer says what to start, a provider elsewhere what to look at; a server without a model says that', async (t) => {
+  const engine = new CompatibleEngine({ apiKey: async () => KEY, fetch: async () => { throw new TypeError('fetch failed'); } });
+  const said = (patch: Record<string, unknown>) => engine.listModels(account({ provider: 'compatible', auth: 'api_key', ...patch })).then(() => 'answered', (error: Error) => error.message);
+  assert.equal(await said({ provider: 'ollama', auth: 'local', baseUrl: 'http://127.0.0.1:11434/v1' }), 'Ollama does not answer. Start Ollama, then try again.');
+  assert.equal(await said({ provider: 'lmstudio', auth: 'local', baseUrl: 'http://127.0.0.1:1234/v1' }), 'LM Studio does not answer. Start LM Studio, then try again.');
+  assert.equal(await said({ auth: 'none', baseUrl: 'http://127.0.0.1:9999/v1' }), 'The server at this address does not answer. Start it, then try again.');
+  assert.equal(await said({ baseUrl: 'https://llm.example.com/v1' }), 'Could not reach the provider. Check the connection and try again.');
+  assert.equal((await engine.checkAccount(account({ provider: 'ollama', auth: 'local', baseUrl: 'http://127.0.0.1:11434/v1' }))).state, 'unreachable', 'its own state, asked again by itself');
+
+  const empty = await setup((_req, res) => sendJson(res, 200, { object: 'list', data: [] }), { auth: 'none' }, null);
+  t.after(() => empty.server.close());
+  const check = await empty.engine.checkAccount(empty.acc);
+  assert.deepEqual([check.state, check.message], ['error', SERVER_HAS_NO_MODEL]);
+});
 
 test('compatible: streams text, assembles split tool_call deltas, runs a multi-step tool loop and sums usage', async (t) => {
   const { server, engine, acc } = await setup((req, res, index) => {

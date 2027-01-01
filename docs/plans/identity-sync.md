@@ -340,7 +340,7 @@ employee's PC hit exactly that, `UNIQUE constraint failed: conversations.id`). W
 the later device moves and re-stamps before any other unit travels. Until then those ids keep the old shape.
 
 **Example (company-2, the owner's main company).** Users 1 = `human` (CEO), 2 = `ag_n032ch2x` (Lukas, the first Manager),
-3 = Clara … 26; devices 1 = teydra-server, 2 = teydra-notebook – both PCs compute the same two numbers, since both hold the
+3 = Clara … 26; devices 1 = studio-server, 2 = studio-notebook – both PCs compute the same two numbers, since both hold the
 same two PC ids – and 3–14 the phones by pairing. Lukas keeps `ag_n032ch2x`, his folder `agents/ag_n032ch2x/` and every
 line and chat he wrote; the legend says "2 Lukas (AI, Persönlicher Manager · …)". The first chat made on the server after
 the update (with stamps on) is `1.1.1`; a chat Lukas starts on the notebook is `2.2.1`; a phone known only to the notebook that also took

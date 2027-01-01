@@ -33,7 +33,8 @@ export function registerRemovedNotice(remove: () => unknown, answer: () => unkno
   if (platform !== 'desktop') return () => {};
   const removed = signal<RemoteState['removed']>(undefined);
   const take = (state: RemoteState) => { removed.value = state.removed; };
-  const load = () => { if (can('remote.state')) rpc.call('remote.state').then(take, () => undefined); };
+  // No code is on screen here: a plain read would let other devices in for a while, and ask the router at every start of a PC on its own.
+  const load = () => { if (can('remote.state')) rpc.call('remote.state', { codes: false }).then(take, () => undefined); };
   const offs = [rpc.on('remote.updated', take), rpc.onOpen(load), registerNotice(() => removedNotice(removed.value, can('companies.remove') ? remove : undefined, can('devices.keep') ? answer : undefined))];
   load();
   return () => { for (const off of offs) off(); };

@@ -1,4 +1,4 @@
-// 23.1.110 (11.12.2026): a PC that comes back writes its old copy – on 11.12. teydra-notebook stamped 57 old task rows
+// 23.1.110 (11.12.2026): a PC that comes back writes its old copy – on 11.12. studio-notebook stamped 57 old task rows
 // at the second it linked (its start-up passes mark old follow-ups sent, its takeover writes an agent's lease) – while the PC that stayed changed the same rows. A version's order is its logical time
 // (sync/apply.ts newer), not its clock: after the link-up every row keeps what the PC that stayed changed, a read cursor stays where it was, and no agent moves; a change made after the link-up wins as before.
 // Owns: these assertions only. The rig: sync-net.ts (two in-memory PCs on a fake mesh).
@@ -15,8 +15,8 @@ import { link, makePc, Net, settle } from './sync-net.ts';
 
 test('a PC that comes back with an old copy never rolls back what the other PC changed meanwhile', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a'); // the PC that stays (teydra-server)
-  const b = makePc(net, 'dev_b'); // the PC that was away (teydra-notebook)
+  const a = makePc(net, 'dev_a'); // the PC that stays (studio-server)
+  const b = makePc(net, 'dev_b'); // the PC that was away (studio-notebook)
   link(a, b);
   for (const pc of [a, b]) { // the real org: its agents rows travel; Tom runs on A
     pc.h.services.org = new Org({ db: pc.h.db, bus: pc.h.bus, clock: pc.h.clock, templatesDir: path.join(RESOURCES, 'agents') });

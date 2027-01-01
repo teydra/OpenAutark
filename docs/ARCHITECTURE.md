@@ -1685,7 +1685,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
   leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
-  sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
+  sign-in (installing the CLI if missing); they never reuse a connected account. A plan that has just signed in there is asked one tiny question, once (`accounts.try`): a sign-in alone does not tell whether the plan includes the agents. What the card then says is in `plan-answer.ts`; a Claude Free plan is told by its check, without a question.
   Several can be picked: they connect one after another, and a sign-in that waits for its browser goes on beside the next (`plan-queue.ts`).
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
   while an agent turn is queued or running and 2 min after; with no turn every 15 min – a quiet Claude read is one probe
@@ -2435,7 +2435,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   end to end. **Numbers of people** (23.12.2026, `numbers.ts`, `asks.ts`; off without `RELAY_NUMBERS_ACCOUNT`): a device takes a
   9-digit number that follows from its person's root key, proves with a chain of signatures that it belongs to that person,
   and is found under the number on a connection of its own; new devices ask it to be let in, the server only passes the
-  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key, state. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
+  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
