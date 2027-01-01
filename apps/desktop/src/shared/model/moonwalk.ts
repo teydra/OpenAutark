@@ -8,6 +8,8 @@ export interface MoonwalkSettings {
   panel?: 'left' | 'center' | 'right';
   /** Which model presses. auto: the quickest that costs least here. Any other goes first while an account can run it, and auto stands behind it. */
   model?: MoonwalkModel;
+  /** Screenshots and screen recordings show its panel. Off: they leave it out. Moonwalk's own pictures never hold it. */
+  showInRecordings?: boolean;
 }
 
 export const MOONWALK_MODELS = ['auto', 'sonnet', 'sol', 'astra'] as const;

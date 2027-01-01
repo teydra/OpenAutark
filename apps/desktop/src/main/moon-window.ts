@@ -33,6 +33,8 @@ const URL = 'wf-file://moon/';
 const WIDTH = 440;
 const HEIGHT = { min: 132, max: 460 };
 const TOP = 12;
+/** So long the screen gets to draw itself anew without the panel. */
+const REDRAW_MS = 100;
 type Electron = Pick<FloatElectron, 'BrowserWindow' | 'screen' | 'globalShortcut'> & { session: { fromPartition(name: string, options: { cache: boolean }): Session } };
 type Area = { x: number; y: number; width: number; height: number };
 type Side = NonNullable<MoonwalkSettings['panel']>;
@@ -56,12 +58,15 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   let disposed = false;
   let listening = false; // the page's microphone is open
   let toListen = false; // the page still loads
+  let pictures = 0; // Moonwalk takes so many of its own right now
 
   const run = (code: string) => { if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(code, true).catch(() => {}); };
   const draw = () => {
     const { job, ...view } = talk.view();
     run(`window.paint?.(${JSON.stringify({ job: job ?? null, ...view, starting: talk.running() && (!job || !!job.end) })})`);
   };
+  /** Recordings leave the panel out unless the person wants it in them; Moonwalk's own pictures always do. */
+  const protect = () => { if (win && !win.isDestroyed()) win.setContentProtection(pictures > 0 || deps.settings?.()?.showInRecordings !== true); };
   const heard = (on: boolean) => { if (on !== listening) { listening = on; deps.listening?.(on); } };
   const listen = () => { if (win?.webContents.isLoading()) toListen = true; else run('window.listen(true)'); };
   const talk = moonTalk({
@@ -166,7 +171,8 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
         if (!talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, words: '' }).catch(() => {}); // what they had begun to say opens nothing any more
       });
       panel.on('moved', () => dropped(panel));
-      panel.setContentProtection(true);
+      pictures = 0;
+      protect();
       panel.setAlwaysOnTop(true, 'pop-up-menu');
       panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
       panel.webContents.on('will-navigate', event => event.preventDefault());
@@ -196,6 +202,12 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     keyed, open,
     /** Its place on the screen while it is open. */
     bounds: () => win && !win.isDestroyed() ? win.getBounds() : undefined,
+    /** Before (true) and after (false) a picture Moonwalk takes of the screen: the panel is not in it. */
+    async aside(on: boolean): Promise<void> {
+      pictures = Math.max(0, pictures + (on ? 1 : -1));
+      protect();
+      if (on && win) await new Promise(done => setTimeout(done, REDRAW_MS));
+    },
     // Only the PC wake word needs a new window. A tab or phone already has its own controls.
     spoken(state: MoonwalkState) {
       if (disposed) return;
