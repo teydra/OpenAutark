@@ -94,6 +94,13 @@ export const watchPeers = () => {
   const Peer = window.RTCPeerConnection;
   window.testPeers = [];
   window.RTCPeerConnection = class extends Peer { constructor(...args) { super(...args); window.testPeers.push(this); } };
+  const play = HTMLMediaElement.prototype.play;
+  window.testRefused = []; // what the browser would not start, and when
+  HTMLMediaElement.prototype.play = function () {
+    const started = play.call(this);
+    started.catch((error) => window.testRefused.push([error.name, Math.round(performance.now()), navigator.userActivation?.isActive]));
+    return started;
+  };
 };
 /** The waiting room needs exactly one control channel, and no media. */
 export async function waitingForAdmission(page) {
@@ -109,12 +116,12 @@ export const received = (page) => page.evaluate(async () => Promise.all(window.t
   }
   return sum;
 })));
-export async function until(what, read, good, ms = 30_000) {
+export async function until(what, read, good, ms = 30_000, more = () => '') {
   const end = Date.now() + ms;
   for (;;) {
     const value = await read();
     if (good(value)) return value;
-    if (Date.now() > end) assert.fail(what + ': ' + JSON.stringify(value));
+    if (Date.now() > end) assert.fail(what + ': ' + JSON.stringify(value) + await more());
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
@@ -122,7 +129,8 @@ export async function until(what, read, good, ms = 30_000) {
 export async function hearsAndSees(name, page, count) {
   const before = await until(name + ' is connected', () => received(page), (all) => all.length === count);
   return until(name + ' hears and sees everyone', () => received(page), (all) => all.length === count
-    && all.every((one, at) => one.audio > (before[at]?.audio ?? 0) + 20 && one.energy > 0 && one.frames > (before[at]?.frames ?? 0) + 10));
+    && all.every((one, at) => one.audio > (before[at]?.audio ?? 0) + 20 && one.energy > 0 && one.frames > (before[at]?.frames ?? 0) + 10),
+  30_000, async () => ', sound or picture not started: ' + JSON.stringify(await page.evaluate(() => window.testRefused ?? [])));
 }
 
 export const guestBrowser = () => chromium.launch({ channel, headless: true, args: ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=user-gesture-required'] });
