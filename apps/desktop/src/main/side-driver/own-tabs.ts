@@ -1,6 +1,6 @@
 // 26.12.2026: which tabs of the person's browser are an agent's to close (driver.ts): one it opened itself, that the person
 // did not take over (workspace-browser.ts marks that in side-tabs.json, so it holds over a restart) and no other agent
-// works in (known while the app runs). Another tab closes only when the person asked for it.
+// works in (known while the app runs). Another tab closes in Trust AI mode, else only when the person asked for it.
 // Owns: who worked where. Never: imports electron, opens or closes a tab.
 
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
