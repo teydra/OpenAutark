@@ -26,7 +26,7 @@ import { agent, harness } from '../chat/harness.ts';
 const AGENT = 'ag_kon';
 const ROUTE = { modelId: 'anthropic:claude-opus-5-5', effort: 'medium' } as unknown as RouteDecision;
 const NO_RUNS = { list: () => [], items: () => [] } as unknown as RunJournal;
-const HANDOVER = `## Goal\nShip the installer for Stanislaus.\n## Done and decided\nThe build runs.\n## Open\nThe phone test.\n## Exact\n${'C:/build/out.exe on its branch. '.repeat(6)}`;
+const HANDOVER = `## Goal\nShip the installer for Valentin.\n## Done and decided\nThe build runs.\n## Open\nThe phone test.\n## Exact\n${'C:/build/out.exe on its branch. '.repeat(6)}`;
 
 const RULE = 'Bitte nicht veröffentlichen – never publish a release without my explicit OK.';
 const ORDER = 'Build the installer and push it to ceo1343/integration.';

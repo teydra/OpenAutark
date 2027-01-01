@@ -94,7 +94,7 @@ namespace AutarkBroker
                 return null;
             });
 
-            // The sign-in screen as seen on teydra-server (20.11.2026, lock screen; German Windows, Microsoft account).
+            // The sign-in screen as seen on studio-server (20.11.2026, lock screen; German Windows, Microsoft account).
             Case("planner: the curtain is opened first", () =>
                 Expect(SignInPlanner.Next(new List<UiNode> { N("pane", "Sperrbildschirm", "InvokableLockContentControl") }, Users, false).Action, SignInAction.Reveal, "action"));
             Case("planner: PIN is default – it opens the sign-in options", () =>

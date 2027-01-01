@@ -50,7 +50,7 @@ const textOf = (result: ToolOutput) => String((result.content[0] as { text: stri
 
 test('tasks.add when: one source; the task keeps the watch; a bad source is refused', async (t) => {
   const { f, call } = setup(t);
-  const made = await call({ text: 'The price dropped – tell Stanislaus.', when: { page: 'https://shop.example/tv', part: 'Preis' } });
+  const made = await call({ text: 'The price dropped – tell Valentin.', when: { page: 'https://shop.example/tv', part: 'Preis' } });
   assert.ok(!made.isError, textOf(made));
   assert.match(out(made).watches, /the value after "Preis" on https:\/\/shop\.example\/tv changes/);
   assert.match(out(made).checks ?? '', /every 15 min/);

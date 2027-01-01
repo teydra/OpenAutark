@@ -20,7 +20,7 @@ import { utf8 } from './fakes.ts';
 
 const S23 = 'dev_s23000000001';
 const S9 = 'dev_s9000000001';
-const ADB_S23 = 'adb-R5CW60H2F9W-lrgrFV._adb-tls-connect._tcp';
+const ADB_S23 = 'adb-R5CX00TEST0-AbCdEf._adb-tls-connect._tcp';
 const ADB_S9 = '414537364e473098';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

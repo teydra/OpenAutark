@@ -14,9 +14,9 @@ const UTC = { now: NOW, timeZone: 'UTC' };
 const entry = (label: string, folder: string, created?: number, current = false): CompanyEntry => ({ id: folder === 'first' ? null : folder, label, folder, current, ...(created ? { created } : {}) });
 
 test('a unique name stays as it is; two of one name by the day each was made, never by folder', () => {
-  const list = [entry('ORENDA Nachfolge GmbH', 'company-4', Date.UTC(2026, 10, 2)), entry('Teydra Lab', 'company-3', Date.UTC(2026, 11, 18, 9), true), entry('teydra lab', 'company-8', Date.UTC(2026, 11, 20, 15))];
+  const list = [entry('Kobalt Nachfolge GmbH', 'company-4', Date.UTC(2026, 10, 2)), entry('Teydra Lab', 'company-3', Date.UTC(2026, 11, 18, 9), true), entry('teydra lab', 'company-8', Date.UTC(2026, 11, 20, 15))];
   const names = companyNames(list, UTC);
-  assert.deepEqual(names, ['ORENDA Nachfolge GmbH', 'Teydra Lab (created 18 Dec)', 'teydra lab (created 20 Dec)']);
+  assert.deepEqual(names, ['Kobalt Nachfolge GmbH', 'Teydra Lab (created 18 Dec)', 'teydra lab (created 20 Dec)']);
   assert.doesNotMatch(names.join(' '), /company-\d/);
 });
 

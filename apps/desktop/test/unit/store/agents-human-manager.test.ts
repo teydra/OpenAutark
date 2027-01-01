@@ -1,7 +1,7 @@
-// 24.11.2026 (ORENDA, BEFUND-UMZUG.md L1): an employee's PC keeps the person's personal manager as person_manager_id = 'human'
+// 24.11.2026 (BEFUND-UMZUG.md L1): an employee's PC keeps the person's personal manager as person_manager_id = 'human'
 // (devices/sync/employee.ts). Reading that as managerId 'human' must store it in person_manager_id with manager_id NULL,
 // not in manager_id – that column references agents(id) and failed with FOREIGN KEY constraint failed on every save.
-// Owns: these assertions only. Never: a real ORENDA database.
+// Owns: these assertions only. Never: a real company's database.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ test("an agent whose manager is 'human' saves with foreign keys on: person_manag
   const db = memoryDb();
   assert.equal(Number(db.get<{ foreign_keys: number }>('PRAGMA foreign_keys')?.foreign_keys), 1, 'the check runs with foreign keys on');
   const repo = new AgentRepo(db);
-  const hired = agent('ag_orenda_test', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
+  const hired = agent('ag_kobalt_test', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
 
   assert.doesNotThrow(() => repo.save(hired));
   const stored = db.get<{ manager_id: string | null; person_manager_id: string | null }>(
@@ -26,7 +26,7 @@ test("an agent whose manager is 'human' saves with foreign keys on: person_manag
 test("a later save of that agent (rename, role) succeeds and keeps 'human' as its manager", () => {
   const db = memoryDb();
   const repo = new AgentRepo(db);
-  const hired = agent('ag_orenda_test2', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
+  const hired = agent('ag_kobalt_test2', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
   repo.save(hired);
 
   const renamed = { ...repo.get(hired.id)!, name: 'Anna B.', role: 'Bookkeeper', updatedAt: 2 };

@@ -56,7 +56,7 @@ test('fail closed, naming the path: another system\'s drive path, no workspace, 
         return true;
       });
     };
-    if (process.platform !== 'win32') refused('C:\\Users\\Heess\\Workforce\\communication\\campaign-dnc.json', ws.dir, 'C:\\Users\\Heess');
+    if (process.platform !== 'win32') refused('C:\\Users\\Haase\\Workforce\\communication\\campaign-dnc.json', ws.dir, 'C:\\Users\\Haase');
     refused('communication/campaign-dnc.json', undefined, 'communication/campaign-dnc.json');
     refused('../outside/campaign-dnc.json', ws.dir, '../outside/campaign-dnc.json');
     refused('communication/missing.json', ws.dir, path.join(ws.dir, 'communication', 'missing.json'));

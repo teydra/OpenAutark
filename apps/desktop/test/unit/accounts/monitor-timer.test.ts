@@ -241,7 +241,7 @@ test('no turn: one read per QUIET_MS and stale only past it; a starting turn rea
 });
 
 // 0.3.19 (task_0c6aet8h): three Claude plans, read each minute while working, were most of the app's program starts on
-// teydra-server (a Claude reading is a cold CLI start). A plan in reserve – not its engine's next, no turn on it – is read
+// studio-server (a Claude reading is a cold CLI start). A plan in reserve – not its engine's next, no turn on it – is read
 // every RESERVE_MS while working and counts as stale only past RESERVE_MS + STALE_MS; the next plan and a plan a turn
 // runs on keep the minute, and the quota details the person opens read every plan as before.
 test('working: the next Claude plan is read each minute, plans in reserve every RESERVE_MS – not stale in between', async () => {

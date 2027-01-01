@@ -39,7 +39,7 @@ public final class LogTailTest {
         masked("GET /x?access_token=abc123&b=2", "abc123");
         masked("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk ok", "eyJhbGciOiJIUzI1NiJ9");
         masked("value secret://sec_github-token-teydra-autark-team used", "sec_github-token");
-        masked("mail to stanislaus@example.com sent", "stanislaus@example.com");
+        masked("mail to valentin@example.com sent", "valentin@example.com");
         masked("https://user:pw123@host.example/path", "pw123");
         masked("device key 4f9a0c1d2e3b4a5f6071829304a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d ok", "4f9a0c1d2e3b4a5f");
         masked("call from +43 660 1234567 now", "660 1234567");

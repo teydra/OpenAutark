@@ -17,7 +17,7 @@
 // the probe while the account's last `auth status` said signed in less than STATUS_REUSE_MS ago: limits read through the
 // account's own sign-in prove it is still signed in. Only a probe without limits, or one reading another e-mail or plan, asks
 // `auth status` again – each is a cold start of the ~290 MB CLI, and two per account and minute were the runtime's
-// most frequent process starts on teydra-server (a kernel token left behind by most of them, Insider build 26300).
+// most frequent process starts on studio-server (a kernel token left behind by most of them, Insider build 26300).
 // Never: reads ~/.claude/.credentials.json or any token; never sends a model message; never logs
 // what the probe returns (it holds the account's e-mail address).
 

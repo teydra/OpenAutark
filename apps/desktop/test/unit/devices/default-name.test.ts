@@ -16,6 +16,6 @@ test('darwin falls back to the host name without .local when scutil fails or ans
 
 test('win32 and linux keep os.hostname and never call scutil', () => {
   const never = () => { throw new Error('called'); };
-  assert.equal(defaultPcName({ platform: 'win32', hostname: () => 'TEYDRA-SERVER', scutil: never }), 'TEYDRA-SERVER');
+  assert.equal(defaultPcName({ platform: 'win32', hostname: () => 'STUDIO-SERVER', scutil: never }), 'STUDIO-SERVER');
   assert.equal(defaultPcName({ platform: 'linux', hostname: () => 'box.local', scutil: never }), 'box.local');
 });

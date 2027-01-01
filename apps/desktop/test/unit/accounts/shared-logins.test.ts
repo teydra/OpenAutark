@@ -171,7 +171,7 @@ test('persons told apart on one PC: a sign-in in the old shared folder is offere
   const first = path.join(root, 'first');
   const companies = { dir: root, first };
   const folder = { isa: first, stan: path.join(root, 'company-2'), stan2: path.join(root, 'company-3') };
-  const names = { isa: 'Isa', stan: 'Stan Hees', stan2: 'Stan Hees' };
+  const names = { isa: 'Isa', stan: 'Stan Haas', stan2: 'Stan Haas' };
   for (const key of ['isa', 'stan', 'stan2'] as const) {
     mkdirSync(folder[key]);
     writeFileSync(path.join(folder[key], 'settings.json'), JSON.stringify({ profile: { name: names[key], company: key } }));

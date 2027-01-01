@@ -63,7 +63,7 @@ export const BUSY_MAX_MS = 4 * 60_000;
  * available RAM – after the starts of the last START_WINDOW_MS. 17.12.2026 (Stanislaus: agents waited far too long, all the
  * time): the old targets held at 15 % of RAM and 10 % of the commit limit – memory that was merely low. 1 GiB is critical:
  * running engines still grow, and when Windows' commit runs out it refuses allocations and programs die (07.12.2026, 98.9 %);
- * a 1 GiB commit floor held teydra-server at a peak of 96.7 % (08.12.2026).
+ * a 1 GiB commit floor held studio-server at a peak of 96.7 % (08.12.2026).
  */
 export const CRITICAL_BYTES = 1024 * MIB;
 /**

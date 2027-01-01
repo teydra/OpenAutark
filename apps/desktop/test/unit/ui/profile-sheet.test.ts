@@ -161,7 +161,7 @@ function open(mobile: boolean, host: { native?: boolean; bridge?: object } = { n
   const page = context.page;
   page.isMobile.value = mobile;
   // five plans as on the reporting phone
-  page.usage.value = ['work', 'home', 'hello', 'fritz1', 'fritz2'].map((name, i) => ({ accountId: name, provider: 'claude', label: name, name, active: i === 0, weeklyRemainingPercent: 80 - i * 10 }));
+  page.usage.value = ['work', 'home', 'hello', 'extra1', 'extra2'].map((name, i) => ({ accountId: name, provider: 'claude', label: name, name, active: i === 0, weeklyRemainingPercent: 80 - i * 10 }));
   const root = body.appendChild(new Node('div'));
 
   const fire = (target: Node, type: string, init: { key?: string; pointerType?: string } = {}) => {

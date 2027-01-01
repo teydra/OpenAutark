@@ -22,7 +22,7 @@ import { LIST_TIMEOUT_MS, type HeavyCommand, type PcUsage } from '../../../src/r
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
-const TOTAL = 12 * GIB; // teydra-server: the automatic budget is 6 GiB
+const TOTAL = 12 * GIB; // studio-server: the automatic budget is 6 GiB
 const LOW = 1.5 * GIB; // low, not critical: from here on the budget counts
 
 interface Turn { person?: boolean; parent?: string }

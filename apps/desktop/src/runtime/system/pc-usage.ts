@@ -1,5 +1,5 @@
 // What all of Autark holds on this PC, every company together (18.12.2026, the memory budget – system/pc-memory.ts asks at
-// most once a minute, and only while turns work). Measured on teydra-server: 94 processes, 4.8 GB, two thirds of it engines and
+// most once a minute, and only while turns work). Measured on studio-server: 94 processes, 4.8 GB, two thirds of it engines and
 // what they started; no single process shows it, so the list of all processes is read once and summed along the trees.
 // - Windows: the private bytes (commit) of each process – what the PC runs out of; elsewhere the resident memory (ps).
 // - A company is its main process and everything below it. The person's browsers stay out, also one an agent opened

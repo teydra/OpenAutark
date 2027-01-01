@@ -19,8 +19,8 @@ const DAY = 86_400_000;
 
 async function setup() {
   const r = peopleRig();
-  const meral = (await r.join('Meral')).person.id;
-  r.org.add(agent('ag_mia', 'Mia', { spaceId: 'sp_company', managerId: meral }));
+  const mira = (await r.join('Mira')).person.id;
+  r.org.add(agent('ag_mia', 'Mia', { spaceId: 'sp_company', managerId: mira }));
   const s = r.services as RuntimeServices;
   const clock = s.clock as unknown as { advance(ms: number): void };
   const later = (days: number) => clock.advance(days * DAY);
@@ -35,7 +35,7 @@ async function setup() {
     return out === '' ? undefined : out.given();
   };
   const todo = (title: string, extra: Record<string, unknown> = {}) => s.tasks.create({ title, assigneeKind: 'human', createdBy: HUMAN_ID, ...extra });
-  return { r, s, meral, later, section, ids, read, todo };
+  return { r, s, mira, later, section, ids, read, todo };
 }
 
 const sorted = (...tasks: Array<{ id: string }>) => tasks.map((task) => task.id).sort();
@@ -44,8 +44,8 @@ test('two people: each old to-do reaches its own keeper only; the assistant hear
   const h = await setup();
   const mine = h.todo('Renew the domain');
   const made = h.todo('Pick a logo', { createdBy: 'ag_research' });
-  const hers = h.todo('Check the menu', { assigneeId: h.meral, createdBy: h.meral });
-  const forHer = h.todo('Order the flour', { assigneeId: h.meral, createdBy: 'ag_mia' });
+  const hers = h.todo('Check the menu', { assigneeId: h.mira, createdBy: h.mira });
+  const forHer = h.todo('Order the flour', { assigneeId: h.mira, createdBy: 'ag_mia' });
   for (const id of ['ag_manager', 'ag_research', 'ag_secret', 'ag_mia']) assert.equal(h.section(id), '', `fresh: nothing for ${id}`);
   h.later(8);
   assert.deepEqual(h.ids('ag_manager'), sorted(mine));
@@ -55,7 +55,7 @@ test('two people: each old to-do reaches its own keeper only; the assistant hear
   assert.match(h.section('ag_manager'), new RegExp(`^${TODO_CARE_HEADER}\\n`));
   assert.match(h.section('ag_manager'), /Renew the domain · for .* · their own · open 8 days, unchanged 8$/m);
   assert.match(h.section('ag_research'), /Pick a logo · for .* · from me ·/);
-  assert.doesNotMatch(h.section('ag_manager') + h.section('ag_research') + h.section('ag_secret'), /menu|flour|Meral/);
+  assert.doesNotMatch(h.section('ag_manager') + h.section('ag_research') + h.section('ag_secret'), /menu|flour|Mira/);
   assert.doesNotMatch(h.section('ag_mia'), /domain|logo/);
   h.later(7);
   assert.deepEqual(h.ids('ag_manager'), sorted(mine, made), 'the maker did nothing for a week: the assistant hears of it too');
@@ -73,7 +73,7 @@ test('an archived or paused maker keeps nothing: the person\'s assistant does', 
 
 test('a maker that may no longer work with a colleague hears nothing of their to-do, and nobody outside gets it', async () => {
   const h = await setup();
-  const forHer = h.todo('Order the flour', { assigneeId: h.meral, createdBy: 'ag_mia' });
+  const forHer = h.todo('Order the flour', { assigneeId: h.mira, createdBy: 'ag_mia' });
   h.later(8);
   assert.deepEqual(h.ids('ag_mia'), sorted(forHer));
   h.r.org.add(agent('ag_mia', 'Mia', { spaceId: 'sp_private' }));

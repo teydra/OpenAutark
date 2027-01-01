@@ -1,4 +1,4 @@
-// 25.11.2026 (ORENDA, company-4: 16:31–16:42 the agents Paula, Hildegard, Rocco, Franz, Martin and Lena got the same wake
+// 25.11.2026 (16:31–16:42 six agents of one company got the same wake
 // again and again, their SYSTEM.md was rewritten, the model quota ran out): a PC compared an agent's prompt with its OWN
 // release and handed the wake to the agent's home PC at every link-up until it was confirmed. Now a prompt wake from another
 // PC is dropped on arrival. (The 0.3.9 'standard' wake went with the version floor, identity-sync P2: such a PC links only

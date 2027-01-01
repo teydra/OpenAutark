@@ -110,7 +110,7 @@ scenario('RELEASE_LOCK on main stops a release with its text, also one tagged be
   git(w.work, 'add', 'RELEASE_LOCK');
   git(w.work, 'commit', '--quiet', '-m', 'lock');
   git(w.work, 'push', '--quiet', 'origin', 'main');
-  assert.throws(() => gate(checkout, 'v1.1.0'), refused(/^Release locked by RELEASE_LOCK on origin\/main: Stop: audit fixes first \(Stanislaus, 20\.12\.\)$/));
+  assert.throws(() => gate(checkout, 'v1.1.0'), refused(/^Release locked by RELEASE_LOCK on origin\/main: Stop: audit fixes first \(Valentin, 20\.12\.\)$/));
 }));
 
 scenario('a tag on a commit that only a side branch holds is refused, annotated or not', () => withWorld((w) => {

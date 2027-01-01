@@ -16,7 +16,7 @@ import { OPTIONS, setup, until as acpUntil } from './acp-fixture.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
 import { fakeSecurity } from './security-fake.ts';
 
-const NOTE = waitedText('Stanislaus', 'Stanislaus clicked "Allow once"');
+const NOTE = waitedText('Valentin', 'Valentin clicked "Allow once"');
 const held = () => ({ ok: true as const, held: true as const, note: NOTE });
 const ended = (events: any[], callId: string) => events.find((event) => event.type === 'tool_end' && event.callId === callId);
 

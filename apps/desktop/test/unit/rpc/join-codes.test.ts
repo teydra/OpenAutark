@@ -15,7 +15,7 @@ import { OWNER, TestClient, rpcFixture, settle } from './s1-helpers.ts';
 
 const ROW: RemoteIncoming = {
   id: 'rr_0123456789abcdef', kind: 'company', deviceKind: 'pc', deviceId: 'dev_note', name: 'Notebook', fingerprint: 'f'.repeat(64),
-  types: true, digits: 8, expiresAt: Date.UTC(2026, 11, 21, 16, 30), user: { n: 1, name: 'Stanislaus' }, as: '1:Stanislaus',
+  types: true, digits: 8, expiresAt: Date.UTC(2026, 11, 21, 16, 30), user: { n: 1, name: 'Valentin' }, as: '1:Valentin',
 };
 const STATE: RemoteState = {
   self: { deviceId: 'dev_desk', name: 'Desk', fingerprint: 'a', findable: true }, incoming: [ROW],

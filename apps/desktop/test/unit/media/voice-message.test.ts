@@ -43,7 +43,7 @@ test('send: the speech is my line in the chat, drawn like a person\'s voice mess
   const s = await setup();
   try {
     s.h.org.require('ag_ada').voice = { name: 'nova' };
-    const { action, text, data } = await s.speak({ text: '  **Hallo Stanislaus**, alles fertig:\n- der [Bericht](https://example.com/a) liegt bereit.  ', send: true });
+    const { action, text, data } = await s.speak({ text: '  **Hallo Valentin**, alles fertig:\n- der [Bericht](https://example.com/a) liegt bereit.  ', send: true });
     assert.equal(data.ok, true, text);
     assert.match(action.summary, /^Send a voice message "/);
     const [line, ...more] = s.lines();
@@ -52,8 +52,8 @@ test('send: the speech is my line in the chat, drawn like a person\'s voice mess
     assert.doesNotMatch(text, /msg_/, 'I read my line by chat and number');
     assert.equal(data.ui, undefined, 'no block that would show it a second time');
     assert.deepEqual([line!.authorId, line!.authorKind, line!.silent], ['ag_ada', 'agent', false]);
-    assert.match(line!.body, /^\*\*Hallo Stanislaus\*\*.*\n- der \[Bericht\]/, 'the words as I wrote them stand below');
-    assert.equal(s.seen[0]!.input, 'Hallo Stanislaus, alles fertig: der Bericht liegt bereit.', 'spoken without markup or address');
+    assert.match(line!.body, /^\*\*Hallo Valentin\*\*.*\n- der \[Bericht\]/, 'the words as I wrote them stand below');
+    assert.equal(s.seen[0]!.input, 'Hallo Valentin, alles fertig: der Bericht liegt bereit.', 'spoken without markup or address');
     assert.equal(s.seen[0]!.voice, 'nova', 'my own voice');
     assert.equal(spokenFile(line!)?.fileId, data.fileId, 'the chat shows the voice player');
     assert.equal(new MediaRepo(s.h.db).get(data.fileId!)?.conversationId, s.chat.id);

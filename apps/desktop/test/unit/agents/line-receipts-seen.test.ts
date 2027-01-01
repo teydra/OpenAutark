@@ -21,7 +21,7 @@ import { agent } from '../chat/harness.ts';
 import { FakeNumbers, OWNER, record } from '../devices/sync-net.ts';
 import { setup } from './fixture.ts';
 
-const THIS: DeviceEntry = { n: 1, user: 1, kind: 'pc', name: 'teydra-server', key: 'key_this', commOnly: false, addedAt: 0 };
+const THIS: DeviceEntry = { n: 1, user: 1, kind: 'pc', name: 'studio-server', key: 'key_this', commOnly: false, addedAt: 0 };
 const FAR: DeviceEntry = { n: 2, user: 1, kind: 'pc', name: 'laptop', key: 'key_dev_far', commOnly: false, addedAt: 0 }; // `record('dev_far')` has this public key
 
 /** The fixture's PC with its change list running and a numbers list of two devices: this one (n 1) and a laptop (n 2). */

@@ -38,37 +38,37 @@ function asking(running?: { runId: string; split?: unknown }) {
 
 test('an idle agent is woken with one line: who, which model, their words, and how to switch', () => {
   const h = asking();
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus', text: 'cheaper for this' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin', text: 'cheaper for this' });
   assert.equal(h.wakes.length, 1);
   assert.equal(h.wakes[0].agentId, h.tom.id);
   assert.equal(h.wakes[0].reason, 'manual');
-  assert.equal(h.wakes[0].note, `Stanislaus asks me to switch to ${SONNET}: "cheaper for this". My call: models.set {model: "${SONNET}", now: true} switches; if I keep my model, I tell Stanislaus why in one line.`);
-  assert.deepEqual(pendingAsk(h.services, h.tom.id), { modelId: SONNET, by: 'Stanislaus', at: h.services.clock.now(), text: 'cheaper for this' });
+  assert.equal(h.wakes[0].note, `Valentin asks me to switch to ${SONNET}: "cheaper for this". My call: models.set {model: "${SONNET}", now: true} switches; if I keep my model, I tell Valentin why in one line.`);
+  assert.deepEqual(pendingAsk(h.services, h.tom.id), { modelId: SONNET, by: 'Valentin', at: h.services.clock.now(), text: 'cheaper for this' });
   assert.equal(h.tom.modelPolicy?.pin, undefined, 'no pin is written');
 });
 
 test('a running main turn hears the line inside it – no second turn; a running part is not the agent', async () => {
   const h = asking({ runId: 'run_main' });
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(h.told.map(([agentId, runId]) => [agentId, runId]), [[h.tom.id, 'run_main']]);
-  assert.match(h.told[0][2], /^Stanislaus asks me to switch to claude:claude-sonnet-5-5\. My call/);
+  assert.match(h.told[0][2], /^Valentin asks me to switch to claude:claude-sonnet-5-5\. My call/);
   assert.equal(h.wakes.length, 0);
   const part = asking({ runId: 'run_part', split: { groupId: 'g' } });
-  askModel(part.services, part.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  askModel(part.services, part.tom.id, { modelId: SONNET, by: 'Valentin' });
   assert.equal(part.told.length, 0);
   assert.equal(part.wakes.length, 1, 'a part runs: the agent itself gets a new turn');
 });
 
 test('the ask ends when the agent answered: model.set, or a turn begun after it that ended well', () => {
   const h = asking();
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
   const at = pendingAsk(h.services, h.tom.id)!.at;
   dropAsk(h.services, h.tom.id, at - 1);
   assert.ok(pendingAsk(h.services, h.tom.id), 'a turn begun before the ask did not read it');
   dropAsk(h.services, h.tom.id, at);
   assert.equal(pendingAsk(h.services, h.tom.id), undefined);
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
   dropAsk(h.services, h.tom.id);
   assert.equal(pendingAsk(h.services, h.tom.id), undefined, 'model.set: always');
 });
@@ -78,7 +78,7 @@ test('a pick set without the agent withdraws the older ask and the turn that wou
   const queue = new WakeQueueImpl({ db: h.db, clock: h.clock });
   Object.assign(h.services, { wakes: queue });
   queue.wake({ agentId: h.tom.id, reason: 'manual', note: 'other work', coalesceKey: 'other' });
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
   assert.equal(queue.hasKey(h.tom.id, `model-ask:${h.tom.id}`), true);
   withdrawAsk(h.services, h.tom.id);
   assert.equal(pendingAsk(h.services, h.tom.id), undefined);
@@ -117,14 +117,14 @@ function engineDown(down: 'route' | 'engine') {
 for (const down of ['route', 'engine'] as const) {
   test(`the engine does not come up (${down}): the asked model is taken without the agent, with one log line, and the turn answers`, async () => {
     const h = engineDown(down);
-    askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+    askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
     const outcome = await h.run();
     assert.equal(outcome.status, 'done');
     assert.deepEqual(h.ran, down === 'route' ? ['claude-sonnet-5-5'] : ['claude-opus-5-5', 'claude-sonnet-5-5']);
-    assert.deepEqual(h.org.get(h.tom.id)?.modelPolicy, { pin: SONNET, pinBy: { name: 'Stanislaus', at: h.services.clock.now() } });
+    assert.deepEqual(h.org.get(h.tom.id)?.modelPolicy, { pin: SONNET, pinBy: { name: 'Valentin', at: h.services.clock.now() } });
     const switched = h.lines.filter((line) => line.message.startsWith('engine did not start'));
     assert.equal(switched.length, 1);
-    assert.equal(switched[0].message, `engine did not start – switched to ${SONNET}, the model Stanislaus asked for`);
+    assert.equal(switched[0].message, `engine did not start – switched to ${SONNET}, the model Valentin asked for`);
     assert.deepEqual([switched[0].data?.from, switched[0].data?.to], [OPUS, SONNET]);
     assert.equal(pendingAsk(h.services, h.tom.id), undefined, 'done once');
   });

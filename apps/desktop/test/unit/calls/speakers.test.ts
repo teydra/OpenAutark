@@ -126,28 +126,28 @@ test('labelHeard with `was`: the placeholder is renamed first, then the line get
 
 test('participants: the people and agents in the call, deduped, else the person; nothing without names', () => {
   const text = callParticipants({
-    people: [{ name: 'Stanislaus', state: 'in' }, { name: 'Anna Berg', state: 'in' }, { name: 'Gone', state: 'left' }, { name: 'Anna Berg', state: 'in' }],
+    people: [{ name: 'Valentin', state: 'in' }, { name: 'Anna Berg', state: 'in' }, { name: 'Gone', state: 'left' }, { name: 'Anna Berg', state: 'in' }],
     agents: [{ name: 'Ava', role: 'in' }, { name: 'Max', role: 'ringing' }],
-  } as never, 'Stanislaus');
-  assert.match(text, /^## Who is in this call\nPeople: Stanislaus, Anna Berg\.\nAgents: Ava\.\n/);
+  } as never, 'Valentin');
+  assert.match(text, /^## Who is in this call\nPeople: Valentin, Anna Berg\.\nAgents: Ava\.\n/);
   assert.doesNotMatch(text, /Gone|Max/);
   assert.match(text, /"Speaker 1", "Speaker 2"/);
-  assert.match(callParticipants({ people: [], agents: [] } as never, 'Stanislaus'), /People: Stanislaus\./, 'the person whose call it is');
+  assert.match(callParticipants({ people: [], agents: [] } as never, 'Valentin'), /People: Valentin\./, 'the person whose call it is');
   assert.equal(participantsText([' ', ''], []), '');
 });
 
 test('participants: who shows a video and which agent sees it; the voice hands every look, and its end, to the agent', () => {
-  const people = [{ name: 'Stanislaus', state: 'in' }, { name: 'Mia', state: 'in' }];
+  const people = [{ name: 'Valentin', state: 'in' }, { name: 'Mia', state: 'in' }];
   const shares = [
-    { device: 'pc', name: 'Stanislaus\'s PC', kind: 'screen', seenBy: ['Ava'] },
+    { device: 'pc', name: 'Valentin\'s PC', kind: 'screen', seenBy: ['Ava'] },
     { device: 'dev_mia/device:pc', name: 'Mia', kind: 'camera', person: 'Mia' },
     { device: 'guest:7', name: 'Kim (guest)', kind: 'camera', person: 'Kim (guest)' },
   ];
-  const text = callParticipants({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Stanislaus');
-  assert.match(text, /\nShow a video: Stanislaus \(screen, seen by Ava\), Mia \(camera\), Kim \(guest\) \(camera\)\. My voice sees none of it/);
+  const text = callParticipants({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Valentin');
+  assert.match(text, /\nShow a video: Valentin \(screen, seen by Ava\), Mia \(camera\), Kim \(guest\) \(camera\)\. My voice sees none of it/);
   assert.match(text, /"Stop looking" is not the "Stop" that ends my talking/, 'or the voice says "Stopped." and the agent sees on (22.12.2026)');
-  assert.doesNotMatch(callParticipants({ people, agents: [], shares: [] } as never, 'Stanislaus'), /Show a video/);
-  const names = callNames({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Stanislaus');
+  assert.doesNotMatch(callParticipants({ people, agents: [], shares: [] } as never, 'Valentin'), /Show a video/);
+  const names = callNames({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Valentin');
   assert.match(names, /Agents: Ava\./);
   assert.doesNotMatch(names, /Show a video|I hand over/, 'the model that tells the voices apart gets the names only');
 });
@@ -156,7 +156,7 @@ test('followParticipants: a video that starts, ends or is seen reaches the voice
   let listener: ((state: never) => void) | undefined;
   const told: string[] = [];
   const entry = { voices: new Map([['shared', { inform: (text: string) => told.push(text) }]]) } as unknown as LiveEntry;
-  followParticipants({ onChange: (fn) => { listener = fn as never; return () => undefined; }, entry: () => entry, person: () => 'Stanislaus' });
+  followParticipants({ onChange: (fn) => { listener = fn as never; return () => undefined; }, entry: () => entry, person: () => 'Valentin' });
   const state = (...shares: object[]) => ({ callId: CALL, people: [{ name: 'Mia', state: 'in' }], agents: [], shares }) as never;
   const mia = { device: 'dev_mia/device:pc', name: 'Mia', kind: 'camera', person: 'Mia' };
   listener!(state());
@@ -171,15 +171,15 @@ test('followParticipants: a changed list of people reaches every voice of the ca
   const told: Array<[string, string, string | undefined]> = [];
   const voice = (name: string) => ({ inform: (text: string, key?: string) => told.push([name, text, key]) });
   const entry = { voices: new Map([['shared', voice('shared')], ['agent_b', voice('agent_b')]]) } as unknown as LiveEntry;
-  const off = followParticipants({ onChange: (fn) => { listener = fn as never; return () => { listener = undefined; }; }, entry: () => entry, person: () => 'Stanislaus' });
+  const off = followParticipants({ onChange: (fn) => { listener = fn as never; return () => { listener = undefined; }; }, entry: () => entry, person: () => 'Valentin' });
   const state = (...names: string[]) => ({ callId: CALL, people: names.map((name) => ({ name, state: 'in' })), agents: [{ name: 'Ava', role: 'in' }] }) as never;
-  listener!(state('Stanislaus'));
+  listener!(state('Valentin'));
   assert.equal(told.length, 0, 'the voice\u2019s brief at its start holds the first list');
-  listener!(state('Stanislaus'));
+  listener!(state('Valentin'));
   assert.equal(told.length, 0, 'the same people: nothing sent');
-  listener!(state('Stanislaus', 'Anna'));
+  listener!(state('Valentin', 'Anna'));
   assert.deepEqual(told.map(([name, , key]) => [name, key]), [['shared', 'participants'], ['agent_b', 'participants']]);
-  assert.match(told[0]![1], /^## Who is in this call\nPeople: Stanislaus, Anna\.\nAgents: Ava\./);
+  assert.match(told[0]![1], /^## Who is in this call\nPeople: Valentin, Anna\.\nAgents: Ava\./);
   off();
   assert.equal(listener, undefined, 'off unsubscribes');
 });
