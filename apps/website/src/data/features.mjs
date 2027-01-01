@@ -186,7 +186,7 @@ export const groups = [
       { id: 'money-skill', icon: 'coin', title: 'Spending, as a skill', status: 'next',
         text: 'How agents weigh a purchase is written in a skill with reference points and examples: roughly under 20 euros, above that, higher prices. In Trust AI mode a guide you can edit, not a limit in code; in Secure mode the app refuses stored cards and the pay or order buttons it recognises in its browser, but a purchase it cannot see or recognise is not stopped by code.' },
       { id: 'vault', icon: 'key', title: 'Secrets by ID', status: 'available',
-        text: 'Passwords and keys are encrypted with your operating system’s protection. Agents work with IDs like secret://github, values stay out of prompts, and known values are masked in the output of Autark’s own tools; a CLI’s own file reader is not covered. Every secret works everywhere; none is tied to a site.' },
+        text: 'Passwords and keys are encrypted with your operating system’s protection. Agents work with IDs like secret://github, values stay out of prompts, and known values are masked in the output of Autark’s own tools; what a provider’s own command-line tool reads or runs by itself is not covered. Every secret works everywhere; none is tied to a site.' },
       { id: 'import-pw', icon: 'import', title: 'Password import', status: 'available',
         text: 'Import the export file from your browser or password manager once. Your agents then describe and organise the entries by ID, with the values out of their prompts. The export file itself is plain text: delete it afterwards.' },
       { id: 'stop', icon: 'stop', title: 'Stop all agent work', status: 'available',
@@ -209,7 +209,7 @@ export const groups = [
       { id: 'repair', icon: 'refresh', title: 'A repair screen', status: 'available',
         text: 'If a start or an update fails repeatedly, the app opens a repair screen instead of leaving you with nothing.' },
       { id: 'updates', icon: 'refresh', title: 'Quiet updates', status: 'available',
-        text: `On Windows and with the Linux AppImage new versions download by themselves, and the app restarts to install one once the PC has been idle for a minute; one click does it at once. ${RENAMED ? 'On macOS the app replaces itself where macOS allows it.' : 'On macOS the icon leads to the download for now.'}` },
+        text: `New versions download by themselves, and the app restarts to install one once the PC has been idle for a minute; one click does it at once. A .deb installs only on your click, with your password. ${RENAMED ? 'On macOS the app replaces itself where macOS allows it.' : 'On macOS the icon leads to the download for now.'}` },
       { id: 'mac-update', icon: 'apple', title: 'Mac updates without a new download', status: 'next',
         text: RENAMED
           ? 'The Mac app is built to replace itself at an update. A Mac with a version from before the rename gets this one once by hand. It has never run on a real Mac yet, and it falls back to the manual download if macOS refuses.'

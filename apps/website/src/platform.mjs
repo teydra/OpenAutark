@@ -39,7 +39,7 @@ const facts = {
     lead: 'A .deb package for Ubuntu and Linux Mint, an AppImage for other distributions. x64. Free, no account.',
     needs: ['The .deb is for Ubuntu and Linux Mint; we tried it on Ubuntu 24.04 and Linux Mint 22.2.', 'Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'Browser sandbox on Ubuntu 24.04 and newer, with the AppImage: it walls websites in Autark’s browser off from your PC. The terminal line under “Other ways to install” sets it up. If you downloaded the file yourself, a double-click in Files starts it with the sandbox. Started another way, for example from a terminal, it runs without the sandbox until you run one command once. Autark shows that command under Settings › General.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
     check: `sha256sum ${files.linuxDeb}`,
-    update: `With the AppImage, new versions download by themselves and the app restarts to install one once the PC has been idle for a minute, or at once when you click the small update icon. With the .deb, you click the icon and your system asks for your password.`,
+    update: `With the AppImage, new versions download by themselves and the app restarts to install one once the PC has been idle for a minute, or at once when you click the small update icon. The .deb is downloaded by itself too; you click the icon and your system asks for your password.`,
   },
   android: {
     title: `${site.name} for Android`,

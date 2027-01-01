@@ -210,7 +210,7 @@ ${pageHero({
           <li><strong>15:00</strong> Kai checks your website in his own browser. You watch the live view and take over for a minute.</li>
           <li><strong>18:00</strong> You close the window. The company keeps running in the tray, and at 22:00 a schedule wakes Mara, your manager, to plan tomorrow.</li>
         </ul>
-        <p>You did not route a single task yourself, and none of your chats or files went through a server of ours.</p>
+        <p>You did not route a single task yourself, and no server of ours could read your chats or files.</p>
 
         ${h2('setup')}
         <ol>

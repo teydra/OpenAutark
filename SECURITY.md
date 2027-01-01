@@ -49,7 +49,8 @@ own folder. What Autark itself does with those sign-ins:
   copy can use your plan. Sign-ins that macOS keeps in its Keychain are not copied.
 - **Your Android phone.** A paired phone that only shows your PC gets the short-lived ChatGPT access token for dictation,
   never the token that renews it. A company that runs on the phone itself is like another PC of yours: the sign-in files
-  are copied to it, renewal token included.
+  are copied to it, renewal token included. If you stored a Deepgram key for live voice, a paired phone gets a ten-minute
+  pass for it, or the key itself where Deepgram gives that key no passes.
 - **On the way it is end-to-end encrypted.** Your devices check each other's keys when you pair them, so our meeting server
   cannot read a sign-in. Nothing sends one to us.
 - **On disk** these files lie as the providers' tools leave them, readable for programs that run under your user account,
@@ -117,8 +118,8 @@ redirect. "Allow once" opens a site for that one call. Some ways out remain, and
 - **Search text.** A web search is always open, so the words of a search reach the search provider without asking.
 - **Subdomains on "Always".** Allowing a site for good also opens all its subdomains, and `www.` counts as the site
   itself: allowing `www.example.com` opens `*.example.com`.
-- **Codex with files open everywhere.** With Files set to all folders, Codex turns run without its sandbox (full
-  access): a command that runs reaches the network without the per-site question. Keep Files on chosen folders to keep the sandbox.
+- **Codex with files open everywhere.** With Files set to all folders, Codex's own file edits run without its sandbox.
+  Shell commands never run in it (next point).
 - **What a command does.** A shell command is held only by the Commands switch and the folder it starts in: what it then
   reads, changes or sends is not checked against the Files and Web switches.
 - **Your own Chrome.** An agent that works in your own Chrome or Edge window does so through the screen (the Computer

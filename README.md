@@ -109,7 +109,8 @@ If the PC has a version before 0.3.77, update it first.
 ## Updates
 
 Autark checks this repository for a new version, downloads it by itself and shows an **Update** button. When you are
-idle, or when you click **Restart**, Autark saves your drafts and its agents' work, closes and installs it. On Windows a
+idle, or when you click **Restart**, Autark saves your drafts and its agents' work, closes and installs it. A `.deb` installs
+only when you click, with your password. On Windows a
 small helper runs the installer silently and starts the new version (the window is gone for about a minute); on Linux
 the AppImage is replaced in place; on a Mac Autark replaces its own app bundle where macOS allows it, otherwise the
 button opens the download. The Android app compares its version with
@@ -227,7 +228,8 @@ want (files, commands, web, apps, messages, accounts, money), and the app enforc
 ([what that leaves open](SECURITY.md#masking-what-a-tool-prints)); a brake on **Ctrl+Alt+Shift+X** that stops every agent on the PC; a
 copy of the database before an update that changes its format, and a backup of the data folder whenever you make one; and, if you want, a separate Windows user or a virtual machine for Autark.
 
-Autark adds no sandbox of its own (in Secure mode with Files on chosen folders, Codex runs in its write sandbox). Secure mode closes capabilities in the runtime; if you want a boundary around the whole PC, run Autark
+Autark adds no sandbox of its own. In Secure mode with Files on chosen folders, Codex's own file edits run in Codex's write
+sandbox; shell commands do not. Secure mode closes capabilities in the runtime; if you want a boundary around the whole PC, run Autark
 under a separate operating-system user or in a virtual machine, and connect only the accounts you want it to use.
 
 ### Prompt injection: what stops it and what does not
@@ -263,7 +265,7 @@ pages.
 
 | Service | What for | When | How to turn it off |
 |---|---|---|---|
-| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: at the start, after the PC wakes, every 6 hours (every hour with beta versions), when you come back to the window (at most every 15 minutes) and when a linked PC runs a newer version. Android: when you open the app, at most once a minute | The check has no switch. Desktop downloads a new version by itself |
+| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: at the start, after the PC wakes, every 6 hours (every hour with beta versions), when you come back to the window (at most every 15 minutes) and when a linked PC runs a newer version. Android: when you open the app, at most once a minute | The check has no switch. Desktop downloads a new version by itself (on a Mac, where macOS allows the app to replace itself) |
 | GitHub (`teydra/OpenAutark`, branch `texts-feed`) | Newer versions of the instructions and skills Autark gives its agents, and now and then a task from us for your team's lead. Only what is signed with our key is taken; your own edited copies stay in force ([how](docs/TEXT-FEED.md)) | 30 seconds after the start, every 6 hours and before an agent's new session (at most once in 10 minutes) | No switch |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other, then connect directly. It sees internet addresses, public keys, numbers looked up and the app's version number, which it counts per day. For versions before 0.3.78 and today's iPhone app it still passes their traffic on, end-to-end encrypted, and cannot read it | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
 | My ID and Company ID (the same meeting server, ours; a Company ID goes to the server chosen for that company) | Reserves your nine-digit number so that nobody else can take it. It keeps the number, a fingerprint of its public key and whether it is set up, with no end date; no name and no list of your devices | My ID: when you create a user, or once after an update, also if you use your own server or turned company connections off. Company ID: when you create a company | My ID: no switch |

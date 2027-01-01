@@ -81,7 +81,7 @@ ${rel.sums && Object.keys(rel.sums).length ? `      <table>
       <p>The hash must match the line for <code>${files.windows}</code> in SHA256SUMS.txt. On macOS use <code>shasum -a 256 &lt;file&gt;</code>, on Linux or Android <code>sha256sum &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature.</p>
 
       <h2 id="updates">Updates</h2>
-      <p>${site.name} checks GitHub Releases every six hours and when you come back to it. On Windows and with the Linux AppImage a new version downloads by itself, is verified against the SHA-512 in the update manifest, and the app restarts to install it once the PC has been idle for a minute. One click on the small update icon does it at once. Your agents, chats and settings stay where they are.</p>
+      <p>${site.name} checks GitHub Releases every six hours and when you come back to it. A new version downloads by itself (on a Mac, where macOS allows the app to replace itself), is verified against the SHA-512 in the update manifest, and the app restarts to install it once the PC has been idle for a minute. One click on the small update icon does it at once. A .deb installs only on your click, with your password. Your agents, chats and settings stay where they are.</p>
       <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app from this website shows a line at the top when a new version exists: tap <em>Update</em> and confirm. Later updates may install by themselves while the app is idle (Android 12 or newer).${stores.play ? ' From Google Play, Google Play updates it.' : ''}</p>
 
       <h2 id="links">Permanent links</h2>
