@@ -1,1 +1,0 @@
-- **A Windows command that crashed for lack of memory leaves nothing behind.** When Windows refused a command more memory and its shell crashed or failed, programs it had started could stay and keep gigabytes. Now they end with it. A server that a command starts on purpose still keeps running after a normal end.

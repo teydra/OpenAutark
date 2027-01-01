@@ -48,6 +48,8 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['done_already', /the program did just this already/],
   ['already_on', /stands on already/],
   ['final', /nothing takes this press back/],
+  ['not_whole', /compare it with every part of the JOB/],
+  ['passed_over', /these lines pressed nothing/],
   ['look_first', /look at this page first|read first what|you have to see|stands in this field already/],
   // the answer
   ['no_command', /is no command|no command came/],

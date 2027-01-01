@@ -1,1 +1,0 @@
-- **Moonwalk works in the page, also while Chrome asks something over it.** With "Translate this page?" or "Restore pages?" open, a job took that small question for the program in front and did not find the page. Now it starts in the page behind it and can answer the question too. Nothing has to be set up.

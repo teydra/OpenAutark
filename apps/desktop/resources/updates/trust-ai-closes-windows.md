@@ -1,1 +1,0 @@
-- **In Trust AI mode an agent closes any window or browser tab.** Until now it closed only what it had opened itself, and for everything else you had to ask it again in words. Now it closes old windows and tabs you or another agent opened, also the tab you have in front of you, and several in a row. Secure mode works as before. Nothing has to be set up.

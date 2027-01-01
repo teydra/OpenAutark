@@ -18,6 +18,7 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
   let doing = 0;
   let commands = 0;
   let person = 0;
+  let passed = 0; // lines with the number of a thing that were taken for talk and pressed nothing (job-whole.ts)
   let prepared = 0; // of them written for a page before it stood there (ahead.ts), by the model of the step they came with
   const refused = new Set<string>();
   return (note) => {
@@ -31,6 +32,7 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
       return;
     }
     if (typeof note.person === 'number') person += note.person;
+    if (note.passed) passed += 1;
     if (note.helpless) log.info('moonwalk no help', { on, why: note.code });
     if (typeof note.line === 'string' && note.why) refused.add(whyCode(String(note.why)));
     if (typeof note.line === 'string' && typeof note.ms === 'number') {
@@ -47,12 +49,13 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
     }
     const whole = note.t - since;
     const thinking = Math.round(call.ms);
-    log.info('moonwalk step', { on, step: ++steps.count, model: call.model, ...(call.by ? { by: call.by } : {}), ...(note.help && call.by ? { help: whyCode(String(note.help)) } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), ...(person ? { person } : {}), rest: Math.max(0, whole - thinking - doing - person), ...(refused.size ? { refused: [...refused] } : {}) });
+    log.info('moonwalk step', { on, step: ++steps.count, model: call.model, ...(call.by ? { by: call.by } : {}), ...(note.help && call.by ? { help: whyCode(String(note.help)) } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), ...(passed ? { passed } : {}), ...(person ? { person } : {}), rest: Math.max(0, whole - thinking - doing - person), ...(refused.size ? { refused: [...refused] } : {}) });
     since = note.t;
     doing = 0;
     commands = 0;
     person = 0;
     prepared = 0;
+    passed = 0;
     refused.clear();
   };
 }
