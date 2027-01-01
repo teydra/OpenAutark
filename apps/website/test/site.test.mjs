@@ -537,7 +537,7 @@ test('Windows pages do not promise "no admin rights" without the optional screen
     }
   }
   const win = platformPages(rel).find((p) => p.slug === 'download/windows').html.replace(/<[^>]+>/g, ' ');
-  assert.match(win, /optional permission[^.]*operate the screen/i);
+  assert.match(win, /optional permission[^.]*lock screen/i);
   assert.match(win, /You can say\s+No/i);
 });
 

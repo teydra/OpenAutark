@@ -48,7 +48,7 @@ test('both privacy pages distinguish online My ID lookup from the stored number 
     const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
     assert.match(section, /A lookup checks the in-memory list of online devices, not the database/);
     assert.match(section, /The meeting server holds live connection and lookup data in memory only/);
-    assert.match(section, /nine-digit number, a fingerprint of its public key and whether the number is reserved or set up/);
+    assert.match(section, /nine-digit number and a fingerprint of its public key\. Older entries can also say whether the number was reserved or set up\./);
     assert.match(section, /does not contain your name, your company’s name, a list of your devices or your IP address/);
     assert.match(section, /register a My ID automatically when you create a new user/);
     assert.match(section, /automatically after an update if it can check its company records and finds no other device of yours there/);

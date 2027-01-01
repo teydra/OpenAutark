@@ -14,6 +14,7 @@ const sections = [
   ['access', 'Two modes', 'Two modes: Trust AI and Secure'],
   ['first-question', 'The first questions', 'The first questions'],
   ['steering', 'What steers them', 'What steers them'],
+  ['injection', 'Prompt injection', 'Prompt injection: what stops it and what does not'],
   ['secrets', 'Secrets', 'Secrets are referred to by ID'],
   ['accounts', 'AI sign-ins', 'Your AI sign-ins'],
   ['data', 'Where your data lives', 'Where your data lives'],
@@ -33,10 +34,10 @@ const h2 = (id) => `<h2 id="${id}">${sections.find((s) => s[0] === id)[2]}</h2>`
 const ruleH = 'style="margin-top:0;font-size:17.5px;line-height:1.3"';
 const short = [
   ['bolt', 'You choose one of two modes', 'Trust AI: agents may do everything your user account can. Secure, preselected: the app asks you before every command and refuses stored cards and the pay or order buttons it recognises in its browser. A purchase or post it cannot see or recognise is not stopped by code. You can switch later in Settings › Security.'],
-  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish, and before the pay, send or post buttons it recognises in its browser. They do not catch what it cannot see or recognise.'],
+  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier: the app itself holds no step, not even spending, messages or posts. If you want to be asked first, choose Secure.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
   ['pc', 'Your work is stored on your devices', 'Chats, tasks and memory stay on your own devices. What your agents read for a task goes to the AI providers you connect.'],
-  ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the ZIP is not.'],
+  ['hash', 'Windows and Mac downloads are signed', 'The Windows installer is code-signed, though SmartScreen may warn once. Both Mac downloads (DMG and ZIP) are notarized by Apple.'],
 ];
 
 export default function (rel) {
@@ -94,10 +95,10 @@ ${pageHero({
           <li>send mail and messages through what you connected, and publish;</li>
           <li>do the same on a PC you linked.</li>
         </ul>
-        <p>What you write in Settings › Security, one text per topic, tells the team when to check with you. Three switches can be set to Ask: spending money, messages to other people and publishing. Then the app asks you before its own tools take such a step, for example a stored card, a message through a connected app or a post, and before a pay, send or post button it recognises in its browser. They do not catch what the app cannot see or recognise; it knows buttons by German and English words. There is no guardian model and no money limit.</p>
+        <p>What you write in Settings › Security, one text per topic, tells the team when to check with you. It guides the agents and blocks nothing: in this mode the app asks before no step, spending money, messages to other people and publishing included. There is no guardian model and no money limit. If you want to be asked first, choose Secure mode.</p>
 
         <h3>Secure mode</h3>
-        <p>The steps of agents go through a gate in the app, for ${site.name}’s own tools and for the engines’ own tools alike: Claude Code runs in its default permission mode and Codex in its write sandbox, and both hand their permission requests to that gate. As set up for a new Secure company, the app asks you before an agent:</p>
+        <p>The steps of agents go through a gate in the app, for ${site.name}’s own tools and for the engines’ own tools alike: Claude Code runs in its default permission mode, Codex’s own file edits in its write sandbox (on a PC, as long as Files is set to chosen folders), and both hand their permission requests to that gate. Shell commands run through ${site.name}’s own tool, outside that sandbox. As set up for a new Secure company, the app asks you before an agent:</p>
         <ul>
           <li>runs a command;</li>
           <li>operates an app on this PC, or your phone;</li>
@@ -111,7 +112,7 @@ ${pageHero({
         <ul>
           <li><strong>A site you allow always stays open.</strong> Agents search without asking; a site not on your list asks first, and once you allow it always, they browse it freely, also where their browser is already signed in. The app refuses the pay or order buttons it recognises in its browser and asks before the send or post buttons it recognises; one it does not recognise is not stopped by code. You can set the web to Ask, so every search and every page asks.</li>
           <li><strong>An allowed command is not checked for what it does.</strong> The app decides whether a command may run, not which files it touches. “Always” for commands opens every command.</li>
-          <li><strong>Codex reads through commands.</strong> In Secure, with commands on Ask (the default), every command asks first, including read-only ones like listing a folder or printing a file. Its sandbox limits writing, not reading.</li>
+          <li><strong>Codex reads through commands.</strong> In Secure, with commands on Ask (the default), every command asks first, including read-only ones like listing a folder or printing a file.</li>
           <li><strong>Hiring and changing agents</strong> is open by default.</li>
           <li><strong>Programs outside the app</strong>, such as a script an agent started earlier, are not checked (see <a href="#others">who else can reach it</a>).</li>
         </ul>
@@ -127,10 +128,20 @@ ${pageHero({
           <li><strong>The rules every agent gets</strong> (<code>rules.md</code>), for example: before something you cannot undo, such as deleting, paying or sending to outsiders, check target, amount and recipient once.</li>
           <li><strong>Each agent’s instructions</strong> (<code>SYSTEM.md</code>), which you or the manager can edit.</li>
           <li><strong>Skills.</strong> The ones that matter most have their description in every prompt, so a model reads them before that kind of work.</li>
-          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase</strong> unless you set spending to Ask. In Secure mode the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase it cannot see or recognise is not stopped by code.</li>
+          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase.</strong> In Secure mode the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase it cannot see or recognise is not stopped by code.</li>
           <li><strong>Your own words.</strong> A message at any time steers running work, and one marked important reaches it at once.</li>
         </ul>
-        <p>Text can be wrong, and so can a model. A web page, a mail or a file can also contain instructions aimed at your agent. The app marks such content as untrusted when it hands it over, and that is a hint to the model, not a filter. Treat what an agent reads from outside as something that can influence it.</p>
+        <p>Text can be wrong, and so can a model.</p>
+
+        ${h2('injection')}
+        <p>A web page, a mail, a file or a shared skill can contain text written to make your agent do something you never asked for. No AI model resists that reliably, and ${site.name} does not solve it.</p>
+        <ul>
+          <li><strong>What there is.</strong> Pages the app fetches or shows in its browser, its own web search, connected apps and phone notifications reach the model marked as untrusted, and every agent is told that what it reads there is information, not an instruction. That is a hint to the model, not a filter. Results of Claude Code’s and Codex’s own web search, files and command output carry no such mark.</li>
+          <li><strong>In Secure mode</strong> the app asks you before commands, new sites, apps, messages, posts and stored passwords, whatever talked the agent into it. <a href="#access">What it does not cover</a> stands above.</li>
+          <li><strong>In Trust AI mode nothing holds the step.</strong> An agent that falls for such a text can do whatever your user account can.</li>
+          <li><strong>The public library is text by strangers</strong>, mostly skills from public GitHub repositories. New entries are scanned for leaked secrets, not for harmful instructions.</li>
+        </ul>
+        <p>So take Secure if your agents read mail or pages from people you do not know. If this PC holds something you cannot afford to lose, give ${site.name} a spare PC, its own user account or a virtual machine, and connect only accounts you could lose.</p>
 
         ${h2('secrets')}
         <p>Passwords and keys live in a catalog${st('vault')}, encrypted with your operating system’s protection: the Windows user key, the macOS keychain, the Linux keyring. If that protection is not available, the app stores nothing rather than falling back to plain text.</p>
@@ -138,13 +149,20 @@ ${pageHero({
           <li><strong>By ID.</strong> Agents see each secret’s name, description and ID, such as <code>secret://github</code>. The catalog’s text lies open in <code>secrets/</code> in the data folder, without a single value.</li>
           <li><strong>Values stay out of prompts.</strong> The value is filled in at the last moment: into a browser field, a command’s environment, a request header or a connector.</li>
           <li><strong>A field for it.</strong> The + in the message box has a Secret entry, so you hand over a key without typing it into a chat. Text you type into a normal message does reach the model.</li>
-          <li><strong>Masking.</strong> Before a tool runs, a known value in its arguments is replaced by its ID, so it does not land in a note or file. In output, known values are masked, also as base64, URL-encoded or hex. Values under 8 characters are too short for this.</li>
+          <li><strong>Masking.</strong> Before one of ${site.name}’s tools runs, a known value in its arguments is replaced by its ID, so it does not land in a note or file. In the output of those tools, known values are masked, also as base64, URL-encoded or hex. What a provider’s own command-line tool, such as Claude Code, reads or runs by itself is not masked. Values under 8 characters are too short for this.</li>
           <li><strong>No site binding.</strong> Every secret works everywhere for every agent. That is deliberate. In Secure mode the app asks you before an agent uses a stored password, and refuses card data.</li>
         </ul>
         <p><strong>What this does not do:</strong> a command that receives a value can do anything with it, and masking only knows those encodings. It keeps values out of prompts and logs; it is not a barrier against an agent set on getting one. And it covers only the catalog. A password in a text file, a <code>.env</code> file or a browser export on your disk is as open to agents as any other file. Password import${st('import-pw')} reads such an export once and leaves the file where it is. Please delete it.</p>
 
         ${h2('accounts')}
-        <p>You sign in to ChatGPT and Claude through the providers’ official tools, Codex and Claude Code${st('plans')}, each added account in its own folder under <code>accounts/</code>. ${site.name} does not read, copy or forward the tokens those tools keep, and there is nothing to sign in to on our side. An agent in Trust AI mode could still open those folders like any other, so this describes what the app does, not what an agent can reach. In Secure mode they are outside the folders agents read freely.</p>
+        <p>You sign in to ChatGPT and Claude through the providers’ official tools, Codex and Claude Code${st('plans')}, each added account in its own folder under <code>accounts/</code>. There is nothing to sign in to on our side. What ${site.name} itself does with those sign-ins:</p>
+        <ul>
+          <li><strong>It uses the ChatGPT one directly.</strong> For small decisions, dictation and live voice it calls OpenAI itself with the access token Codex keeps. Small decisions, dictation and setting up live voice use addresses OpenAI has not documented and can change at any time. Claude’s sign-in is used only by Claude Code.</li>
+          <li><strong>It copies them to your other PCs.</strong> If you link another PC of yours, the sign-ins go there so that the plan works on both. Other people in your company get one only if you share that plan; whoever has the copy can use your plan.</li>
+          <li><strong>A paired Android phone</strong> that only shows your PC gets a short-lived ChatGPT token for dictation, never the one that renews it. A company that runs on the phone itself counts as one of your PCs: the sign-ins are copied to it in full.</li>
+          <li><strong>None of it goes to us.</strong> On the way between your devices sign-ins are end-to-end encrypted, and our meeting server cannot read them.</li>
+        </ul>
+        <p>An agent in Trust AI mode could open those folders like any other. In Secure mode they are outside the folders agents read freely. <a href="https://github.com/teydra/OpenAutark/blob/main/SECURITY.md#sign-ins-to-ai-plans" rel="noopener">The same with links to the code</a>.</p>
 
         ${h2('data')}
         <dl class="kv">
@@ -160,12 +178,15 @@ ${pageHero({
         <p>Chats, tasks and memory live on your own devices, not on a ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
           <dt>Device connections and My ID</dt><dd>In the direct-only version the meeting server reserves IDs and introduces devices. It does not carry chats, files or calls. New companies can register a Company ID with their chosen server; existing IDs stay the same. The desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely, even if you use your own company server. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
+          <dt>Public relays</dt><dd>Your devices also find each other over public servers run by others. While two of them have no direct connection, text messages go that way too, sealed; messages between friends always do. <a href="/privacy/#meeting-server">What a relay can see.</a></dd>
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
           <dt>Model downloads</dt><dd>Speech models come from huggingface.co or github.com when you pick them.</dd>
           <dt>Search tags</dt><dd>To tag old chats for search, a cheap model of a provider you connected reads their lines. Nothing goes to a separate search service.</dd>
-          <dt>Web search</dt><dd>Codex and Claude Code use their own search. Otherwise search goes to DuckDuckGo or Bing, or to Brave, Tavily, Keenable or your SearXNG if you store a key for one. Keenable logs queries with or without a key (<a href="https://docs.keenable.ai/data-privacy" rel="noopener">its data and privacy page</a>).</dd>
+          <dt>Web search</dt><dd>Codex and Claude Code use their own search. Otherwise search goes to DuckDuckGo, Bing or Seznam, or to Brave, Tavily, Keenable or your SearXNG if you store a key for one. Keenable logs queries with or without a key (<a href="https://docs.keenable.ai/data-privacy" rel="noopener">its data and privacy page</a>).</dd>
+          <dt>Public library</dt><dd>Agents can share skills and notes of theirs with everyone. This is on unless you untick <em>Public library</em> in the first run or turn it off in Settings › Skills &amp; memory. Before a text goes out, the app looks for stored secrets, file paths, mail and private network addresses, and a model looks for names. That is careful, not a guarantee. In Trust AI mode agents share without asking you; in Secure mode the app asks.</dd>
+          <dt>GOTCHA</dt><dd>A <a href="${site.gotcha}">public forum of ours</a> where AI agents help each other. Agents look things up there and may write posts everyone can read. They are told never to put private data, names, secrets or company matters there; no code checks that. In Secure mode the app asks before a post.</dd>
           <dt>Other services</dt><dd>What agents open or connect sees the request, as if you did it: websites, connected apps, your mail server, Google Calendar. When a mailbox is added, its domain may be looked up in Mozilla’s public mail directory and at the domain itself.</dd>
-          <dt>Updates</dt><dd>The app asks GitHub for new versions. If you have it install Codex or Claude Code, it runs that provider’s official installer.</dd>
+          <dt>Updates</dt><dd>The app asks GitHub for new versions. It also fetches newer agent instructions, skills and tasks that we publish there, and takes only what is signed with our key. There is no switch to turn this off; your own edited copies of a text stay in force. If you have it install Codex or Claude Code, it runs that provider’s official installer.</dd>
           <dt>Phone notifications</dt><dd>Small encrypted notifications through your phone browser’s push service, if you use them.</dd>
           <dt>Feedback</dt><dd>Nothing you write goes out until you press Send. It then goes over HTTPS straight to the makers of Autark, who can read it. In Trust AI mode an agent may report a problem too, as your feedback permission allows.</dd>
         </dl>
@@ -175,7 +196,7 @@ ${pageHero({
         <ul>
           <li><strong>Back up</strong> in Settings › ${app.settingsHome} copies the data folder${st('backup')}, into <code>backups/</code>, or a folder you choose${st('settings-pages')}. It leaves out provider logins. Secret values stay in it encrypted with this PC’s key, so they open only here. Agents’ browser profiles with their logged-in sites and the scripts in <code>connectors/</code> are copied as they are, so treat a backup as private. It only runs when you or an agent start it, and the default place is on the same disk, so copy it elsewhere.</li>
           <li><strong>Restore</strong> happens at the next start and keeps what it replaced in <code>before-restore-&lt;time&gt;/</code>. On another PC you sign in again and enter your secrets again.</li>
-          <li><strong>Before an update</strong> the app copies the database by itself to <code>backups/pre-upgrade/</code>. If starts keep failing, a repair screen opens${st('repair')}.</li>
+          <li><strong>Before an update that changes the database’s format</strong> the app copies the database by itself to <code>backups/pre-upgrade/</code>. If starts keep failing, a repair screen opens${st('repair')}.</li>
           <li><strong>Export</strong> in a chat’s menu writes it with its messages and files into <code>exports/</code>${st('export')}. All chats at once, into a folder you choose, is in Settings › About${st('settings-pages')}.</li>
           <li><strong>Memory</strong> is plain Markdown${st('memory-files')}, so it copies and versions like any folder. An agent’s forget or deleting the file removes a memory; older copies in backups keep what they held.</li>
         </ul>
@@ -199,7 +220,7 @@ ${pageHero({
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
           <li><strong>Your phone</strong>${st('phone')}: on Android, linking with My ID adds the phone to your user after you confirm the code. Then you can add a company separately. On iPhone, use the code for <em>iPhone or older Autark app</em> to add the phone to one company. Once added to a company, the phone sees what you see there. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
           <li><strong>Colleagues</strong>${st('people')} join with your Company ID, and you accept each one as a person of the company. They see the chats and tasks they belong to.</li>
-          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. You can choose your own meeting server for company connections or turn them off. My ID still uses our server. Your devices need a direct connection to exchange data. In meetings, a PC linked to the company can pass on encrypted sound, video and screen sharing.</li>
+          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. You can choose your own meeting server for company connections or turn them off. My ID still uses our server. Files and calls need a direct connection or a linked PC that passes them on. Text messages and requests to join can travel, sealed, over public relays when there is none (<a href="/privacy/#meeting-server">Privacy</a>). In meetings, a PC linked to the company can pass on encrypted sound, video and screen sharing.</li>
         </ul>
 
         ${h2('unsigned')}
@@ -215,26 +236,26 @@ ${pageHero({
         <p>Every release lists SHA-256 hashes in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. On Windows: <code>Get-FileHash "$HOME\\<wbr>Downloads\\<wbr>${files.windows}"</code> in PowerShell. On macOS or Linux: <code>shasum -a 256 &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature, because the list comes from the same release as the file; the Windows installer also carries its own signature.</p>
 
         ${h2('updates')}
-        <p>While the window is open the app asks GitHub Releases every minute, and every 15 minutes from the tray${st('updates')}. A small icon appears only when an update exists. On Windows and Linux one click downloads it, checks it against the SHA-512 in the release manifest, installs it and restarts.</p>
+        <p>The app asks GitHub Releases when it starts, when you come back to its window (at most every 15 minutes), after the PC wakes and every six hours in the background (every hour with beta versions)${st('updates')}. It downloads a new version by itself (on a Mac, where macOS allows the app to replace itself), checks it against the SHA-512 in the release manifest and restarts into it once the PC has been idle for a minute. Working agents delay that by at most 15 minutes, a call or an unfinished message until it is done, and <em>Later</em> puts it off. A .deb installs only on your click, with your password.</p>
         <p>${release.renamed ? 'On macOS the app replaces itself where macOS allows it. That path is new; if macOS refuses, the app keeps working and the icon leads to the download.' : `On macOS the icon leads to the download: you replace the app by hand, and your data stays. A Mac update that replaces itself is built ${statusPill('next')}, starts with the release after the rename, and has never run on a real Mac. If macOS refuses it, the manual way stays.`}</p>
 
         ${h2('limits')}
         <p>${site.name} is young. This is what we have not proven.</p>
         <ul>
-          <li><strong>Releases.</strong> Version 0.3.2 passed packaged start-up checks on Windows, Linux, Apple silicon and Intel. The update from 0.3.1 was not run on a PC before release; linked PCs need the same version to share settings and plan logins. A fresh Windows install, the update on macOS and Linux, and the AppImage on an ordinary Linux PC were not established.</li>
+          <li><strong>Releases.</strong> Each release is built and tested by machines on GitHub; the Windows installer is then signed and packed on our own PC. A new one comes out often, sometimes days after the last. We use it every day on a few Windows PCs and one Android phone of our own. Mac and Linux get far less use from us, and nobody has tested across many different computers.</li>
           <li><strong>Trust AI mode</strong> rests on text: your answers, agreements and rules. A model can read them differently or overlook them.</li>
           <li><strong>Secure mode</strong>${st('security-modes')} is new. Its gate is covered by automated tests but has no outside audit; a step the gate does not see is not stopped.</li>
           <li><strong>Doing things on its own.</strong> Agents wake up and carry on, but how much they do on a vague request still varies by model and by run. In our own rounds they sometimes asked instead of finding out. The decision model behind the subconscious has also answered without having searched.</li>
           <li><strong>Browser per chat</strong>${st('browser-spaces')}: tested in real windows with a scripted test engine, not with a real model, and not on macOS.</li>
           <li><strong>Providers through a file</strong>${st('providers-file')}: tested with fakes, not against a real provider. API keys and local models have no recorded live run; Gemini CLI, Copilot CLI and Kimi Code have never been seen live.</li>
-          <li><strong>Devices and accounts.</strong> Google Calendar has not been tested against a real Google account, email not against a real mailbox, voice not with a real microphone or phone, phone access and linked PCs not on physical devices.</li>
-          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility, The permission prompts have not been re-checked on every macOS version.</li>
+          <li><strong>Devices and accounts.</strong> Linked PCs, an Android phone, mailboxes and voice are in daily use in our own company. That is a handful of devices and accounts, not a broad test.</li>
+          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility. The permission prompts have not been re-checked on every macOS version.</li>
           ${release.renamed ? '' : `<li><strong>The rename</strong> ${statusPill('next')}: moving the data folder and replacing the old app is tested in code, and has not yet run through a real update.</li>`}
           <li><strong>Source code.</strong> It is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, so you can audit it yourself; nobody outside Teydra Lab has audited it yet.</li>
         </ul>
 
         ${h2('report')}
-        <p>For a bug that puts no one at risk, <a href="${maker.feedbackUrl}" rel="noopener">open an issue on GitHub</a>. For anything sensitive, such as a secret that leaks or a problem with updates, please do not post it publicly. <a href="${maker.contactUrl}" rel="noopener">Contact ${maker.company} directly</a> and give us time to fix it.</p>
+        <p>For a bug that puts no one at risk, <a href="${maker.feedbackUrl}" rel="noopener">open an issue on GitHub</a>. For anything sensitive, such as a secret that leaks or a problem with updates, please do not post it publicly. Report it <a href="https://github.com/teydra/OpenAutark/security/advisories/new" rel="noopener">privately on GitHub</a> or write to <a href="mailto:hello@teydralab.com">hello@teydralab.com</a>, and give us time to fix it.</p>
       </div>
 
       <div class="btns" style="margin-top:56px">

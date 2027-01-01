@@ -1,11 +1,13 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the ChatGPT login of a Codex account as the bearer of a
 // codex-live call – read fresh from the account's own Codex home (`<account.home>/auth.json`, auth_mode chatgpt) at the
 // moment a call is created. Codex itself refreshes that file; Autark never does (accounts/login-file.ts: a refresh here would
-// end Codex's own login), never keeps the token beyond the call's creation and sideband, never sends it to a device and
-// never writes it into a log, an error or a chat line (redactSecrets removes it from any provider text first).
+// end Codex's own login), never keeps the token beyond the call's creation and sideband and never writes it into a log, an
+// error or a chat line (redactSecrets removes it from any provider text first). One device gets it: the person's own paired
+// Android phone, for its dictation (voice.planLogin, rpc/handlers/voice-plan.ts) – the short-lived access token, never the
+// one that renews it. SECURITY.md "Sign-ins to AI plans" tells people all of this; a new use belongs there too.
 // The one reader of those tokens (readCodexTokens): the plan's dictation uses it too and takes a login without an account
 // id (voice/plan-transcribe.ts); a call and the lean model call need the id (readLoginToken).
-// Owns: that one read and the redaction. Never: refreshes, stores, logs or returns the token to anything but the engine.
+// Owns: that one read and the redaction. Never: refreshes, stores or logs the token.
 
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
