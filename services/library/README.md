@@ -125,6 +125,10 @@ A failed intake or crawl does not stop the build and the push of what did work; 
 - **Taken**: every folder with a `SKILL.md` (Agent Skills format: `name` and `description` in the front matter), body up to
   60,000 characters, text files beside it up to 30 files / 200,000 characters (binaries skipped), up to 500 skills a
   repository; forks only when curated; an archived repository is kept, not refreshed.
+- **Test folders left out**: a skill below `test`, `tests`, `__tests__`, `testdata`, `test-data`, `fixtures`, `__fixtures__`
+  or `benchmarks` is a project's test material. On 1 January 2027 the samples of a security scanner, real malware among
+  them, stood in the catalogue that way. `examples` and `specs` stay: many real skills live there. A skill's own folder
+  may be called `test`; a `path` in `sources.json` that leads into such a folder counts from there.
 - **Licence** (04.12.2026, owner: an index like a search engine – every public skill, its licence shown, not a gate): the
   index keeps only name, description, stars and a link to a pinned commit; the user's own app reads the text from GitHub.
   The entry's `license` is the SPDX id when it is an open one – MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD,
