@@ -211,8 +211,8 @@ test('a plan too small to run agents is named as the reason, with the next step'
 test('no network, a used-up limit, a slow answer or a lost connection never reads as a wrong plan: the sign-in stands', async () => {
   const cases: Array<[AccountTry | Error, string]> = [
     [{ ok: false, reason: 'limit', message: 'The plan limit is used up until 14:00.' }, 'Signed in. The plan limit is used up until 14:00.'],
-    [{ ok: false, reason: 'network', message: 'No network.' }, noAnswerText('No network.')],
-    [{ ok: false, reason: 'timeout', message: 'No answer within 60 s.' }, noAnswerText('No answer within 60 s.')],
+    [{ ok: false, reason: 'error', message: 'No network.' }, noAnswerText('No network.')],
+    [{ ok: false, reason: 'error', message: 'No answer within 60 s.' }, noAnswerText('No answer within 60 s.')],
     [new Error('The connection closed.'), noAnswerText('The connection closed.')],
   ];
   for (const [answer, text] of cases) {
