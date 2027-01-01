@@ -127,7 +127,7 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
 
 /** A click or invoke by name has no observed place: it is read first, so a title bar's close box is judged too. */
 async function namedRect(deps: ElementActDeps, input: ActInput): Promise<UiNode['rect']> {
-  if (!input.caller || input.asked || !/^(invoke|click|double_click)$/.test(input.action)) return undefined;
+  if (deps.own.free(input.caller, input.asked) || !/^(invoke|click|double_click)$/.test(input.action)) return undefined;
   const found = await deps.helper().call<{ nodes?: unknown }>('find', { hwnd: input.window, name: input.name, aid: input.automationId, role: input.role?.toLowerCase(), max: 10 }).catch(() => undefined);
   const nodes = parseNodes(found?.nodes);
   return (nodes.length === 1 ? nodes[0] : nodes.find((node) => node.name?.toLowerCase() === input.name?.toLowerCase()))?.rect;

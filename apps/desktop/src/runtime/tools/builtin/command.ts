@@ -30,7 +30,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
-import type { ToolContext, ToolOutput, ActionDescription } from '../types.ts';
+import { ownerKey, type ToolContext, type ToolOutput, type ActionDescription } from '../types.ts';
+import { workStopSignal } from '../../agents/work-stop.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
@@ -46,7 +47,7 @@ import { waitWords } from '../../../shared/text/wait-words.ts';
 import type { Watched } from '../../agents/quiet-commands.ts';
 import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
-import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
+import { AWAY, commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
 import { ShellOutput, logCut, logEnd, maskAfter, openKey, WITHHELD } from './shell-output.ts';
 
@@ -84,8 +85,9 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
 
 /** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
  *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
- *  HELD_KEEP_MS to be read. `splitId`: the part that started it; `given`: when it was given; `reading`: how many calls wait for its end now. */
-type Held = Run & { conversationId?: string; agentId: string; db: ToolContext['services']['db']; splitId?: string; taskId?: string; drop?: number; command: string; words: CommandWords; given: number; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; fromPc: boolean; ended?: number; free: () => void };
+ *  HELD_KEEP_MS to be read. One for another company's agent outlasts its call, whose connection closes with the answer; the
+ *  person's "Stop all" ends it. `agentId`: whose it is (ownerKey). `from`: where its agent sits when that is not here. `splitId`: the part that started it; `given`: when it was given; `reading`: how many calls wait for its end now. */
+type Held = Run & { conversationId?: string; agentId: string; db: ToolContext['services']['db']; splitId?: string; taskId?: string; drop?: number; command: string; words: CommandWords; given: number; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; from?: 'pc' | 'company'; ended?: number; free: () => void };
 /** The two lines of a wait on a command, its secrets masked: `runs` while it runs, `queued` while it waits for memory. */
 // The job list gets only the agent's explanation, never waitWords' fallback (a fragment of the command).
 export type CommandWords = { runs: string; queued: string; label?: string };
@@ -125,7 +127,7 @@ export function heldWaits(id: string): boolean {
 /** The refusal when another one of this agent – its main turn, another part – started this held command: its end is read there. */
 export function heldElsewhere(id: string, ctx: ToolContext): ToolOutput | undefined {
   const one = held.get(id);
-  if (!one || one.agentId !== (ctx.agent?.id ?? '') || one.splitId === ctx.split?.splitId) return undefined;
+  if (!one || one.agentId !== ownerKey(ctx) || one.splitId === ctx.split?.splitId) return undefined;
   return textResult(`${id} is a command of ${!one.splitId ? 'my main turn' : ctx.split ? 'another part of me' : 'a part of me'}, not mine here: it is waited for and moved to the background only there, and its end is read there.`, true);
 }
 /** A wait that begins while its command waits for memory names the command itself once it runs. Returns the call that ends the wait. */
@@ -157,7 +159,7 @@ function question(id: string, one: Held, words: Word[] = one.limit.news.take()):
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
     `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, about ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.${aheadText(one.ahead)}`,
-    one.fromPc ? `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. It waits on that PC, also when my turn ends: wait and stop go there with the same device.`
+    one.from ? `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. It waits ${AWAY[one.from].where}, also when my turn ends: wait and stop go there with the same ${AWAY[one.from].arg}.`
       : `shell.exec {wait: "${id}", background: true} lets it wait and run without me – there it keeps its place until memory is back, however long that takes –, and its end brings me back; {wait: "${id}"} waits here, {stop: "${id}"} takes it back. The end of my turn takes it back too, unless it is in the background.`,
   ].join('\n')) };
   const left = Math.max(0, Math.round((started + one.limit.seconds * 1000 - now) / 1000));
@@ -166,9 +168,9 @@ function question(id: string, one: Held, words: Word[] = one.limit.news.take()):
     words.some((word) => 'quiet' in word) ? `No sign of work: ${still}. Do you want to keep waiting?`
       : `Timeout reached: ${still} – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
     ...words.map((word) => `It ${wordText(word)}`),
-    ...(one.fromPc ? [] : [`If other work of mine can go on, or this takes long: shell.exec {wait: "${id}", background: true} lets it run on without me – I do that work or end my turn, and its end brings me back with the result.`]),
+    ...(one.from ? [] : [`If other work of mine can go on, or this takes long: shell.exec {wait: "${id}", background: true} lets it run on without me – I do that work or end my turn, and its end brings me back with the result.`]),
     `If only a little is missing: shell.exec {wait: "${id}", seconds: N} waits here up to N s, {wait: "${id}"} ${one.soft} s again. {stop: "${id}"} ends it.`,
-    limitText(left, one.limit.most, one.fromPc),
+    limitText(left, one.limit.most, one.from),
     'Output so far:',
     one.sofar(),
   ].join('\n')) };
@@ -178,7 +180,7 @@ function question(id: string, one: Held, words: Word[] = one.limit.news.take()):
  *  question again, which comes at once when the command shows no sign of work any more. */
 export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): Promise<ToolOutput> {
   const one = held.get(id);
-  if (!one || one.agentId !== (ctx.agent?.id ?? '')) return textResult(`No command ${id} of mine runs or waits to be read here – it ended and was read, was stopped, or ran on another PC.`, true);
+  if (!one || one.agentId !== ownerKey(ctx)) return textResult(`No command ${id} of mine runs or waits to be read here – it ended and was read, was stopped, or ran on another PC.`, true);
   const elsewhere = heldElsewhere(id, ctx);
   if (elsewhere) return elsewhere;
   const over = sayTurn(ctx, one, one.started() === undefined);
@@ -230,10 +232,13 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
     return !spawned ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
-  const one: Held = { conversationId: ctx.conversationId ?? ctx.split?.parentConversationId, agentId: ctx.agent?.id ?? '', db: ctx.services.db, ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
+  const one: Held = { conversationId: ctx.conversationId ?? ctx.split?.parentConversationId, agentId: ownerKey(ctx), db: ctx.services.db, ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, ...(ctx.fromPc ? { from: 'pc' as const } : ctx.fromCompany !== undefined ? { from: 'company' as const } : {}), free: turn!.free, ...run };
   held.set(id, one);
+  const allWork = one.from === 'company' ? workStopSignal(ctx.services) : undefined;
+  if (one.from === 'company') { one.free(); allWork?.addEventListener('abort', one.stop, { once: true }); }
   void run.done.then(() => {
     one.free();
+    allWork?.removeEventListener('abort', one.stop);
     one.ended = Date.now();
     const timer = setTimeout(() => { if (held.get(id) === one) held.delete(id); }, HELD_KEEP_MS);
     timer.unref?.();
@@ -355,7 +360,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
         resolve(exitCode);
       };
       const data = ctx.services.paths?.data;
-      const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
+      const agent = ctx.fromPc || ctx.fromCompany !== undefined ? undefined : ctx.agent?.id; // B-085: an agent of a linked PC or another company is none of this runtime
       const child = bareWait(input, controller.signal) ?? shell(input.command, { cwd: input.cwd, signal: controller.signal, owner: ctx.fromPc || ctx.fromCompany ? {} : { agentId: agent, runId: ctx.runId }, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra, ...(mark ? { [PROGRAM_MARK]: mark } : {}) }, ...(phone ? { killTree: (pid: number, gone?: boolean) => phone.kill(pid, mark, gone) } : {}) });
       if (child.pid !== undefined) watch = ctx.services.quietCommands?.watch(child.pid, { quiet: (quiet) => { silent = true; limit.news.say({ quiet }); }, again: () => limit.news.again() });
       child.stdout?.on('data', collect(0));

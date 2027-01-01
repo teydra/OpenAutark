@@ -83,13 +83,14 @@ export class RunRepo {
     return row ? toRun(row) : undefined;
   }
 
-  /** Newest first; `topLevel` (B-057): without the runs of splits (the agent's own turns only). */
-  /** Newest first; `before`: only runs that started earlier (the activity log's next page). */
+  /** Newest first. `topLevel` (B-057): without the runs of splits (the agent's own turns only); `before`: only runs that
+   *  started earlier (the activity log's next page). Never what an agent of another company did here: until 0.3.79-beta.1
+   *  those runs were written under the bare id, which an agent here can have too (tools/types.ts ownerKey). */
   listByAgent(agentId: string, limit: number, opts: { topLevel?: boolean; before?: number } = {}): Run[] {
     const split = opts.topLevel ? ' AND split_id IS NULL' : '';
     const before = opts.before === undefined ? '' : ' AND started_at < ?';
     const params = opts.before === undefined ? [agentId, limit] : [agentId, opts.before, limit];
-    return this.db.all(`SELECT * FROM runs WHERE agent_id = ?${split}${before} ORDER BY started_at DESC, rowid DESC LIMIT ?`, params).map(toRun);
+    return this.db.all(`SELECT * FROM runs WHERE agent_id = ? AND (source IS NULL OR source NOT LIKE 'company:%')${split}${before} ORDER BY started_at DESC, rowid DESC LIMIT ?`, params).map(toRun);
   }
 
   /** B-057: the runs of these splits, oldest first (index runs_split). */
