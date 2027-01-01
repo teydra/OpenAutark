@@ -3,8 +3,8 @@
 // and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, only a wide layout's switch from one task to
 // another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
 // only a cold start straight into a task falls back to the Tasks page. A task – an ask asked in a chat too – always opens its own
-// room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open the chat it came from" goes there); an ask or a
-// part opens with its line in view (focusTask, called by TaskChat, so a link, a notification and a cold start land there too), a task whose own room has unread lines at those, as any chat does. `jumpToMessage` only names the
+// room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open the chat it came from" goes there); an ask or an
+// agent's part opens with its line in view (focusTask, called by TaskChat, so a link, a notification and a cold start land there too), a task whose own room has unread lines at those, as any chat does. `jumpToMessage` only names the
 // line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
 // Owns: openTask, closeTask, jumpToMessage, "Open the chat it came from", the way back after a permission answer and which chats may open. Never: loads lines, copies tasks, or
 // opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
@@ -12,7 +12,6 @@
 import type { SystemChat } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAskTask } from '../blocks/ask.ts';
-import { startIdOf, startOf } from '../chat/task-start.ts';
 import { isMobile } from '../lib/platform.ts';
 import { back, canGoBack, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
@@ -70,16 +69,14 @@ function showTask(id: string): void {
   navigate({ ...current, task: id }, { replace: !!current.task && !isMobile.peek() });
 }
 
-/** The line a task opens at in its room: an ask's own line, else where a person's part is drawn (chat/task-start.ts), else a part's "Part: …" line once loaded; none for the rest. */
+/** The line a task opens at in its room: an ask's own line, else an agent's part's "Part: …" line once loaded; none for the rest. */
 function lineOf(task: TaskView): { conversationId: string; messageId: string } | undefined {
   const room = roomOf(task);
   const part = room !== task.id;
   if (!part && (conversationMap.peek().get(room)?.unread ?? 0) > 0) return undefined;
   if ((part || isAskTask(task)) && task.messageId && lineRoomOf(task) === room) return { conversationId: room, messageId: task.messageId };
   if (!part) return undefined;
-  const lines = messagesFor(room).peek();
-  if (startOf(task, room, lines)) return { conversationId: room, messageId: startIdOf(task.id) };
-  const line = lines.find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
+  const line = messagesFor(room).peek().find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
   return line ? { conversationId: room, messageId: line.id } : undefined;
 }
 

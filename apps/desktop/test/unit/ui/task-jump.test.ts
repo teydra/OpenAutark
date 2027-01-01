@@ -4,8 +4,8 @@
 // store, so their tasks open as the task instead. The open task is the route's #/tasks/<id> – opened from anywhere it is a
 // history entry Back closes, a wide layout's switch to another task replaces it, closeTask returns to where the person came from (a chat,
 // the page, a link), and only a cold start straight into a task falls back to the Tasks page in place. An open ask asked in
-// a chat opens that chat at its line ("Can't do…" opens the task's own chat); a part
-// opens its task's room at its line (jumpToMessage only names the line: MessageList pages to it).
+// a chat opens that chat at its line ("Can't do…" opens the task's own chat); an agent's part
+// opens its task's room, a person's its own, at its line (jumpToMessage only names the line: MessageList pages to it).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -102,40 +102,39 @@ test('an open ask asked in a chat opens the task\'s own chat – never the chat 
   dropTask(A);
 });
 
-test('a part opens its task\'s room at its line; jumpToMessage only names the line when that chat is on screen', () => {
+test('an ask in a quest opens its own room at its line; jumpToMessage only names the line when that chat is on screen', () => {
   putTask(view('tk_top', { kind: 'quest' }));
-  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom', messageId: 'msg_part' })); // a tool ask: its line in the room, no chat named
+  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom', messageId: 'msg_part', widget: { type: 'choice', options: ['A', 'B'] } as TaskView['widget'] })); // a tool ask: its line in its own room, no chat named
   startAt('#/tasks');
   openTask('tk_part');
   assert.equal(location.hash, '#/tasks/tk_part');
-  const line = { conversationId: 'tk_top', messageId: 'msg_part' };
+  const line = { conversationId: 'tk_part', messageId: 'msg_part' };
   focusTask(taskViews.peek().get('tk_part')!); // what the opened task's chat does (TaskChat), whatever led to it
-  assert.deepEqual(focusMessage.value, line, 'the part\'s line in the room');
+  assert.deepEqual(focusMessage.value, line, 'its line in the room');
   focusMessage.value = null;
   openTask('tk_part');
   assert.deepEqual(focusMessage.value, line, 'on screen already: back to its line');
-  focusMessage.value = { conversationId: 'tk_top', messageId: 'msg_hit' };
+  focusMessage.value = { conversationId: 'tk_part', messageId: 'msg_hit' };
   focusTask(taskViews.peek().get('tk_part')!);
   assert.equal(focusMessage.value.messageId, 'msg_hit', 'a jump to another line there goes first');
   focusMessage.value = null;
-  jumpToMessage('tk_top', 'msg_other');
+  jumpToMessage('tk_part', 'msg_other');
   assert.equal(location.hash, '#/tasks/tk_part', 'the room is on screen: no navigation');
-  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'msg_other' });
+  assert.deepEqual(focusMessage.value, { conversationId: 'tk_part', messageId: 'msg_other' });
   jumpToMessage('ch_lea', 'msg_9');
   assert.equal(location.hash, '#/chat/ch_lea', 'another chat opens');
   dropTask('tk_part');
   dropTask('tk_top');
 });
 
-test('22.12.2026: a person\'s part without a line of its own opens its task\'s room where the part is drawn; an agent\'s part names no such place', () => {
+test('22.12.2026: a person\'s part without a line of its own opens its own room at the start, where it is drawn; an agent\'s part names no place', () => {
   putTask(view('tk_top', { kind: 'quest' }));
   putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, notes: 'Ten are enough.' }));
   putTask(view('tk_agents', { parentId: 'tk_top' }));
   startAt('#/tasks');
   openTask('tk_part');
   focusTask(taskViews.peek().get('tk_part')!);
-  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'start_tk_part' });
-  focusMessage.value = null;
+  assert.equal(focusMessage.value, null);
   focusTask(taskViews.peek().get('tk_agents')!);
   assert.equal(focusMessage.value, null);
   for (const id of ['tk_agents', 'tk_part', 'tk_top']) dropTask(id);

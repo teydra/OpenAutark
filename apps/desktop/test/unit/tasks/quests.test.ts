@@ -117,7 +117,7 @@ test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen b
   assert.equal(told.length, 1, 'Jonas hears it once for both of his');
   assert.equal(told[0].task_id, h.quest.id);
   assert.match(String(told[0].note), /^[^"]+ opened the quest "Windows signing" again; my to-dos in it are open again: "Buy the certificate" \(task_\S+\), "Upload the build" \(task_\S+\)\.$/);
-  assert.ok(h.chats.messages(h.quest.id, { limit: 50 }).some((line) => line.taskId === person.id && line.body.startsWith('Open again with its quest: Approve the payment')), 'a line in its quest\'s room (one log, P4)');
+  assert.ok(h.chats.messages(person.id, { limit: 50 }).some((line) => line.taskId === person.id && line.body.startsWith('Open again with its quest: Approve the payment')), 'a line in the person\'s own room for it');
   h.tasks.finish(h.quest.id, { status: 'dropped', summary: 'Wrong again' }, 'ag_ida');
   assert.deepEqual(states(), ['dropped', 'dropped', 'dropped']);
   h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID); // the person's reopen

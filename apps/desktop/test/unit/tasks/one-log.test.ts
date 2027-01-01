@@ -107,9 +107,19 @@ test('tasks.add {ask} from a part\'s turn: its answer wakes the asker on its own
   };
   const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'Which build server?', for: 'person', notes: 'I deploy the signed build there tonight; the old server is gone.', ask: { type: 'form', fields: [{ name: 'host', label: 'Server' }] } } as never, ctx);
   const added = JSON.parse(String((out.content[0] as { text?: string }).text)) as { taskId: string };
-  assert.equal(h.tasks.get(added.taskId)!.parentId, h.job.id);
+  const question = h.tasks.get(added.taskId)!;
+  assert.equal(question.parentId, h.job.id);
+  const room = threadOf(h.s, question.id, HUMAN_ID).id;
+  assert.equal(room, question.id);
+  assert.ok(h.lines(room).some(line => line.id === question.messageId));
+  h.chats.send({ conversationId: h.job.id, authorId: 'ag_max', body: 'Unrelated update' });
+  assert.ok(!h.lines(room).some(line => line.body === 'Unrelated update'));
+  h.chats.send({ conversationId: room, authorId: HUMAN_ID, body: 'Which region?' });
+  assert.ok(h.lines(room).some(line => line.body === 'Which region?'));
+  assert.ok(!h.lines(h.job.id).some(line => line.body === 'Which region?'));
   h.clear();
   h.tasks.answer({ taskId: added.taskId, answer: { values: { host: 'build-02' } }, by: HUMAN_ID });
+  assert.ok(h.lines(room).some(line => line.meta.answer?.taskId === question.id));
   assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_ida').map((row) => [row.reason, row.task_id]), [['message', h.sign.id]], 'A3 rule 1: the answer is the person\'s line in the room');
 });
 

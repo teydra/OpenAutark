@@ -181,11 +181,27 @@ test('a question asked with chat.send counts once the person can see it, also fo
   const late = h.section('ag_research');
   assert.match(late, /Book the stand .* · asked, no answer$/m);
   assert.match(late, /Order the flyers .* · asked, no answer$/m);
-  // They answer in the quest's chat: the part is touched, not waiting on them any more.
-  h.s.chats.send({ conversationId: threadId(h.s, quest.id), authorId: HUMAN_ID, authorKind: 'human', body: 'Yes, keep it.' });
+  // They answer in its chat: the part is touched, not waiting on them any more.
+  h.s.chats.send({ conversationId: threadId(h.s, part.id), authorId: HUMAN_ID, authorKind: 'human', body: 'Yes, keep it.' });
   assert.doesNotMatch(h.section('ag_research'), /Book the stand/);
   h.later(8);
   assert.match(h.section('ag_research'), /Book the stand(?!.*asked).*$/m);
+});
+
+test('a question about a part that stands in its quest\'s chat, from before the part had its own, still counts, and so does the answer there', async () => {
+  const h = await setup();
+  (h.s as { settings: unknown }).settings = new SettingsStore({ db: h.s.db, bus: h.s.bus, clock: h.s.clock, env: { locale: 'en-US', timezone: 'UTC' } });
+  const quest = h.todo('Plan the fair', { createdBy: 'ag_research' });
+  const part = h.todo('Book the stand', { createdBy: 'ag_research', parentId: quest.id });
+  const there = threadId(h.s, quest.id);
+  h.later(8);
+  h.s.chats.send({ conversationId: there, authorId: 'ag_research', authorKind: 'agent', body: 'Is the stand still needed?', taskId: part.id });
+  h.later(8);
+  assert.deepEqual(h.ids('ag_research'), [], 'asked: not again after a week');
+  h.later(23);
+  assert.match(h.section('ag_research'), /Book the stand .* · asked, no answer$/m);
+  h.s.chats.send({ conversationId: there, authorId: HUMAN_ID, authorKind: 'human', body: 'Yes, keep it.' });
+  assert.doesNotMatch(h.section('ag_research'), /Book the stand .*asked/);
 });
 
 function threadId(s: RuntimeServices, taskId: string): string {

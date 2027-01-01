@@ -98,8 +98,8 @@ export function renewAsk(s: AskLineDeps, before: Task, task: Task, by: string): 
 
 /**
  * A3 rule 1 (04.12.2026): an ask always has a line in a room. The ask `taskId` an agent made with tasks.add {ask} (a
- * person's to-do with a widget, no line yet) gets its asker's message in its room – its quest's room for a part, else its
- * own (tasks/thread.ts): the notes, then the ```ui block with an id (the to-do's own when the agent set none); a normal
+ * person's to-do with a widget, no line yet) gets its asker's message in its own room, even in a quest
+ * (tasks/thread.ts): the notes, then the ```ui block with an id (the to-do's own when the agent set none); a normal
  * line, not quiet – except `quiet` (04.12.2026: the repair at start, TaskWatcher.recover, gives an ask that has no line its
  * line without a push: silent). The to-do is anchored to it (messageId – the line names its room), so the one chat-block path
  * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, the

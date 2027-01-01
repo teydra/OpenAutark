@@ -1273,8 +1273,8 @@
    ]
   },
   "skills/tour/work.md": {
-   "v": 5,
-   "sha256": "9a5707338ded2e12872eb29172f6de2c7780da633a116461ae5a8af19239d126",
+   "v": 6,
+   "sha256": "2e4a94e6e73b0ebcb8d7af7807026ba3bc95b77dd68f20588e406047dd093736",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "agents.archive",
