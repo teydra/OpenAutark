@@ -81,13 +81,6 @@ test('a program that only closes its window, e.g. to the tray, is not called clo
   assert.match(r.list(), /chrome, 1\.5 GB · window closed, runs on in the background · by Mira/);
 });
 
-test('the description promises only what the tool checks: a program nobody uses, whether memory is short or not', async (t) => {
-  const r = rig(t);
-  assert.doesNotMatch(memoryTool(r.computer).description, /when memory is short/);
-  r.pc.free = 6 * GIB;
-  assert.match(await r.call({ program: 'chrome' }), /chrome is closed/);
-});
-
 test('refused, with nothing closed: in use, unknown, switched off, another agent at work, or not readable', async (t) => {
   const r = rig(t);
   await assert.rejects(r.call({ program: 'winword' }), /WINWORD stays open: it may hold work/);

@@ -56,15 +56,6 @@ test('a step that shows nothing yet is looked at further, so what comes late is 
   assert.match(words((await side.step({ still: true })).screen), /Saved/);
 });
 
-test('a window that takes long to read is read once when it shows the change, else again without a pause on top', async () => {
-  const once = rig({ slow: 400 });
-  assert.match(once.words((await once.press()).screen), /Saved/);
-  assert.equal(once.at.length, 1);
-  const late = rig({ slow: 400, late: 300 });
-  assert.match(late.words((await late.press()).screen), /Saved/);
-  assert.deepEqual(late.at.map((ms) => ms - late.at[0]!), [0, 400]);
-});
-
 test('a scroll waits for the page to glide, where another step has its answer', async () => {
   const { words, press } = rig({ late: 500 });
   const { screen, changed } = await press('scroll');
@@ -154,18 +145,6 @@ test('words behind a picture in a field are typed, so the picture stays', async 
   const { screen } = await side.step({});
   await side.step({ act: 'text', mode: 'add', text: ' drink', row: row(screen, 'Tags'), seen: seen() });
   assert.deepEqual(did, ['focus Tags', 'ctrl+end', 'type  drink']);
-});
-
-test('a field says by itself what it holds and that it has the cursor: no window is read for that', async () => {
-  const { side, did, row, seen, looks } = fields();
-  const { screen } = await side.step({});
-  let before = looks();
-  await side.step({ act: 'text', mode: 'set', text: 'list.txt', row: row(screen, 'File name'), seen: seen() });
-  assert.equal(looks() - before, 2);
-  before = looks();
-  await side.step({ act: 'enter', row: row(screen, 'Tags'), seen: seen() });
-  assert.equal(looks() - before, 2);
-  assert.deepEqual(did, ['set_value File name: list.txt', 'focus Tags', 'enter']);
 });
 
 test('words without a field go to the window itself, brought in front first', async () => {

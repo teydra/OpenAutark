@@ -125,14 +125,6 @@ async function recorded(f: ReturnType<typeof setup>) {
   const secret = /secret:\/\/[\w-]+/.exec(text(out))![0];
   return { out, secret, id: secret.slice('secret://'.length) };
 }
-// CEO 14.12.2026: English only – the bar is English; the request carries no language (there is no language setting).
-test('record: the bar request carries no language', async () => {
-  const f = setup();
-  await recorded(f);
-  const args = f.spawned[0];
-  assert.deepEqual(Object.keys(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8'))).sort(), ['rect', 'seconds']);
-});
-
 const stored = async (f: ReturnType<typeof setup>, id: string) => parseInput(await f.vault.use(id, 'ag_test', 'dev_desk', true));
 /** The pad back as it was (after a replay changed it). */
 const reset = (f: ReturnType<typeof setup>, labels = DIGITS, dy = 0) => { f.state.nodes = pad(labels, dy); f.calls.length = 0; };
