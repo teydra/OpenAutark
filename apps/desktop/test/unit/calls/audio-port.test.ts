@@ -289,6 +289,18 @@ test('G.711 µ-law: 24 kHz PCM → 8 kHz µ-law → 24 kHz PCM keeps the signal'
   let peak = 0;
   for (let at = 0; at < out.byteLength; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
   assert.ok(peak > 6000 && peak < 9500, `the tone's level survives (${peak})`);
+
+  // What 8 kHz cannot hold comes out as a false tone over the voice, unless it is taken away on both ways.
+  const strength = (samples: number[], hz: number, rate: number) => {
+    let re = 0, im = 0;
+    samples.forEach((sample, i) => { re += sample * Math.cos((2 * Math.PI * hz * i) / rate); im += sample * Math.sin((2 * Math.PI * hz * i) / rate); });
+    return (2 * Math.hypot(re, im)) / samples.length;
+  };
+  const sharp = new Pcm24ToMuLaw8().push(pcm(4800, (i) => Math.round(8000 * Math.sin((2 * Math.PI * 6000 * i) / 24_000))));
+  assert.ok(strength(Array.from(sharp, muLawSample).slice(100), 2000, 8000) < 100, '6 kHz does not come back as 2 kHz');
+  const up = new MuLaw8ToPcm24().push(Uint8Array.from({ length: 1600 }, (_, i) => muLawByte(Math.round(8000 * Math.sin((2 * Math.PI * 3000 * i) / 8000)))));
+  const heard = Array.from(new Int16Array(up.buffer, up.byteOffset, up.byteLength >> 1)).slice(300);
+  assert.ok(strength(heard, 3000, 24_000) > 6500 && strength(heard, 5000, 24_000) < 200, 'and 3 kHz brings no 5 kHz with it');
 });
 
 test('P4-1: a socket voice carries only the person\'s own audio – a caller, an app or an unnamed client is refused before a call starts', async () => {

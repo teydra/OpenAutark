@@ -18,8 +18,8 @@ export const APP_CALL_OPEN_MS = 6 * 60 * 60_000;
 export const OPEN_CALLS_NS = 'appcalls.open';
 /** While an AI talks, its right to is looked at this often (a change of the person's choice is told at once). */
 const TALK_CHECK_MS = 1_000;
-const TALKING = 'Your AI is talking on this call. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. You don’t hear the call on the phone: read along here.';
-const TALKING_ORDINARY = 'Your AI is talking on this call, and the phone’s microphone is off. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. Read along here; “Talk myself” gives the call to you.';
+const TALKING = 'Your AI is talking on this call. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. You don’t hear the call on the phone: join this meeting to hear it and speak, or read along here.';
+const TALKING_ORDINARY = 'Your AI is talking on this call, and the phone’s microphone is off. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. Join this meeting to hear it and speak, or read along here; “Talk myself” gives the call to you.';
 export const STOPPED = 'Your AI stopped. The caller hears you now.';
 const LEFT = 'Your AI left the call. The caller hears you now.';
 const ENDED = 'Your AI left the call. Nobody else was on the line, so Autark hung up.';
@@ -116,7 +116,7 @@ export class AiOnCall {
     const label = this.s.chats.get(meetingId)?.settings.source?.label ?? '';
     const deviceId = id.slice(0, id.indexOf('/'));
     const sim = isOrdinary(open) ? { deaf: deafBuild(this.s, deviceId), heard: (deaf: string | undefined) => setDeafBuild(this.s, deviceId, deaf) } : undefined;
-    const started = talk.start({ meetingId, deviceId, agentId: open.helper!.agentId, app: open.helper!.app, label, answer, sound: (heard) => this.sound(id, meetingId, heard), sim }, (left) => void this.left(id, meetingId, left));
+    const started = talk.start({ meetingId, deviceId, agentId: open.helper!.agentId, app: open.helper!.app, label, answer, sound: (heard) => this.sound(id, meetingId, heard), sim }, (left, why) => void this.left(id, meetingId, left, why));
     if (talk.talking(meetingId)) this.guard(id);
     let result: TalkStart;
     try { result = await started; } catch (error) {
@@ -245,10 +245,11 @@ export class AiOnCall {
 
   /** It ended by itself while the call goes on: the owner is on the line again and must know it. Where the AI had answered
    *  alone, an open microphone nobody knows of would stay, so the call ends; the helper of an ordinary one does that itself,
-   *  unless the call was over or the person had taken another (`itself`). */
-  private async left(id: string, meetingId: string, itself?: true): Promise<void> {
+   *  unless the call was over or the person had taken another (`itself`). `why`: what the meeting hears about it first. */
+  private async left(id: string, meetingId: string, itself?: true, why?: string): Promise<void> {
     const open = new KvRepo(this.s.db).get<OpenCall>(OPEN_CALLS_NS, id);
     if (open?.meetingId !== meetingId || !standing(this.s, meetingId)) return;
+    if (why) sayLine(this.s, meetingId, why);
     if (isOrdinary(open)) {
       this.show(open, undefined);
       if (!itself || !open.ended) sayLine(this.s, meetingId, itself ? OVER : ENDED);

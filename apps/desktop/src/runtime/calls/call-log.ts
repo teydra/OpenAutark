@@ -109,7 +109,7 @@ export class CallLog {
     const { record, state } = this.row(conversationId, callId);
     if (this.ended(callId, record, device.stay)) throw new WorkforceError('conflict', 'This device hung up already.', { details: { callId } }); // a Join that comes late
     if (state === 'running') requireRoom(this.s, conversationId, callId, record, device.personId);
-    admit(this.s, conversationId, options.phoneAudio);
+    admit(this.s, conversationId, options.phoneAudio || state === 'running');
     if (options.there) refuseElsewhere(this.s, record, state, callId, device);
     const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff), past = earlierStay(this.s, record, device);
     const held = this.calls.get(callId);

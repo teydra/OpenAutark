@@ -4,7 +4,7 @@
 // the voice's seat in an outside meeting: who talks there goes on. Every other call ends with the last leg.
 // Owns: that rule and reading its facts. Never: the row's writing, the devices or transport.
 
-import { AUDIO_PORT_LEG, isNobodysKey, isNobodysLeg, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { isNobodysKey, isNobodysLeg, isPortLeg, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import { isMeeting } from '../../shared/model/meeting.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { OpenCall } from './call-members.ts';
@@ -15,13 +15,11 @@ export interface Leave { stillIn: readonly (Pick<CallJoin, 'personId'> & Partial
 export interface LeaveChat { room: boolean; people: number }
 
 const legs = (record: Pick<CallRecord, 'joined'> | undefined): CallJoin[] => (record?.joined ?? []).filter((leg) => !isNobodysLeg(leg));
-/** By its key, never by a missing personId: a person's leg has none in an older row (CallRecord.personId). */
-const isPort = (leg: Partial<Pick<CallJoin, 'participant'>>): boolean => leg.participant === `device:${AUDIO_PORT_LEG}`;
 
 export function leaveEnds(call: Leave, chat: LeaveChat): boolean {
   if (!call.stillIn.length) return true; // the last person left
   if (chat.room) return false;
-  return chat.people === 2 && call.hungUp !== undefined && !call.stillIn.some((leg) => leg.personId === call.hungUp || isPort(leg));
+  return chat.people === 2 && call.hungUp !== undefined && !call.stillIn.some((leg) => leg.personId === call.hungUp || isPortLeg(leg));
 }
 
 /** The holder of an open call of this PC leaves: still in are the devices joined beside it, here and on other PCs. */

@@ -635,8 +635,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 9,
-   "sha256": "09832fdef91d146eeb48994f35370326f3bd6d7d2fbb7a10e4cf34949100a50c",
+   "v": 10,
+   "sha256": "5acbe52cdbbac5822bffc0bbd69181ca9eb5f1fbd168aeb801d06e39f10ab6b2",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
@@ -1149,8 +1149,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 14,
-   "sha256": "683822341151a14cc024404bb355083e600fe56c0468895842103a27e5ae6aea",
+   "v": 15,
+   "sha256": "f5a02e365ad9d0468a3fdb02518fdcb7bc2c71e208a57ee2e3abc5539ecceeb6",
    "minApp": "0.3.78-beta.2",
    "uses": [
     "agents.update",

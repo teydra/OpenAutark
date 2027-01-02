@@ -71,5 +71,5 @@ export type AppCallMissing = 'away' | 'screen' | 'agents' | 'adb' | 'off' | 'wai
 /** `wantsCaller`: nothing was made yet; the phone sends the same report again with `caller`. */
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
-/** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[]; talk?: 'ready' | 'connecting' | 'talking' }
+/** Where a meeting's call comes from (ConversationSettings.source). `named`: its title is the caller as the phone shows them. */
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; named?: true; can?: AppCallAction[]; talk?: 'ready' | 'connecting' | 'talking' }

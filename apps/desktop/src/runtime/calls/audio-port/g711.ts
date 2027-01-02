@@ -1,6 +1,7 @@
 // G.711 μ-law (PCMU, the codec werift carries without a native encoder) and the 24 kHz ⇄ 8 kHz steps to the port's PCM16 frames.
-// Each converter keeps its few leftover samples, so chunk borders add no clicks.
-// Owns: that arithmetic. Never: sockets, timing or buffers beyond two samples.
+// Each converter keeps its last few samples, so chunk borders add no clicks. Both steps go through one low-pass: without it, sound
+// above 4 kHz folds back into the speech on the way down, and the speech is mirrored above 4 kHz, which rings like metal, on the way up.
+// Owns: that arithmetic. Never: sockets, timing or buffers beyond 2 ms.
 
 const BIAS = 0x84;
 const CLIP = 32635;
@@ -33,33 +34,50 @@ const samplesOf = (pcm: Uint8Array): number[] => {
   return out;
 };
 
-/** PCM16 LE 24 kHz → μ-law 8 kHz, chunk by chunk (each output sample: the mean of three input samples – a low-pass). */
+/** The low-pass at 24 kHz: speech up to 3.4 kHz passes, from 4.6 kHz on hardly anything does (a windowed sinc, sum 1). */
+const TAPS = 48;
+const LOW_PASS = (() => {
+  const taps = Array.from({ length: TAPS }, (_, index) => {
+    const x = index - (TAPS - 1) / 2;
+    return Math.sin(Math.PI * x / 3) / x * (0.54 - 0.46 * Math.cos(2 * Math.PI * index / (TAPS - 1)));
+  });
+  const sum = taps.reduce((all, tap) => all + tap, 0);
+  return taps.map((tap) => tap / sum);
+})();
+
+/** PCM16 LE 24 kHz → μ-law 8 kHz, chunk by chunk. */
 export class Pcm24ToMuLaw8 {
-  private carry: number[] = [];
+  private past: number[] = new Array<number>(TAPS - 1).fill(0);
 
   push(pcm: Uint8Array): Uint8Array {
-    const samples = [...this.carry, ...samplesOf(pcm)];
-    const whole = samples.length - (samples.length % 3);
-    const out = new Uint8Array(whole / 3);
-    for (let index = 0, write = 0; index < whole; index += 3, write += 1) out[write] = muLawByte(Math.round((samples[index] + samples[index + 1] + samples[index + 2]) / 3));
-    this.carry = samples.slice(whole);
+    const samples = this.past.concat(samplesOf(pcm));
+    const out = new Uint8Array(Math.floor((samples.length - TAPS + 1) / 3));
+    for (let index = 0; index < out.length; index += 1) {
+      let sum = 0;
+      for (let k = 0; k < TAPS; k += 1) sum += samples[index * 3 + k] * LOW_PASS[k];
+      out[index] = muLawByte(Math.round(sum));
+    }
+    this.past = samples.slice(out.length * 3);
     return out;
   }
 }
 
-/** μ-law 8 kHz → PCM16 LE 24 kHz, packet by packet (linear steps between samples, the last one kept across packets). */
+/** μ-law 8 kHz → PCM16 LE 24 kHz, packet by packet. */
 export class MuLaw8ToPcm24 {
-  private prev = 0;
+  private past: number[] = new Array<number>(TAPS / 3 - 1).fill(0);
 
   push(ulaw: Uint8Array): Uint8Array {
-    const out = new Uint8Array(ulaw.byteLength * 6);
-    const view = new DataView(out.buffer);
+    const samples = this.past.concat(Array.from(ulaw, muLawSample));
+    const newest = TAPS / 3 - 1;
+    const view = new DataView(new ArrayBuffer(ulaw.byteLength * 6));
     for (let index = 0; index < ulaw.byteLength; index += 1) {
-      const next = muLawSample(ulaw[index]);
-      const step = (next - this.prev) / 3;
-      for (let k = 1; k <= 3; k += 1) view.setInt16((index * 3 + k - 1) * 2, Math.round(this.prev + step * k), true);
-      this.prev = next;
+      for (let phase = 0; phase < 3; phase += 1) {
+        let sum = 0;
+        for (let k = 0; k <= newest; k += 1) sum += samples[index + newest - k] * LOW_PASS[k * 3 + phase];
+        view.setInt16((index * 3 + phase) * 2, Math.max(-32768, Math.min(32767, Math.round(sum * 3))), true);
+      }
     }
-    return out;
+    this.past = samples.slice(ulaw.byteLength);
+    return new Uint8Array(view.buffer);
   }
 }

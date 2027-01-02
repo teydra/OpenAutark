@@ -65,6 +65,24 @@ test('a room peer is an own device of the owner by the proven person, never by a
   assert.deepEqual(own(), { 'dev_ava/device:phone': true, 'dev_ben/device:pc': undefined });
 });
 
+test('on a phone call the AI’s leg is a peer for the devices of the phone’s owner only; in any other call it stays none', async () => {
+  const h = setup(false, true);
+  const line = { participant: `device:${AUDIO_PORT_LEG}`, name: 'Caller One', pc: 'dev_ava' };
+  const port = `dev_ava/${line.participant}`;
+  h.setJoined([line, h.local, h.remotePc]);
+  const of = (key: string) => callPeers(h.s, h.chat.id, h.id, key, LIVE).peers.map((peer) => peer.id);
+  const from = (pc: string) => servePeer(h.s, { op: 'signal', conversationId: h.chat.id, callId: h.id, from: pc, to: port, data: hello }, pc.split('/')[0]!, LIVE);
+  assert.deepEqual(of('phone').sort(), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'a port in a meeting of people');
+
+  h.chats.update(h.chat.id, { settings: { source: { kind: 'whatsapp', label: 'WhatsApp' } } }, HUMAN_ID);
+  assert.deepEqual(of('phone').sort(), [port, 'dev_ava/device:pc', 'dev_ben/device:pc']);
+  assert.deepEqual(of(AUDIO_PORT_LEG).sort(), ['dev_ava/device:pc', 'dev_ava/device:phone'], 'not the colleague');
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'phone', port, hello, LIVE), true);
+  assert.throws(() => from('dev_ben/device:pc'), /must be in the running call/);
+  h.setJoined([line, { ...h.remotePc, personId: ownerPersonId(h.s) }]);
+  assert.deepEqual(from('dev_ben/device:pc'), { ok: true }, 'a second PC of the owner');
+});
+
 test('room incoming signal requires authenticated sender PC and two active legs in the same room', async () => {
   const h = setup();
   const signal = { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ben/device:mobile', to: 'dev_ava/device:phone', data: hello };

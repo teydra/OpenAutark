@@ -341,8 +341,9 @@ export class AppCallMeetings {
   private start(personId: string, deviceId: string, id: string, report: AppCallReport, rule: AppCallRule, agentId?: string, asCaller?: string): string {
     const s = this.s;
     const fallback = /\bcall$/i.test(report.label) ? report.label : `${report.label} call`;
-    const title = rule.title || report.caller?.trim() || fallback;
-    const source: AppCallSource = { kind: sourceKind(report.app), label: report.label };
+    const caller = rule.title ? undefined : report.caller?.trim();
+    const title = rule.title || caller || fallback;
+    const source: AppCallSource = { kind: sourceKind(report.app), label: report.label, ...(caller ? { named: true as const } : {}) };
     const person = personId === HUMAN_ID ? undefined : personId;
     const own = ownChats(s);
     const ownOf = !own?.several ? undefined : !person ? own.me : isCeo(s.db, person) ? person : undefined;
