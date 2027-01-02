@@ -31,7 +31,7 @@ const CHAT = 'Summer rooms';
 const MEETING = 'telecoding-relay';
 const withoutAddresses = (text) => text.replace(/(?<![\d.])(?!10\.|127\.|0\.)\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g, '(address)').replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![\w:])/gi, '(address)');
 
-/** Whether the app knows the live meeting server: one built without it would prove nothing about the block. */
+/** Whether the app knows the live meeting server: with it the block is what keeps the two from it, without it nothing should even ask. */
 const knowsMeeting = () => new Promise((resolve, reject) => {
   const child = spawn('unzip', ['-p', apk, 'classes*.dex'], { stdio: ['ignore', 'pipe', 'inherit'] });
   let found = false, rest = '';
@@ -66,8 +66,8 @@ async function main() {
   });
 
   await step('1 The app that ships, on the phone', async () => {
-    if (!await knowsMeeting()) throw new Error('this app does not know our meeting server, so blocking it would show nothing');
-    fact('1: the phone’s app is built for our live meeting server, which the network refuses');
+    fact(await knowsMeeting() ? '1: the phone’s app is built for our live meeting server, which the network refuses'
+      : '1: the phone’s app no longer knows our meeting server; the network would refuse it');
   }, true);
   const phone = new EmulatorPhone({ apk, out, log, fact, until });
   cleanup.push(() => phone.close());

@@ -1,12 +1,10 @@
 name: Phone far from its PC
 
 # The Android app and its PC in two networks that reach each other only over the internet, our meeting server refused on both sides, the
-# public relays real (apps/android/tools/phonepc/far.mjs). By hand, or by a push to its own branch. Test data only.
+# public relays real (apps/android/tools/phonepc/far.mjs). Started by hand. Test data only.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [jonas/proof-phone]
 
 permissions:
   contents: read
