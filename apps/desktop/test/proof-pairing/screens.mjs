@@ -103,7 +103,7 @@ export const screens = {
   /** Guest's page on the website: the name, the wait, the meeting. */
   guestName: 'role=textbox[name="Your name"]',
   guestWaits: 'text="Waiting to be let in"',
-  guestInMeeting: 'section.meeting-stage .meeting-controls',
+  guestInMeeting: 'section.meeting-stage[aria-label="Meeting"] .meeting-controls', // the form for the name has the same section, without the label
   /** Host: the card that says who asks, and its button. */
   guestAsks: '.call-knock[aria-label="Gina Guest (guest) wants to join"]',
   guestLetIn: '.call-knock[aria-label="Gina Guest (guest) wants to join"] button:text-is("Let in")',
