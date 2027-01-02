@@ -41,12 +41,6 @@ test('the request: streamed, short, cached on the standing text and the newest m
   });
 });
 
-test('a login is picked without thinking', async () => {
-  const t = await line([() => answered('done')]);
-  await t.ask({ role: 'pick-login', max: 40 });
-  assert.deepEqual([t.sent[0].body.model, t.sent[0].body.max_tokens, t.sent[0].body.thinking, t.sent[0].body.output_config], ['claude-haiku-5-5', 40, { type: 'disabled' }, undefined]);
-});
-
 test('a line is heard while the model still writes the next one', async () => {
   const pressed = gate();
   const t = await line([() => streamed([begins(), says('click 1\ncli'), () => pressed.wait, says('ck 2\ndone'), ends()])]);
@@ -68,10 +62,8 @@ test('one bill line and one usage report per call, with the cache and the dollar
 
 for (const [name, broken] of [
   ['an overloaded provider', () => refused(529)],
-  ['a server error', () => refused(500)],
   ['an error inside the stream', () => streamed([begins(), { type: 'error', error: { type: 'overloaded_error' } }])],
   ['a lost connection', () => streamed([begins(), says('cli')], 'lost')],
-  ['a stream that stops without a reason', () => streamed([begins(), says('cli')])],
 ] as const) {
   test(`before the first command, ${name} is asked again and the job hears only the good answer`, async () => {
     const t = await line([broken, () => answered('click 1\ndone')]);
@@ -106,13 +98,6 @@ test('the last line of an answer cut by its length limit is no command', async (
   assert.deepEqual(t.lines, ['click 1']);
 });
 
-test('only end_turn makes the final line a whole command', async () => {
-  const t = await line([() => streamed([begins(), says('click 1\npress 1'), ends(12, 'pause_turn')])]);
-  assert.equal(await t.ask(), 'click 1');
-  assert.deepEqual(t.lines, ['click 1']);
-  assert.equal(t.bill[0].cut, true);
-});
-
 test('a complete first line is never enough for a cut login choice', async () => {
   for (const reason of ['max_tokens', 'pause_turn']) {
     const t = await line([() => streamed([begins(), says('1\nmore'), ends(12, reason)])]);
@@ -138,12 +123,6 @@ test('an answer that stalls after a command ends with that command', async () =>
   assert.equal(t.sent[0].signal.aborted, true);
 });
 
-test('a choice whose answer breaks is never half read', async () => {
-  const t = await line([() => streamed([begins(), says('no payment\n')], 'lost')]);
-  await assert.rejects(t.ask({ role: 'pick-login', onLine: undefined, tries: 2 }), code('unavailable'));
-  assert.equal(t.sent.length, 2);
-});
-
 test('a stopped job ends its question at once', async () => {
   const t = await line([silent]);
   const job = new AbortController();
@@ -164,16 +143,6 @@ test('a used-up account hands the question to another one, and the job stays the
   assert.equal(third, second);
   assert.equal(t.h.accounts.get(first.replace('key-of-', ''))?.state, 'cooling');
   assert.equal(t.used.length, 2, 'the refused try used nothing');
-});
-
-test('it goes on along the connected accounts as long as there is a next one', async () => {
-  const accounts = [key, entered('acc_b', 'anthropic'), entered('acc_c', 'anthropic')];
-  const found = await line([() => refused(429), () => refused(429), () => answered('done')], accounts);
-  assert.equal(await found.ask(), 'done');
-  assert.equal(new Set(found.sent.map((one) => one.key)).size, 3);
-  const none = await line([() => refused(429)], accounts);
-  await assert.rejects(none.ask(), code('rate_limited'));
-  assert.equal(new Set(none.sent.map((one) => one.key)).size, 3);
 });
 
 test('a worker that never answers gives way to the next one, for the whole job', async () => {

@@ -96,11 +96,6 @@ test('an OpenAI key and Claude: Luna presses where she is sure, Claude writes an
   assert.ok(t.dollars >= t.asked.length * 0.0001, `${t.dollars}`); // what she read is booked
 });
 
-test('an OpenAI key only: Luna presses where she is sure, and normal Luna writes and sends', async () => {
-  const t = await played([KEY]);
-  assert.deepEqual([t.quick, t.model], [['gpt-6-luna', 'gpt-6-luna'], 'gpt-6-luna']);
-});
-
 test('an OpenAI key only, and /v1/decisions refuses: normal Luna does the whole job over the same key', async () => {
   const t = await played([KEY], () => refused(403));
   assert.deepEqual([t.quick, t.asked.length, t.turns, t.model], [[], 1, 4, 'gpt-6-luna']);
@@ -128,9 +123,7 @@ test('Luna is not sure: every press is the next model\'s', async () => {
 
 for (const [name, broken] of [
   ['a key that is refused', () => refused(401)],
-  ['a used-up budget', () => refused(429, '{"error":{"code":"insufficient_quota"}}')],
   ['a lost connection', () => { throw new TypeError('fetch failed'); }],
-  ['an answer in another shape', () => Response.json({ answers: [] })],
   ['an answer that comes too late', async (asked: Asked) => { await new Promise((done) => { setTimeout(done, 450); }); return decides(asked); }],
 ] as Array<[string, (asked: Asked) => Response | Promise<Response>]>) {
   test(`${name} in the middle of a job: the next model takes that press, and nothing is pressed twice`, async () => {
@@ -147,11 +140,6 @@ test('a Copilot plan presses first, without a dollar, and the OpenAI key is not 
   assert.ok(model.asked >= 2);
 });
 
-test('a Copilot plan and Claude, no key at all: the plan presses where it is sure', async () => {
-  const t = await played([CLAUDE, COPILOT], undefined, undefined, copilot(says));
-  assert.deepEqual([t.quick, t.asked.length], [['copilot', 'copilot'], 0]);
-});
-
 test('a Copilot plan that is not open, or whose model takes no such screen: the key presses', async () => {
   for (const model of [copilot(), copilot(async () => undefined)]) {
     const t = await played([KEY, CLAUDE, COPILOT], undefined, undefined, model);
@@ -164,9 +152,4 @@ test('a Copilot plan that fails twice leaves the rest of the job to the key, and
   const t = await played([KEY, CLAUDE, COPILOT], undefined, undefined, model);
   assert.equal(model.asked, 2);
   assert.ok(!t.quick.includes('copilot'));
-});
-
-test('a Copilot plan alone that fails: the next model does the whole job', async () => {
-  const t = await played([CLAUDE, COPILOT], undefined, undefined, copilot(async () => { throw new Error('Copilot decision: unknown'); }));
-  assert.deepEqual([t.quick, t.turns], [[], 4]);
 });

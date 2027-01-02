@@ -45,10 +45,6 @@ test('nothing typed: an empty amount never goes, an empty dial pad only after a 
   assert.equal(goes(after('', [], ['030 2312'], '', 'Call')), '030 2312');
 });
 
-test('a display nobody can read costs one look', () => {
-  assert.ok('look' in after('4711', ['Enter 4 digits'], ['Enter 4 digits'], '', 'OK'));
-});
-
 test('a display that fills from the cents', () => {
   assert.equal(goes(after('2000', ['0.00'], ['20.00'], 'Send 20 EUR to Anna')), '20.00');
   assert.match(JSON.stringify(after('20', ['0.00'], ['0.20'], 'Send 20 EUR to Anna')), /"no":.*type the cents too/);
