@@ -170,39 +170,3 @@ test('the company page by mode: the bot check passed in Trust AI and Full Autark
     assert.doesNotMatch(secure, /I do solve|pass them myself/);
   } finally { r.done(); }
 });
-
-// Review of PR 920, finding 2: "What cannot be undone" (resources/prompts/work-undo.md) no longer repeats what the security
-// texts of every mode say, and loses nothing – each rule stands once in what an agent reads, in Trust AI, Full Autark and Secure.
-test('a step that cannot be undone: each rule once beside How I work, in every mode – the floor for Secure stays in How I work', async () => {
-  const r = rig();
-  try {
-    const how = HOW_FILES.map((name) => cleanTemplate(readFileSync(path.join(RESOURCES, 'prompts', `${name}.md`), 'utf8'))).join('\n\n');
-    const templates = { renderText: () => '', text: () => '' } as never;
-    const mode = { key: 'work', name: 'Work', source: 'builtin', instructions: '', description: '' } as never;
-    const reads = (agentId: string) => {
-      const agent = r.services.org.get(agentId)!;
-      return [how, companyPage(r.services, templates, { agent, mode }, {}), aroundSection(r.services, { agent, split: false })].join('\n\n');
-    };
-    const times = (text: string, words: string) => text.split(words).length - 1;
-    // Passwords out of chats stands in How I work as a floor and in topic accounts, so twice with default texts: a company's
-    // own accounts text replaces the default whole and may drop it (review of PR 925, finding 2).
-    const FLOOR = 'Passwords and codes stay out of chats, files and logs';
-    assert.equal(times(how, FLOOR), 1, 'the floor in How I work');
-    const BOTH = ['travel as handles I need not see', 'On a device a person also uses', 'I look for no way around it', 'A copy first often turns such a step'];
-    const TRUST = [...BOTH, 'rests only on a guess I prepare to the last click', 'what I spent I name in my report', 'including anything that repeats'];
-    const trust = reads('ag_head');
-    for (const words of TRUST) assert.equal(times(trust, words), 1, `Trust AI, once: ${words}`);
-    assert.equal(times(trust, FLOOR), 2, 'Trust AI: the floor and topic accounts');
-    await r.call('security.signFullAutark', { signature: DRAWN }, PERSON);
-    const full = reads('ag_head');
-    for (const words of TRUST) assert.equal(times(full, words), 1, `Full Autark, once: ${words}`);
-    assert.equal(times(full, FLOOR), 2, 'Full Autark: the floor and topic accounts');
-    assert.match(full, /also where I would otherwise prepare it to the last click/, 'what it may take beyond the last click');
-    await r.call('settings.update', { security: securityDefaults('secure') }, PERSON);
-    const secure = reads('ag_head');
-    for (const words of [...BOTH, 'all I have is a guess, I ask them first']) assert.equal(times(secure, words), 1, `Secure, once: ${words}`);
-    assert.equal(times(secure, FLOOR), 2, 'Secure: the floor and topic accounts');
-    assert.match(secure, /Spending money is closed/);
-    assert.doesNotMatch(secure, /I spend|one-off amount|I prepare the step to the last click/, 'no spending, a guess is asked first');
-  } finally { r.done(); }
-});

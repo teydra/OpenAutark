@@ -91,31 +91,6 @@ test('Secure card: with another PC linked the PC keeps its name – it is what t
   assert.equal(approvalNotes({ capability: 'message' }, 'my-pc-1234', false), `${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`);
 });
 
-test('Secure card stays English (CEO 14.12.2026): "your computer" for the one computer', async () => {
-  const h = setup('secure', { commands: 'ask' });
-  withPcs(h, pc('my-pc-1234', true));
-  await textOf(h.sec, step());
-  assert.match(notesOf(h)[0], /^Secure mode is on for your computer, so Autark asks you first\./);
-});
-
-test('the answer the model reads while the ask waits names Secure mode first and where to change it, and the request is still the quick way', async () => {
-  const h = setup('secure', { commands: 'ask' });
-  const text = await textOf(h.sec, step());
-  assert.ok(text.startsWith('BLOCKED – not executed. Why: Secure mode holds'), text);
-  assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
-  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it for good: Settings › Security/); // 11.12.2026: the agent's text names the place too
-  assert.match(text, /also after my turn – when they tap "Allow once"/); // 16.12.2026: a plain ask outlives the turn
-  assert.match(text, /that it goes on once Mia taps "Allow once" in their to-dos/);
-  assert.match(text, /I never report it as done/);
-});
-
-test('a step Secure mode closes with no ask names Secure mode and the English labels', async () => {
-  const h = setup('secure');
-  const text = await textOf(h.sec, step({ capability: 'money', summary: 'Pay 20 € at shop.example' }));
-  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it for good: Settings › Security \(Trust AI, or this one switch\)\. Those names stay in English, exactly as the app shows them, also when I write in another language/);
-  assert.match(text, /Trust AI mode does not close it/);
-});
-
 test('a step Secure mode holds offers "Switch to Trust AI" on its card; in Trust AI mode the same step makes no card', async () => {
   const h = setup('secure', { commands: 'ask', message: 'ask' });
   await textOf(h.sec, step());

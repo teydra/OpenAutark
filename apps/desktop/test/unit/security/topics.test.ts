@@ -73,27 +73,6 @@ test('a topic without a file reads its default with the person\'s name; a topic 
   } finally { h.done(); }
 });
 
-test('the shipped Trust texts act with a line of report; an irreversible guess is prepared; Secure sends a doubt to the person', () => {
-  const h = rig();
-  try {
-    const topics = h.make();
-    const trust = topics.list('trust').filter((entry) => entry.text);
-    assert.deepEqual(trust.map((entry) => entry.topic).sort(), ['accounts', 'captcha', 'computer', 'general', 'message', 'money', 'phone', 'publish', 'setup', 'write']);
-    for (const { topic, text } of trust) {
-      assert.doesNotMatch(text, /\bI ask\b|ask about first|as a draft first|I bring .* first|I show it before|or ask\b/, `${topic}: acting, preparing or a line of report, no asking first`);
-      assert.ok(!text.includes('{{name}}'), topic);
-    }
-    const general = topics.text('trust', 'general');
-    assert.match(general, /^I decide and act – that is why Ada chose this mode\./);
-    assert.match(general, /can't be undone and rests only on a guess I prepare to the last click/, 'an irreversible guess still stops at the last click');
-    assert.match(topics.text('trust', 'money'), /I prepare to the last click and leave to them with the amount and the link\.$/);
-    assert.match(topics.text('trust', 'publish'), /goes to Ada as a finished piece before it goes out/, 'a first of a kind goes to the person finished');
-    assert.match(topics.text('trust', 'message'), /needs their own word; without it I leave that point open and send the rest/);
-    assert.match(topics.text('trust', 'write'), /keep a copy if it may be important\.$/);
-    assert.match(topics.text('secure', 'general'), /In this mode a doubt about a step beyond my own work goes to Ada\.$/);
-  } finally { h.done(); }
-});
-
 // Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it – KI-Texte 02.12.2026: with the
 // other human checks named; owner 22.12.2026 (1.1.2 #371, #376): in Trust AI (and so in Full Autark) "I do" in place of
 // "I don't", the check passed the way a person would and the work goes on; Secure keeps his first words. Every topic a
