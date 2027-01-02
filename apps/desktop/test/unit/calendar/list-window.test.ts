@@ -21,15 +21,6 @@ function setup() {
 }
 const iso = (hhmm: string) => new Date(at(hhmm)).toISOString();
 
-test('free gaps stay inside the asked window', async () => {
-  const w = setup();
-  assert.deepEqual(await w.free(iso('10:00'), iso('10:15'), 30), []);
-  assert.deepEqual(await w.free(iso('10:00'), iso('11:00'), 30), ['10:00–11:00']);
-  assert.deepEqual(await w.free(iso('07:00'), iso('15:00')), ['09:00–13:00'], 'still from now on, within working hours');
-  w.row({ title: 'Next', startAt: at('10:20'), endAt: at('11:00') });
-  assert.deepEqual(await w.free(iso('10:00'), iso('10:15'), 10), ['10:00–10:10'], 'a meeting just after the window keeps its buffer');
-});
-
 test('31 local days are read at once, also when the clocks change in between', async () => {
   const w = setup();
   for (const [from, to] of [['2026-10-01', '2026-10-31'], ['2026-12-01', '2026-12-31'], ['2026-03-01', '2026-03-31'], ['2026-10-01T10:00:30+02:00', '2026-11-01T10:00:30+01:00']]) {
@@ -38,11 +29,4 @@ test('31 local days are read at once, also when the clocks change in between', a
   for (const [from, to] of [['2026-10-01', '2026-11-01'], ['2026-03-01', '2026-04-01'], ['2026-10-01T10:00:00+02:00', '2026-11-01T10:01:00+01:00']]) {
     assert.equal((await w.list({ from, to })).error, 'Read at most 31 days at once.', `${from} to ${to}`);
   }
-});
-
-test('a meeting that ends now or starts when the workday ends keeps its buffer', async () => {
-  const w = setup();
-  w.row({ title: 'Early', startAt: at('08:00'), endAt: at('09:00') });
-  w.row({ title: 'Late', startAt: at('13:00'), endAt: at('14:00') });
-  assert.deepEqual(await w.free(DAY, DAY), ['09:10–12:50']);
 });

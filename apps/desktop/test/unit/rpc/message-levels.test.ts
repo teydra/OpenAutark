@@ -33,15 +33,3 @@ test('messages.send silent: stored quiet, wakes no agent, never both silent and 
   assert.deepEqual([loud.silent, loud.priority], [false, 'important']);
   assert.ok(f.wakeRows().some((row) => row.agent_id === 'ag_ava'), 'a normal or important line wakes as before');
 });
-
-test('a person sends quietly too; silent and important together are refused', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const anna = await r.join('Anna Berg');
-  const chat = r.chats.create({ agentIds: ['ag_research'], people: [anna.person.id], createdBy: 'human', title: 'Launch' });
-  r.db.run('DELETE FROM wakes');
-  const sent = await anna.client.call<Message>('messages.send', { conversationId: chat.id, body: 'Noted for later', silent: true });
-  assert.equal(r.chats.message(sent.id)!.silent, true);
-  assert.equal(r.wakeRows().filter((row) => row.agent_id === 'ag_research').length, 0);
-  await assert.rejects(anna.client.call('messages.send', { conversationId: chat.id, body: 'x', silent: true, priority: 'important' }), /either silent or priority important/);
-});

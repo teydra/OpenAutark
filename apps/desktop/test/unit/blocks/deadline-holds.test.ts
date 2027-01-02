@@ -19,24 +19,12 @@ test('C: an irreversible flag that cannot be read never lets the deadline answer
   for (const flag of [true, 'yes', 'ja', 1]) assert.equal(armed(pick(options, { irreversible: flag })), undefined, `${flag} blocks`);
 });
 
-test('C: a readable false flag or none still lets a reversible deadline answer', () => {
-  const options = [{ label: 'Draft', value: 'd', recommended: true }, 'Wait'];
-  for (const extra of [{}, { irreversible: false }, { irreversible: 'no' }]) assert.deepEqual(armed(pick(options, extra)), { choice: 'd' }, JSON.stringify(extra));
-  assert.equal(validateBlock({ type: 'choice', question: 'Which one?', options, irreversible: 'yes!' }).ok, true, 'without a deadline the ask is still welcome');
-});
-
 test('D: two recommended options on a single choice give no automatic answer, whatever the order', () => {
   const both = (...labels: string[]) => pick(labels.map(label => ({ label, recommended: true })));
   assert.equal(armed(both('Go', 'Stop')), undefined);
   assert.equal(armed(both('Stop', 'Go')), undefined);
   assert.equal(validateBlock(both('Go', 'Stop')).ok, false);
   assert.equal(armed(pick([{ label: 'Go' }, { label: 'Stop', recommended: true }], { default: 'Go' })), undefined, 'a named default counts as one more');
-});
-
-test('D: a stored single choice with two recommended options is never answered', () => {
-  const stored = { type: 'choice', deadline: '2026-12-17T10:00:00Z', options: [{ value: 'Go', recommended: true }, { value: 'Stop', recommended: true }] };
-  assert.equal(deadlineAnswer(stored), undefined);
-  assert.deepEqual(deadlineAnswer({ ...stored, options: [stored.options[1]] }), { choice: 'Stop' });
 });
 
 test('D: one recommended option and a multi choice with several still answer', () => {

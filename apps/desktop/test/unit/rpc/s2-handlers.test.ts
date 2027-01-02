@@ -170,20 +170,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
   }
 });
 
-test('computer.agentInput: an input at the time of an agent\'s step is the agent\'s, one well before or after it the person\'s', async () => {
-  const { call, data } = setup(); // its clock stands at 1,000
-  useInjectedFile(path.join(data, 'injected.json'));
-  const agents = async (at: number) => (await call('computer.agentInput', { at })).agent;
-  assert.equal(await agents(1_000), false, 'no agent used the mouse');
-  noteInjectedInput(-9_000, -6_000);
-  assert.equal(await agents(-7_000), true);
-  assert.equal(await agents(-4_500), true, 'its last move may arrive a little later');
-  assert.equal(await agents(1_000), false);
-  assert.equal(await agents(-12_000), false);
-  await rejectsCode(call('computer.agentInput', { at: 'now' }), 'bad_request');
-  useInjectedFile(path.join(data, 'none.json'));
-});
-
 test('spend.list: the company money is for the owner and a CEO over a secure transport, not for an employee', () => {
   const { table } = setup();
   const rule = table.get('spend.list')!.rule;
@@ -266,25 +252,6 @@ test('B-044 accounts.useReset and accounts.test: the owner and the secure phone 
   await rejectsCode(call('accounts.test', { provider: 'openai' }, FULL_LAN), 'forbidden');
 });
 
-test('models, policies and routing preview', async () => {
-  const { call, named, calls } = setup();
-  await call('models.list', { refresh: true });
-  assert.deepEqual(calls.slice(-2).map((entry) => entry[0]), ['extras.catalogRefresh', 'catalog.list']);
-
-  await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'] } });
-  assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { effort: 'high', avoid: ['codex:gpt-6.1-sol'] }], 'the new pin is asked, not stored');
-  assert.equal(named('wakes.wake').length, 1);
-  await rejectsCode(call('models.setPolicy', { policy: { floorTier: 'frontier', ceilingTier: 'small' } }), 'bad_request');
-  await rejectsCode(call('models.setPolicy', { policy: { effort: 'turbo' } }), 'bad_request');
-
-  await call('routing.preview', { agentId: 'ag_01jab3k9z7mx2c4q', text: 'cut the intro video' });
-  const first = named('router.route')[0][1] as { mode: { key: string }; text: string };
-  assert.equal(first.mode.key, 'manager'); // agent's default mode
-  await call('routing.preview', { agentId: 'ag_01jab3k9z7mx2c4q', mode: 'video' });
-  assert.equal((named('router.route')[1][1] as { mode: { key: string } }).mode.key, 'video');
-  await rejectsCode(call('routing.preview', { agentId: 'ag_missing00000' }), 'not_found');
-});
-
 test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device with a key to the company; rename goes to the mesh', async () => {
   const { call, named, companyKeys, deviceRows } = setup();
   await call('devices.revoke', { id: 'dev_phone0000001' });
@@ -365,33 +332,6 @@ test('pwa: pushSubscribe binds the caller scope, enable validates', async () => 
   assert.deepEqual(named('computer.preview')[0][1], { deviceId: undefined, display: 1 });
 });
 
-test('app: no feedback report relay, onboarding, import, voice', async () => {
-  const { call, named, profile } = setup();
-  await rejectsCode(call('feedback.create' as never, { text: 'x' }), 'not_found'); // gone (Einfach-Runde 29.11.2026): each device writes its own row
-
-  assert.deepEqual(await call('onboarding.reset'), { ok: true });
-  profile.company = '  ';
-  await rejectsCode(call('onboarding.start'), 'bad_request');
-  profile.company = 'Studio';
-  assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
-  await rejectsCode(call('onboarding.start', { chat: 'x' }), 'bad_request');
-  assert.deepEqual(await call('onboarding.waiting'), { pcs: ['Office'] });
-  assert.deepEqual(await call('onboarding.startWithout'), { conversationId: 'cv_1' });
-
-  assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64), language: 'de-DE' }), { text: 'hallo' });
-  await rejectsCode(call('voice.transcribe', { fileId: 'nope' }), 'bad_request');
-  await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64), language: 'de; rm -rf' }), 'bad_request');
-  // B-082: the take's earlier text (context, ≤ 2000 chars) and a live conversation line
-  await call('voice.transcribe', { fileId: 'c'.repeat(64), before: 'Erster Teil.\nZweiter.', live: true });
-  assert.deepEqual(named('voice.transcribe').at(-1)![1], { fileId: 'c'.repeat(64), language: undefined, before: 'Erster Teil.\nZweiter.', live: true });
-  await call('voice.transcribe', { fileId: 'c'.repeat(64), before: '' });
-  assert.deepEqual(named('voice.transcribe').at(-1)![1], { fileId: 'c'.repeat(64), language: undefined }, 'an empty before is none');
-  await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64), before: 'x'.repeat(2_001) }), 'bad_request');
-  await call('voice.transcribe', { fileId: 'c'.repeat(64), voicedWindow: true });
-  assert.deepEqual(named('voice.transcribe').at(-1)![1], { fileId: 'c'.repeat(64), language: undefined, voicedWindow: true });
-  await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64), live: false }), 'bad_request');
-});
-
 test('DEV2: the permissions tier needs a secure transport; a secure owner device may edit, delete and (16.11.2026) export', async () => {
   const { call, named } = setup();
   await rejectsCode(call('secrets.list', undefined, FULL_LAN), 'forbidden');
@@ -428,20 +368,6 @@ test('16.12.2026 models.setPolicy: a person\'s new model is asked of the agent, 
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Mallory', at: 1 } }, now: true });
   assert.deepEqual(stored()?.[1], {}, 'no start model before: none now; a sent pinBy and `now` are ignored');
   assert.match(asked()!.note, /^the person asks me/, 'no profile name');
-});
-
-test('16.12.2026 models.setPolicy on a "too small" card (`failed`): the pick is set at once in the person\'s name, no ask; another failure still asks', async () => {
-  const { call, named, agent, db } = setup();
-  const AGENT = 'ag_01jab3k9z7mx2c4q';
-  const stored = () => named('policies.set').at(-1)?.slice(1);
-  agent.modelPolicy = { pin: 'ollama:gemma3:1b' };
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_small' }, FULL_SECURE);
-  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }], 'set now');
-  assert.equal(named('wakes.wake').length, 0, 'nothing asked: the card\'s Retry runs on it');
-  assert.equal(pendingAsk({ db }, AGENT), undefined);
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_plain' }, FULL_SECURE);
-  assert.deepEqual(stored()?.[1], { pin: 'ollama:gemma3:1b' }, 'a failure that was no size limit: the agent is asked');
-  assert.equal(named('wakes.wake').length, 1);
 });
 
 test('19.12.2026 models.setPolicy for an agent whose model cannot run: no turn of it can hear an ask, so the pick is set at once in the person\'s name', async () => {

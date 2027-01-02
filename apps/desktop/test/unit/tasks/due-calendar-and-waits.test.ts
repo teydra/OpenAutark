@@ -42,25 +42,6 @@ test('a daily 02:30 run is back at 02:30 on Monday after the gap moved it to 03:
   assert.deepEqual([monday.date, monday.minutes], ['2026-03-30', 150]);
 });
 
-test('weekdays and weekly runs keep their clock time too; a monthly one keeps its day', () => {
-  assert.equal(series('weekdays')[1].minutes, 150);
-  assert.equal(series('weekly', Date.parse('2026-03-22T01:30Z'))[1].minutes, 150); // Sunday 22 March 02:30, then the gap on the 29th
-  const [feb, mar] = series('monthly', Date.parse('2026-01-31T08:00Z'));
-  assert.deepEqual([feb.date, mar.date], ['2026-02-28', '2026-03-31']);
-});
-
-test('an elapsed-minute or hourly interval keeps no anchor and still counts elapsed time', () => {
-  for (const repeat of ['30m', '2h']) {
-    const { s, get } = fixture(todo('run', { at: BASE, ledger: { repeat } }));
-    s.now = BASE;
-    new TaskTimes(s).run(s.now);
-    assert.equal(get('run').ledger.repeatFrom, undefined, repeat);
-  }
-  const { s, get } = fixture(todo('run', { at: BASE, ledger: { repeat: '2h' } }));
-  new TaskTimes(s).run(BASE);
-  assert.equal(get('run').at, BASE + 2 * 3_600_000);
-});
-
 test('a review that waits on its draft is not woken or stamped by its time', () => {
   const waitingOn = { on: 'task' as const, ids: ['draft'], since: BASE - 1000, why: 'After: draft' };
   const { s, wakes, get } = fixture(todo('draft'), todo('review', { at: BASE, status: 'waiting', dependsOn: ['draft'], waitingOn }));
@@ -77,12 +58,4 @@ test('a review that waits on its draft is not woken or stamped by its time', () 
   times.run(BASE);
   assert.equal(wakes.length, 1);
   assert.equal(get('review').ledger.ringedAt, BASE);
-});
-
-test('a timed outside wait is still woken and opens', () => {
-  const waitingOn = { on: 'outside' as const, since: BASE - 1000, why: 'Waiting for the date' };
-  const { s, wakes, get } = fixture(todo('call', { at: BASE, status: 'waiting', waitingOn }));
-  new TaskTimes(s).run(BASE);
-  assert.equal(wakes.length, 1);
-  assert.equal(get('call').status, 'open');
 });

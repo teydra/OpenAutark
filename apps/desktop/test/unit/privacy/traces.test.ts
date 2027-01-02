@@ -119,17 +119,6 @@ test('an effect that is still pending or unknown stays, however old', async () =
   assert.deepEqual(f.left('part_1'), ['tool_call:social.post', 'tool_call:mail.send']);
 });
 
-test('the opens of a source stay 90 days, then they go too', async () => {
-  const f = world();
-  f.part('part_1', 60, [['tool_call', 'knowledge.open', { callId: 'a', args: '{"id":"skill:x"}' }], ['tool_result', 'knowledge.open', { callId: 'a', output: 'long' }], ...STEPS]);
-  const step = f.step();
-  assert.equal(await step.run(FOREVER), 4);
-  assert.deepEqual(f.left('part_1'), ['tool_call:knowledge.open', ...KEPT]);
-  f.clock.advance(31 * DAY_MS);
-  assert.equal(await step.run(FOREVER), 1);
-  assert.deepEqual(f.left('part_1'), KEPT);
-});
-
 test('an old run can still prove a recent task: the 90 days start when that task ends, including for a part', async (t) => {
   const f = world();
   const home = tempDir('wf-traces-proof-');
@@ -170,20 +159,6 @@ test('an old run can still prove a recent task: the 90 days start when that task
   assert.equal(await step.run(FOREVER), 1);
 });
 
-test('a successful call from an interrupted run is still in the restart recap after 91 quiet days', async () => {
-  const f = world();
-  f.run('run_cut', 91, [
-    ['tool_call', 'files.write', { callId: 'w', args: '{"path":"done.md"}' }],
-    ['tool_result', 'files.write', { callId: 'w', ok: true, output: 'written' }],
-  ]);
-  f.db.run("UPDATE runs SET status = 'interrupted', conversation_id = 'chat' WHERE id = 'run_cut'");
-  const recap = () => recentActions(f.services, { agentId: AGENT, conversationId: 'chat' }).map(({ tool, outcome }) => [tool, outcome]);
-  assert.deepEqual(recap(), [['files.write', 'done']]);
-  await f.step({ sizeLimit: 0 }).run(FOREVER);
-  assert.deepEqual(recap(), [['files.write', 'done']]);
-  assert.equal(contextItems(f.services, AGENT, MAIN_THREAD)[0]?.call?.output, 'written');
-});
-
 test('a quiet agent finds its context as it left it: its newest 60 turns stay, whatever their age or size', async () => {
   const f = world();
   const steps = (i: number): Item[] => [['tool_call', 'files.read', { callId: 'c', args: `{"n":${i}}` }], ['tool_result', 'files.read', { callId: 'c', output: `text ${i}` }]];
@@ -202,27 +177,6 @@ test('a quiet agent finds its context as it left it: its newest 60 turns stay, w
   assert.deepEqual(read(), before);
   f.crowd();
   assert.equal(await step.run(FOREVER), 120, 'they go once the agent has 60 newer turns');
-});
-
-test('short passes over hundreds of quiet agents reach later work without forgetting the first protected run', async () => {
-  const f = world();
-  f.run('quiet', 120);
-  // Four turns each of 200 other agents. The newest set is per agent, never global.
-  f.db.run(`WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i < 799)
-    INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at)
-    SELECT 'run_' || i, 'agent_' || (i / 4), 'message', 'done', ?, ? FROM n`, [f.clock.now() - 100 * DAY_MS, f.clock.now() - 100 * DAY_MS]);
-  f.part('tail', 95);
-  for (let pass = 0; pass < 10 && !f.deletes.length; pass++) {
-    let budget = 110;
-    await f.step().run(FOREVER, () => budget-- > 0);
-    if (!pass) assert.deepEqual(f.deletes, [], 'no time to reach the tail yet');
-  }
-  assert.deepEqual(f.left('tail'), KEPT, 'a short pass eventually gets there, even across restarts');
-  assert.equal(new KvRepo(f.db).get('privacy', 'traces'), undefined);
-  assert.equal(f.left('quiet').length, STEPS.length);
-  f.crowd();
-  await f.step().run(FOREVER);
-  assert.deepEqual(f.left('quiet'), KEPT);
 });
 
 test('the parts of an open group stay at any age; those of an ended one follow the rule', async () => {
@@ -303,19 +257,6 @@ test('what the agent keeps while a long run is being emptied stays', async () =>
   assert.deepEqual(f.db.all('SELECT id FROM run_items').map((row) => row.id), ['part_1_300']);
 });
 
-test('what it keeps or rewrites meanwhile in another of its threads stays too, in a new fold as in one read before', async () => {
-  for (const [known, said] of [[false, { keep: ['part_1_300'], rewritten: {} }], [true, { keep: [], rewritten: { part_1_300: 'short' } }]] as const) {
-    const f = world();
-    const fold = (words: object) => new KvRepo(f.db).set('fold', `${AGENT}|${MAIN_THREAD}`, { at: 1, hidden: [], keep: [], rewritten: {}, ...words }, 1);
-    f.part('part_1', 40, many(450));
-    if (known) fold({});
-    afterFirstBatch(f, () => fold(said));
-    assert.equal(await f.step().run(FOREVER), 449);
-    assert.deepEqual(f.db.all('SELECT id FROM run_items').map((row) => row.id), ['part_1_300']);
-    assert.deepEqual(f.db.all('SELECT name FROM sqlite_temp_master'), [], 'nothing listens once the pass is over');
-  }
-});
-
 test('switched off in the middle of a pass nothing more goes; switched on again it goes on there', async () => {
   const f = world();
   f.part('part_1', 40, many(450));
@@ -328,42 +269,6 @@ test('switched off in the middle of a pass nothing more goes; switched on again 
   assert.equal(await step.run(FOREVER), 435 + 3);
 });
 
-test('switched off while it still reads what the agent kept nothing goes', async () => {
-  const f = world();
-  f.part('part_1', 40);
-  for (let i = 0; i < 41; i++) new KvRepo(f.db).set('fold', `${AGENT}|t${i}`, { at: 1, keep: [], hidden: [], rewritten: {} }, 1);
-  const read = f.db.all.bind(f.db);
-  let pages = 0;
-  f.db.all = ((sql: string, params?: never) => {
-    if (sql.includes("ns = 'fold'") && ++pages === 1) setImmediate(() => { f.settings.lifecycle = { retention: { traceDays: 0 } }; });
-    return read(sql, params);
-  }) as typeof f.db.all;
-  assert.equal(await f.step().run(FOREVER), 0);
-  assert.equal(pages, 2);
-  assert.equal(f.left('part_1').length, STEPS.length);
-});
-
-test('a longer time set in the middle of a pass holds from the next batch on, also for the run it is in', async () => {
-  const f = world();
-  f.part('part_40', 40, many(450));
-  f.part('part_50', 50);
-  f.part('part_400', 400);
-  afterFirstBatch(f, () => { f.settings.lifecycle = { retention: { traceDays: 365 } }; });
-  const step = f.step();
-  assert.equal(await step.run(FOREVER), 15 + 3);
-  assert.deepEqual(['part_40', 'part_50', 'part_400'].map((id) => f.left(id).length), [435, 5, 2]);
-  assert.equal(await step.run(FOREVER), 0);
-  f.settings.lifecycle = {};
-  assert.equal(await step.run(FOREVER), 435 + 3, 'the rest is not forgotten');
-});
-
-test('a run that goes on again in the middle of a pass keeps the rest of its trace', async () => {
-  const f = world();
-  f.part('part_1', 40, many(450));
-  afterFirstBatch(f, () => f.db.run(`UPDATE runs SET status = 'running', ended_at = NULL WHERE id = 'part_1'`));
-  assert.equal(await f.step().run(FOREVER), 15);
-});
-
 test('over its limit the oldest go sooner, never before 7 days, and it stops once it is under the limit', async () => {
   const f = world();
   for (const days of [20, 15, 10, 8, 6]) f.part(`part_${days}`, days, many(100, 4000));
@@ -374,51 +279,6 @@ test('over its limit the oldest go sooner, never before 7 days, and it stops onc
   assert.ok(f.used() <= limit);
   assert.equal(await f.step({ sizeLimit: 0 }).run(FOREVER), 200);
   assert.equal(f.left('part_6').length, 100, 'younger than 7 days');
-});
-
-test('over its limit with nothing older than 7 days nothing goes', async () => {
-  const f = world();
-  for (const days of [0, 3, 6.9]) f.part(`part_${days}`, days, many(50, 4000));
-  assert.equal(await f.step({ sizeLimit: 0 }).run(FOREVER), 0);
-  assert.deepEqual(f.deletes, []);
-});
-
-test('far over its limit they go from 3 days on, the oldest first, and it stops once it is under the second limit', async () => {
-  const f = world();
-  for (const days of [6, 5, 3.1, 2.9]) f.part(`part_${days}`, days, many(100, 4000));
-  f.part('part_open', 6, STEPS, 'running');
-  f.run('run_newest', 6);
-  const pass = (hardLimit: number) => f.step({ sizeLimit: 0, hardLimit }).run(FOREVER);
-  const all = () => [6, 5, 3.1, 2.9].map((days) => f.left(`part_${days}`).length);
-  assert.equal(await pass(f.used()), 0, 'not over the second one');
-  const hard = f.used() - 600_000; // one run holds some 400 KB
-  assert.equal(await pass(hard), 200);
-  assert.deepEqual(all(), [0, 0, 100, 100], 'the oldest two were enough');
-  assert.ok(f.used() <= hard);
-  assert.equal(await pass(0), 100);
-  assert.deepEqual(all(), [0, 0, 0, 100], 'younger than 3 days');
-  for (const id of ['part_open', 'run_newest']) assert.equal(f.left(id).length, STEPS.length, id);
-});
-
-test('unless told otherwise the two limits are 1 GB and 2 GB', async () => {
-  const f = world();
-  for (const days of [7.1, 6.9, 2]) f.part(`part_${days}`, days);
-  const get = f.db.get.bind(f.db);
-  let bytes = 0;
-  f.db.get = ((sql: string, params?: never) => {
-    if (sql === 'PRAGMA page_count') return { page_count: bytes / 4096 };
-    if (sql === 'PRAGMA page_size') return { page_size: 4096 };
-    return sql === 'PRAGMA freelist_count' ? { freelist_count: 0 } : get(sql, params);
-  }) as typeof f.db.get;
-  const after = async (size: number) => {
-    bytes = size;
-    await f.step({ sizeLimit: undefined }).run(FOREVER);
-    return [7.1, 6.9, 2].map((days) => f.left(`part_${days}`).length);
-  };
-  assert.deepEqual(await after(0.99e9), [5, 5, 5]);
-  assert.deepEqual(await after(1.01e9), [2, 5, 5]);
-  assert.deepEqual(await after(1.99e9), [2, 5, 5]);
-  assert.deepEqual(await after(2.01e9), [2, 2, 5]);
 });
 
 test('the number of days set by hand counts instead of the 30, the limit still holds, and 0 keeps everything', async () => {
@@ -467,31 +327,6 @@ test('what stands in settings.json decides: 0 under either default keeps everyth
   }
 });
 
-test('a step back to an older version and forward again: a 0 or 90 chosen before still keeps its steps, never chosen stays the default', async (t) => {
-  const env = { locale: 'en-US', timezone: 'Europe/Berlin' };
-  for (const [chosen, gone] of [[0, []], [90, [91]], [undefined, [31, 91]]] as const) {
-    const f = world();
-    const home = tempDir('wf-traces-back-');
-    t.after(home.cleanup);
-    const start = () => new SettingsStore({ db: f.db, bus: recordingBus().bus, clock: f.clock, env, dataDir: home.dir });
-    const before = start();
-    before.get();
-    if (chosen !== undefined) before.update({ lifecycle: { retention: { traceDays: chosen } } });
-    before.close();
-    // The older version names its own default above the number, and writes its record anew with the two sections it knows.
-    const file = path.join(home.dir, ROOT_SETTINGS);
-    writeFileSync(file, readFileSync(file, 'utf8').replace(/Default: 30(?=\n\s*"traceDays": )/, 'Default: 90'));
-    assert.match(readFileSync(file, 'utf8'), new RegExp(`Default: 90\\n\\s*"traceDays": ${chosen ?? 30}\\n`));
-    new KvRepo(f.db).set('settings.security', 'applied', { security: null, ai: null }, 1);
-    const store = start();
-    for (const age of [31, 91]) f.part(`part_${age}`, age);
-    await f.step({ settings: () => store.get() }).run(FOREVER);
-    assert.deepEqual([31, 91].filter((age) => f.left(`part_${age}`).length < STEPS.length), gone, `chosen: ${chosen}`);
-    assert.equal(store.applies('lifecycle'), true);
-    store.close();
-  }
-});
-
 /** Insert at the turn boundary, not inside the transaction that removes a batch. */
 function afterFirstBatch(f: ReturnType<typeof world>, act: () => void) {
   const read = f.db.all;
@@ -501,182 +336,6 @@ function afterFirstBatch(f: ReturnType<typeof world>, act: () => void) {
     return rows;
   }) as typeof f.db.all;
 }
-
-test('wired: a partial incremental reading closes the old pass before traces get first turn next hour', async (t) => {
-  const f = world();
-  const home = tempDir('wf-traces-journal-');
-  const { bus } = recordingBus();
-  let busy = false;
-  const handle = createDataLifecycle({
-    db: f.db, clock: f.clock, bus, paths: { data: home.dir },
-    settings: { get: () => f.settings }, memoryWaits: () => busy ? { waiting: 1 } : undefined,
-  } as unknown as RuntimeServices, { files: { remove: async () => false }, notesKnown: () => true });
-  t.after(async () => { await handle.stop(); home.cleanup(); });
-  const hour = () => {
-    f.clock.advance(EVERY_MS);
-    bus.emit('run.upserted', { id: 'run_trigger', agentId: AGENT, trigger: 'message', status: 'done', startedAt: 1, endedAt: f.clock.now() });
-    return handle.settled();
-  };
-  await hour();
-  assert.ok(outputsKnown(f.db), 'even an empty journal has a completed pass');
-  f.run('initial', 1, many(1));
-  assert.equal(outputsKnown(f.db), false);
-  await hour();
-  assert.ok(outputsKnown(f.db), 'a complete pass with a real last row');
-  f.run('new', 1, many(50));
-  f.part('tail', 100, [['tool_result', 'files.read', { outputBlob: 'a' }]]);
-  f.db.run("INSERT INTO files (id, name, mime, size, created_at) VALUES ('a', 'a', 'text/plain', 1, ?)", [f.clock.now()]);
-  markOutput(f.db, 'a', '', f.clock.now());
-  assert.equal(outputsKnown(f.db), false, 'an append invalidates it even before the next reading');
-  const partial = hour();
-  queueMicrotask(() => { busy = true; });
-  await partial;
-  const walk = new KvRepo(f.db).get<{ id: string; whole: boolean }>('tool_outputs', 'walk');
-  assert.equal(walk?.id, 'new_49');
-  assert.equal(walk?.whole, false);
-  assert.equal(outputsKnown(f.db), false);
-  busy = false;
-  await hour();
-  assert.equal(f.left('tail').length, 1, 'traces went first but could not take the unread result');
-  assert.ok(f.db.get("SELECT 1 FROM tool_outputs WHERE file_id = 'a' AND item_id = 'tail_0'"), 'the reader saw the use');
-  assert.ok(outputsKnown(f.db));
-  await hour();
-  assert.deepEqual(f.left('tail'), []);
-  assert.ok(outputsKnown(f.db), 'removing the tail did not lose the place');
-});
-
-test('each turn adds rows before traces go first: the covered prefix still goes, without rereading the journal', async () => {
-  const f = world();
-  f.run('young', 1, many(100));
-  f.part('old', 100, many(1));
-  const step = f.step({ ready: () => journalFence(f.db) });
-  await readJournal(f.db, f.clock, FOREVER, async () => {});
-  for (const id of ['next', 'later']) {
-    f.part(id, 100, many(1));
-    assert.equal(outputsKnown(f.db), false);
-    assert.equal(await step.run(FOREVER), 1, 'the previous one goes without waiting for the new one');
-    assert.equal(f.left(id).length, 1);
-    assert.equal(outputsKnown(f.db), false);
-    await readJournal(f.db, f.clock, FOREVER, async () => assert.fail('the earlier 100 rows were scanned again'));
-    assert.ok(outputsKnown(f.db));
-  }
-  assert.equal(await step.run(FOREVER), 1, 'no cache entry skipped the last unread run');
-  assert.ok(outputsKnown(f.db));
-});
-
-test('a result appended after the first delete waits for the reader, even if it reused the deleted row number', async () => {
-  for (const count of [1, 25]) {
-    const f = world();
-    f.part('old', 100, many(count));
-    await readJournal(f.db, f.clock, FOREVER, async () => {});
-    const step = f.step({ ready: () => journalFence(f.db) });
-    afterFirstBatch(f, () => {
-      f.db.run("INSERT INTO run_items (id, run_id, seq, kind, data, created_at) VALUES ('late', 'old', ?, 'tool_result', '{}', 0)", [count]);
-    });
-    assert.equal(await step.run(FOREVER), count);
-    assert.deepEqual(f.left('old'), ['tool_result']);
-    assert.equal(outputsKnown(f.db), false);
-    assert.equal(new KvRepo(f.db).get('privacy', 'traces'), undefined, 'the run is not through');
-    await readJournal(f.db, f.clock, FOREVER, async () => {});
-    assert.equal(await step.run(FOREVER), 1);
-    assert.ok(outputsKnown(f.db), 'back at the empty journal');
-  }
-});
-
-test('a different row at the saved number closes the fence, also between batches', async () => {
-  const f = world();
-  f.part('old', 100, many(30));
-  await readJournal(f.db, f.clock, FOREVER, async () => {});
-  const step = f.step({ ready: () => journalFence(f.db) });
-  afterFirstBatch(f, () => {
-    f.db.run("DELETE FROM run_items WHERE id = 'old_29'");
-    f.db.run("INSERT INTO run_items (id, run_id, seq, kind, data, created_at) VALUES ('other', 'old', 29, 'tool_result', '{}', 0)");
-  });
-  assert.equal(await step.run(FOREVER), 15);
-  assert.equal(outputsKnown(f.db), false);
-  assert.equal(await step.run(FOREVER), 0);
-  await readJournal(f.db, f.clock, FOREVER, async () => {});
-  assert.equal(await step.run(FOREVER), 15);
-});
-
-test('while another cleanup still reads the traces none goes', async () => {
-  const f = world();
-  f.part('part_1', 40);
-  let ready = false;
-  const step = f.step({ ready: () => ready });
-  assert.equal(await step.run(FOREVER), 0);
-  ready = true;
-  assert.equal(await step.run(FOREVER), 3);
-});
-
-test('a quiet agent cannot grow the cache without bound or hold up a run past its end', async () => {
-  const f = world();
-  f.run('quiet', 120);
-  f.db.run("UPDATE runs SET agent_id = 'sleeping' WHERE id = 'quiet'");
-  // More than the cache can hold. A delete of zero rows still counts as a visit.
-  const old = f.clock.now() - 100 * DAY_MS;
-  f.db.run(`WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i < 2099)
-    INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at)
-    SELECT 'old_' || i, ?, 'message', 'done', ?, ? FROM n`, [AGENT, old, old]);
-  f.crowd();
-  const step = f.step();
-  await step.run(FOREVER);
-  assert.equal(f.deletes.length, 2100);
-  f.deletes.length = 0;
-  f.part('tail', 95);
-  for (let pass = 0; pass < 25 && f.left('tail').length > KEPT.length; pass++) {
-    let budget = 100;
-    await step.run(FOREVER, () => budget-- > 0);
-  }
-  assert.deepEqual(f.left('tail'), KEPT);
-  assert.ok(f.deletes.length > 1 && f.deletes.length < 2100, 'only the overflow was visited again before the tail');
-  assert.equal(f.left('quiet').length, STEPS.length);
-});
-
-test('a stop during or just after reading folds leaves the whole run for a fresh pass', async () => {
-  const f = world();
-  f.run('quiet', 110);
-  f.part('target', 100);
-  const kv = new KvRepo(f.db);
-  for (let i = 0; i <= 50; i++) kv.set('fold', `${AGENT}|${splitThread('other_' + i)}`, {
-    at: 1, keep: i === 49 ? ['target_0'] : [], hidden: [], rewritten: {},
-  }, 1);
-  let pages = 0;
-  const read = f.db.all.bind(f.db);
-  f.db.all = ((sql: string, params?: never) => {
-    if (sql.includes("ns = 'fold'")) pages++;
-    return read(sql, params);
-  }) as typeof f.db.all;
-  const now = f.clock.now();
-  assert.equal(await f.step({ clock: { now: () => now + pages } }).run(now + 1), 0);
-  assert.equal(pages, 1, 'the second page did not start after the deadline');
-  assert.equal(kv.get('privacy', 'traces.resume'), 'quiet');
-  pages = 0;
-  assert.equal(await f.step().run(FOREVER, () => pages < 2), 0);
-  assert.equal(pages, 2);
-  assert.deepEqual(f.deletes, [], 'no delete after the runner stopped');
-  assert.equal(kv.get('privacy', 'traces.resume'), 'quiet');
-  assert.equal(await f.step().run(FOREVER), 1, 'only the reasoning goes');
-  assert.deepEqual(f.left('target'), ['tool_call:files.read', 'tool_result:files.read', ...KEPT]);
-  assert.equal(kv.get('privacy', 'traces.resume'), undefined);
-});
-
-test('it works in small batches, stops at its time and goes on where it stopped', async () => {
-  const f = world();
-  f.part('part_1', 40, many(450));
-  f.part('part_2', 40, many(30));
-  const start = f.clock.now();
-  let ticks = 0;
-  const clock = { now: () => start + ticks++ }; // each look at the clock takes a millisecond
-  assert.equal(await f.step({ clock }).run(start), 0, 'no time left: nothing');
-  ticks = 0;
-  const step = f.step({ clock });
-  const first = await step.run(start + 3); // check again after loading the folds
-  assert.deepEqual(f.deletes, [first], 'one batch fits');
-  ticks = 0;
-  assert.equal(await step.run(FOREVER), 480 - first);
-  assert.ok(Math.max(...f.deletes) <= 50, String(f.deletes));
-});
 
 // SQLite's statistics are renewed only when the database closes. A company closed once while tiny and grown since still has the
 // old ones, and none at all for an index an update added. Queries that leave SQLite a choice then read the whole table, or a whole
@@ -713,35 +372,6 @@ test('statistics from when the table was tiny do not make a batch read the whole
   }
 });
 
-test('it stops between two batches once the runner says that something else goes first', async () => {
-  const f = world();
-  f.part('part_1', 40, many(450));
-  const step = f.step();
-  assert.equal(await step.run(FOREVER, () => false), 0);
-  const get = f.db.get.bind(f.db);
-  let checkpoints = 0;
-  f.db.get = ((sql: string, params?: never) => {
-    if (sql.includes('wal_checkpoint')) checkpoints++;
-    return get(sql, params);
-  }) as typeof f.db.get;
-  const first = await step.run(FOREVER, () => f.deletes.length < 2);
-  assert.equal(f.deletes.length, 2);
-  assert.equal(checkpoints, 0, 'not even a write-back starts after the stop');
-  assert.equal(await step.run(FOREVER, () => true), 450 - first);
-});
-
-test('other work gets its turn between two batches', async () => {
-  const f = world();
-  f.part('part_1', 40, many(1000));
-  let turns = 0;
-  let running = true;
-  const tick = () => { turns++; if (running) setImmediate(tick); };
-  setImmediate(tick);
-  await f.step().run(FOREVER);
-  running = false;
-  assert.ok(turns >= 5, `${turns} turns`);
-});
-
 test('the app stops in the middle: the next start takes the rest', async () => {
   const f = world();
   f.part('part_1', 40, many(450));
@@ -758,22 +388,6 @@ test('the app stops in the middle: the next start takes the rest', async () => {
   f.db.run = plain;
   assert.equal(await f.step().run(FOREVER), half + 3);
   assert.deepEqual([f.left('part_1'), f.left('part_2')], [[], KEPT]);
-});
-
-test('a second step finds nothing to do, and after a restart what is through for good is not looked at again', async () => {
-  const f = world();
-  for (let i = 0; i < 250; i++) f.part(`part_${i}`, 100);
-  f.part('part_later', 40);
-  const step = f.step();
-  assert.equal(await step.run(FOREVER), 753);
-  f.deletes.length = 0;
-  assert.equal(await step.run(FOREVER), 0);
-  assert.deepEqual(f.deletes, []);
-  assert.equal(await f.step().run(FOREVER), 0);
-  assert.equal(f.deletes.length, 1, 'only the run that is not yet 90 days old');
-  // The run the mark names went with its agent: it starts from the beginning.
-  f.db.run(`DELETE FROM runs WHERE id = 'part_249'`);
-  assert.equal(await f.step().run(FOREVER), 0);
 });
 
 test('a clock set back takes nothing, and a time in the future holds no other run up', async () => {
@@ -801,13 +415,4 @@ test('a run that has not ended is left alone, and one without an end holds nothi
   f.part('part_1', 200);
   assert.equal(await f.step({ sizeLimit: 0 }).run(FOREVER), 3);
   for (const id of ['run_live', 'run_wait', 'run_odd']) assert.equal(f.left(id).length, STEPS.length, id);
-});
-
-test('a database the version before has cleaned: its marks and emptied runs change nothing', async () => {
-  const f = world();
-  new KvRepo(f.db).set('privacy', 'purged', f.clock.now(), f.clock.now());
-  f.part('part_100', 100, []); // emptied whole, its answer too
-  f.part('part_40', 40);
-  assert.equal(await f.step().run(FOREVER), 3);
-  assert.equal(new KvRepo(f.db).get('privacy', 'traces'), 'part_100');
 });

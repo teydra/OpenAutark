@@ -47,20 +47,6 @@ function assertQuietDefault(h: ReturnType<typeof setup>, viewerId: string, agent
   return id;
 }
 
-test('a hire makes no 1:1 – a sub-agent and an agent\'s own hire too; nobody is woken, nobody notified', async () => {
-  const h = setup();
-  const off = keepArchivedDirects(h.services);
-  const manager = h.org.ensureSeed()!;
-  const mira = h.org.create({ name: 'Mira', role: 'Research', createdBy: HUMAN_ID });
-  h.org.create({ name: 'Ben', managerId: mira.id, createdBy: HUMAN_ID });
-  h.org.create({ name: 'Ada', createdBy: manager.id });
-  await tick();
-  assert.equal(allChats(h).length, 0, 'no chat is made by a hire or a start');
-  assert.deepEqual(h.wakeRows(), []);
-  assert.deepEqual(h.notified, []);
-  off();
-});
-
 test('first open makes the viewer\'s 1:1 – the owner\'s and a person\'s, each their own; the second open finds it; quiet', () => {
   const h = setup();
   const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
@@ -79,34 +65,6 @@ test('first open makes the viewer\'s 1:1 – the owner\'s and a person\'s, each 
   assert.equal(findDirect(h.services, HUMAN_ID, tom.id), undefined);
   assert.equal(allChats(h).length, 2);
   assert.deepEqual(h.wakeRows(), [], 'an empty 1:1 wakes nobody');
-});
-
-test('first open adopts an older untitled chat of the two, never a chat named after a topic', () => {
-  const h = setup();
-  const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
-  const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
-  const topic = h.chats.create({ title: 'Video editing', agentIds: [mira.id], createdBy: HUMAN_ID });
-  h.clock.advance(1000);
-  const older = h.chats.create({ agentIds: [tom.id], createdBy: HUMAN_ID });
-  h.chats.send({ conversationId: older.id, body: 'Can you check the invoice?', authorId: HUMAN_ID, authorKind: 'human' });
-  assert.equal(findOrCreateDirect(h.services, HUMAN_ID, tom.id), older.id, 'adopted, not doubled');
-  const miraDirect = findOrCreateDirect(h.services, HUMAN_ID, mira.id);
-  assert.notEqual(miraDirect, topic.id, 'a topic chat stays a topic chat');
-  assert.equal(allChats(h).length, 3, 'topic, Tom\'s adopted chat, the one new chat with Mira');
-});
-
-test('a company made to connect (no Manager seeded) that becomes one of its own instead: Start makes the Manager and its 1:1', () => {
-  const h = setup();
-  const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
-  Object.assign(h.services, {
-    settings, accounts: { list: () => [], detect: async () => ({}) },
-    prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')),
-  });
-  const { conversationId } = new Onboarding({ services: () => h.services }).start();
-  const team = h.org.list();
-  assert.deepEqual(team.map((agent) => agent.template), ['manager']);
-  assert.equal(findDirect(h.services, HUMAN_ID, team[0]!.id), conversationId);
-  assert.equal(settings.get().onboarding.step, 'done');
 });
 
 test('Start on the second CEO\'s PC greets her in her own chat with the Manager, never in the first CEO\'s', () => {

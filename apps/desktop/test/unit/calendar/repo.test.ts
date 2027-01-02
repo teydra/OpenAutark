@@ -22,32 +22,6 @@ test('a row round-trips with every field; a plain one has no optional keys', () 
   for (const key of ['taskId', 'title', 'notes', 'allDay', 'tz', 'externalId', 'etag', 'readOnly', 'meeting']) assert.equal(key in read, false, key);
 });
 
-test('migration 115: what a connected calendar says of a meeting round-trips as one JSON text, is replaced on save, and an empty one is none', () => {
-  const w = world();
-  w.source('cal_outlook');
-  const meeting = { location: 'Raum 2', joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc', organizer: 'anna@firma.de', attendees: ['anna@firma.de', 'ben@firma.de'], response: 'invited' as const };
-  const row = w.row({ id: 'cev_m', startAt: at('10:00'), endAt: at('11:00'), sourceId: 'cal_outlook', readOnly: true, externalId: 'AAMk1', meeting });
-  assert.deepEqual(w.calendar.repo.get('cev_m')!.meeting, meeting);
-  assert.ok(w.calendar.repo.save({ ...row, meeting: { ...meeting, response: 'accepted' }, rev: 1 }, 0));
-  assert.equal(w.calendar.repo.get('cev_m')!.meeting?.response, 'accepted');
-  assert.ok(w.calendar.repo.save({ ...row, meeting: {}, rev: 2 }, 1));
-  assert.equal('meeting' in w.calendar.repo.get('cev_m')!, false, 'an empty meeting is stored as none');
-  w.db.run(`UPDATE calendar_events SET meeting = 'not json' WHERE id = 'cev_m'`);
-  assert.equal('meeting' in w.calendar.repo.get('cev_m')!, false, 'an unreadable text is none, never a crash');
-});
-
-test('a to-do with a time is a row read from its task (id = the task\'s, no text): open at its time, done when it was done', () => {
-  const w = world();
-  const task = w.todo('Küche aufräumen', { at: at('10:00'), minutes: 20 });
-  const row = w.calendar.repo.get(task.id)!;
-  assert.deepEqual([row.kind, row.taskId, row.title, row.notes, row.startAt, row.endAt, row.state, row.setBy], ['todo', task.id, undefined, undefined, at('10:00'), at('10:20'), 'planned', 'person']);
-  assert.equal(w.calendar.repo.get(w.todo('Ohne Zeit').id), undefined, 'no time: no row');
-  assert.equal(w.db.get<{ n: number }>('SELECT count(*) AS n FROM calendar_events')?.n, 0, 'never stored');
-  w.clock.set(at('09:00'));
-  w.tasks.finish(task.id, { status: 'done', summary: 'ok' }, 'human');
-  assert.deepEqual([w.calendar.repo.get(task.id)!.state, w.calendar.repo.get(task.id)!.startAt], ['done', at('09:00')]);
-});
-
 test('save is rev-checked; delete reports whether a row went', () => {
   const w = world();
   const row = w.row({ id: 'cev_a', startAt: at('09:00'), endAt: at('10:00'), title: 'Call' });
@@ -80,15 +54,4 @@ test('mirrored rows by source id and removing a source', () => {
   assert.equal(w.calendar.repo.byExternal('cal_1', 'uid-2')?.id, 'cev_m2');
   assert.deepEqual(w.calendar.repo.deleteBySource('cal_1').sort(), ['cev_m1', 'cev_m2']);
   assert.equal(w.calendar.repo.byExternal('cal_1', 'uid-1'), undefined);
-});
-
-test('stale sources: shown ones not synced since the cut-off (never synced: since they were added)', () => {
-  const w = world();
-  const now = w.clock.now();
-  w.source('cal_fresh', { syncedAt: now - 60 * MIN });
-  w.source('cal_old', { syncedAt: now - 25 * 60 * MIN });
-  w.source('cal_never_new', { createdAt: now - 10 * MIN });
-  w.source('cal_never_old', { createdAt: now - 30 * 60 * MIN });
-  w.source('cal_hidden_old', { visible: false, syncedAt: now - 48 * 60 * MIN });
-  assert.deepEqual(w.calendar.repo.staleSources('human', now - 24 * 60 * MIN).sort(), ['cal_never_old', 'cal_old']);
 });

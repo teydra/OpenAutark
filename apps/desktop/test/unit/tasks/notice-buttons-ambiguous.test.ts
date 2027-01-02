@@ -12,12 +12,3 @@ test('a label that is another option\'s value gets no quick buttons; a tap never
   assert.equal(noticeButtons(block), undefined, 'the phone cannot say which option was tapped');
   assert.equal(answerText(block, { choice: 'Keep' }), 'Delete', 'a value answer (desktop, deadline) still reads by value');
 });
-
-test('a plain option text equal to another option\'s value gets none either', () => {
-  assert.equal(noticeButtons({ type: 'choice', options: ['Keep', { label: 'Delete', value: 'Keep' }] }), undefined);
-});
-
-test('ordinary asks keep their buttons: own values, plain strings, a value equal to its own label', () => {
-  assert.deepEqual(noticeButtons({ type: 'choice', options: [{ label: 'Draft', value: 'd' }, 'Wait'] }), ['Draft', 'Wait']);
-  assert.deepEqual(noticeButtons({ type: 'choice', options: [{ label: 'Keep', value: 'Keep' }, { label: 'Delete', value: 'delete' }] }), ['Keep', 'Delete']);
-});

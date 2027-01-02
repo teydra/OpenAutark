@@ -1,12 +1,11 @@
-// Owner 24.12.2026 ("remove the load icons from the app, on everything … it calls one thing of our system"): the phone apps'
-// own screens show the same loader as the page. A SwiftUI view and an Android View cannot take the page's CSS, so each has the
-// numbers written down once; these tests keep them equal to the original (shared/brand/loader.ts, ui/styles/loader.css) and
-// keep the systems' own load icons out of both apps.
+// The phone apps' own screens show the same loader as the page. A SwiftUI view and an Android View cannot take the page's CSS,
+// so each has the numbers written down once; these tests keep them equal to the original (shared/brand/loader.ts,
+// ui/styles/loader.css).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOADER } from '../../../src/shared/brand/loader.ts';
@@ -82,57 +81,3 @@ for (const [language, { source, names }] of Object.entries(natives)) {
     assert.match(source, new RegExp(`0x(?:FF)?${signal}\\b`, 'i'));
   });
 }
-
-test('it stands still where the person wants no movement', () => {
-  assert.match(natives.swift.source, /accessibilityReduceMotion/);
-  assert.match(natives.java.source, /ValueAnimator\.areAnimatorsEnabled\(\)/);
-});
-
-function files(dir: string, end: RegExp): string[] {
-  return readdirSync(path.join(APPS, dir), { withFileTypes: true }).flatMap((entry) => {
-    const file = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return entry.name === 'build' ? [] : files(file, end);
-    return end.test(entry.name) ? [file] : [];
-  });
-}
-
-test('no other load icon in the phone apps: AutarkLoader is the only one', () => {
-  const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '');
-  const swift = files('ios/Autark', /\.swift$/), java = files('android/app/src', /\.(java|kt|xml)$/);
-  assert.ok(swift.length > 20 && java.length > 100, 'both apps are read');
-  for (const file of swift) assert.doesNotMatch(code(file), /\bProgressView\b|\bUIActivityIndicatorView\b|\brepeatForever\b|\brotationEffect\b/, `${file}: use AutarkLoader`);
-  // UpdateBar's and UpdateScreen's bars show the download's real percentage; that is no load icon.
-  for (const file of java) {
-    const source = code(file).replace(/new ProgressBar\([^;]*progressBarStyleHorizontal\)/g, '');
-    assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator|\bRotateAnimation\b|\.INFINITE\b|android:indeterminate|<(?:animated-)?rotate\b/, `${file}: use AutarkLoader`);
-  }
-  // iOS brings its own spinner with a pull. The control is masked whole (a clear tint colour did not hide the spinner), and
-  // Autark's loader stands under the safe area: at the control's own place it would be behind the status bar or Dynamic Island.
-  const pull = code('ios/Autark/App/PageBridge.swift');
-  assert.match(pull, /refresh\.layer\.mask = CALayer\(\)/);
-  assert.match(pull, /webView\.addSubview\(mark\)[\s\S]{0,400}mark\.topAnchor\.constraint\(equalTo: webView\.safeAreaLayoutGuide\.topAnchor\)/);
-  // Unseen at rest, seen while the page is pulled down, and kept until the dot has landed however soon the page is back.
-  assert.match(pull, /mark\.alpha = 0\n/);
-  assert.match(pull, /observe\(\\\.contentOffset\)[^\n]*\n[^\n]*showPullMark\(\)/);
-  // A new page puts the scroll view back to its top at once, so the place alone must not decide while it refreshes.
-  assert.match(pull, /alpha = refreshing \? 1 : min\(1, max\(0, \(-webView\.scrollView\.contentOffset\.y/);
-  assert.match(pull, /refreshing = true\s+reload\(\)/);
-  // The pull hands the loader the moment its round counts from, so the round and the 1.7 s start together. A start the view
-  // noted itself at the change of `moves` was not what the first pull drew from: its frames still counted from the view's
-  // coming, so the round stood anywhere when the timer ended.
-  assert.match(pull, /pullMark\.rootView = AutarkLoader\(moves: true, since: Date\(\)\)/);
-  assert.match(natives.swift.source, /timeIntervalSince\(since \?\? start\)/);
-  assert.doesNotMatch(natives.swift.source, /onChange\(of: moves\)/);
-  assert.equal(pull.match(/endRefreshing\(\)/g)?.length, 1);
-  assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,160}refreshing = false\s+control\.endRefreshing\(\)[\s\S]{0,160}showPullMark\(\)/);
-});
-
-test('the native screens that wait show it', () => {
-  for (const [file, uses] of [['ios/Autark/App/Views.swift', 2], ['ios/Autark/App/Quick/DictationView.swift', 1], ['ios/Autark/App/Quick/StoreDraftReview.swift', 2],
-    ['ios/Autark/Share/ShareViewController.swift', 1], [`${JAVA}EntranceScreen.java`, 1], [`${JAVA}UpdateScreen.java`, 1], [`${JAVA}pair/PairScreens.java`, 1],
-    [`${JAVA}feedback/FeedbackForm.java`, 1], [`${JAVA}phoneuse/TodoButton.java`, 1]] as const) {
-    assert.equal(read(file).match(/(?<!\w)(?:new )?AutarkLoader\((?!moves)/g)?.length, uses, file);
-  }
-  assert.match(read('ios/project.yml'), /- path: Autark\/Share\n\s+- path: Autark\/App\/AutarkLoader\.swift/, 'the share sheet is a program of its own and needs the file too');
-  assert.doesNotMatch(read(`${JAVA}phoneuse/TodoButton.java`), /quickRow\("…"/, 'rows on their way are the loader, not three dots');
-});

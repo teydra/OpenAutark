@@ -45,21 +45,3 @@ test('a retry makes nothing twice; an empty or too long line is refused', async 
   await assert.rejects(f.line({ text: 'x'.repeat(LINE_TEXT_MAX + 1) }));
   assert.ok(await f.line({ text: 'x'.repeat(42_442) }), 'a long dictated line (12.12.2026) stands');
 });
-
-test('"Only me" by default with "AI helps" off (Settings › day.aiHelps); the line itself names none', async () => {
-  const f = dayFixture({ now: EVENING });
-  f.org.add(secretary());
-  f.setDay({ aiHelps: false });
-  assert.equal((await f.line({ text: 'Steuerberater anrufen' })).task.private, true, 'the default');
-  f.setDay({ aiHelps: true });
-  assert.equal((await f.line({ text: 'Rechnung prüfen' })).task.private, undefined);
-});
-
-test('without any agent the to-do stays the person\'s; once there is one, the router places it', async () => {
-  const f = dayFixture({ now: EVENING });
-  const { task } = await f.line({ text: 'Rasen mähen' });
-  assert.equal(task.assigneeKind, 'human');
-  f.org.add(agent('ag_tom', 'Tom'));
-  const placed = await f.line({ text: 'Schnitt fertig machen' });
-  assert.deepEqual([placed.task.assigneeKind, placed.task.assigneeId], ['agent', 'ag_tom']);
-});

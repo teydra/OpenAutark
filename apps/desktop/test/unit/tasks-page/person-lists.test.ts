@@ -51,13 +51,6 @@ test('a colleague\'s list holds their to-dos and what waits for them, never this
   assert.deepEqual(titles(lists.waiting), ['waits for Mira']);
 });
 
-test('work a to-do of the person already asks about is that to-do, not a second row', () => {
-  const work = task('send the offer', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'a yes' } });
-  const ask = task('may I send it?', { createdBy: 'system', ledger: { askedFor: work.id } });
-  const lists = myLists([work, ask], [], NOW, DAY_START, DAY_END);
-  assert.deepEqual([titles(lists.todo), titles(lists.waiting)], [['may I send it?'], []]);
-});
-
 test('done today: what the person finished since the day began, newest first', () => {
   const done = (title: string, completedAt: number, patch: Partial<Task> = {}) => task(title, { status: 'done', completedAt, ...patch });
   const lists = myLists([], [

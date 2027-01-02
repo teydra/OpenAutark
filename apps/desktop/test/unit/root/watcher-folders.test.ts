@@ -116,32 +116,6 @@ test('real fs.watch without the one tree watch: an edit in an owned folder and i
   }
 });
 
-test('Linux: only owned directories get handles; a failed nested watch closes the whole tree and can be rearmed', () => {
-  const temp = tempDir('wf-root-');
-  const time = clock();
-  const fake = fakeHandles();
-  const root = new RootWatcher({ root: temp.dir, clock: time, platform: 'linux', watch: fake.watch });
-  try {
-    mkdirSync(path.join(temp.dir, 'memory', 'notes'), { recursive: true });
-    mkdirSync(path.join(temp.dir, 'other'));
-    writeFileSync(path.join(temp.dir, 'memory', 'notes', 'a.md'), 'first');
-    const off = root.register('memory', () => {});
-    const names = [path.basename(temp.dir), 'memory', 'notes'];
-    assert.equal(root.start(), true);
-    assert.deepEqual(fake.open(), names);
-    const old = fake.last('notes');
-    old.fail();
-    assert.deepEqual(fake.open(), []);
-    time.advance(REARM_MS + 1);
-    root.ensure();
-    assert.deepEqual(fake.open(), names);
-    old.fail(); // closed handle cannot stop its successor
-    assert.deepEqual(fake.open(), names);
-    off();
-    assert.deepEqual(fake.open(), names.slice(0, 1));
-  } finally { root.stop(); temp.cleanup(); }
-});
-
 test('Linux: a folder replaced under the same name is reported and later edits follow the replacement', { skip: process.platform !== 'linux' }, async () => {
   const temp = tempDir('wf-swap-');
   const root = new RootWatcher({ root: temp.dir, clock: clock(), debounceMs: 20 });

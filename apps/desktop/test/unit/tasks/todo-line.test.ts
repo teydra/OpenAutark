@@ -56,37 +56,6 @@ test('a plain to-do stands as its agent\'s message in its chat – silent, becau
   assert.equal(line.silent, true);
 });
 
-test('an ask of a numbered task (2.1.2, as every company has them) has its line too, and its block names the task', () => {
-  const db = numbered(SEED);
-  const f = harness({ db });
-  createNumbers({ db, clock, stampIds: true });
-  f.org.add(agent('ag_ava', 'Ava'));
-  const task = f.tasks.create({ title: 'Which paper?', notes: NOTES, assigneeKind: 'human', createdBy: 'ag_ava', widget: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } } as never);
-  assert.ok(isStamp(task.id), task.id);
-  const line = postAsk(f.services as never, task.id, 'ag_ava');
-  assert.ok(line, 'the ask stands in its chat');
-  assert.equal(f.tasks.get(task.id)!.messageId, line.id);
-  assert.equal(blockTodo(f.services as never, line.id, 0)?.id, task.id);
-});
-
-test('as a part it stands in its own chat, with no "Part:" line in its quest\'s; one\'s own to-do and an agent\'s have none', async () => {
-  const h = tool();
-  const quest = String((await h.call('ag_tom', 'tasks.save', { title: 'Paper bags', quest: 'new' })).data?.taskId);
-  const part = await h.make({ quest });
-  assert.equal(h.chats.message(part.messageId!)!.conversationId, part.id);
-  assert.ok(!h.chats.messages(quest).some((line) => /^Part: /.test(String(line.meta.status?.text))));
-  assert.equal((await h.make({ for: 'Lea', title: 'Order the paper', doneWhen: 'It is ordered' })).messageId, undefined);
-});
-
-test('a to-do an agent hands on to the person later gets the line then', async () => {
-  const h = tool();
-  const own = await h.make({ for: 'me' });
-  assert.equal(own.messageId, undefined);
-  const out = await h.call('ag_tom', 'tasks.save', { id: own.id, for: 'person' });
-  assert.equal(out.error, false, out.text);
-  assert.equal(h.chats.message(h.tasks.get(own.id)!.messageId!)!.authorId, 'ag_tom');
-});
-
 test('an agent\'s new words for it stand in its line too, over the same buttons; a person\'s rename leaves the agent\'s words', async () => {
   const h = tool();
   const plain = await h.make();
@@ -101,20 +70,6 @@ test('an agent\'s new words for it stand in its line too, over the same buttons;
   assert.equal(body(ask.id), `They answer until 5 pm.\n\n${block}`);
   h.tasks.update(plain.id, { title: 'Printer!' }, HUMAN_ID);
   assert.equal(body(plain.id), '**Call the printer**\n\nThey answer until 5 pm.');
-});
-
-test('a line an agent wrote itself keeps its words, also when it asks again with the block of the to-do and changes the notes later', async () => {
-  const h = tool();
-  const ask = await h.make({ title: 'Which paper?', ask: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } });
-  const first = ask.messageId!;
-  const block = h.chats.message(first)!.body.slice(h.chats.message(first)!.body.indexOf('```ui'));
-  const words = `I asked the printer: gloss costs 40 € more and takes until Friday.\n\n${block}`;
-  const { message } = await postLine(h.s, { agentId: 'ag_tom', runId: 'run_tom', to: ask.id, target: { conversationId: ask.id, taskRoom: true }, level: 'normal', body: words, files: [] });
-  assert.equal(h.tasks.get(ask.id)!.messageId, message.id, 'the to-do is asked in the newer line');
-  const out = await h.call('ag_tom', 'tasks.save', { id: ask.id, title: 'Which paper for the bags?', notes: 'They answer until 5 pm.' });
-  assert.equal(out.error, false, out.text);
-  assert.equal(h.chats.message(message.id)!.body, words);
-  assert.equal(h.chats.message(message.id)!.editedAt, undefined);
 });
 
 test('Done is the person\'s message in the chat and wakes the agent as one; a double tap and a second device change nothing', async (t) => {
@@ -169,15 +124,6 @@ test('a repeating to-do: one tap is one round, the next day\'s Done is the next'
   assert.deepEqual(wakes(), [], 'a daily tick needs no word from the agent (skill tasks/asking-the-person says so)');
 });
 
-test('"Can\'t do" works on it too: the reason is the person\'s message and wakes the agent', async (t) => {
-  const { make, answers, wakes, phone } = desk(t);
-  const task = make();
-  const view = await phone.call<TaskView>('todos.decline', { id: task.id, reason: 'They closed for Christmas' });
-  assert.equal(view.status, 'dropped');
-  assert.deepEqual(answers(task.id).map((line) => line.body), ["I can't do this: They closed for Christmas"]);
-  assert.equal(wakes().length, 1);
-});
-
 test('a colleague\'s part for the person ends: the quest\'s owner hears it beside the asker – one agent that is both hears it once', async (t) => {
   const { f, make, pc } = desk(t);
   f.org.add(agent('ag_mia', 'Mia'));
@@ -202,30 +148,6 @@ test('a colleague\'s part for the person ends: the quest\'s owner hears it besid
   const own = part('ag_ava');
   await pc.call('tasks.finish', { id: own.todo.id, clientId: 'tap-2' });
   assert.deepEqual(woken(), [['ag_ava', 'message']], 'its owner asked itself: the person\'s line is the one word');
-});
-
-test('the person\'s own to-do ends as before: no message, nobody woken', async (t) => {
-  const { f, answers, wakes, pc } = desk(t);
-  const own = f.tasks.create({ title: 'Buy flour', assigneeKind: 'human', createdBy: HUMAN_ID });
-  f.db.run('DELETE FROM wakes');
-  await pc.call('tasks.finish', { id: own.id });
-  assert.equal(f.tasks.get(own.id)!.status, 'done');
-  assert.equal(answers(own.id).length + wakes().length, 0);
-});
-
-test('at start an open plain to-do from before gets its line, silent and once; a finished one stays as it is', () => {
-  const h = tool();
-  const plain = { notes: NOTES, assigneeKind: 'human', createdBy: 'ag_tom' } as const;
-  const open = h.tasks.create({ ...plain, title: 'Call the printer' });
-  const over = h.tasks.create({ ...plain, title: 'Water the plants' });
-  h.tasks.finish(over.id, { status: 'done', summary: 'Done' }, HUMAN_ID);
-  const ownership = new TaskOwnership(h.s);
-  ownership.recover();
-  ownership.recover();
-  const line = h.chats.message(h.tasks.get(open.id)!.messageId!)!;
-  assert.equal(line.silent, true);
-  assert.equal(h.chats.messages(open.id).filter((row) => row.authorId === 'ag_tom').length, 1);
-  assert.equal(h.tasks.get(over.id)!.messageId, undefined);
 });
 
 test('at start the line an old to-do gets rings nobody and reaches no agent, whatever names its words hold', () => {

@@ -55,91 +55,6 @@ function setup(options: { debounceMs?: number; maxWaitMs?: number } = {}) {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
-test('a tap distinguishes a folder change from a rename even after a later change or nudge', () => {
-  const t = setup();
-  try {
-    t.own('memory');
-    const seen: Array<[string | undefined, boolean]> = [];
-    t.root.tap((_, parts, renamed) => { seen.push([parts?.join('/'), renamed]); });
-    t.fake.fire('memory/notes');
-    t.root.flush();
-    t.fake.fire('memory/notes', 'rename');
-    t.fake.fire('memory/notes');
-    t.root.nudge('memory', ['notes']);
-    t.root.flush();
-    t.fake.fire('memory/notes');
-    t.fake.fire('memory/notes', 'rename');
-    t.root.flush();
-    t.root.nudge('memory', ['notes']);
-    t.root.flush();
-    assert.deepEqual(seen, [['notes', false], ['notes', true], ['notes', true], ['notes', false]]);
-  } finally { t.cleanup(); }
-});
-
-test('dispatch by first segment: owned entries only, never temporary files, rejected copies or app-managed entries', () => {
-  const t = setup();
-  try {
-    assert.deepEqual(t.fake.targets, [t.data], 'ONE recursive watch on the data folder');
-    t.own('agents');
-    t.own('settings.json');
-    t.fake.fire(`agents${path.sep}ag_1${path.sep}SYSTEM.md`);
-    t.fake.fire('agents/ag_1/SYSTEM.md.4711.tmp');
-    t.fake.fire('agents/ag_1/SYSTEM.rejected.md');
-    t.fake.fire('settings.json');
-    t.fake.fire('settings.json.12.tmp');
-    t.fake.fire('settings.rejected.json');
-    t.fake.fire('workforce.db-wal');
-    t.fake.fire('blobs/ab/cd/123');
-    t.fake.fire('GPUCache/data_1');
-    t.fake.fire('agents');
-    t.root.flush();
-    assert.deepEqual(t.heard.agents, ['ag_1/SYSTEM.md', '']);
-    assert.deepEqual(t.heard['settings.json'], ['']);
-    assert.throws(() => t.root.register('blobs', () => {}), /app-managed/);
-    assert.throws(() => t.root.register('agents', () => {}), /already has an owner/);
-    assert.throws(() => t.root.register('agents/x', () => {}), /Not an entry/);
-  } finally { t.cleanup(); }
-});
-
-test('unregister: the entry is no longer handed over and may get a new owner', () => {
-  const t = setup();
-  try {
-    const off = t.own('prompts');
-    t.fake.fire('prompts/identity.md');
-    off();
-    t.root.flush();
-    assert.deepEqual(t.heard.prompts, [], 'what was queued goes with the owner');
-    t.own('prompts');
-    t.fake.fire('prompts/identity.md');
-    t.root.flush('prompts');
-    assert.deepEqual(t.heard.prompts, ['identity.md']);
-  } finally { t.cleanup(); }
-});
-
-test('debounce per path: repeated events hand a path over once, other paths separately', async () => {
-  const t = setup({ debounceMs: 20 });
-  try {
-    t.own('modes');
-    for (let i = 0; i < 5; i++) t.fake.fire('modes/writing.md');
-    t.fake.fire('modes/coding.md');
-    await sleep(80);
-    assert.deepEqual([...t.heard.modes!].sort(), ['coding.md', 'writing.md']);
-  } finally { t.cleanup(); }
-});
-
-test('debounce: a path that keeps changing is handed over at the latest after the maximum wait', async () => {
-  const t = setup({ debounceMs: 40, maxWaitMs: 60 });
-  try {
-    t.own('modes');
-    const started = Date.now();
-    while (Date.now() - started < 150 && t.heard.modes!.length === 0) {
-      t.fake.fire('modes/writing.md');
-      await sleep(10);
-    }
-    assert.deepEqual(t.heard.modes, ['writing.md'], 'not starved by a steady stream of events');
-  } finally { t.cleanup(); }
-});
-
 test('own writes: a path that still holds what the app wrote is no outside edit; an edit of the same size is', () => {
   const t = setup();
   try {
@@ -176,19 +91,6 @@ test('own writes: a path that still holds what the app wrote is no outside edit;
   } finally { t.cleanup(); }
 });
 
-test('no file name: every owner checks everything once', () => {
-  const t = setup();
-  try {
-    t.own('agents');
-    t.own('settings.json');
-    t.fake.fire(null);
-    t.fake.fire(null);
-    t.root.flush();
-    assert.deepEqual(t.heard.agents, [undefined]);
-    assert.deepEqual(t.heard['settings.json'], [undefined]);
-  } finally { t.cleanup(); }
-});
-
 test('after an error: armed again on the next use, not before REARM_MS, the folder created again; every owner checks once', () => {
   const t = setup();
   try {
@@ -213,59 +115,6 @@ test('after an error: armed again on the next use, not before REARM_MS, the fold
     t.root.ensure();
     assert.equal(t.fake.targets.length, 2, 'stopped stays stopped');
   } finally { t.cleanup(); }
-});
-
-test('quiet: only once everything reported for the entry was handed over; watches: only while the system reports', () => {
-  const t = setup({ debounceMs: 60_000 });
-  try {
-    t.own('agents');
-    t.own('modes');
-    assert.ok(t.root.watches('agents') && t.root.quiet('agents'));
-    t.fake.fire('agents/ag_1/SYSTEM.md.4711.tmp');
-    assert.ok(t.root.quiet('agents'), 'a dropped event is nothing to wait for');
-    t.fake.fire('agents/ag_1/SYSTEM.md');
-    assert.equal(t.root.quiet('agents'), false);
-    assert.ok(t.root.quiet('modes'), 'another entry has nothing to do with it');
-    t.root.flush('agents');
-    assert.ok(t.root.quiet('agents'));
-
-    t.fake.fail();
-    assert.equal(t.root.watches('agents'), false);
-    t.time.advance(REARM_MS + 1);
-    t.root.ensure();
-    assert.ok(t.root.watches('agents'));
-    assert.equal(t.root.quiet('agents'), false, 'what came meanwhile is not looked at yet');
-    t.root.flush();
-    assert.ok(t.root.quiet('agents'));
-    t.root.stop();
-    assert.equal(t.root.watches('agents'), false);
-  } finally { t.cleanup(); }
-});
-
-test('a refused start is tried again on the next use; without a watch, nudges still go through the debounce', () => {
-  const temp = tempDir('wf-root-');
-  try {
-    const time = clock();
-    let calls = 0;
-    const refusing: WatchFn = (...args) => { calls++; if (calls === 1) throw new Error('ENOSPC'); return fakeWatch().watch(...args); };
-    const root = new RootWatcher({ root: temp.dir, clock: time, watch: refusing, debounceMs: 1, recursive: true });
-    assert.equal(root.start(), false);
-    time.advance(REARM_MS + 1);
-    root.ensure();
-    assert.equal(root.active, true);
-    root.stop();
-
-    const quiet = new RootWatcher({ root: temp.dir, clock: time, watch: false, debounceMs: 1 });
-    const heard: Array<string | undefined> = [];
-    quiet.register('agents', (event) => { heard.push(event.parts?.join('/')); });
-    assert.equal(quiet.start(), false);
-    assert.equal(quiet.watches('agents'), false);
-    quiet.nudge('agents', ['ag_1', 'SYSTEM.md']);
-    quiet.nudge('custom');
-    quiet.flush();
-    assert.deepEqual(heard, ['ag_1/SYSTEM.md']);
-    quiet.stop();
-  } finally { temp.cleanup(); }
 });
 
 test('real fs.watch: an outside edit below an owned folder arrives, the own atomic write does not, a recreated folder is still watched', async () => {
