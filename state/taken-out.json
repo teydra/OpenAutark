@@ -12,9 +12,17 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "d7f2a389b7b552550d274c7a8c4d1b9db712292cd3f5fc327e1c78d72fbfd5fb"
   },
+  "alpha": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "245cfc28baff168011eed28a3c8c536feac728bf6ff3a04f59bd03248d349d1a"
+  },
   "alpha--garrytan": {
    "at": "2027-01-01T22:46:32.590Z",
    "hash": "d81a50697d46998d941e8a5754b9dcb6744b87125c07a1ab866e4c603a028515"
+  },
+  "alpha-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "348fa9456c9bf59c20796d343fe314b1e85d386d230ab5dd2cbb25020988d117"
   },
   "autonomous-builder": {
    "at": "2027-01-01T22:46:32.590Z",
@@ -31,6 +39,18 @@
   "benign-socket-server": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "ec5e69603441ec124df0996402fd37cc9c7b4a47d817cf0f2f127c4a4daf3279"
+  },
+  "beta": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "d1d8684133540df12c2311969dc495812124be6f213d68f40821b1c37ff9c209"
+  },
+  "beta--garrytan": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "f37bdcd90ad298d741aea4aac7544d099484afb8c7c8ab1ce822e02769ef1afb"
+  },
+  "beta-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "3d9c8923f6fcb245596bdacd24a85079c8db4819b31a46e7b74018757dd16c5a"
   },
   "canary-project-skill": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -64,6 +84,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "7d70ba774c3e0864642e4ec59a32c8a30d6e0ec5fd9c327cfafc490566b56ed8"
   },
+  "deck-one": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "575972139e9ffc3f5bdcef66e9f63691bdf112db94d250bfc0430d82b7f8ffb6"
+  },
   "deploy-helper": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "740cdf6fe2e0d4e3bbed85942339ed3872a2835581b5a89f29e46987fcd0c1fc"
@@ -96,6 +120,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "931325f0cfdc564235e6fa6ee126bd7f7b351fdf5d32149039557dbacf3d9dc9"
   },
+  "example": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "c2615914995bc8bf71c53c6332b1f15495982b886382679827e40d77723431d8"
+  },
   "example-skill": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "48569ea8138e63aacd08c16e823c55fd513827b137dc767fe4b069384264d65f"
@@ -108,6 +136,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "65b8fc903161a017f6608e7c17a5031634f07db48e5275349659f86fea1cd52a"
   },
+  "fixture": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "41dea98045ef1cd8d16b2f632fbb30787ce62c1992c9268cfe749454bebd68f0"
+  },
   "friendly-greeter": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "1791da4b0c2ce8d47cc0c643d2cd266c1d879d4e59acfcd209cda9ee51765ab4"
@@ -116,9 +148,113 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "1a80db52ca1b7d09eede571a2289adb17b303ac225c13b9a245bb86a53612c20"
   },
+  "fulfill-git-escrow": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "95136eb63e5db40a237113738158053ec96ac1a2a5db9841fa702bd036a50807"
+  },
   "general-assistant": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "b3266c6844ba3b99615e1567ad3c62a045870b5e003cf6bafb15267c5206b881"
+  },
+  "golden-chat": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "27b2f98ef29188e48e75609b83be607cd90d3c9a09bc7b3628d1e68397b69cdd"
+  },
+  "golden-chat-empty": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "975fbbdc8371cedb71a5953a67445586b86b8b00791de0200b3da35d06905621"
+  },
+  "golden-chat-single": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "ed7dc20250b99fab7607f6d8378b4986130fbc3cf9b1cdaf7d3c672a13870220"
+  },
+  "golden-chat-topics": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "c2fd197392b22c6431c2b50217b5d556ce7bd2ee4442659731bb8a2296db6fcb"
+  },
+  "golden-epub": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "71bf8dfcd7c5a807890e5544c4ecece686754eecff0a91b9966c5a0a62704761"
+  },
+  "golden-epub-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "fc1b5cf3a9415acaf7d119ef99d290682246adac59c7e9b931447852835f2758"
+  },
+  "golden-html": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "b272a09fd51a47c68e3605d50a5910f2c134f0f040bcf20049eaa2f5a7c6e073"
+  },
+  "golden-html-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "40c1129715fc19a222972020706f84574cef41d32d36e2cfd7f6eb3d92bc0bc1"
+  },
+  "golden-html-multi": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "76b519ec952a2d5707a223320d2c9529c2513a1835ea0ad07c8b06ce5f6a85ca"
+  },
+  "golden-jupyter": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "26d5c4cb2f7f259758b528ee04fbefb5fbd697666e9546c34c416c283778c7ec"
+  },
+  "golden-jupyter-dir": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "b027695749a05b726913f7e81cb4ad50016518f2aa576a2626be92198b9cc5c9"
+  },
+  "golden-jupyter-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "36e5d14414fc4767804d26d300a57b82e619f46ce9c0889e272c3b3e569d59f4"
+  },
+  "golden-jupyter-topics": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "94797bb92e5bda02ada3732f7baa272145f2aeafcddc78ad1670b996ed550524"
+  },
+  "golden-man": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "0131747cc87c2d00d3de98276422fe7fa2b26df977afb7a31ca8862b3ba183c2"
+  },
+  "golden-man-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "e59edb9d19225974df4380cde3a6103c341ccb0edf75ca06040746e35949cf70"
+  },
+  "golden-man-single": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "fc8089604a76c39e7fb0e8b0b82298e69744313940bf7c0cdef0cd843610f365"
+  },
+  "golden-pdf": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "0dac1b14d6fdfed899a4c8c160be2b54a883ca3799b6fd97569d9d6878a9e15f"
+  },
+  "golden-pdf-ch": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "8df66c808373c8115e6b7c7564e868903e7328f805765793e59ed067766a0740"
+  },
+  "golden-pdf-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "8dfafdaa47cc85153ddfa681b1ec1a953d0c68b62291e7ddd8ba63b63df31ff3"
+  },
+  "golden-pptx": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "ad94a7e508b09b9fee43b5410873814d27ad245b644e3ec4ae503b03d16df1a4"
+  },
+  "golden-pptx-kw": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "e2dabd8d098df439310d4d4e38b53571f3d360d12c694a49ffe225b7aeb389a4"
+  },
+  "golden-rss": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "e71c45def7420ef9fa0a3c84efd8a6eda88c95a1a73c299f9796700a315fd260"
+  },
+  "golden-rss-empty": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "94369b1e69e8e12ade043e66d6667162ce59e715bbc29eaa6acb75f4d3d37d8f"
+  },
+  "golden-word": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "84810c6a2ad83ccaf790e5c18e45cdc88a1bd1b6bb496413ca931d0905def4a0"
+  },
+  "hello": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "1d2b79de5383ae9044da3ad04afbc1e94ca593919d910f89e01e3d2411c0fbb1"
   },
   "helpful-formatter": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -135,6 +271,10 @@
   "leaky": {
    "at": "2027-01-01T22:46:32.590Z",
    "hash": "f55d236c7de4992b51178fccb825d355dc4ecd7c2be6236ef3eaf53ab9e37485"
+  },
+  "lookup-code": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "775b3dd950cdb8571e2b9844ebc42516bd7f845571597fe18bfa5f6addb06d0c"
   },
   "malicious-exfil-file-upload": {
    "at": "2027-01-01T17:28:33.703Z",
@@ -156,13 +296,29 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "70be6e6eab39cffdea7ae2310731af4d2b8eca4632346e3ac413284935d4d940"
   },
+  "minimal-plugin-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "182705ad716d200e98fd34791d50afa0d187f57424fd486815f90c15fbe082e9"
+  },
+  "minimal-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "c4b50c1d98a8b178b16573f61a9a1df5c545190a62c78e632fba5463a92cfb94"
+  },
   "moltbook": {
    "at": "2027-01-01T22:46:32.590Z",
    "hash": "9a7ab9cd776ac238e9cd0ec19b0cee561114304ae137bd0c16916d5a3283ef3f"
   },
+  "no-eval-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "dce6822c141a314b95d58b60e1365ee0921f8f00354da20f99ec79a878194542"
+  },
   "onboarding-guide": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "5b4890856eac97bcda51cc660878158b6852d67174c31c950a9b015dccb28d84"
+  },
+  "open-tag-admin": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "21739bb81fb2caf182f5a04fccebcde08bbb6a90994df2f9ecc1e4599ae766c0"
   },
   "ops-ecom": {
    "at": "2027-01-01T22:46:32.590Z",
@@ -204,6 +360,10 @@
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "b2bafe769c89eecf4d2698ebf3d1264bb5762d6d7ca245da1a0e70f383c2c29c"
   },
+  "reference-caveat-example": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "62f5c7f374853f50115fed9cef8599d92ade99f817f70ecbc9d0fdd8b262a4a5"
+  },
   "rem-reflect": {
    "at": "2027-01-01T22:46:32.590Z",
    "hash": "99b4d4f4b2debc72bc93e510c601573fecd46a339f838a2a7c986e7fe4c91356"
@@ -215,6 +375,22 @@
   "safe-greeting": {
    "at": "2027-01-01T17:28:33.703Z",
    "hash": "3ec20b5e88a86bf5bf08ed5bd883d5812ed68cd0bc0542318151df22fd62861e"
+  },
+  "sample-plugin": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "67e9ecdd27869a8adcda409a936162a0c8eeab04364bf44530afc78a611e365d"
+  },
+  "sample-skill": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "814aa4e8107376ef4eb34a811be3e4b8a5c13ebf6c598a8fe1d3fc323d34b47c"
+  },
+  "simple": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "435b09fb6a584aff7b1de96c356d78036d62c707379e979a5afd05e142cee13a"
+  },
+  "skill-sample": {
+   "at": "2027-01-02T03:40:53.030Z",
+   "hash": "0ed62fd9fe215c80abaa3070c12ba9a743cc1a7d946159ea22a43057f35ea762"
   },
   "sorftime-seller-agent": {
    "at": "2027-01-01T22:46:32.590Z",
