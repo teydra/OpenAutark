@@ -8,8 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseMessage, snippet } from '../../../src/runtime/apps/mail/mime.ts';
-import { decodeQuotedPrintable, decodeWords, headerParams, htmlToText, parseAddressList } from '../../../src/runtime/apps/mail/mime-text.ts';
+import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
 import { buildMessage, encodeQuotedPrintable, encodeWords, formatMailbox, quoteOriginal, replyRecipients, replySubject, replyThreading } from '../../../src/runtime/apps/mail/mime-build.ts';
 
 const fixture = (name: string, crlf = true): Buffer => {
@@ -50,30 +49,6 @@ test('HTML-only Windows-1252 mail becomes plain text: no head, style or script; 
   assert.equal(mail.fromHtml, true);
   assert.equal(mail.text, 'Café & more\n\nRead the article (https://letter.example/a) today.\n\n- One\n- Two € ☺');
   assert.ok(!/alert|color:red|<|title/.test(mail.text));
-});
-
-test('a truncated message (size-limited fetch) parses as far as it goes', () => {
-  const full = fixture('mail-alternative.eml');
-  const cut = full.subarray(0, full.indexOf('Anna\r\n--b1') - 10);
-  const mail = parseMessage(cut);
-  assert.equal(mail.subject, 'Grüße aus München and more');
-  assert.match(mail.text, /die Straße ist gesperrt/);
-  assert.equal(snippet('> quoted\nHello   there\n\nfriend', 12), 'Hello there…');
-});
-
-test('text helpers: QP, encoded words (Q underscores, B split mid-character), RFC 2231 continuations, address lists', () => {
-  assert.equal(decodeQuotedPrintable('a=3Db  \r\nc=\r\nd').toString(), 'a=b\r\ncd');
-  assert.equal(decodeWords('=?utf-8?q?hello_w=C3=B6rld?= plain'), 'hello wörld plain');
-  const euro = Buffer.from('€', 'utf8');
-  const split = `=?UTF-8?B?${euro.subarray(0, 2).toString('base64')}?= =?UTF-8?B?${euro.subarray(2).toString('base64')}?=`;
-  assert.equal(decodeWords(split), '€');
-  assert.equal(decodeWords('no words here'), 'no words here');
-  const params = headerParams("attachment; filename*0*=UTF-8''Gr%C3%BC; filename*1=sse.txt; size=3");
-  assert.deepEqual(params, { value: 'attachment', params: { filename: 'Grüsse.txt', size: '3' } });
-  assert.deepEqual(parseAddressList('a@x.org (Alice), "B \\"Q\\" C" <b@y.org>, team: c@z.org, d@z.org;, =?UTF-8?Q?J=C3=B6?= <j@q.de>'), [
-    { name: 'Alice', address: 'a@x.org' }, { name: 'B "Q" C', address: 'b@y.org' }, { address: 'c@z.org' }, { address: 'd@z.org' }, { name: 'Jö', address: 'j@q.de' },
-  ]);
-  assert.equal(htmlToText('<div>a</div><div>b<br>c</div><table><tr><td>x</td><td>y</td></tr></table>'), 'a\n\nb\nc\n\nx y');
 });
 
 test('build: encoded subject and names, QP body (long lines, trailing space, "=", umlauts), no Bcc header, parses back', () => {

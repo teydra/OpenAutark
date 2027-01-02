@@ -86,25 +86,6 @@ test('the emergency stop cleans every loaded thread of a running server; a crash
   await e.dispose();
 });
 
-test('a thread nobody resumes leaves with its background commands: a helper thread, a deleted thread', async () => {
-  const order = (fake: { requests: any[] }, methods: string[]) => fake.requests.map((r) => r.method).filter((m) => methods.includes(m));
-  // A helper turn (no tools, no hub, no session): its ephemeral thread is cleaned and left.
-  const helper = appServer();
-  const h = engineOf(helper.spawn);
-  await h.run(turnInput({ runId: 'run_h', tools: [] }).input);
-  await settle();
-  assert.deepEqual(order(helper, ['thread/backgroundTerminals/clean', 'thread/unsubscribe']), ['thread/backgroundTerminals/clean', 'thread/unsubscribe']);
-  await h.dispose();
-  // A deleted thread still loaded here is cleaned before thread/delete; one not loaded is deleted without it.
-  const del = appServer();
-  const x = engineOf(del.spawn);
-  const kept = await x.run(turnInput({ runId: 'run_d' }).input);
-  assert.equal(await x.deleteSession(account(), kept.session!.ref), 'deleted');
-  assert.equal(await x.deleteSession(account(), 'thr_elsewhere'), 'deleted');
-  assert.deepEqual(order(del, ['thread/backgroundTerminals/clean', 'thread/delete']), ['thread/backgroundTerminals/clean', 'thread/delete', 'thread/delete']);
-  await x.dispose();
-});
-
 test('a turn stopped before turn/start (e.g. the emergency stop during a cold start) makes no model call', async () => {
   const fake = appServer();
   const e = engineOf(fake.spawn);

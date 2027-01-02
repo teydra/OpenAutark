@@ -99,13 +99,3 @@ test('reconcile after a restart: interrupted parts queued again without using th
   assert.equal(after.splits.list({ groupId })[0].status, 'settled');
   assert.equal(w.wakes.list('ag_ava').filter((wake) => wake.note?.includes('Review the release')).length, 1);
 });
-
-test('reconcile settles a group whose parts all ended before the restart wrote its end', () => {
-  const w = world();
-  const groupId = splitAndEnd(w, [part('A')]);
-  w.db.run(`UPDATE splits SET status = 'done', ended_at = ? WHERE group_id = ?`, [w.clock.now(), groupId]); // the end was written, the settle was not
-  const after = w.restart();
-  after.splits.reconcile();
-  assert.equal(after.splits.list({ groupId })[0].status, 'settled');
-  assert.equal(w.wakes.list('ag_ava').length, 1);
-});

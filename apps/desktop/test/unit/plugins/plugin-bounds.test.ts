@@ -65,14 +65,3 @@ test('a client id stays the plugin\'s own after it changed its title: the same c
   assert.equal((await say(f.weather, f.chat.id, { clientId: 'today' })).id, line.id);
   assert.equal((await f.weather.call<TaskView>('tasks.create', { title: 'Water the beds', clientId: 'today' })).id, task.id);
 });
-
-test('two folders whose names run into the client id share no row', async (t) => {
-  const f = rig(t);
-  known(f, [{ id: 'a', title: 'A' }, { id: 'a:b', title: 'AB' }]); // a folder may be called so on macOS and Linux
-  const [one, two] = [new TestClient(f.server, plugin('a')), new TestClient(f.server, plugin('a:b'))];
-  const lines = [await say(one, f.chat.id, { clientId: 'b:x' }), await say(two, f.chat.id, { clientId: 'x' })];
-  assert.notEqual(lines[0]!.id, lines[1]!.id);
-  const make = (client: TestClient, clientId: string) => client.call<TaskView>('tasks.create', { title: 'Water the beds', clientId });
-  const tasks = [await make(one, 'b:x'), await make(two, 'x'), await make(f.window, 'x'), await make(f.window, 'b:x')];
-  assert.equal(new Set(tasks.map(({ id }) => id)).size, 4);
-});

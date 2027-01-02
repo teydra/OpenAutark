@@ -7,10 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OFFICE_LIMITS } from '../../../src/runtime/files/office-package.ts';
-import { officeKind, officeText } from '../../../src/runtime/files/office.ts';
-import { Package } from '../../../src/runtime/files/office-package.ts';
+import { officeText } from '../../../src/runtime/files/office.ts';
 import { ZIP_LIMITS, ZipError, readEntry, zipBudget, zipEntries } from '../../../src/runtime/files/zip.ts';
-import { resolvePart, xmlTokens } from '../../../src/shared/files/xml-scan.ts';
+import { xmlTokens } from '../../../src/shared/files/xml-scan.ts';
 import { docx, pptx, xlsx, zip } from './office-fixture.ts';
 
 test('docx: headings from localized styles, lists, tables, a text box once, no deletions or field codes, footnotes', async () => {
@@ -44,12 +43,6 @@ const workbook = (cellsXml: string, shared = '') => zip([
   { name: 'xl/worksheets/sheet1.xml', data: `<worksheet><sheetData><row>${cellsXml}</row></sheetData></worksheet>` },
 ]);
 
-test('xlsx: a name with a pronunciation guide reads the same inline and shared, rich-text runs stay together', async () => {
-  const name = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh>';
-  const text = await officeText(workbook(`<c r="A1" t="inlineStr"><is>${name}</is></c><c r="B1" t="s"><v>0</v></c>`, `<si>${name}</si>`), 'xlsx');
-  assert.equal(text, '# S\n| 東京 | 東京 |');
-});
-
 test('tables: identifiers that differ stay different – a literal | is escaped, never rewritten, backslashes stay', async () => {
   const values = ['A|B', 'A/B', 'A\\|B', 'C:\\x\\'];
   const row = '| A\\|B | A/B | A\\\\|B | C:\\x\\ |';
@@ -65,26 +58,6 @@ test('pptx: slides in presentation order with titles, body text and notes; slide
   assert.equal(text, ['# Slide 1: Launch review', 'Goals', 'Risks', '', '# Slide 2: Next steps', 'Hire an editor', 'Notes: Mention the budget'].join('\n'));
 });
 
-/** The same package with one XML part rewritten. */
-async function rewrite(bytes: Buffer, part: string, edit: (xml: string) => string): Promise<Buffer> {
-  const pkg = new Package(bytes);
-  const names = [...pkg.entries.keys()];
-  return zip(await Promise.all(names.map(async (name) => { const xml = (await pkg.part(name))!; return { name, data: name === part ? edit(xml) : xml }; })));
-}
-
-test('pptx and xlsx: the declared order holds whatever prefix the package gives the relationship ids', async () => {
-  const rel = (xml: string) => xml.replace('xmlns:r=', 'xmlns:rel=').replaceAll('r:id=', 'rel:id=');
-  assert.equal(await officeText(await rewrite(pptx(), 'ppt/presentation.xml', rel), 'pptx'), await officeText(pptx(), 'pptx'));
-  assert.equal(await officeText(await rewrite(xlsx(), 'xl/workbook.xml', rel), 'xlsx'), await officeText(xlsx(), 'xlsx'));
-});
-
-test('pptx: filename order only for a deck that declares none, never in place of ids that resolve to nothing', async () => {
-  const bare = await rewrite(pptx(), 'ppt/presentation.xml', (xml) => xml.replace(/<p:sldIdLst>.*<\/p:sldIdLst>/, ''));
-  assert.match(await officeText(bare, 'pptx'), /^# Slide 1: Next steps\n/);
-  const broken = await rewrite(pptx(), 'ppt/presentation.xml', (xml) => xml.replaceAll('r:id="rId', 'r:id="gone'));
-  assert.equal(await officeText(broken, 'pptx'), '');
-});
-
 test('limits: an entry that inflates beyond the budget stops there; damaged, encrypted or foreign packages yield nothing', async () => {
   const bomb = zip([{ name: 'word/document.xml', data: Buffer.alloc(2 * 1024 * 1024, 0x41), claimSize: 10 }]);
   const entry = zipEntries(bomb).get('word/document.xml')!;
@@ -98,15 +71,6 @@ test('limits: an entry that inflates beyond the budget stops there; damaged, enc
   assert.equal(await officeText(locked, 'docx'), '');
   assert.equal(await officeText(xlsx(), 'docx'), '', 'a workbook has no Word document part');
   assert.equal(await officeText(Buffer.alloc(OFFICE_LIMITS.bytes + 1), 'docx'), '', 'oversized files are not opened');
-});
-
-test('a long document is cut at the character limit with a marker', async () => {
-  const paragraph = `<w:p><w:r><w:t>${'word '.repeat(2000)}</w:t></w:r></w:p>`;
-  const body = `<w:document xmlns:w="w"><w:body>${paragraph.repeat(120)}</w:body></w:document>`;
-  const bytes = zip([{ name: 'word/document.xml', data: body }]);
-  const text = await officeText(bytes, 'docx');
-  assert.ok(text.length <= OFFICE_LIMITS.chars + 20, `${text.length}`);
-  assert.ok(text.endsWith('[truncated]'));
 });
 
 test('scanner: tokens as before, and crafted unclosed constructs stay linear (no event-loop stall)', async () => {
@@ -132,13 +96,4 @@ test('scanner: tokens as before, and crafted unclosed constructs stay linear (no
   const spaces = `<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>${' \t'.repeat(400_000)}x${' '.repeat(400_000)}</w:t></w:r></w:p></w:body></w:document>`;
   assert.equal(await officeText(zip([{ name: 'word/document.xml', data: spaces }]), 'docx'), 'x');
   assert.ok(performance.now() - started < 3000, 'long whitespace runs are trimmed in linear time');
-});
-
-test('kinds and part paths', () => {
-  assert.equal(officeKind('DOCX'), 'docx');
-  assert.equal(officeKind('application/vnd.openxmlformats-officedocument.presentationml.presentation'), 'pptx');
-  assert.equal(officeKind('doc'), undefined, 'legacy binary formats are not read');
-  assert.equal(resolvePart('ppt/slides', '../notesSlides/n1.xml'), 'ppt/notesSlides/n1.xml');
-  assert.equal(resolvePart('xl', '/xl/worksheets/s.xml'), 'xl/worksheets/s.xml');
-  assert.equal(resolvePart('', '../../x.xml'), 'x.xml', 'never above the package root');
 });

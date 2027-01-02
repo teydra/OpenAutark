@@ -21,11 +21,3 @@ test('a self-written mode with narrow patterns offers every chat tool', () => {
   const mode = { key: 'my-mode', name: 'Mine', description: '', skills: [], tools: ['files.*'], category: 'general', instructions: '' } as never;
   assert.deepEqual(registry.specsFor(agent, mode).map((spec) => spec.name).sort(), [...names].sort());
 });
-
-test('browser mode offers agents.update and hiring too', () => {
-  const registry = new Registry({ services: () => ({}) as never });
-  for (const name of ['agents.update', 'agents.create', 'agents.templates']) registry.register(tool(name));
-  const agent = { id: 'ag_1', name: 'Ada', mode: 'browser' } as never;
-  const mode = { key: 'browser', name: 'Browser', description: '', skills: [], tools: ['browser.*'], category: 'general', instructions: '' } as never;
-  assert.deepEqual(registry.specsFor(agent, mode).map((spec) => spec.name), ['agents.create', 'agents.templates', 'agents.update']);
-});

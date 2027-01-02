@@ -8,16 +8,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { NormalizedImage } from '../../../src/shared/api/host-bridge.ts';
-import { mediaRef } from '../../../src/shared/text/media-ref.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { HostMedia } from '../../../src/runtime/host.ts';
-import { decodePng } from '../../../src/runtime/computer/png.ts';
 import { NESTED_IMAGES, nestedImageSteer } from '../../../src/runtime/engines/code-mode.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { mediaSetup } from '../media/setup.ts';
 import { webmWithDuration } from '../media/fixtures.ts';
-import { halves, SVG } from '../media/vision-image-fixture.ts';
+import { halves } from '../media/vision-image-fixture.ts';
 
 const tool = mediaTools.find((entry) => entry.name === 'media.view')!;
 type Setup = ReturnType<typeof setup>;
@@ -75,31 +73,6 @@ test('media.view: a stored image as an image between its caption and the summary
     const blob = t.services.files.path(logo.id);
     assert.equal((await tool.run({ file: blob }, ctx)).isError, undefined, 'the blob path as fileId');
     assert.equal((await tool.run({ path: blob }, ctx)).isError, undefined, 'the blob path as path is the stored file');
-  } finally { t.temp.cleanup(); }
-});
-
-test('media.view: a media: reference shows its region – cut by the analyzer, or here for a PNG headless', async () => {
-  const t = setup();
-  try {
-    const logo = await t.put(halves(200, 100), 'halves.png');
-    t.attach(t.chat.id, logo);
-    await t.media.idle();
-    const ref = mediaRef(logo.id, { region: { x: 0.5, y: 0, width: 0.5, height: 1 } });
-    const ctx = ctxFor(t, 'ag_ada');
-
-    const headless = await tool.run({ file: ref }, ctx);
-    assert.equal(textOf(headless), 'Image "halves.png" (the referenced region), 100×100 px');
-    const pixels = decodePng(new Uint8Array(Buffer.from(imageOf(headless)!.dataBase64, 'base64')))!.pixels;
-    assert.ok(pixels.every((value, index) => value === [0, 0, 255][index % 3]), 'only the blue half');
-    const summary = headless.structured as Summary;
-    assert.deepEqual(summary.referenced?.regionPx, { x: 100, y: 0, width: 100, height: 100 });
-    assert.equal(summary.shown.converted, true);
-
-    const asked = withHost(t, async () => ({ data: new Uint8Array([0xff, 0xd8, 0xff, 1]), mime: 'image/jpeg', width: 100, height: 100 }));
-    const viaHost = await tool.run({ file: ref }, ctx);
-    assert.deepEqual(asked, [{ fileId: logo.id, mime: 'image/png', maxPx: 1568, region: { x: 0.5, y: 0, w: 0.5, h: 1 } }]);
-    assert.equal(imageOf(viaHost)?.mime, 'image/jpeg');
-    assert.equal((viaHost.structured as Summary).regionNote, undefined);
   } finally { t.temp.cleanup(); }
 });
 

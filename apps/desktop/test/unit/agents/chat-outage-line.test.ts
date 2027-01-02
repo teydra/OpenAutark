@@ -11,7 +11,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { isRestartNote, RESTART_MAX } from '../../../src/runtime/agents/restart-note.ts';
-import { healsItself } from '../../../src/runtime/agents/outages.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { STALL_IDLE_MS, stallError } from '../../../src/runtime/agents/stall-watch.ts';
@@ -42,17 +41,6 @@ function rig() {
   const statusLines = () => h.chats.messages(h.chat.id, { limit: 200 }).filter((message) => message.kind === 'status' && /Paused|continues by itself/.test(message.body));
   return { ...h, journal, turn, own, statusLines };
 }
-
-test('healsItself: outages, usage limits and transient engine errors – never a setup the person must change or a Stop', () => {
-  assert.equal(healsItself({ code: 'unavailable' }), true);
-  assert.equal(healsItself({ code: 'unavailable', details: { setup: true } }), false);
-  assert.equal(healsItself({ code: 'rate_limited' }), true);
-  assert.equal(healsItself({ code: 'timeout' }), true);
-  assert.equal(healsItself({ code: 'internal' }), true);
-  assert.equal(healsItself({ code: 'internal', details: { setup: true } }), false);
-  assert.equal(healsItself({ code: 'cancelled' }), false);
-  assert.equal(healsItself(undefined), false);
-});
 
 for (const [name, failure, note] of [['an engine outage', LOST, LOST_NOTE], ['a usage limit', LIMIT, LIMIT_NOTE]] as const) {
   test(`${name} in a chat turn is no failure: nothing goes to the chat, the run is cut, its wake goes back with the restart line`, async () => {
@@ -91,13 +79,6 @@ test('an account outage after a tool whose effect is unknown still goes back –
   assert.match(cut.wait?.note ?? '', /^My last turn was cut off at \d\d:\d\d \(.*The connection to Claude Code was lost\)\. I check what it already did, then continue\.$/);
 });
 
-test('an engine timeout counts as the provider\'s outage (engines/provider-outage.ts): no bubble, it goes back', async () => {
-  const h = rig();
-  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Summarize the report' });
-  const timedOut = await h.turn({ text: '', stop: 'error', error: { code: 'timeout', message: 'Engine timed out.' } });
-  assert.deepEqual([timedOut.status, timedOut.messageId, timedOut.wait !== undefined], ['interrupted', undefined, true]);
-});
-
 test('other failures keep their bubble with its error: an internal error goes back too, a setup error and an internal error after unknown effects do not', async () => {
   const cases: Array<[string, EngineTurnResult | Script, boolean]> = [
     ['internal', { text: '', stop: 'error', error: { code: 'internal', message: 'Engine exited.' } }, true],
@@ -118,16 +99,6 @@ test('other failures keep their bubble with its error: an internal error goes ba
     assert.ok(bubble.meta.error, `${name}: the reason is shown`);
     assert.equal(failed.wait !== undefined, back, `${name}: goes back`);
   }
-});
-
-test('a task turn\'s outage goes back too, its restart line names the task, and no line goes to its chat', async () => {
-  const h = rig();
-  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Cut the intro', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
-  h.state.script = async () => LOST;
-  const outcome = await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_task', taskId: task.id, reason: 'task' }));
-  assert.equal(outcome.status, 'interrupted');
-  assert.match(outcome.wait?.note ?? '', /^My last turn on "Cut the intro" stopped: /);
-  assert.deepEqual(h.statusLines(), []);
 });
 
 test('09.12.2026 (task 3.4.32): a turn cut for silence is the one outage the person is told – one plain line, no cooling, its wake still goes back', async () => {

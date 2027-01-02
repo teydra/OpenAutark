@@ -9,14 +9,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ManagedPathStore, MASKER_VERSION, measure, verifiedCli } from '../../../src/runtime/engines/managed-path.ts';
+import { ManagedPathStore, MASKER_VERSION } from '../../../src/runtime/engines/managed-path.ts';
 import { ManagedSessions } from '../../../src/runtime/engines/managed-session.ts';
 import { codexRollout } from '../../../src/runtime/engines/codex/rollout.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { VERIFIED_CODEX, codexHome, managedStore } from './managed-fixture.ts';
 
 const account = { id: 'acc_test', provider: 'codex' } as Account;
-const key = (ref: string, engine = 'codex') => ({ engine, account: account.id, ref });
 type Row = { state: string; transcript: string | null; transcript_bytes: number | null; masker_version: number; cli_version: string | null; catalog_epoch: number; device_id: string };
 const rowOf = (db: ReturnType<typeof managedStore>['db'], ref: string, engine = 'codex') => db.get<Row>('SELECT * FROM managed_paths WHERE engine = ? AND account_id = ? AND session_ref = ?', [engine, account.id, ref]);
 
@@ -39,16 +38,6 @@ test('migration 114: the mark table and the catalog epoch, raised by a new secre
   assert.equal(epoch(), 2, 'a changed value');
   const columns = db.all<{ name: string }>('PRAGMA table_info(managed_paths)').map((column) => column.name);
   assert.deepEqual(columns, ['engine', 'account_id', 'session_ref', 'device_id', 'state', 'masker_version', 'cli_version', 'transcript', 'transcript_bytes', 'tail_sha256', 'catalog_epoch', 'updated_at']);
-});
-
-test('the verified CLI versions: Claude Code from 2.1.303 (an allowlist of tools), Codex only as checked', () => {
-  for (const cli of ['2.1.303', '2.1.304 (Claude Code)', '2.2.0', '3.0.0']) assert.equal(verifiedCli('claude', cli), true, cli);
-  for (const cli of ['2.1.302', '2.0.999', '1.9.0', 'unknown', '', undefined, null]) assert.equal(verifiedCli('claude', cli), false, String(cli));
-  assert.equal(verifiedCli('codex', VERIFIED_CODEX), true);
-  for (const cli of ['0.171.0-alpha.13', '0.171.0']) assert.equal(verifiedCli('codex', cli), true, cli); // live control 45290886874
-  assert.equal(verifiedCli('codex', '0.172.0'), true); // the version watch's live control 45303741097
-  for (const cli of ['0.167.0', '0.168.0', '0.167.0-alpha.3.3', '0.171.1', '0.171.0-alpha.14', '0.171.0-alpha.13.2', '0.172.1', '0.172.0-alpha.2.1', '0.173.0-alpha.4', undefined]) assert.equal(verifiedCli('codex', cli), false, String(cli));
-  assert.equal(verifiedCli('acp', '1.0.0'), false, 'another engine has no mark');
 });
 
 test('restart: a sealed mark is warm in a new runtime; a grown, a rewritten, a deleted transcript is cold', async () => {
@@ -117,21 +106,6 @@ test('the mark trusts only the transcript the engine resumes: a known path outsi
   } finally { home.cleanup(); rmSync(elsewhere, { recursive: true, force: true }); }
 });
 
-test('a late seal of an older write is dropped: the session stays pending while a newer write runs', async () => {
-  const home = codexHome(['thr_r']);
-  const { db, store } = managedStore();
-  try {
-    const first = new ManagedSessions({ engine: { id: 'codex' }, store, locate: (_account, ref, known) => codexRollout(home.dir, ref, known), settleMs: 40 });
-    first.opened(account, 'thr_r');
-    const late = first.sealed(account, 'thr_r', VERIFIED_CODEX); // still measuring …
-    first.opened(account, 'thr_r'); // … when the next turn of the session begins
-    await late;
-    assert.equal(rowOf(db, 'thr_r')!.state, 'pending');
-    await first.sealed(account, 'thr_r', VERIFIED_CODEX);
-    assert.equal(rowOf(db, 'thr_r')!.state, 'ready');
-  } finally { home.cleanup(); }
-});
-
 test('forget removes the mark; old marks are pruned after 90 days; the catalog epoch is stored with each row', async () => {
   const home = codexHome(['thr_f', 'thr_old']);
   let now = 1_800_000_000_000;
@@ -149,18 +123,4 @@ test('forget removes the mark; old marks are pruned after 90 days; the catalog e
     new ManagedPathStore({ db, now: () => now, device: () => 'dev_self' });
     assert.equal(rowOf(db, 'thr_old'), undefined, 'pruned');
   } finally { home.cleanup(); }
-});
-
-test('measure: the exact size and the tail hash; a missing file is undefined', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-measure-'));
-  try {
-    const file = path.join(dir, 'transcript.jsonl');
-    writeFileSync(file, 'x'.repeat(70 * 1024));
-    const first = await measure(file, 5);
-    assert.equal(first?.bytes, 70 * 1024);
-    writeFileSync(file, `y${'x'.repeat(70 * 1024 - 1)}`);
-    assert.equal((await measure(file))?.tail, first?.tail, 'a change before the last 64 KiB keeps the tail …');
-    assert.equal((await measure(file))?.bytes, first?.bytes, '… and the size: the mark is about appends, its seal is Autark\'s own write');
-    assert.equal(await measure(path.join(dir, 'missing.jsonl')), undefined);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

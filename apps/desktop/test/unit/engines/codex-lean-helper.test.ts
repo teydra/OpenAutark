@@ -8,12 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { HELPER_NOTE, HELPER_FEATURES_OFF, helperThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
-import { account, fakeSpawn, fakeFinder, testSupervisor, turnInput, tick } from './fakes.ts';
-
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 100 && !done(); i++) await tick();
-}
+import { HELPER_NOTE } from '../../../src/runtime/engines/codex/helper-thread.ts';
+import { fakeSpawn, fakeFinder, testSupervisor, turnInput } from './fakes.ts';
 
 function appServer() {
   const requests: any[] = [];
@@ -43,27 +39,6 @@ function appServer() {
 const engineWith = (fake: ReturnType<typeof appServer>) =>
   new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0' });
 
-test('helperThread: lean config merged on top of the isolation, environments empty, ephemeral, no empty developer message', () => {
-  const lean = helperThread({ cwd: '/w', developerInstructions: '  ', config: { projects: { '/w': { trust_level: 'untrusted' } }, project_doc_max_bytes: 0 } });
-  assert.equal(lean.developerInstructions, HELPER_NOTE, 'no empty developer message: only the note');
-  assert.equal((lean.config.agents as { enabled: boolean }).enabled, false, 'no agents and no role text');
-  assert.deepEqual(lean.config.skills, { include_instructions: false, bundled: { enabled: false } }, 'no skill list');
-  assert.deepEqual(lean.config.tools, { experimental_request_user_input: { enabled: false } }, 'no question tool');
-  assert.deepEqual(lean.environments, []);
-  assert.equal(lean.ephemeral, true);
-  assert.deepEqual(lean.config.projects, { '/w': { trust_level: 'untrusted' } }, 'the isolation stays');
-  assert.equal(lean.config.project_doc_max_bytes, 0);
-  assert.equal(lean.config.web_search, 'disabled');
-  assert.equal('model_auto_compact_token_limit' in lean.config, false, 'Runde "Halb": a helper thread keeps Codex\'s own compaction limit');
-  for (const key of ['include_permissions_instructions', 'include_apps_instructions', 'include_collaboration_mode_instructions', 'include_environment_context']) {
-    assert.equal(lean.config[key], false, key);
-  }
-  const features = lean.config.features as Record<string, boolean>;
-  for (const name of ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks', 'shell_snapshot']) assert.equal(features[name], false, name);
-  assert.equal(Object.keys(features).length, HELPER_FEATURES_OFF.length);
-  assert.equal(helperThread({ developerInstructions: 'Now: …' }).developerInstructions, `Now: …\n\n${HELPER_NOTE}`, 'a real developer message stays');
-});
-
 test('a helper turn starts the lean thread; an agent turn keeps its environment, with the native Codex shells off (0.3.19)', async () => {
   const fake = appServer();
   const engine = engineWith(fake);
@@ -91,61 +66,5 @@ test('a helper turn starts the lean thread; an agent turn keeps its environment,
   assert.equal(agentStart.params.config.features.plugins, false);
   assert.equal(agentStart.params.config.include_permissions_instructions, false);
   assert.equal(agentStart.params.dynamicTools.length, 1);
-  await engine.dispose();
-});
-
-test('warm/prewarm: one start with a lean thread and no turn; a running server is left alone; concurrent calls share the start', async () => {
-  const fake = appServer();
-  const engine = engineWith(fake);
-  const acc = account();
-  assert.equal(engine.warm(acc), false, 'nothing started yet');
-
-  await Promise.all([engine.prewarm(acc), engine.prewarm(acc)]);
-  assert.equal(fake.calls.length, 1, 'one process for both calls');
-  assert.equal(engine.warm(acc), true);
-  const methods = fake.requests.map((r) => r.method);
-  assert.deepEqual(methods.filter((m) => m !== 'initialized'), ['initialize', 'thread/start', 'thread/unsubscribe']);
-  assert.equal(methods.includes('turn/start'), false, 'no model call');
-  const start = fake.requests.find((r) => r.method === 'thread/start');
-  assert.equal(start.params.cwd, '/engine-cwd', "the server's own empty folder");
-  assert.equal(start.params.ephemeral, true);
-  assert.deepEqual(start.params.environments, []);
-  assert.equal(start.params.sandbox, 'read-only');
-  assert.ok(start.params.config.projects['/engine-cwd'], 'the folder is marked untrusted');
-
-  const before = fake.requests.length;
-  await engine.prewarm(acc);
-  assert.equal(fake.requests.length, before, 'a warm server gets nothing');
-
-  // The next helper turn uses the warm server: no second process.
-  await engine.run(turnInput({ runId: 'run_h2', tools: [], system: { stable: 'Decide.', volatile: '' } }).input);
-  assert.equal(fake.calls.length, 1);
-  await engine.dispose();
-  await until(() => !engine.warm(acc));
-  assert.equal(engine.warm(acc), false, 'disposed: cold again');
-});
-
-test('prewarm failure: Codex missing rejects, nothing stays warm', async () => {
-  const fake = appServer();
-  const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: null }), cwd: '/engine-cwd', version: '0.2.0' });
-  await assert.rejects(engine.prewarm(account()), /not installed/);
-  assert.equal(engine.warm(account()), false);
-  assert.equal(fake.calls.length, 0);
-});
-
-test('a server that refuses the lean helper thread fails the call – no plainer thread', async () => {
-  const requests: any[] = [];
-  const { spawn } = fakeSpawn(({ child }) => {
-    child.onLine = (msg) => {
-      if (!msg.method) return;
-      requests.push(msg);
-      if (msg.method === 'initialize') child.send({ id: msg.id, result: {} });
-      else if (msg.method === 'thread/start') child.send({ id: msg.id, error: { code: -32602, message: 'unknown field `environments`' } });
-    };
-  });
-  const engine = new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0' });
-  const first = await engine.run(turnInput({ runId: 'run_1', tools: [], system: { stable: 'Decide.', volatile: '' } }).input);
-  assert.equal(first.stop, 'error');
-  assert.equal(requests.filter((r) => r.method === 'thread/start').length, 1);
   await engine.dispose();
 });

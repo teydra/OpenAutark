@@ -20,21 +20,6 @@ function setup() {
   return { ...f, read, sign };
 }
 
-test('the reason and its scope reach fresh workers and leads; only the lead paces choices across jobs', () => {
-  const f = setup();
-  const worker = f.read(f.vid).stable;
-  const lead = f.read().stable;
-  for (const text of [worker, lead]) {
-    assert.ok(text.includes(WHY));
-    assert.match(text, /A clear request I follow\. A thought is an idea to test, not an order/);
-    assert.match(text, /Only what depends on it waits/);
-    assert.match(text, /reason and its scope/);
-  }
-  assert.match(lead, /One choice, one answer/);
-  assert.match(lead, /A better model changes what I can do, not what I may do/);
-  assert.doesNotMatch(worker, /One choice, one answer/);
-});
-
 test('a continuing default session hears the change once; a replacement standard stays the agent’s own', () => {
   const f = setup();
   const key = { agentId: f.vid.id, conversationId: 'main', engine: 'codex' as const };

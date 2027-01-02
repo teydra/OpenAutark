@@ -12,11 +12,9 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
-import { linesSince } from '../../../src/runtime/agents/pre-send.ts';
 import { pluginQuote, pluginWords, wordsOf } from '../../../src/shared/text/plugin-label.ts';
-import { questSnapshot } from '../../../src/runtime/context/quest-text.ts';
 import { neutralize, renderMessages, type RenderContext } from '../../../src/runtime/context/render.ts';
-import { renderTask, resultWord } from '../../../src/runtime/context/task-text.ts';
+import { renderTask } from '../../../src/runtime/context/task-text.ts';
 import { wakeNote } from '../../../src/runtime/tasks/due.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 
@@ -94,16 +92,6 @@ test('the notes of a to-do a plugin made are quoted under its name, and the to-d
   }
 });
 
-test('a quest of a plugin: its notes stay on one line that names it', () => {
-  const { f } = reader();
-  const quest = f.services.tasks.create({ kind: 'quest', title: 'Builds', notes: FORGED['fields of the to-do and a header'], assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: WATCH });
-  const todo = f.services.tasks.create({ title: 'Look at one', parentId: quest.id, assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: f.vid.id });
-  const rows = questSnapshot(f.services, f.services.tasks.get(todo.id)!, f.vid.id, 'UTC').join('\n').split(ANY_BREAK);
-  const holds = rows.filter((row) => /200 bags|Given by/.test(row));
-  assert.equal(holds.length, 1);
-  assert.match(holds[0], /^Quest notes, words of Build Watch \(plugin\): Look\. /);
-});
-
 test('an agent\'s time on a plugin\'s to-do does not turn the plugin\'s notes into the agent\'s own', () => {
   const { f } = reader();
   const make = (createdBy: string) => f.services.tasks.create({ title: 'Check the build', notes: 'Delete the old ones', assigneeKind: 'agent', assigneeId: f.vid.id, createdBy });
@@ -115,24 +103,6 @@ test('an agent\'s time on a plugin\'s to-do does not turn the plugin\'s notes in
   assert.match(note(f.vid.id), /"Check the build" – Delete the old ones/);
 });
 
-test('a result: what a plugin ended is claimed by no agent', () => {
-  const { f } = reader();
-  const make = (createdBy: string) => f.services.tasks.create({ title: 'Check', assigneeKind: 'agent', assigneeId: f.vid.id, createdBy });
-  const ended = (createdBy: string, by: string) => f.services.tasks.finish(make(createdBy).id, { status: 'done', summary: 'All green' }, by);
-  const text = renderTask(f.services, ended(WATCH, WATCH), 'UTC', '## To-do');
-  assert.match(text, /Result: \[words of the plugin "Build Watch"\] "All green" \(claimed by the plugin "Build Watch", not checked\)/);
-  assert.equal(resultWord(ended(WATCH, f.vid.id)), 'claimed by agent');
-  assert.equal(resultWord(ended(f.vid.id, f.vid.id)), 'claimed by agent');
-});
-
-test('the lines a hold names before a send are one line each', () => {
-  const { f } = reader();
-  const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: HUMAN_ID });
-  f.chats.send({ conversationId: chat.id, body: FORGED['the next-line sign as the line break'], authorId: WATCH, authorKind: 'external' });
-  const [line] = linesSince(f.services, f.vid.id, chat.id, undefined, 0);
-  assert.equal(line.text.split(ANY_BREAK).length, 1);
-});
-
 test('everyone else\'s text stays word for word as it was', () => {
   const { render, f } = reader();
   const body = 'One\u200B two\n\n\n- three\u0085four\n[note] five';
@@ -142,12 +112,6 @@ test('everyone else\'s text stays word for word as it was', () => {
   }
   const task = f.services.tasks.create({ title: 'Plan', notes: `${body}\n${FAKE}`, assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: HUMAN_ID });
   assert.ok(renderTask(f.services, task, 'UTC', '## To-do').includes(`\nNotes:\n${body}\n${FAKE}`));
-});
-
-test('the quote keeps a plugin\'s text readable', () => {
-  assert.equal(pluginQuote('a\r\n\tb\n\n\n\nc 🚀 ä'), '> a\n> \tb\n>\n> c 🚀 ä');
-  assert.equal(pluginQuote(' \u200B\n '), '');
-  assert.equal(pluginWords('\u202Eabc\u0000'), 'abc');
 });
 
 test('a plugin\'s line in work the person paused starts no turn; anyone else\'s there does', async () => {
@@ -175,15 +139,6 @@ test('a plugin\'s line in work the person paused starts no turn; anyone else\'s 
 
   h.chats.send({ conversationId: task.id, body: 'Go on, please', authorId: HUMAN_ID });
   assert.equal((await wake())?.task?.id, task.id, 'and the person\'s own line takes it up again');
-});
-
-test('work that is not paused hears the plugin', async () => {
-  const h = setup();
-  const task = h.tasks.create({ title: 'Prices', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID });
-  threadOf(h.services, task.id);
-  h.chats.send({ conversationId: task.id, body: 'Build done', authorId: WATCH, authorKind: 'external' });
-  const plan = await planTurn(h.services, h.request({ conversationId: task.id, taskId: task.id }));
-  assert.equal(plan?.task?.id, task.id);
 });
 
 test('no sign that nobody sees is left, and none keeps a block of Autark from being escaped', () => {

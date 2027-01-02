@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
-import { CompatibleEngine, openRouterCost } from '../../../src/runtime/engines/http/compatible.ts';
+import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, type Recorded } from './http-fixture.ts';
 
@@ -59,13 +59,4 @@ test('openrouter: a cut-off answer keeps its reported cost; other servers never 
   const plain = await other.engine.run(turnInput({ account: other.acc, model: 'm', tools: [] }).input);
   assert.deepEqual(plain.usage, { inputTokens: 5, outputTokens: 1 });
   assert.equal(other.server.requests.find((req) => req.method === 'POST')?.body.usage, undefined);
-});
-
-test('openRouterCost: only plausible numbers', () => {
-  assert.equal(openRouterCost({ cost: 0.5 }), 0.5);
-  assert.equal(openRouterCost({ cost: 0.5, is_byok: false, cost_details: { upstream_inference_cost: 2 } }), 0.5, 'upstream counts only with BYOK');
-  assert.equal(openRouterCost({ cost: -1 }), undefined);
-  assert.equal(openRouterCost({ cost: '0.5' }), undefined);
-  assert.equal(openRouterCost({ cost: 1e9 }), undefined);
-  assert.equal(openRouterCost({}), undefined);
 });

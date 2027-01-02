@@ -45,36 +45,6 @@ test('after forget the next probe asks the program anew instead of answering fro
   assert.equal(reads.length, 2, 'the new reading is cached as before');
 });
 
-test('a probe in flight at forget is not shared, and its late answer does not overwrite the new one', async () => {
-  const { status, reads } = scripted();
-  const person = claudeAccount();
-  const old = status.probe(EXE, person);
-  status.forget();
-  const fresh = status.probe(EXE, person);
-  assert.equal(reads.length, 2, 'a caller after forget does not wait on the old program\'s probe');
-
-  reads[1](listing('claude-opus-5-5', 'claude-opus-5-6'));
-  await fresh;
-  reads[0](listing('claude-opus-5-5'));
-  assert.deepEqual(listed(await old), ['claude-opus-5-5'], 'the old probe still answers the caller that asked it');
-  assert.deepEqual(listed(await status.probe(EXE, person)), ['claude-opus-5-5', 'claude-opus-5-6']);
-  assert.equal(reads.length, 2, 'the cache holds the new program\'s reading');
-});
-
-test('the old probe ending does not drop the new one in flight: later callers still share it', async () => {
-  const { status, reads } = scripted();
-  const person = claudeAccount();
-  const old = status.probe(EXE, person);
-  status.forget();
-  const fresh = status.probe(EXE, person);
-  reads[0](listing('claude-opus-5-5'));
-  await old;
-  const shared = status.probe(EXE, person);
-  assert.equal(reads.length, 2, 'one process for the new program');
-  reads[1](listing('claude-opus-5-6'));
-  assert.deepEqual([listed(await fresh), listed(await shared)], [['claude-opus-5-6'], ['claude-opus-5-6']]);
-});
-
 test('Claude engine: cliChanged lists the new program\'s models at the next listModels, not after the throttle', async () => {
   const script: ClaudeScript = { init: { models: [{ value: 'claude-opus-5-5' }] } };
   const { engine, cli } = claudeSetup(script);

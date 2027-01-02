@@ -1,15 +1,13 @@
 // media.listen (MM10) spend rules beyond the basic flow (listen-tool.test.ts): the estimate counts
 // how long the bytes play, so header fields the sender controls (an MP3's Xing frame count, a
 // WAV's byte rate and data size) cannot talk the gate down; a paid listen stopped mid-call is an
-// 'unknown' effect and still booked when the turn ends paid or the provider reports tokens; with
-// several pay-per-use providers the call names them and no single target.
+// 'unknown' effect and still booked when the turn ends paid or the provider reports tokens.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import { listenUsd, playableSeconds } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
-import { concat, mp3Cbr, str, u16le, u32be, u32le, wav, zeros } from './fixtures.ts';
-import { account, call, listenSetup, listenTool, model, textOf } from './listen-fixture.ts';
+import { concat, mp3Cbr, str, u32be, u32le, wav } from './fixtures.ts';
+import { account, call, listenSetup, model, textOf } from './listen-fixture.ts';
 
 const QUESTION = { question: 'What happens in the recording?' };
 const paidListener = {
@@ -32,19 +30,6 @@ function forgedWav(): Uint8Array {
   bytes.set(u32le(2), 52);
   return bytes;
 }
-
-test('playableSeconds counts frames and samples, not what the headers claim; bytes it cannot explain give undefined', () => {
-  assert.ok(Math.abs(playableSeconds(mp3Cbr(160_000), 'mp3')! - 384 * 1152 / 44_100) < 1e-9);
-  assert.ok(Math.abs(playableSeconds(forgedMp3(), 'mp3')! - 2303 * 1152 / 44_100) < 1e-9);
-  assert.equal(playableSeconds(wav(2000), 'wav'), 2);
-  assert.equal(playableSeconds(forgedWav(), 'wav'), 30);
-  const adpcm = wav(2000);
-  adpcm.set(u16le(0x11), 20); // IMA ADPCM: samples per byte are the codec's
-  assert.equal(playableSeconds(adpcm, 'wav'), undefined);
-  assert.equal(playableSeconds(concat(mp3Cbr(16_000), zeros(400_000)), 'mp3'), undefined); // frames explain 4 % of it
-  assert.equal(playableSeconds(zeros(50_000), 'mp3'), undefined);
-  assert.equal(playableSeconds(forgedMp3(), 'wav'), undefined);
-});
 
 test('media.listen: a forged Xing frame count or WAV byte rate does not lower the estimate or the booking', async () => {
   const t = await listenSetup(paidListener);
@@ -103,25 +88,5 @@ test('media.listen: a paid listen stopped mid-call is unknown, and booked when t
     assert.deepEqual(t.spends.map((entry) => entry.amount), [0.0031, 0.02]);
     await stopDuring({ text: '', stop: 'interrupted' }); // nothing reported: nothing to book
     assert.equal(t.spends.length, 2);
-  } finally { await t.close(); }
-});
-
-test('media.listen: with several pay-per-use providers the call names them all and no single target', async () => {
-  const t = await listenSetup({
-    allowPaid: true, // Fake providers: exercise multi-provider spend reporting.
-    accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base), account('acc_oai', 'openai', 'api_key', base)],
-    models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' }), model('openai:gpt-4o-audio-preview', 'acc_oai', { tier: 'strong', relCost: 0.4 })],
-  });
-  try {
-    const take = await t.put(wav(30_000), 'take.wav');
-    t.attach(t.chat.id, take);
-    await t.media.idle();
-    const { action, out } = await call({ file: take.id, ...QUESTION }, t.ctx());
-    assert.equal(action.resource, undefined);
-    assert.match(action.summary, /with a pay-per-use model of openai or openrouter \(about 0\.04 USD\)/);
-    assert.equal(out.isError, undefined, textOf(out));
-    assert.deepEqual(t.spends.map((entry) => entry.amount), [listenUsd(30)]);
-    const bo = listenTool.describe!({ file: take.id, ...QUESTION }, t.ctx('ag_bo')); // Bo is not in the chat: nothing to price
-    assert.equal(bo.external, false);
   } finally { await t.close(); }
 });

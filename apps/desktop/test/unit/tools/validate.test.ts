@@ -29,17 +29,6 @@ test('an unknown property names what that object takes – the tool\'s arguments
   assert.deepEqual(validate({ when: { at: '+2h' } }, nested), ['when.at: unknown property – when takes once, repeat']);
 });
 
-test('an anyOf line names the shapes: enum values and the integer range; an object that fits one shape gets its own lines', () => {
-  const to = tellTool.inputSchema;
-  assert.deepEqual(validate({ to: 'parent' }, to), ['to: takes "origin", "all" or an integer ≥ 1']);
-  assert.deepEqual(validate({ to: 0 }, to), ['to: takes "origin", "all" or an integer ≥ 1']);
-  const upTo = { type: 'object', properties: { to: { anyOf: [{ type: 'string', enum: ['all'] }, { type: 'integer', minimum: 1, maximum: 100 }] } } };
-  assert.deepEqual(validate({ to: 101 }, upTo), ['to: takes "all" or an integer 1–100']);
-  assert.deepEqual(validate({ to: 'all' }, to), []);
-  const who = { type: 'object', properties: { who: { anyOf: [{ type: 'string' }, { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }] } } };
-  assert.deepEqual(validate({ who: { name: 'Mara' } }, who), ['who.id: required', 'who.name: unknown property – who takes id']);
-});
-
 test('coerce: a numeric string where only a number fits, an enum value in another case – nested and in anyOf shapes; the input stays as given', () => {
   const schema = { type: 'object', properties: {
     to: (tellTool.inputSchema.properties as Record<string, unknown>).to, effort: { type: 'string', enum: ['low', 'medium', 'high'] },

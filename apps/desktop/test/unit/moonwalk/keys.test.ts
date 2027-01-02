@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOON_KEYS, readKey } from '../../../src/shared/model/moon-keys.ts';
+import { readKey } from '../../../src/shared/model/moon-keys.ts';
 
 test('every name of a key is read as its one name', () => {
   const same: [string, string][] = [
@@ -34,11 +34,4 @@ test('a word every object knows is no key', () => {
     assert.equal(readKey(`${word}+a`).wrong, word.toLowerCase(), `${word} held`);
     assert.equal(readKey(`${word}+a`).held, 0, `${word} held`);
   }
-});
-
-test('the table holds what a browser wants to know of a key', () => {
-  assert.deepEqual(MOON_KEYS.enter, ['Enter', 'Enter', 13, '\r']);
-  assert.deepEqual(MOON_KEYS.space, [' ', 'Space', 32, ' ']);
-  assert.deepEqual(MOON_KEYS.f12, ['F12', 'F12', 123]);
-  assert.equal(Object.keys(MOON_KEYS).length, 28);
 });

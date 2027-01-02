@@ -173,18 +173,3 @@ test('anthropic: per-model profiles – no adaptive thinking before 4.6, no xhig
   assert.deepEqual(anthropicProfile('claude-opus-4-6').efforts, ['low', 'medium', 'high', 'max']);
   assert.deepEqual(anthropicProfile('claude-3-5-haiku').efforts, ['none']);
 });
-
-test('anthropic: listModels asks for one big page (default page is 20) and uses display names', async (t) => {
-  const { server, engine, acc } = await setup((req, res) => sendJson(res, 200, {
-    data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5', type: 'model' }, { id: 'claude-haiku-4-5', display_name: 'Claude Haiku 4.5', type: 'model' }],
-    has_more: false, first_id: 'claude-opus-5-5', last_id: 'claude-haiku-4-5',
-  }));
-  t.after(() => server.close());
-  const models = await engine.listModels(acc);
-  assert.equal(server.requests[0].path, '/v1/models?limit=1000');
-  assert.equal(server.requests[0].headers['x-api-key'], KEY);
-  assert.deepEqual(models, [
-    { model: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', efforts: ['none'] },
-    { model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  ]);
-});

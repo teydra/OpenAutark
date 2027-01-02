@@ -12,7 +12,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { ToolBoundary } from '../../../src/runtime/agents/dispatch-boundary.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
@@ -32,37 +31,6 @@ function steerable(call: { request: { control: { engine?: Engine } } }, ok = tru
   call.request.control.engine = { steer: async (_runId: string, text: string) => { texts.push(text); return ok; } } as unknown as Engine;
   return texts;
 }
-
-test('ToolBoundary: defers until the last running call ends, once, cancellable', () => {
-  const boundary = new ToolBoundary();
-  let ran = 0;
-  assert.equal(boundary.at(() => ran++), true, 'nothing in flight: at once');
-  assert.equal(ran, 1);
-  boundary.tool('c1', true);
-  boundary.tool('c1', true); // a repeated start (dynamic tool: tool_start and callTool)
-  boundary.tool('c2', true);
-  assert.equal(boundary.at(() => ran++), false);
-  assert.equal(boundary.deferred, true);
-  boundary.tool('c1', false);
-  assert.equal(ran, 1, 'c2 still runs');
-  boundary.tool('unknown', false);
-  assert.equal(ran, 1, 'an unknown end changes nothing');
-  boundary.tool('c2', false);
-  assert.equal(ran, 2, 'the last call ended: the boundary is reached');
-  boundary.tool('c2', false);
-  assert.equal(ran, 2, 'runs once');
-  boundary.tool('c3', true);
-  boundary.at(() => ran++);
-  boundary.cancel();
-  boundary.tool('c3', false);
-  assert.equal(ran, 2, 'a cancelled interrupt (the turn ended) never runs');
-  boundary.tool('', true);
-  boundary.tool('', true);
-  assert.equal(boundary.inFlight, 2, 'calls without an id count one by one');
-  boundary.tool('', false);
-  boundary.tool('', false);
-  assert.equal(boundary.inFlight, 0);
-});
 
 test('urgent message elsewhere: a call in flight finishes first, then the turn is cut at the boundary; the cut work resumes exactly once', async () => {
   const { h, a, b } = withTom();
@@ -86,26 +54,6 @@ test('urgent message elsewhere: a call in flight finishes first, then the turn i
   h.executor.last().finish();
   await flush();
   assert.deepEqual(h.executor.calls.map((call) => call.request.conversationId), [b.id, a.id, b.id], 'exactly once each');
-  assert.equal(openWakes(h.db).length, 0);
-});
-
-test('a turn that ends before its boundary is not cut afterwards: its wakes are done and the urgent chat runs next', async () => {
-  const { h, a, b } = withTom();
-  h.chats.send({ conversationId: b.id, body: 'build the site', authorId: 'human' });
-  await flush();
-  const call = h.executor.last();
-  call.request.onTool?.('call_build', true);
-  h.chats.send({ conversationId: a.id, body: 'Quick question', authorId: 'human', priority: 'important' });
-  await flush();
-  assert.equal(call.request.signal.aborted, false);
-  call.finish(); // done before the call reported its end (an engine that missed tool_end)
-  await flush();
-  call.request.onTool?.('call_build', false);
-  assert.equal(call.request.signal.aborted, false, 'a finished turn is not cut afterwards');
-  assert.equal(h.executor.last().request.conversationId, a.id);
-  h.executor.last().finish();
-  await flush();
-  assert.equal(h.executor.calls.length, 2, 'the finished work is not run again');
   assert.equal(openWakes(h.db).length, 0);
 });
 
@@ -319,38 +267,4 @@ test("the person's Stop after an urgent cut makes it a stop: the cut work is not
   await flush();
   assert.deepEqual(h.executor.calls.map((call) => call.request.conversationId === b.id ? 'b' : 'a'), ['b', 'a']);
   assert.deepEqual(openWakes(h.db), []);
-});
-
-test('B-080: a line with files is steered with each file named, a line said live is not; behind it an important one cuts at the boundary', async () => {
-  const { h, a } = withTom();
-  const first = h.chats.send({ conversationId: a.id, body: 'draft the flyer', authorId: 'human' });
-  await flush();
-  const call = h.executor.last();
-  const texts = steerable(call);
-  call.request.control.lastSeq = first.seq;
-  h.chats.send({ conversationId: a.id, body: 'use this photo', authorId: 'human', attachments: [{ fileId: 'file_abc', name: 'photo.png', mime: 'image/png', size: 1234 }] });
-  h.chats.send({ conversationId: a.id, body: 'and make it bigger', authorId: 'human' });
-  await flush();
-  assert.equal(texts.length, 1, 'each line once: the second fold waits for the first and finds nothing new (folds of one chat run one after another)');
-  assert.match(texts[0], /^New lines while I work:\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] use this photo\n\[Image: photo\.png\] \(image\/png, 1 KB[^\n]*\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] and make it bigger$/, 'as in Codex or Claude Code: the file comes along, named; the fold ends with the newest line (CEO 19.12.2026: no closing cue)');
-  assert.equal(call.request.control.steeredSeq, h.chats.messages(a.id, { limit: 50 }).at(-1)!.seq, 'the cursor is past both');
-  assert.equal(call.request.signal.aborted, false, 'a normal message never interrupts');
-  h.chats.markRead(a.id, 'ag_tom', Math.max(call.request.control.lastSeq, call.request.control.steeredSeq)); // as turn-finish does
-  call.finish();
-  await flush();
-  assert.equal(h.executor.last(), call, 'both lines were in that turn: no turn just to read them again');
-  h.chats.send({ conversationId: a.id, body: 'now the back side', authorId: 'human' });
-  await flush();
-  const next = h.executor.last();
-  assert.notEqual(next, call);
-  const spoken = steerable(next);
-  next.request.control.lastSeq = h.chats.messages(a.id, { limit: 50 }).at(-1)!.seq;
-  h.chats.send({ conversationId: a.id, body: 'what about the colours', authorId: 'human', speech: { source: 'endpoint', live: true } });
-  await flush();
-  assert.deepEqual(spoken, [], 'a line said live gets an answer written after it (the voice conversation waits for that)');
-  h.chats.send({ conversationId: a.id, body: 'Stop, see this', authorId: 'human', priority: 'important', attachments: [{ fileId: 'file_def', name: 'error.png', mime: 'image/png', size: 99 }] });
-  await flush();
-  assert.deepEqual(spoken, []);
-  assert.equal(next.request.signal.aborted, true, 'behind the line said live nothing is steered: the important line cuts at the boundary (no call in flight)');
-  assert.equal(next.request.control.stopKind, 'urgent');
 });

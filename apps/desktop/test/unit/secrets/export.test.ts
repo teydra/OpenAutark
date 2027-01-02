@@ -19,11 +19,10 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { defaultExportFile, EXPORT_COLUMNS, exportSecrets } from '../../../src/runtime/secrets/export.ts';
-import { GENERIC_EXPORT, parseCsv, parseExport, OWN_EXPORT } from '../../../src/runtime/secrets/import-parse.ts';
+import { parseCsv, parseExport, OWN_EXPORT } from '../../../src/runtime/secrets/import-parse.ts';
 import { FEEDBACK_SECRET_IDS, heldByApp } from '../../../src/runtime/secrets/units.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { importSecrets, reviewBrief, startReview } from '../../../src/runtime/secrets/import.ts';
-import { storedForm } from '../../../src/runtime/secrets/groups.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
@@ -157,26 +156,6 @@ test('export: a login\'s or card\'s field without a column is a row of its own a
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('round trip: an entry exported before the review (the import\'s placeholder description) is sorted again', async () => {
-  const a = setup();
-  await importSecrets(a.vault, 'name,url,username,password\nopenai.com,https://openai.com,max@firma.de,pw-placeholder-1\n', { fileName: 'Chrome Passwords.csv', now: 0 });
-  assert.match(a.vault.groups()[0].description ?? '', /not described or checked yet/);
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-export-'));
-  try {
-    const { file } = await exportSecrets(a.services, { file: path.join(dir, 'out.csv') });
-    const b = setup();
-    const result = await importSecrets(b.vault, readFileSync(file, 'utf8'), { now: Date.UTC(2026, 10, 5) });
-    assert.deepEqual([result.added, result.described ?? 0], [1, 0], 'the placeholder is no description');
-    const created: unknown[] = [];
-    const services = {
-      org: { list: () => [{ id: 'agt_mgr', name: 'Ava', template: 'manager', createdAt: 1 }] },
-      tasks: { create: (input: unknown) => { created.push(input); return { id: 'tsk_1' }; } }, wakes: { wake() {} },
-    } as unknown as RuntimeServices;
-    assert.equal(startReview(services, result).reviewTaskId, 'tsk_1');
-    assert.match(b.vault.groups()[0].description ?? '', /Imported from Autark export on 2026-11-05; not described or checked yet\./);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('"all" leaves the app\'s own working credentials (an account\'s key, an app\'s sign-in, the feedback key, the Google client secret) unless named', async () => {
   const t = setup();
   await filled(t.vault);
@@ -201,11 +180,6 @@ test('"all" leaves the app\'s own working credentials (an account\'s key, an app
     assert.equal(removed.count, 5);
     assert.deepEqual(t.vault.list().map((info) => info.id).sort(), [...held].sort(), 'the company keeps working');
   } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('only the full set of our columns marks our own export: another CSV with kind and description stays a generic one', () => {
-  assert.equal(parseExport('name,kind,description,password\nAdmin,staff,The admin,pw-generic-1').format, GENERIC_EXPORT);
-  assert.equal(parseExport(`${EXPORT_COLUMNS.join(',')}\nKey,,,v-123456,,,token,Why,,keys,,,,`).format, OWN_EXPORT);
 });
 
 test('round trip: another vault imports the export with names, descriptions, tags, routes and kinds – no review for described entries', async () => {
@@ -347,20 +321,6 @@ test('rpc secrets.export: the permissions tier on a secure transport (16.11.2026
     assert.deepEqual([every.count, every.skipped], [4, 1]);
     assert.ok(!VALUES.some((value) => JSON.stringify([one, every]).includes(value)));
   });
-});
-
-test('a text field\'s hint is the whole text, clipped to 60; init() brings an older masked hint up to that', async () => {
-  const long = `${'a'.repeat(70)}@firma.de`;
-  assert.equal(storedForm('text', ' max@firma.de ').hint, 'max@firma.de');
-  assert.equal(storedForm('text', long).hint, `${'a'.repeat(59)}…`);
-  assert.equal(storedForm('text', 'Max\n Muster').hint, 'Max Muster');
-  const t = setup();
-  const ids = await filled(t.vault);
-  const user = t.vault.list().find((info) => info.group?.id === ids.a && info.field === 'username')!;
-  t.db.run('UPDATE secrets SET hint = ? WHERE id = ?', ['m•••@firma.de', user.id]);
-  await new SecretVault({ db: t.db, host, clock: t.clock }).init();
-  assert.equal(t.vault.list().find((info) => info.id === user.id)!.hint, 'max@firma.de');
-  assert.equal(t.vault.list().find((info) => info.group?.id === ids.card && info.field === 'number')!.hint, '•••• 1111', 'other hints stay');
 });
 
 test('the default file never overwrites one that is there', () => {

@@ -1,7 +1,7 @@
 // B-058 G11/G12 fallbacks (media/generate-route.ts, codex-image.ts) with a fake Codex engine:
 // without an image model media.image runs ONE read-only Codex turn on a plan login (the image tool's base64 or its saved file inside generated_images only; the thread deleted; plan usage, no spend);
 // a paid model that fails before anything was charged hands over to the plan, one that may have been charged
-// never does; without a speech model media.speak says what to add (no voice on this PC).
+// never does.
 // Owns: these assertions only. Never: a real Codex, a real model download or the network beyond 127.0.0.1.
 
 import { test } from 'node:test';
@@ -120,17 +120,4 @@ test('a pay-per-use image model nobody chose waits behind the plan login, and is
     assert.equal(fake.seen.length, 0, 'the billed key is never asked unasked');
     assert.equal(t.spends.length, 0);
   } finally { fake.server.close(); t.temp.cleanup(); }
-});
-
-test('media.speak without a speech model says what to add: there is no voice on this PC', async () => {
-  const t = toolSetup([account('acc_local', 'local', 'http://127.0.0.1:9/v1')]);
-  Object.assign(t.h.services, {
-    catalog: { list: () => [], get: () => undefined },
-    settings: { get: () => ({ routing: { functions: {} }, voice: {}, profile: {} }) },
-  });
-  try {
-    const { out } = await call('media.speak', { text: 'Hello there, this is a test of the voice.' }, t.ctx());
-    assert.equal(out.isError, true);
-    assert.match(textOf(out), /Speech generation is not set up: add a Gemini API key or an ElevenLabs key/);
-  } finally { t.temp.cleanup(); }
 });

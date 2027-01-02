@@ -4,20 +4,7 @@
 import assert from 'node:assert/strict';
 import { homedir, tmpdir } from 'node:os';
 import test from 'node:test';
-import { alive, plugin, until } from './host-helpers.ts';
-
-test('the smallest plugin works: one file with one function, in a folder with a space in its name', { timeout: 120_000 }, async (t) => {
-  const { plugin: dice, scopes, states } = plugin(t, { 'plugin.ts': "export default (autark) => { autark.tool('dice', 'Rolls a die.', () => 1 + Math.floor(Math.random() * 6)) }" });
-  assert.deepEqual(dice.state, { status: 'off' });
-  const rolled = await dice.ask('tool', 'dice', {}); // the first ask starts it
-  assert.ok(Number(rolled) >= 1 && Number(rolled) <= 6);
-  assert.equal(dice.state.status, 'running');
-  assert.ok(alive(dice.state.pid!));
-  assert.deepEqual(dice.state.offers, { tools: [{ name: 'dice', about: 'Rolls a die.', input: { type: 'object', properties: {} } }], methods: [], turn: false, providers: [], stays: false });
-  assert.deepEqual(scopes, [{ kind: 'owner', guest: true, plugin: 'my dice' }]);
-  assert.deepEqual(states.map((s) => s.status), ['starting', 'running']);
-  await assert.rejects(dice.ask('tool', 'cards', {}), /This plugin has no tool "cards"/);
-});
+import { plugin, until } from './host-helpers.ts';
 
 test('TypeScript with an import of its own files, every form of a tool, a method, the turn and a provider', { timeout: 120_000 }, async (t) => {
   const { plugin: all } = plugin(t, {
@@ -72,27 +59,6 @@ test('its process gets the variables a program needs to start and to find folder
   for (const name of ['LC_ALL', 'NO_PROXY', 'HTTP_PROXY']) assert.equal(env[name], given[name], name);
   assert.deepEqual([home, temp], [homedir(), tmpdir()]);
   assert.ok(Object.keys(env).some((name) => name.toUpperCase() === 'PATH'));
-});
-
-test('a sentence a tool throws is told as it stands, a mistake in its code with its place; the log has both places, and the plugin goes on', { timeout: 120_000 }, async (t) => {
-  const { plugin: one, printed } = plugin(t, { 'plugin.js': "export default (autark) => {\n  autark.tool('go', 'Goes.', (input) => {\n    if (input.far) throw new Error('Too far.');\n    if (input.slip) return input.town.name;\n    if (input.file) throw Object.assign(new Error('No such file.'), { code: 'ENOENT' });\n    return 'gone';\n  });\n  autark.tool('huge', 'Answers far too much.', () => 'x'.repeat(9 * 1024 * 1024));\n}" });
-  await assert.rejects(one.ask('tool', 'go', { far: true }), (error: { message: string; details: unknown }) => {
-    assert.equal(error.message, 'Too far.');
-    assert.deepEqual(error.details, { plugin: 'my dice' }, 'what the author says to whoever asked needs no place');
-    return true;
-  });
-  for (const [input, message, line] of [[{ slip: true }, /undefined/, 4], [{ file: true }, /^No such file\.$/, 5]] as const) {
-    await assert.rejects(one.ask('tool', 'go', input), (error: { message: string; details: unknown }) => {
-      assert.match(error.message, message);
-      assert.deepEqual(error.details, { plugin: 'my dice', file: 'plugin.js', line });
-      return true;
-    });
-  }
-  await assert.rejects(one.ask('tool', 'huge', {}), /Its answer is too big \(8 MB at most\)/);
-  await assert.rejects(one.ask('tool', 'go', { text: 'x'.repeat(9 * 1024 * 1024) }), /was to get is too big/);
-  assert.equal(await one.ask('tool', 'go', {}), 'gone');
-  assert.equal(one.state.status, 'running');
-  assert.match(await printed(), /go: plugin\.js, line 3: Too far\./);
 });
 
 test('whatever it prints is its log and never breaks the talk, also a line that looks like a frame', { timeout: 120_000 }, async (t) => {

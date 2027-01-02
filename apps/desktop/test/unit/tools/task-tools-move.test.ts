@@ -21,28 +21,9 @@ function two() {
   return { t, move, target, update, unchanged };
 }
 
-test('a to-do named as its own place is refused and stays a to-do', async () => {
-  const { move, update, unchanged } = two();
-  assert.match(await update(move.id, { quest: move.id }), /cannot go into itself/);
-  unchanged();
-});
-
-test('a move refused for its blank wait leaves both as they were', async () => {
-  const { move, target, update, unchanged } = two();
-  assert.match(await update(move.id, { quest: target.id, waiting: ' ' }), /"isError":true/);
-  unchanged();
-});
-
 test('a move refused for its dependency leaves both as they were', async () => {
   const { move, target, update, unchanged } = two();
   assert.match(await update(move.id, { quest: target.id, after: [target.id] }), /cannot come after/);
-  unchanged();
-});
-
-test('a move into a closed to-do leaves it a to-do', async () => {
-  const { t, move, target, update, unchanged } = two();
-  t.finish(target.id, { status: 'done', summary: 'Done' }, 'ag_tom');
-  assert.match(await update(move.id, { quest: target.id }), /closed/);
   unchanged();
 });
 

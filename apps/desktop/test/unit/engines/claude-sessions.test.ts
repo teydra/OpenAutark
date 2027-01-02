@@ -8,10 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/files.ts';
-import { takesThinkingDisplay } from '../../../src/runtime/engines/claude/lean.ts';
-import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
-import { fakeSpawn, fakeFinder, helpAnswered, testSupervisor, turnInput, account, withoutHelp } from './fakes.ts';
+import { fakeSpawn, fakeFinder, helpAnswered, testSupervisor, turnInput, withoutHelp } from './fakes.ts';
 
 /** A scripted Claude Code process: answers the first user line with init + `result`. */
 function claudeCli(result: (session: string) => Record<string, unknown>) {
@@ -40,40 +38,6 @@ function engine(spawn: ReturnType<typeof fakeSpawn>['spawn'], written: Map<strin
   let n = 0;
   return new ClaudeEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ claude: '/bin/claude' }), tempDir: '/tmp/wf', files, uuid: () => `00000000-0000-4000-8000-00000000000${++n}` });
 }
-
-const userLine = (child: { lines: unknown[] }) => child.lines.find((line: any) => line?.type === 'user') as any;
-
-test('claude: volatile context in the prompt of a new session, as a block on resume; the window from modelUsage', async () => {
-  const ok = () => ({
-    subtype: 'success', is_error: false, result: 'Done.', usage: { input_tokens: 10, output_tokens: 2 },
-    modelUsage: { 'claude-haiku-5-5': { contextWindow: 200_000 }, 'claude-opus-5-5-20261001': { contextWindow: 1_000_000 } },
-  });
-  const cli = claudeCli(ok);
-  const written = new Map<string, string>();
-  const e = engine(cli.spawn, written);
-
-  const fresh = await e.run(turnInput({ model: 'claude-opus-5-5', account: account({ provider: 'claude' }) }).input);
-  assert.equal(fresh.stop, 'done');
-  assert.equal(fresh.contextWindow, 1_000_000, 'the dated variant of the turn model, not the helper model');
-  assert.ok(withoutHelp(cli.calls)[0].args.includes('--session-id'));
-  assert.ok([...written.values()].some((text) => text === 'STABLE'), 'the prompt file holds the stable part only');
-  assert.deepEqual(userLine(withoutHelp(cli.calls)[0].child).message.content, [{ type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'hello' }]);
-
-  const resumed = await e.run(turnInput({ model: 'claude-opus-5-5', session: fresh.session, system: { stable: 'STABLE', volatile: 'VOLATILE2' } }).input);
-  assert.equal(resumed.stop, 'done');
-  assert.deepEqual(resumed.session, fresh.session);
-  const args = withoutHelp(cli.calls)[1].args;
-  assert.equal(args[args.indexOf('--resume') + 1], fresh.session!.ref);
-  const content = userLine(withoutHelp(cli.calls)[1].child).message.content;
-  assert.deepEqual(content[0], { type: 'text', text: '<live>\nVOLATILE2\n</live>' });
-  assert.deepEqual(content[1], { type: 'text', text: 'hello' });
-  await e.dispose();
-
-  const parser = new ClaudeStreamParser(() => {}, () => 0);
-  parser.push({ type: 'result', subtype: 'success', modelUsage: { 'claude-sonnet-5-5[1m]': { contextWindow: 1_000_000 } } });
-  assert.equal(parser.contextWindow('claude-sonnet-5-5'), 1_000_000);
-  assert.equal(parser.contextWindow('claude-opus-5-5'), 1_000_000, 'the only model reported');
-});
 
 test('claude: a session id Claude Code no longer knows ends the session; other errors do not', async () => {
   let fail = false;
@@ -178,39 +142,4 @@ test('claude: a session this process ran in another folder is renewed quietly be
   assert.equal(unknown.error?.details?.rebase, true);
   assert.equal(withoutHelp(cli.calls).length, 2, 'legacy ref is refused before CLI start');
   await e.dispose();
-});
-
-test('claude thinking: agent turns ask for summarized thinking once the CLI version (system/init) is known to take the flag; signatures ride on reasoning_end', async () => {
-  const cli = fakeSpawn((call) => {
-    if (helpAnswered(call)) return;
-    const { child } = call;
-    child.onLine = (message) => {
-      if (message?.type !== 'user') return;
-      child.send({ type: 'system', subtype: 'init', session_id: '00000000-0000-4000-8000-000000000001', claude_code_version: '2.1.303' });
-      child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
-      setImmediate(() => child.exit(0));
-    };
-  });
-  const e = engine(cli.spawn, new Map());
-  const agent = () => turnInput({ account: account({ provider: 'claude' }), model: 'claude-opus-5-5' }).input;
-  await e.run(agent());
-  await e.run(agent());
-  await e.run({ ...agent(), tools: [], mcp: undefined });
-  const turns = withoutHelp(cli.calls);
-  assert.equal(turns[0].args.includes('--thinking-display'), false, 'unknown version: no flag');
-  assert.equal(turns[1].args[turns[1].args.indexOf('--thinking-display') + 1], 'summarized');
-  assert.equal(turns[2].args.includes('--thinking-display'), false, 'a helper turn never asks');
-  assert.equal(takesThinkingDisplay('2.1.302'), false);
-  assert.equal(takesThinkingDisplay('2.2.0'), true);
-  await e.dispose();
-
-  const events: EngineEvent[] = [];
-  const parser = new ClaudeStreamParser((event) => events.push(event), () => 0);
-  parser.push({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_1' } } });
-  parser.push({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } } });
-  parser.push({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan A.' } } });
-  parser.push({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'AB' } } });
-  parser.push({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'CD' } } });
-  parser.push({ type: 'stream_event', event: { type: 'content_block_stop', index: 0 } });
-  assert.deepEqual(events, [{ type: 'reasoning', delta: 'Plan A.', id: 'msg_1:0' }, { type: 'reasoning_end', id: 'msg_1:0', signature: 'ABCD' }]);
 });

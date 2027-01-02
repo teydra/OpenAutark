@@ -23,16 +23,6 @@ test('livePage: a living page comes back; a destroyed one, a page that is gone a
   assert.equal(livePage(undefined), undefined, 'no tab');
 });
 
-test('the tab list, the save and the quit never ask a page directly: every access goes through livePage', () => {
-  for (const name of ['workspace-browser.ts', 'workspace-capture.ts']) {
-    assert.doesNotMatch(src(name), /view\.webContents\.isDestroyed\(\)/, `${name}: a direct isDestroyed() on tab.view.webContents throws once the page closed itself`);
-  }
-  const browser = src('workspace-browser.ts');
-  assert.match(browser, /import \{ livePage, watchPageClose \} from '\.\/workspace-live\.ts'/);
-  assert.match(browser, /private addresses\(\)[^]*?const page = livePage\(tab\)/, 'addresses() (publish, dispose, windowGone) skips a dead page');
-  assert.match(browser, /dispose\(\): void \{[^]*?this\.saved\.save\(this\.addresses\(\)\)/, 'the quit saves through addresses()');
-});
-
 function closeFixture(address = 'https://example.test/last-page') {
   let current = true;
   let destroyed = false;

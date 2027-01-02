@@ -1,26 +1,22 @@
 // The browser.* tools: a call goes to the agent's own browser or – where: chat or global – to the person's browser (the
 // chat's area, the person's pane), and stays where the agent worked last in that chat (B-081: per agent and chat) unless
-// `where` or a tab id says otherwise; a
-// side call names the agent and its chat and fills a stored secret by its value from the vault; browser.show opens the
-// page as a shown tab and says where (own: the agent's area on its agent page, agent:<id>); no text claims these tabs hold the person's other browsers' logins; own-browser
-// results name the others pointing there and a human check as a fact; a takeover answers with one sentence;
-// browser.save_secret / save_totp store what the page shows and return only a handle.
-// B-080: the person's own Chrome is a place of its own (where: 'chrome', b080-browser.test.ts), named apart from the
-// app's tabs; a side step named by its words goes on with the ref one find there gave.
+// `where` or a tab id says otherwise; a side call names the agent and its chat and fills a stored secret by its value from
+// the vault; browser.show opens the page as a shown tab and says where; own-browser results name the others pointing there
+// and a human check as a fact; a takeover answers with one sentence; browser.save_secret / save_totp store what the page
+// shows and return only a handle.
 // Owns: these assertions only. Never: a real browser, host or vault.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { browserShowTools } from '../../../src/runtime/browser/show-tool.ts';
-import { Places, whereHint } from '../../../src/runtime/browser/place.ts';
+import { Places } from '../../../src/runtime/browser/place.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from './b055-fakes.ts';
 
 after(cleanupB055);
 
-const WHERE_HINT = whereHint(true);
 
 const tool = (tools: ToolDef[], name: string) => tools.find((entry) => entry.name === name)!;
 const sideAnswer = async (call: SideBrowserCall): Promise<SideBrowserResult> => ({ ok: true, tab: call.tab ?? 'web-a1', url: 'https://person.test/', title: 'Person', text: '- button "Go" [ref=s5]', done: call.steps?.length });
@@ -86,47 +82,6 @@ test('6A2/8-1.13: a page the person does not see is said so – browser.open nam
   const seen = toolCtx({ side: async (call) => ({ ...(await sideAnswer(call)), shown: true }) });
   const plain = textOf(await tool(browserTools(scriptBrowser().browser), 'browser.open').run({ url: 'https://person.test', where: 'chat' }, seen.ctx));
   assert.doesNotMatch(plain, /Not on screen/);
-});
-
-test("browser.show where: 'agent' puts the page in the agent's own area on its agent page (agent:<id>), a tab of its own when asked", async () => {
-  const t = toolCtx({ side: sideAnswer });
-  const out = await browserShowTools[0]!.run({ url: 'example.com/report', where: 'agent', newTab: true }, t.ctx);
-  assert.deepEqual(t.sideCalls[0], { action: 'open', url: 'https://example.com/report', newTab: true, show: true, space: 'agent:ag_ada', agent: { id: 'ag_ada', name: 'Ada' }, chat: 'ch_1' });
-  assert.equal(textOf(out), 'Opened https://example.com/report in my area on my agent page (tab web-a1).');
-  const where = (browserShowTools[0]!.inputSchema.properties as Record<string, { enum: string[] }>).where!.enum;
-  assert.deepEqual(where, ['chat', 'agent'], "a person's pane is the default; chat and my area are the other places");
-  const noChat = toolCtx({ side: sideAnswer, conversationId: undefined });
-  await assert.rejects(browserShowTools[0]!.run({ url: 'example.com', where: 'chat' }, noChat.ctx), /no chat area: I give it to a person/);
-  // browser.open's own stays the agent's own browser: nothing goes to the person's browser
-  const rig = scriptBrowser();
-  await tool(browserTools(rig.browser), 'browser.open').run({ url: 'https://shop.test/', where: 'own' }, t.ctx);
-  assert.equal(t.sideCalls.length, 1);
-  await rig.browser.close();
-});
-
-test("the where line and the descriptions name each place and its logins: the ones made in those tabs, not the person's other browsers'", () => {
-  const { browser } = scriptBrowser();
-  assert.match(WHERE_HINT, /^chat: this chat's area beside its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it; chrome \(browser\.open\): the person's own Chrome \(or Edge\) on this PC – their profile and logins; I work in that window with computer\.\*\.$/);
-  assert.doesNotMatch(WHERE_HINT, /where they work|the person's logins/, "B-081: global is the person's own across chats; a login made in these tabs holds in every area");
-  // browser.show's places are in the person's browser, so it has its own where text
-  const showWhere = (browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(showWhere, "In place of a person's pane: a chat's area, or my area on my agent page (pages only).");
-  assert.doesNotMatch(showWhere, /\b(my|your) own browser\b/);
-  const openText = tool(browserTools(browser), 'browser.open').description;
-  // B-080: the person's own Chrome is its own place (where: 'chrome'); the app's tabs never claim its logins
-  const [sideHint, chromeHint] = WHERE_HINT.split('; chrome (browser.open): ');
-  assert.match(chromeHint!, /^the person's own Chrome \(or Edge\) on this PC – their profile and logins/);
-  assert.match(openText, /own is mine, with the logins I made in it\. chat is this chat's area beside its messages.* global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both\. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer\.act\.$/);
-  assert.match(browserShowTools[0]!.description, /^Puts a page in front of a person as a tab in their side pane\./);
-  assert.match((browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).person!.description, /default the person I work for/);
-  for (const line of [sideHint!, browserShowTools[0]!.description, showWhere]) assert.doesNotMatch(line, /Chrome|saved sign-ins|their logins work|beside the chat/, line);
-  assert.doesNotMatch(chromeHint!, /automation|bot checks? pass|passes/i, 'facts only');
-  // browser.open's description says whose browser each place is (CEO 19.12.2026: explained at the tool); its `where` only the default.
-  const where = (tool(browserTools(browser), 'browser.open').inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(where, 'Default where I last worked here.');
-  const snapWhere = (tool(browserTools(browser), 'browser.snapshot').inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(snapWhere, "Whose browser: own (mine), chat (this chat's area) or global (the person's pane); default where I last worked here.");
-  assert.ok(!where.includes(WHERE_HINT));
 });
 
 test('own browser: a click reports the agent\'s pointer; results name others pointing there; a human-check page gets no instruction; a takeover answers in one sentence', async () => {

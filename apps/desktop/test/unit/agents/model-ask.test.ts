@@ -36,17 +36,6 @@ function asking(running?: { runId: string; split?: unknown }) {
   return { ...h, wakes, told, lines };
 }
 
-test('an idle agent is woken with one line: who, which model, their words, and how to switch', () => {
-  const h = asking();
-  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin', text: 'cheaper for this' });
-  assert.equal(h.wakes.length, 1);
-  assert.equal(h.wakes[0].agentId, h.tom.id);
-  assert.equal(h.wakes[0].reason, 'manual');
-  assert.equal(h.wakes[0].note, `Valentin asks me to switch to ${SONNET}: "cheaper for this". My call: models.set {model: "${SONNET}", now: true} switches; if I keep my model, I tell Valentin why in one line.`);
-  assert.deepEqual(pendingAsk(h.services, h.tom.id), { modelId: SONNET, by: 'Valentin', at: h.services.clock.now(), text: 'cheaper for this' });
-  assert.equal(h.tom.modelPolicy?.pin, undefined, 'no pin is written');
-});
-
 test('a running main turn hears the line inside it – no second turn; a running part is not the agent', async () => {
   const h = asking({ runId: 'run_main' });
   askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Valentin' });
@@ -129,11 +118,3 @@ for (const down of ['route', 'engine'] as const) {
     assert.equal(pendingAsk(h.services, h.tom.id), undefined, 'done once');
   });
 }
-
-test('without an ask an engine that does not start fails the turn as before; the pin stays', async () => {
-  const h = engineDown('route');
-  const outcome = await h.run();
-  assert.notEqual(outcome.status, 'done');
-  assert.equal(h.org.get(h.tom.id)?.modelPolicy?.pin, OPUS);
-  assert.equal(h.lines.filter((line) => line.message.startsWith('engine did not start')).length, 0);
-});

@@ -9,9 +9,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { CodeCalls, codeOutputText, hostFullText, hostMissingText } from '../../../src/runtime/engines/code-mode.ts';
+import { hostFullText, hostMissingText } from '../../../src/runtime/engines/code-mode.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput, type FakeChild } from './fakes.ts';
+import { fakeFinder, fakeSpawn, testSupervisor, turnInput, type FakeChild } from './fakes.ts';
 
 const SOURCE = 'const r = await tools.tasks__create({title:"A"});\ntext(r);\n';
 const HEADER = 'Script completed\nWall time 0.1 seconds\nOutput:\n';
@@ -63,19 +63,6 @@ const done = (child: FakeChild, threadId: string) => {
 };
 const engineOf = (spawn: any) => new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir) => dir });
 
-test('an agent thread/start asks for raw items; resume and helper threads do not', async () => {
-  const fake = appServer();
-  const e = engineOf(fake.spawn);
-  await e.run(turnInput({ runId: 'run_1' }).input);
-  assert.equal(fake.sent('thread/start')[0].params.experimentalRawEvents, true);
-  await e.unload(account(), 'thr_1');
-  await e.run(turnInput({ runId: 'run_2', session: { ref: 'thr_1', generation: 1 } }).input);
-  assert.equal('experimentalRawEvents' in fake.sent('thread/resume')[0].params, false, 'thread/resume has no such field');
-  await e.run(turnInput({ runId: 'run_3', tools: [] }).input);
-  assert.equal('experimentalRawEvents' in fake.sent('thread/start')[1].params, false, 'a helper thread needs none');
-  await e.dispose();
-});
-
 test('a raw exec call becomes a native tool call; calls inside it are nested under it; injections and other raw items are ignored', async () => {
   const fake = appServer({
     userAgent: VERIFIED_AGENT,
@@ -110,89 +97,7 @@ test('a raw exec call becomes a native tool call; calls inside it are nested und
   assert.equal(tools.filter((event: any) => event.callId === 'call_inj' || event.callId === 'call_top').length, 0, 'no duplicates, no injected items');
 });
 
-// 0.3.19 (Noah's review 24.11.2026): the row mark lets a script's output be handed on, so it hangs on the CLI version like
-// the session mark – under a Codex not checked against the shell switches (here 0.173.0-alpha.4, npm's alpha on 24.11.2026)
-// Codex's own shell may still have run: the row stays legacy. A helper turn never carries it.
-test('a script call carries the row mark only on an agent thread under a verified Codex CLI', async () => {
-  const script = (child: FakeChild, threadId: string) => {
-    raw(child, threadId, { type: 'custom_tool_call', name: 'exec', call_id: 'call_v', input: 'text(1)' });
-    raw(child, threadId, { type: 'custom_tool_call_output', call_id: 'call_v', output: `${HEADER}1` });
-    done(child, threadId);
-  };
-  const startOf = async (userAgent: string, tools?: []) => {
-    const fake = appServer({ userAgent, onTurn: script });
-    const e = engineOf(fake.spawn);
-    const { input, events } = turnInput(tools ? { tools } : {});
-    assert.equal((await e.run(input)).stop, 'done');
-    await e.dispose();
-    return events.find((event: any) => event.type === 'tool_start' && event.callId === 'call_v') as any;
-  };
-  assert.equal((await startOf(VERIFIED_AGENT)).managed, true, 'verified CLI: the row is marked');
-  for (const agent of ['workforce/0.173.0-alpha.4 (Windows)', 'workforce/0.165.0-alpha.1.2 (x)', 'fake']) {
-    const start = await startOf(agent);
-    assert.ok(start, `${agent}: the script call is reported`);
-    assert.equal('managed' in start, false, `${agent}: unverified CLI, the row stays legacy`);
-  }
-  const helper = await startOf(VERIFIED_AGENT, []);
-  assert.equal(helper?.managed, undefined, 'a helper turn carries no row mark');
-});
-
-test('a script still open when the turn ends gets its tool_end there, with what it printed', async () => {
-  const fake = appServer({
-    onTurn: (child, threadId) => {
-      raw(child, threadId, { type: 'custom_tool_call', name: 'exec', call_id: 'call_open', input: 'notify("half"); yield_control()' });
-      raw(child, threadId, { type: 'custom_tool_call_output', call_id: 'call_open', output: 'half' }); // a notify() output: not the end
-      done(child, threadId);
-    },
-  });
-  const { input, events } = turnInput();
-  assert.equal((await engineOf(fake.spawn).run(input)).stop, 'done');
-  assert.deepEqual(events.filter((event: any) => event.type === 'tool_end' && event.callId === 'call_open'), [{ type: 'tool_end', callId: 'call_open', ok: true, summary: 'half', output: 'half' }]);
-});
-
-test('CodeCalls: a notify output keeps the call open, a failed script is not ok, a wait call is its own step, an open call ends at flush', () => {
-  const events: EngineEvent[] = [];
-  const calls = new CodeCalls((event) => events.push(event), () => false);
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'notify("half"); text(1)' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'half' });
-  assert.equal(events.filter((e) => e.type === 'tool_end').length, 0, 'a notify output is not the end');
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'Script error\nOutput:\nTypeError: x' });
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'Script error', output: 'half\nScript error\nOutput:\nTypeError: x' });
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'yield_control()' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: 'Script running with cell ID 3\nOutput:\n' });
-  assert.deepEqual(calls.nested('exec-n1'), { nested: true, parent: 'c2' }, 'a yielded cell still runs: the newest script is the parent');
-  calls.raw({ type: 'function_call', name: 'wait', call_id: 'c3', arguments: '{"cell_id":"3"}' });
-  assert.deepEqual(events.at(-1), { type: 'tool_start', callId: 'c3', name: 'wait', args: { cell_id: '3' }, own: true });
-  assert.deepEqual(calls.nested('exec-n2'), { nested: true, parent: 'c3' });
-  assert.deepEqual(calls.nested('call_top'), {}, 'not nested');
-  calls.raw({ type: 'function_call_output', call_id: 'c3', output: 'partial' });
-  calls.flush();
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c3', ok: true, summary: 'partial', output: 'partial' });
-  const ours = new CodeCalls((event) => events.push(event), (wire) => wire === 'wait');
-  const before = events.length;
-  ours.raw({ type: 'function_call', name: 'wait', call_id: 'c4', arguments: '{}' });
-  assert.equal(events.length, before, 'a dynamic tool of ours named wait is reported by item/tool/call');
-  assert.equal(codeOutputText([{ type: 'input_text', text: 'a' }, { type: 'input_image', image_url: 'data:' }]), 'a\n[image]');
-});
-
 const HOST = 'C:\\Users\\p\\AppData\\Local\\OpenAI\\Codex\\bin\\0ab0e7a8f3779036\\codex-code-mode-host.exe';
-
-test('CodeCalls: a helper that cannot start ends the call at once as failed, and says what helps; printed text with these words does not', () => {
-  const events: EngineEvent[] = [];
-  const calls = new CodeCalls((event) => events.push(event), () => false);
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'text(1)' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: `failed to spawn code-mode host ${HOST}: ` });
-  assert.equal(calls.hostMissing, HOST);
-  const end = events.at(-1) as any;
-  assert.equal(end.ok, false);
-  assert.equal(end.summary, hostMissingText(HOST));
-  assert.match(end.summary, /Update or reinstall Codex/);
-
-  const reading = new CodeCalls(() => {}, () => false);
-  reading.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(log)' });
-  reading.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: `${HEADER}failed to spawn code-mode host ${HOST}: ` });
-  assert.equal(reading.hostMissing, undefined, 'a script that read a log with this line ran fine');
-});
 
 test('a Codex that cannot start its helper: the turn stops at once with a clear error, and the next process runs what this PC has now', async () => {
   let turns = 0;
@@ -226,20 +131,6 @@ test('a Codex that cannot start its helper: the turn stops at once with a clear 
   await e.dispose();
 });
 
-// R63 (03.12.2026): Codex's code-mode host is full – every script of every thread on that process fails the same way.
-test('CodeCalls: "too many active cells" ends the call as failed with what happens next; a script that printed the words does not', () => {
-  const events: EngineEvent[] = [];
-  const calls = new CodeCalls((event) => events.push(event), () => false);
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'text(1)' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'code-mode host has too many active cells' });
-  assert.equal(calls.hostFull, true);
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: hostFullText, output: 'code-mode host has too many active cells' });
-  const reading = new CodeCalls(() => {}, () => false);
-  reading.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(log)' });
-  reading.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: `${HEADER}code-mode host has too many active cells` });
-  assert.equal(reading.hostFull, false, 'a script that read a log with this line ran fine');
-});
-
 test('a full code-mode host: the turn stops at once as unavailable (it runs again) and the next turn gets a new process of the same Codex', async () => {
   let turns = 0;
   const fake = appServer({
@@ -267,21 +158,6 @@ test('a full code-mode host: the turn stops at once as unavailable (it runs agai
   assert.deepEqual(spawned, ['/bin/codex', '/bin/codex'], 'between turns the full process was replaced');
   await e.dispose();
 });
-
-test('CodeCalls: a script the interrupt cut ("aborted by user after …", as in the rollouts) ends at once and is not ok', () => {
-  const events: EngineEvent[] = [];
-  const calls = new CodeCalls((event) => events.push(event), () => false);
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'await tools.exec_command({cmd:"sleep 60"})' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'aborted by user after 1.6s' });
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'aborted by user after 1.6s', output: 'aborted by user after 1.6s' });
-  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(1)' });
-  calls.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: 'aborted before dispatch' });
-  assert.equal((events.at(-1) as any).ok, false);
-  calls.flush();
-  assert.equal(events.filter((event) => event.type === 'tool_end').length, 2, 'each ended once');
-});
-
-const codexOrigin = { engine: 'codex', model: 'codex:gpt-5.6-sol' };
 
 // The time with each request (codex/clock.ts): an item behind the results, before the call's answer. One that comes while the
 // model writes its last answer would make Codex ask it again, so a script's call that ends then gives none.

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { findDescription, metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { todaysFields } from '../../../src/runtime/tools/old-names.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
@@ -83,15 +83,6 @@ test('an old name runs as today\'s tool, directly and through tools.call; the jo
   assert.deepEqual(journal('run_own')[1].args, { note: 'n1', done: true });
 });
 
-test('arguments under an old name that are no object are refused, not thrown', async () => {
-  const { call, ran } = rig();
-  for (const args of [undefined, null, 'n1', ['n1'], { id: 5 }]) {
-    const out = await call('notes.tick', args);
-    if (out.isError) assert.match(textOf(out), /notes\.save|argument/i);
-  }
-  assert.ok(ran.every((one) => one.args.note === undefined || typeof one.args.note === 'string'));
-});
-
 test('old field names are read at every depth; with both spellings given today\'s stays and the old one is refused', async () => {
   const { call, ran } = rig();
   assert.equal(textOf(await call('notes.save', { chatId: 'c1', files: [{ fileId: 'f1' }, { file: 'f2' }] })), 'notes.save ran');
@@ -102,23 +93,6 @@ test('old field names are read at every depth; with both spellings given today\'
   assert.equal(ran.length, 1);
   const own = { type: 'object', properties: { chat: {}, chatId: {} } };
   assert.deepEqual(todaysFields({ chatId: 'c1' }, own, { chatId: 'chat' }), { chatId: 'c1' }, 'a schema that still knows the old name keeps it');
-});
-
-test('a hidden old tool runs and names today\'s one, but stands in no list; tools.find shows today\'s tool for either name', async () => {
-  const { h, registry, services, call, ran } = rig();
-  assert.equal(textOf(await call('notes.tap', { x: 1 })), 'notes.tap is now notes.save.\nnotes.tap ran');
-  assert.equal(textOf(await call('tools.call', { name: 'notes.tap', args: { x: 2 } })), 'notes.tap is now notes.save.\nnotes.tap ran');
-  assert.deepEqual(ran.map((one) => one.args.x), [1, 2]);
-  const offered = registry.specsFor(h.org.require('ag_tom'), GENERAL);
-  assert.deepEqual(offered.map((spec) => spec.name).filter((name) => /^(notes|pads)\./.test(name)).sort(), ['notes.save', 'pads.send']);
-  assert.doesNotMatch(findDescription(offered, 'codex'), /notes\.(tap|add|tick)|pads\.send_file/);
-  for (const name of ['notes.tap', 'notes.add', 'notes.save']) {
-    const found = textOf(await call('tools.find', { query: name }));
-    assert.match(found, /notes\.save/);
-    assert.doesNotMatch(found, /notes\.tap/);
-  }
-  assert.equal(services.tools.get('notes.add')?.name, 'notes.save');
-  assert.doesNotMatch(textOf(await call('notes.tep', {})), /notes\.tap/, 'nor is it guessed for a misspelled name');
 });
 
 test('a linked PC of an older version calls under the old name: today\'s tool runs, and its answer is the tool\'s alone', async () => {

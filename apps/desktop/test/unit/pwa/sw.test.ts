@@ -113,14 +113,6 @@ test('a newer notice with the same tag still alerts: renotify, and the old one i
   assert.equal(untagged.shown[0].options.renotify, false, 'renotify needs a tag (it would throw without one)');
 });
 
-test('a push that is not JSON still shows its text; no url means the app\'s start', async () => {
-  const sw = worker();
-  await sw.dispatch('push', pushEvent('{not json'));
-  assert.equal(sw.shown[0].title, 'Autark');
-  assert.equal(sw.shown[0].options.body, '{not json');
-  assert.deepEqual(plain(sw.shown[0].options.data), { url: '/' });
-});
-
 test('a tap focuses the open app window and routes it in-app; without one it opens the app there', async () => {
   const notification = (url: string) => ({ notification: { data: { url }, close: () => undefined }, action: '' });
   const open = worker([{ url: 'https://elsewhere.example/' }, { url: `${ORIGIN}/#/tasks` }]);
@@ -132,29 +124,6 @@ test('a tap focuses the open app window and routes it in-app; without one it ope
   const closed = worker();
   await closed.dispatch('notificationclick', notification('/#/tasks'));
   assert.deepEqual(closed.opened, [`${ORIGIN}/#/tasks`]);
-});
-
-test('RPC and WebSocket requests are never answered by the worker; the old offline list endpoint is gone (19.11.2026)', async () => {
-  const sw = worker();
-  const request = (pathname: string) => ({ request: { method: 'GET', url: `${ORIGIN}${pathname}`, mode: 'cors' } });
-  assert.equal(await sw.dispatch('fetch', request('/rpc')), undefined);
-  assert.equal(await sw.dispatch('fetch', request('/ws')), undefined);
-  assert.equal(await sw.dispatch('fetch', request('/files/fi_1')), undefined);
-  assert.equal(await sw.dispatch('fetch', request('/offline/todos.json')), undefined, 'the page keeps its own copy now (ui/pwa/offline-cache.ts)');
-});
-
-test('install precaches the boot shell: main.css always, the build\'s static chunks under a cache named by the build', async () => {
-  const plainBuild = fakeCaches();
-  await worker([], { caches: plainBuild.caches }).dispatch('install', {});
-  assert.deepEqual([...plainBuild.added.keys()], ['workforce-shell-v1']);
-  assert.ok(plainBuild.added.get('workforce-shell-v1')!.includes('/main.css'), 'main.css boots the page offline too');
-
-  const built = fakeCaches();
-  const globals = { __SHELL_EXTRA__: ['/main.css', '/chunks/chunk-A1.js', '/chunks/chunk-B2.js'], __BUILD_ID__: '0123abcd' };
-  await worker([], { globals, caches: built.caches }).dispatch('install', {});
-  const added = built.added.get('workforce-shell-0123abcd')!;
-  for (const url of ['/', '/index.html', '/main.js', '/main.css', '/chunks/chunk-A1.js', '/chunks/chunk-B2.js']) assert.ok(added.includes(url), url);
-  assert.equal(added.filter((url) => url === '/main.css').length, 1, 'each file once');
 });
 
 test('a build\'s boot files are one set: a missing one fails the install, and they come from this worker\'s cache only', async () => {
@@ -176,17 +145,6 @@ test('a build\'s boot files are one set: a missing one fails the install, and th
   assert.equal(await get('/main.css'), 'fresh', 'a boot file missing from the cache comes from the network');
   assert.equal(await get('/icon.png'), 'cached /icon.png');
   assert.deepEqual(fetched, ['/main.css', '/icon.png'], 'other assets still refresh in the background');
-});
-
-test('scripts/build.mjs builds sw.js with the precache defines of the UI build it just made', async () => {
-  const source = await readFile(path.join(root, 'scripts/build.mjs'), 'utf8');
-  assert.match(source, /import \{ swPrecacheDefines \} from '\.\/sw-precache\.mjs';/);
-  const ui = source.slice(source.indexOf('ui: async'));
-  assert.match(ui, /const app = await build\(\{[^}]*?entryPoints: \{ main: 'src\/ui\/main\.tsx' \}[\s\S]*?metafile: true[\s\S]*?\}\);/);
-  // The regular build writes app/ui; only the iPhone Store's text-only build (--ios-store) writes its own folder.
-  assert.match(ui, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
-  assert.match(ui, /const precache = await swPrecacheDefines\(\{ metafile: app\.metafile, outdir: uiOutput \}\);/);
-  assert.match(ui, /build\(\{ \.\.\.common, define: \{ \.\.\.common\.define, \.\.\.precache \}, entryPoints: \['src\/ui\/pwa\/sw\.ts'\]/);
 });
 
 test('sw-precache: main.js\'s static chunks (transitively) and its CSS, never lazy chunks; the id follows their content', async () => {

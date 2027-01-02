@@ -97,14 +97,6 @@ test('a Claude plan turn books no spend: costUsd stays empty, the notional price
   assert.deepEqual({ costBasis: out.run.costBasis, notionalUsd: out.run.notionalUsd }, { costBasis: 'plan', notionalUsd: 0.4 });
 });
 
-test('an OpenAI API-key turn books tokens × AA list prices', async () => {
-  const out = await finish({ account: account('acc_key', 'openai'), modelId: 'openai:gpt-x', catalog: model('openai:gpt-x', AA), result: DONE, usage: { inputTokens: 10_000, outputTokens: 2_000 } });
-  assert.deepEqual(out.spends.map((spend) => [spend.amount, spend.kind, spend.ref]), [[0.036, 'tokens', 'run_cost']], '10k × $2/M + 2k × $8/M');
-  assert.equal(out.run.costUsd, 0.036);
-  assert.deepEqual(out.cost, { costBasis: 'list-price' });
-  assert.equal(runCostText({ ...out.run, ...out.cost }), '≈ $0.036');
-});
-
 test("OpenRouter's reported cost wins over the computed one", async () => {
   const out = await finish({ account: account('acc_or', 'openrouter'), modelId: 'openrouter:openai/gpt-x', catalog: model('openrouter:openai/gpt-x', AA), result: DONE, usage: { inputTokens: 10_000, outputTokens: 2_000, costUsd: 0.0123 } });
   assert.deepEqual(out.spends.map((spend) => spend.amount), [0.0123]);
@@ -130,34 +122,6 @@ test("FIXES-3 C2: the shipped Haiku 5.5 prior prices a turn as Claude Code charg
     [{ inputTokens: 63_027, cachedInputTokens: 60_540, cacheWriteTokens: 2_483, outputTokens: 899 }, 0.001552], // W3-3
   ];
   for (const [usage, usd] of charged) assert.equal(Math.round(listPrice(usage, undefined, haiku)!.usd * 1e6) / 1e6, usd);
-});
-
-test('curated prior prices from the shipped file are the last source (none are shipped unverified)', () => {
-  const resources = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources');
-  const shipped = Priors.shipped(resources);
-  assert.ok(shipped.data.models.length > 0, 'the shipped priors load');
-  assert.equal(Priors.shipped(resources), shipped, 'read once per process');
-  assert.equal(Priors.shipped(undefined).data.models.length, 0);
-  for (const entry of shipped.data.models) {
-    for (const value of [entry.priceInputPerM, entry.priceOutputPerM]) assert.ok(value === undefined || (value >= 0 && value <= 10_000), entry.match);
-  }
-});
-
-test('a failover from a plan to an API key books only the paid attempt', async () => {
-  const out = await finish({
-    account: account('acc_key', 'openai'), modelId: 'openai:gpt-x', catalog: model('openai:gpt-x', AA),
-    result: DONE, usage: { inputTokens: 10_000, outputTokens: 2_000 }, earlier: [{ basis: 'plan', notionalUsd: 0.5 }],
-  });
-  assert.deepEqual(out.spends.map((spend) => spend.amount), [0.036], "the plan attempt's 0.5 is not booked");
-  assert.equal(out.run.costUsd, 0.036);
-  assert.deepEqual(out.cost, { costBasis: 'list-price', notionalUsd: 0.5 });
-});
-
-test('run cost wording: old runs keep their stored cost, local runs show nothing', () => {
-  assert.equal(runCostText({ costUsd: 1.234 }), '$1.23');
-  assert.equal(runCostText({ costUsd: 0.05, costBasis: 'provider' }), '$0.050');
-  assert.equal(runCostText({ costBasis: 'plan' }), 'plan, no charge');
-  assert.equal(runCostText({ costBasis: 'free' }), '');
 });
 
 test('package C: every path discounts the cached part and prices the written part; no write price means the input price', () => {

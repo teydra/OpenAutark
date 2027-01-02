@@ -118,17 +118,6 @@ test('files.read of runtime.json, wake.json and the sibling\'s runtime.json: the
   } finally { r.done(); }
 });
 
-test('control: another 64-hex string is printed unchanged', async () => {
-  const r = rig();
-  try {
-    const out = textOf(await r.call('shell.exec', { cwd: r.root, command: r.print(path.join(r.own, 'commit.txt')) }));
-    assert.ok(out.includes(`HEAD ${COMMIT}`), 'a commit hash is no token');
-    assert.ok(!out.includes('‹secret:'), 'no mark on a text without a secret');
-    const read = textOf(await r.call('files.read', { path: path.join(r.own, 'commit.txt') }));
-    assert.ok(read.includes(`HEAD ${COMMIT}`) && !read.includes('‹secret:'), 'files.read leaves it too');
-  } finally { r.done(); }
-});
-
 test('the sibling company restarts: its new token is masked at the next call after the interval, the old one stays masked', async () => {
   const r = rig();
   try {

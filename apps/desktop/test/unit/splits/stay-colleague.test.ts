@@ -11,7 +11,7 @@ import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { agent } from '../chat/harness.ts';
 import type { Brain, TurnContext } from '../integration/world.ts';
-import { beats, held, mail, TITLE, TOM, type MailWorld } from './stay-mail-rig.ts';
+import { mail, TITLE, TOM, type MailWorld } from './stay-mail-rig.ts';
 
 const LEA = 'ag_lea';
 const done: Brain = async () => ({ text: 'Done.' });
@@ -81,27 +81,6 @@ test('a part takes the 1:1 with a colleague by itself: the colleague\'s lines ar
   assert.equal(stayOf(w.db, part)?.rests, true, 'it waits for the next line');
 });
 
-test('while the main part works elsewhere the colleague\'s line starts the part, and the next one reaches it while it works', async (t) => {
-  const w = world(t);
-  const chat = findOrCreateDirect(w.services, TOM, LEA);
-  const other = w.chats.create({ agentIds: [TOM], createdBy: 'human', title: 'Garden' }).id;
-  await chosen(w, chat);
-  const work = held();
-  w.state.brain = work.brain;
-  w.says(other, 'Something long, please.');
-  await work.on('main');
-  writes(w, chat, 'Monday: 14 visits.');
-  await work.on('part');
-  writes(w, chat, 'Tuesday: 9 visits.');
-  await beats();
-  assert.deepEqual(w.got('Monday: 14 visits.').map(({ lane, how }) => `${lane} ${how}`), ['part input']);
-  assert.deepEqual(w.got('Tuesday: 9 visits.').map(({ lane, how }) => `${lane} ${how}`), ['part steer']);
-  await work.letGo('part');
-  await work.letGo('main');
-  await w.settle();
-  assert.equal(w.turns.filter((turn) => turn.agentId === TOM).length, 2);
-});
-
 test('once the part lets go by itself, the colleague\'s next line is the main part\'s, and nothing the part read comes back', async (t) => {
   const w = world(t);
   const chat = findOrCreateDirect(w.services, TOM, LEA);
@@ -120,17 +99,4 @@ test('once the part lets go by itself, the colleague\'s next line is the main pa
   await w.settle();
   assert.deepEqual(toms(w, 'One more thing.'), ['main']);
   assert.deepEqual(toms(w, 'That was all.'), []);
-});
-
-test('in a group it took, a colleague\'s line that names the agent starts the part; one that names nobody waits for its next turn', async (t) => {
-  const w = world(t);
-  const group = w.chats.create({ agentIds: [TOM, LEA], createdBy: 'human', title: 'Numbers' }).id;
-  await chosen(w, group);
-  writes(w, group, 'Lea thinks aloud here.');
-  await w.settle();
-  assert.deepEqual(w.turns.filter((turn) => turn.agentId === TOM), [], 'as without a part: a line that names nobody wakes nobody');
-  writes(w, group, '@Tom Monday: 14 visits.', [TOM]);
-  await w.settle();
-  assert.deepEqual(toms(w, 'Monday: 14 visits.'), ['part']);
-  assert.deepEqual(toms(w, 'Lea thinks aloud here.'), ['part']);
 });

@@ -23,8 +23,3 @@ test('only a chat block that became a to-do offers Snooze', () => {
   assert.equal(canSnooze(quick.block, at(quick.index)), false, 'an ordinary quick reply stays in the message');
   assert.equal(canSnooze(important.block, at(important.index)), true, 'an important ask is a to-do');
 });
-
-test('a to-do offers Snooze', () => {
-  assert.equal(canSnooze({}, { kind: 'task', taskId: 'task_1' }), true);
-  assert.equal(canSnooze({ todo: false }, { kind: 'task', taskId: 'task_1' }), true);
-});

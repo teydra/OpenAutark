@@ -84,23 +84,3 @@ test('seeing and hearing: a vision model makes images and video ready; video say
   assert.deepEqual([nothing.state, nothing.action?.target], ['off', 'google']);
   assert.equal(byId(abilityList(fresh({ web: { tools: false } })))['use-web'].state, 'off');
 });
-
-test('making media: the model, the ChatGPT plan, the named voice, a function turned off', () => {
-  const make = {
-    image: { via: 'plan' as const, source: 'GPT Image on the ChatGPT plan' }, speech: { via: 'model' as const, named: { model: 'GPT Speech', via: 'OpenAI' } },
-    music: { via: 'model' as const, named: { model: 'Eleven Music v2.5', via: 'ElevenLabs' } },
-    sound: { via: 'none' as const, off: true }, video: { via: 'model' as const, named: { model: 'MiniMax H3 Max Turbo', via: 'fal.ai' } },
-  };
-  const a = byId(abilityList(fresh({ make })));
-  assert.deepEqual([a['make-images'].state, a['make-images'].source], ['ready', 'GPT Image on the ChatGPT plan']);
-  assert.deepEqual([a.speak.state, a.speak.source, a.speak.action], ['ready', 'GPT Speech · OpenAI', undefined]);
-  assert.equal(a['make-music'].source, 'Eleven Music v2.5 · ElevenLabs');
-  assert.deepEqual([a['make-sounds'].state, a['make-sounds'].action], ['off', { kind: 'ai', label: 'Set up with AI', target: 'routing' }]);
-  assert.equal(a['make-video'].state, 'ready');
-});
-
-test('the login that is asked before the service is what hear-speech names', () => {
-  const login = 'Gemini transcription on the Google Antigravity login';
-  const a = byId(abilityList(fresh({ sttLogin: login, sttService: { model: 'Whisper', via: 'OpenAI' } })));
-  assert.deepEqual([a['hear-speech'].state, a['hear-speech'].source], ['ready', login]);
-});

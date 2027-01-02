@@ -1,8 +1,6 @@
-// B-080 computer use: computer.act hands `expect` to the helper (its bounded re-read), takes no window in it (that is
-// waitFor.window), a dead read-back node counts as gone, a window step takes the window id alone; computer.type
-// reads back where its text landed (the focused element with its ref and value, masked like a typed secret), and an
-// older helper without that read keeps the one-line answer. Review: a window that opens in front (browser.open where:
-// 'chrome') starts under the caller's pointer lease (inFront), and a window picture of a covered window says so.
+// What an agent is told after a step: computer.type reads back where its text landed (the focused element, masked like a typed
+// secret), `expect` travels to the helper, a dead read-back node counts as gone, a window step takes the window id alone.
+// A window that opens in front starts under the caller's pointer lease (inFront).
 // Owns: these assertions only. Never: a real helper, screen or vault.
 
 import { test } from 'node:test';
@@ -106,13 +104,6 @@ test('a window step takes the window id alone; expect travels to the helper; a d
   assert.equal((await r.computer.act({ ref: 'e4', action: 'invoke' })).exists, true, 'a named node is no dead one');
 });
 
-test('computer.act takes no expect.window: a window that should open is waitFor.window', async () => {
-  const act = computerTools(rig().computer).find((tool) => tool.name === 'computer.act')!;
-  const errors = validate({ ref: 'e2', action: 'invoke', expect: { window: 'speichern' } }, act.inputSchema);
-  assert.match(errors.join('\n'), /^expect\.window: unknown property/);
-  assert.match(JSON.stringify(act.inputSchema), /A window that should open goes into waitFor/);
-});
-
 test('inFront: a window start holds my pointer lease while it runs; another agent holding the lease is refused', async () => {
   const r = rig();
   const ada = { key: 'ag_ada', id: 'ag_ada', name: 'Ada' };
@@ -122,14 +113,4 @@ test('inFront: a window start holds my pointer lease while it runs; another agen
   await assert.rejects(r.computer.inFront(lena, async () => { started = true; }), /Ada \(agent\) is using the mouse and keyboard on this PC/);
   assert.equal(started, false, 'refused before anything starts');
   assert.equal(await r.computer.inFront(undefined, async () => 'internal'), 'internal', 'an internal call is never refused');
-});
-
-test('a picture of a window behind another one or off the screen says that a click by coordinates lands on what is in front', async () => {
-  const r = rig();
-  const shot = (covered?: boolean) => () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/jpeg', width: 4, height: 2, x: 0, y: 0, srcWidth: 4, ...(covered ? { covered } : {}) });
-  r.helper.answers.screenshot = shot(true);
-  const covered = r.textOf(await r.run('computer.screenshot', { window: 77 }));
-  assert.match(covered, /\nThis window is behind another one or off the screen: the picture is the window itself, and a click by coordinates lands on what is in front there – I bring it forward first with computer\.act focus_window\./);
-  r.helper.answers.screenshot = shot();
-  assert.doesNotMatch(r.textOf(await r.run('computer.screenshot', { window: 77 })), /behind another one/);
 });

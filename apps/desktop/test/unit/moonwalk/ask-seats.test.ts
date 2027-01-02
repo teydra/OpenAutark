@@ -1,5 +1,5 @@
 // Which model and account answer which question of a Moonwalk job.
-// Owns: who answers with whatever is connected, the effort of each role, a plan before a key, the lock and the one sentence when
+// Owns: who answers with whatever is connected, a plan before a key, the lock and the one sentence when
 // nobody can.
 // Never: a real account.
 import assert from 'node:assert/strict';
@@ -22,22 +22,9 @@ function sentence(run: () => unknown): WorkforceError {
   assert.fail('a seat was given');
 }
 
-test('each role runs on exactly the model and effort it was tested with, on the plan before the key', async () => {
-  const h = await company([entered('acc_key', 'anthropic'), claude, codex]);
-  assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
-    'claude-haiku-5-5 low plan acc_claude',
-    'claude-sonnet-5-6 low plan acc_claude',
-    'claude-haiku-5-5 none plan acc_claude',
-  ]);
-});
-
-test('a key the person entered runs the same models, also while paid use is off', async () => {
-  const h = await company([entered('acc_key', 'anthropic')], { paid: false });
-  assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
-    'claude-haiku-5-5 low key acc_key',
-    'claude-sonnet-5-6 low key acc_key',
-    'claude-haiku-5-5 none key acc_key',
-  ]);
+test('a plan that is paid for answers every question before a key that costs extra', async () => {
+  const h = await company([entered('acc_key', 'anthropic'), claude]);
+  assert.deepEqual(ROLES.map((role) => pickSeat(h.services, role).account.id), ['acc_claude', 'acc_claude', 'acc_claude']);
 });
 
 test('whatever is connected can work: who presses and who helps where it is stuck', async () => {

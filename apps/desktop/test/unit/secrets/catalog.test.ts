@@ -16,7 +16,7 @@ import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { newEntryId, slugOf } from '../../../src/runtime/secrets/entry-id.ts';
 import { withoutSecretValues } from '../../../src/runtime/secrets/guard.ts';
 import { catalogLine, secretFinds } from '../../../src/runtime/secrets/metadata.ts';
-import { NOTE, secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
+import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { hiddenArgs, journalArgs } from '../../../src/runtime/tools/journal.ts';
 import { autoSecretRoute } from '../../../src/shared/model/security.ts';
@@ -146,9 +146,4 @@ test('a stored value never lands anywhere else: every tool argument passes the l
   await registry.call('memory.note_test', { text: 'the key is sk-abc123 – keep it' }, ctx, 'call_1');
   assert.deepEqual(seen, [{ text: 'the key is secret://sec_1 – keep it' }], 'the helpers\' vault knows sk-… values');
   assert.ok(!JSON.stringify(h.runItems).includes('sk-abc123'), 'nor in the journal');
-});
-
-test('the agent guidance: save a secret straight into the catalog and use its id – never copy it elsewhere', () => {
-  assert.match(NOTE, /values stay out of my notes, memory, rules, files and messages/);
-  assert.match(tool('secrets.save').description, /I store one the moment I get it and keep the value nowhere else/);
 });

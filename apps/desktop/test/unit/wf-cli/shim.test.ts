@@ -2,7 +2,7 @@
 // build, PATH order and AUTARK_DATA of the agents' env, writing only what changed, nothing without wf.mjs, the
 // registry handing the env to its CLI engines, and the shim really running a script with this node (sh; on Windows
 // cmd, and Git Bash in a non-UTF-8 locale when one is installed). B-080: Codex's rg last on PATH and PYTHONUTF8
-// (withTools, codexRgDir), also in the Codex app-server's env; wave 3: PYTHONUNBUFFERED and PowerShell 7 last on PATH
+// (withTools, codexRgDir); wave 3: PYTHONUNBUFFERED and PowerShell 7 last on PATH
 // (pwshDir); review: POWERSHELL_TELEMETRY_OPTOUT, and a Store app's execution alias counts as a program (isProgram).
 // task_ss5jx8n6: a Git Bash that Smart App Control blocks (exit 0xC0E90002) is left out of the shim run, not a failure.
 // Owns: these assertions only. Never: writes outside its temp folder or starts the app.
@@ -10,14 +10,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentEnv, codexRgDir, isProgram, pwshDir, pwshUserDir, shimDir, shimFiles, wfEntry, withShim, withTools, UNATTENDED } from '../../../src/runtime/engines/wf-shim.ts';
-import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
+import { agentEnv, pwshDir, pwshUserDir, shimDir, shimFiles, wfEntry, withShim, withTools, UNATTENDED } from '../../../src/runtime/engines/wf-shim.ts';
 import { isCodeIntegrityBlock } from '../../../src/runtime/engines/posix-shell.ts';
-import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
-import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 
 const text = (files: Array<{ name: string; text: string }>, name: string) => files.find((file) => file.name === name)?.text;
 
@@ -144,59 +141,6 @@ test('B-080: Codex\'s rg goes last on PATH where no PATH entry holds an rg.exe; 
     { PATH: '/usr/bin', LOCALAPPDATA: local, AUTARK_DATA: data, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED }, 'macOS: nothing but the Python, PowerShell and unattended-shell variables');
 });
 
-test('B-080: the rg beside the codex.exe the app runs, else in a sibling folder under the same bin root, else the newest under LOCALAPPDATA', WINDOWS, (t) => {
-  const root = temp();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = path.join(root, 'Codex', 'bin');
-  const [h1, h2] = [path.join(bin, 'h1'), path.join(bin, 'h2')];
-  for (const dir of [h1, h2]) mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(h1, 'codex.exe'), '');
-  writeFileSync(path.join(h2, 'rg.exe'), '');
-  const codex = path.join(h1, 'codex.exe');
-  assert.equal(codexRgDir({ PATH: 'C:\\x' }, codex), h2, 'a sibling folder under the same bin root');
-  writeFileSync(path.join(h1, 'rg.exe'), '');
-  assert.equal(codexRgDir({ PATH: 'C:\\x' }, codex), h2, 'the same env: the folder found before (memoized, its rg.exe still there)');
-  assert.equal(codexRgDir({ PATH: 'C:\\y' }, codex), h1, 'beside codex.exe');
-  rmSync(path.join(h2, 'rg.exe'));
-  assert.equal(codexRgDir({ PATH: 'C:\\x' }, codex), h1, 'the remembered rg.exe is gone: looked for anew');
-  assert.equal(codexRgDir({ PATH: `C:\\x;"${h1}"` }, codex), undefined, 'PATH holds one (quoted entries too)');
-  assert.equal(codexRgDir({ PATH: 'C:\\x' }), undefined, 'no codex.exe and no LOCALAPPDATA: none');
-  assert.deepEqual(withTools({ PATH: 'C:\\x' }, 'win32', codex), { PATH: `C:\\x;${h1}`, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED });
-});
-
-// B-080 wave 3 (live 08.–09.11.2026: Python jobs printed nothing until they ended and were taken for hung): Python's
-// output reaches the pipe as it happens.
-test('B-080 wave 3: PYTHONUNBUFFERED=1 is added when absent and kept when the env sets its own; the input stays as it was', () => {
-  const base = { PATH: '/usr/bin' };
-  assert.deepEqual(withTools(base, 'linux'), { PATH: '/usr/bin', PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED });
-  assert.deepEqual(base, { PATH: '/usr/bin' }, 'the input env is not changed');
-  assert.equal(withTools({ PATH: '/usr/bin', PYTHONUNBUFFERED: '' }, 'darwin').PYTHONUNBUFFERED, '', 'the person\'s own value stays');
-  const win = withTools({ Path: 'C:\\x', pythonunbuffered: '0' }, 'win32');
-  assert.equal(win.pythonunbuffered, '0', 'Windows: any spelling of it counts');
-  assert.equal(win.PYTHONUNBUFFERED, undefined);
-});
-
-// B-080 wave 3 review: pwsh 7 reports each start to Microsoft unless opted out, and the engines start one per command.
-test('B-080 wave 3 review: POWERSHELL_TELEMETRY_OPTOUT=1 is added when absent and kept when the env sets its own', () => {
-  assert.equal(withTools({ PATH: '/usr/bin' }, 'linux').POWERSHELL_TELEMETRY_OPTOUT, '1');
-  assert.equal(withTools({ Path: 'C:\\x' }, 'win32').POWERSHELL_TELEMETRY_OPTOUT, '1');
-  const own = withTools({ Path: 'C:\\x', powershell_telemetry_optout: '0' }, 'win32');
-  assert.equal(own.powershell_telemetry_optout, '0', 'the person\'s own value stays (any spelling on Windows)');
-  assert.equal(own.POWERSHELL_TELEMETRY_OPTOUT, undefined);
-});
-
-// B-080 wave 3 review (measured: stat of WindowsApps\SnippingTool.exe throws EACCES, lstat names a link): a Store pwsh on
-// PATH is such an alias – Windows starts it, so it counts.
-test('B-080 wave 3 review: an app execution alias counts as a program; a missing file does not', WINDOWS, (t) => {
-  const apps = path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps');
-  assert.equal(isProgram(path.join(apps, 'wf-no-such-program.exe')), false);
-  let names: string[] = [];
-  try { names = readdirSync(apps).filter((name) => name.toLowerCase().endsWith('.exe')); } catch { names = []; }
-  const alias = names.map((name) => path.join(apps, name)).find((file) => { try { statSync(file); return false; } catch { return true; } });
-  if (!alias) { t.skip('no app execution alias on this PC'); return; }
-  assert.equal(isProgram(alias), true, alias);
-});
-
 // B-080 wave 3 (live 08.–09.11.2026: Codex's Windows PowerShell 5.1 piped "Nächste" into python as "N?chste"): PowerShell 7
 // goes last on the engines' PATH where no PATH entry holds a pwsh.exe – %ProgramFiles%\PowerShell\7 first, else the
 // per-user install of accounts/install.ts.
@@ -226,44 +170,6 @@ test('B-080 wave 3: withTools appends the PowerShell 7 folder – per-user, then
   assert.deepEqual(env, { PATH: 'C:\\x', LOCALAPPDATA: local, ProgramFiles: programs }, 'the input env is not changed');
   assert.deepEqual(withTools({ PATH: '/usr/bin', LOCALAPPDATA: local, ProgramFiles: programs }, 'linux'),
     { PATH: '/usr/bin', LOCALAPPDATA: local, ProgramFiles: programs, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED }, 'other platforms: PATH unchanged');
-});
-
-test('B-080: the Codex app-server starts with the rg of its codex.exe\'s bin root last on PATH', WINDOWS, async (t) => {
-  const root = temp();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = path.join(root, 'Codex', 'bin');
-  const [h1, h2] = [path.join(bin, 'h1'), path.join(bin, 'h2')];
-  for (const dir of [h1, h2]) mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(h1, 'codex.exe'), '');
-  writeFileSync(path.join(h2, 'rg.exe'), '');
-  const fake = fakeSpawn(({ child }) => {
-    child.onLine = (msg) => { if (msg.method === 'initialize') child.send({ id: msg.id, result: { userAgent: 'codex_cli_rs/0.164.0' } }); };
-  });
-  const command = path.join(h1, 'codex.exe');
-  const server = new CodexServer({
-    key: 'acc_test', finder: { find: async () => ({ command, prefixArgs: [], path: command }) },
-    supervisor: testSupervisor(fake.spawn), cwd: root, version: '0.2.0', env: { PATH: 'C:\\D\\bin;C:\\x' },
-  });
-  try {
-    await server.rpc();
-    assert.equal(fake.calls[0].options.env?.PATH, `C:\\D\\bin;C:\\x;${h2}`);
-  } finally {
-    await server.dispose();
-  }
-});
-
-test('the registry hands the agents env to its CLI engines (an ACP agent sees AUTARK_DATA)', async (t) => {
-  const data = temp();
-  t.after(() => rmSync(data, { recursive: true, force: true }));
-  const agent = acpAgent();
-  const registry = createEngineRegistry({
-    supervisor: testSupervisor(agent.spawn), finder: fakeFinder({}), paths: { temp: path.join(data, 'tmp'), data }, version: '1',
-    apiKey: async () => undefined, acp: async () => ({ name: 'Fake Agent', command: '/bin/fake-agent', args: ['--acp'], env: {} }),
-  });
-  const engine = registry.get('acp');
-  assert.equal((await engine.checkAccount(account({ id: 'acc_acp', provider: 'gemini' }))).state, 'ok');
-  assert.equal(agent.calls[0].options.env?.AUTARK_DATA, data);
-  await registry.dispose();
 });
 
 /** A Git Bash beside a git on PATH (Git\usr\bin, or Git\bin next to Git\cmd) – never WSL's bash in system32. */

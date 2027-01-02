@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
-import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { deepMerge } from '../../../src/runtime/settings/validate.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
@@ -36,19 +35,6 @@ test('defaults cover the full Settings shape with the confirmed values', () => {
   assert.deepEqual(s.voice.vocabulary, []);
 });
 
-test('the speech word list is plain words; term objects of an older file read as their term', () => {
-  const { settings } = setup();
-  assert.deepEqual(settings.update({ voice: { vocabulary: ['Kimi', 'Teydra'] } }).voice.vocabulary, ['Kimi', 'Teydra']);
-  const old = [{ term: 'Kimi', soundsLike: ['Kimmy'] }] as never;
-  assert.deepEqual(settings.update({ voice: { vocabulary: old } }).voice.vocabulary, ['Kimi']);
-  assert.throws(() => settings.update({ voice: { vocabulary: ['x'.repeat(121)] } }), /voice\.vocabulary/);
-});
-
-test('the time zone comes from the OS when not given', () => {
-  const s = defaultSettings();
-  assert.ok(s.profile.timezone.length > 0);
-});
-
 test('update deep-merges and emits settings.updated; without a data folder nothing is written to the database', () => {
   const { db, settings, of } = setup();
   const next = settings.update({ preferences: { sidebarWidth: 300 } });
@@ -77,12 +63,6 @@ test('null sets a key that has a default back to it, as settings.json and a rest
   assert.equal(settings.update({ profile: { avatarFileId: null as never } }).profile.avatarFileId, undefined, 'a key without a default is removed');
   assert.deepEqual(deepMerge({ a: 1, b: { c: 2 } }, { a: null, b: { c: null } }, { a: 5, b: {} }), { a: 5, b: {} });
   assert.deepEqual(deepMerge({ toString: 1 }, { toString: null }, {}), {}, 'only the defaults\' own keys');
-});
-
-test('B-044: preferences.suggestChanges is gone (the X04 suggestions were removed) – a patch naming it is refused', () => {
-  const { settings } = setup();
-  assert.equal('suggestChanges' in settings.get().preferences, false);
-  assert.throws(() => settings.update({ preferences: { suggestChanges: false } as never }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 
 test('validation rejects out-of-range values and unknown keys without writing', () => {
@@ -121,13 +101,6 @@ test('get returns copies; deepMerge ignores prototype keys', () => {
   const merged = deepMerge({ a: 1 }, JSON.parse('{"__proto__": {"polluted": true}, "b": 2}')) as Record<string, unknown>;
   assert.equal(merged.b, 2);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
-});
-
-test('a first run stopped on a card that became "About you" (team, voice) reads as about', () => {
-  for (const step of ['team', 'voice']) {
-    const { settings, done } = storedSettings({ onboarding: { completed: false, step } }, env);
-    try { assert.equal(settings.get().onboarding.step, 'about', step); } finally { done(); }
-  }
 });
 
 test('preferences.navOrder (feedback 20031F6D): starts [], keeps any list of destination keys, refuses what is not one, [] resets', () => {

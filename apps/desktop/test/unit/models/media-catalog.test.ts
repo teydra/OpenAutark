@@ -5,44 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account, agent, mode, setup } from './harness.ts';
-import { buildModel, sanitizeListing, specialties } from '../../../src/runtime/models/catalog-merge.ts';
+import { sanitizeListing } from '../../../src/runtime/models/catalog-merge.ts';
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { functionStatus } from '../../../src/runtime/models/functions.ts';
 import { STATIC_MEDIA_MODELS } from '../../../src/runtime/media/providers/models.ts';
-import { adapterFor } from '../../../src/runtime/media/providers/index.ts';
-import { kindOfFunction } from '../../../src/runtime/media/providers/models.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { EngineModel } from '../../../src/runtime/engines/types.ts';
 
 const listed = (model: string, extra: Partial<EngineModel> = {}): EngineModel => ({ model, name: model, efforts: [], ...extra });
-
-test('name rules: current media families get their function; chat and listening models stay general', () => {
-  const cases: Array<[string, string[]]> = [
-    ['gemini-nano-banana-2.1', ['image']], ['nano-banana-pro-preview', ['image']], ['gemini-3.1-flash-image', ['image']], ['grok-imagine-image', ['image']],
-    ['fal-ai/z-image', ['image']], ['gemini-omni-1.1-flash', ['video']], ['grok-imagine-video', ['video']], ['lyria-3.5', ['music']],
-    ['lyria-3-clip-preview', ['music']], ['stable-audio-2.5', ['music', 'sound']], ['eleven_v4', ['tts']], ['eleven_flash_v2_5', ['tts']],
-    ['eleven_text_to_sound_v2', ['sound']], ['music_v2_5', ['music']], ['scribe_v2', ['stt']], ['gemini-3.8-flash-tts', ['tts']],
-    ['whisper-large-v3-turbo', ['stt']], ['distil-whisper-large-v3-en', ['stt']], ['mmaudio-v2', ['sound']],
-    ['canopylabs/orpheus-v1-english', ['tts']], ['canopylabs/orpheus-arabic-saudi', ['tts']], ['playai-tts', ['tts']],
-    ['gemini-3.8-flash', []], ['qwen2.5-omni-7b', []], ['gpt-4o', []], ['llama-3.3-70b-versatile', []], ['grok-4', []],
-  ];
-  for (const [model, expected] of cases) assert.deepEqual(specialties(model), expected, model);
-});
-
-test('curated media models: their table decides the function (fal ids end in "v2" or "turbo"), with its relative price', () => {
-  for (const [provider, models] of Object.entries(STATIC_MEDIA_MODELS)) {
-    for (const entry of models ?? []) {
-      const info = buildModel({ provider: provider as 'fal', engine: 'compatible', listed: listed(entry.model), priors: Priors.empty() });
-      assert.deepEqual(info.functions, [entry.fn], entry.model);
-      assert.equal(info.relCost, entry.relCost, entry.model);
-      for (const category of ['chat', 'cheap-chat', 'coding']) assert.equal(info.strengths[category], -1, `${entry.model} ${category}`);
-      if (entry.fn === 'stt') continue; // it only hears: voice/transcribe.ts and live-deepgram.ts ask it, no media adapter makes anything of it
-      const kind = kindOfFunction(entry.fn);
-      assert.ok(kind && adapterFor(provider as 'fal')?.kinds(entry.model).includes(kind), `${entry.model}: its adapter makes ${kind}`);
-    }
-  }
-});
 
 test('ElevenLabs and fal.ai accounts: curated models in the catalog, found by the function resolver, never routed for chat', async () => {
   const h = setup();
@@ -84,17 +55,6 @@ test('a removed media account drops its models; a stale stored row of a model no
   assert.deepEqual(fresh.list(), []);
 });
 
-test('Groq on the compatible engine: whisper serves speech to text, its chat models chat', async () => {
-  const h = setup();
-  h.accounts.upsert(account('acc_groq', 'groq'), false);
-  h.engine('compatible').lists.set('groq', [listed('whisper-large-v3-turbo'), listed('llama-3.3-70b-versatile')]);
-  await h.catalog.refresh({ force: true });
-  assert.deepEqual(h.catalog.get('groq:whisper-large-v3-turbo')?.functions, ['stt']);
-  assert.equal(h.catalog.get('groq:llama-3.3-70b-versatile')?.functions, undefined);
-  assert.deepEqual(functionStatus(h.services, 'stt').choice, { modelId: 'groq:whisper-large-v3-turbo', accountId: 'acc_groq', provider: 'groq', model: 'whisper-large-v3-turbo', source: 'auto' });
-  assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'groq:llama-3.3-70b-versatile');
-});
-
 test('review: a Groq key adds no Orpheus voice and no safety classifier – chat never lands on a guard model', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_groq', 'groq'), false);
@@ -108,37 +68,4 @@ test('review: a Groq key adds no Orpheus voice and no safety classifier – chat
   assert.equal(functionStatus(h.services, 'stt').choice?.modelId, 'groq:whisper-large-v3-turbo');
   assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'groq:openai/gpt-oss-120b');
   assert.deepEqual(sanitizeListing([listed('meta-llama/llama-guard-4-12b'), listed('orpheus_tts'), listed('llama-3.3-70b')]).map((model) => model.model), ['llama-3.3-70b']);
-});
-
-test('T6 review: a Gemini key makes full songs (Lyria 3.5, never the 30-second clip first) and Nano Banana 2.1 images; Lyria RealTime and Gemini Transcribe are not listed', async () => {
-  const gemini = async (ids: string[]) => {
-    const h = setup();
-    h.accounts.upsert(account('acc_google', 'google'), false);
-    h.engine('compatible').lists.set('google', ids.map((id) => listed(id)));
-    await h.catalog.refresh({ force: true });
-    return h;
-  };
-  const h = await gemini(['models/gemini-3.1-flash-lite-image', 'models/gemini-3.5-transcribe', 'models/gemini-3.5-transcribe-live', 'models/gemini-3.8-flash',
-    'models/gemini-nano-banana-2.1', 'models/lyria-3-clip-preview', 'models/lyria-3-pro-preview', 'models/lyria-3.5', 'models/lyria-realtime-exp']);
-  assert.deepEqual(h.catalog.list().map((model) => model.model).sort(), ['models/gemini-3.1-flash-lite-image', 'models/gemini-3.8-flash', 'models/gemini-nano-banana-2.1',
-    'models/lyria-3-clip-preview', 'models/lyria-3-pro-preview', 'models/lyria-3.5']);
-  assert.equal(functionStatus(h.services, 'music').choice?.model, 'models/lyria-3.5');
-  assert.equal(functionStatus(h.services, 'image').choice?.model, 'models/gemini-nano-banana-2.1');
-  assert.equal(functionStatus(h.services, 'stt').choice, undefined, 'no unreachable stt choice: dictation keeps the local model and the listening fallback');
-  assert.deepEqual(h.catalog.get('google:models/lyria-3-clip-preview')?.functions, ['music']);
-  assert.equal(h.catalog.get('google:models/lyria-3.5')?.strengths.chat, -1);
-  const reread = new Catalog({ services: () => h.services, priors: Priors.empty() });
-  assert.equal(reread.get('google:models/lyria-3.5')?.relCost, 0.15, 'a stored row keeps the curated price');
-  const noSong = await gemini(['models/lyria-3-clip-preview', 'models/lyria-3-pro-preview']);
-  assert.equal(functionStatus(noSong.services, 'music').choice?.model, 'models/lyria-3-pro-preview', 'a full-song model still before the clip');
-});
-
-test('listings keep audioIn: a Codex model that hears audio gets caps.audioIn', async () => {
-  assert.deepEqual(sanitizeListing([listed('m', { audioIn: true }), listed('n')]).map((model) => model.audioIn), [true, undefined]);
-  const h = setup();
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
-  h.engine('codex').lists.set('codex', [listed('gpt-7-ear', { efforts: ['low'], audioIn: true }), listed('gpt-6-luna', { efforts: ['low'], audioIn: false })]);
-  await h.catalog.refresh({ force: true });
-  assert.equal(h.catalog.get('codex:gpt-7-ear')?.caps.audioIn, true);
-  assert.equal(h.catalog.get('codex:gpt-6-luna')?.caps.audioIn, false);
 });

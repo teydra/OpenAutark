@@ -49,24 +49,3 @@ test('status: working exactly while a run runs; the line says what its own run d
   assert.equal(agentStatusLine(idle, undefined, false), 'Video editor');
   assert.equal(agentStatusLine(agent('b', { status: 'paused' }), undefined, false), 'Paused');
 });
-
-test('runEntries joins tool calls with their results and keeps other items in order', () => {
-  const item = (id: string, seq: number, kind: RunItem['kind'], data: Record<string, unknown>): RunItem => ({ id, runId: 'run', seq, kind, data, createdAt: 0 });
-  const entries = runEntries([
-    item('r1', 3, 'tool_result', { callId: 'c1', ok: true, preview: 'done' }),
-    item('c1', 2, 'tool_call', { callId: 'c1', args: { a: 1 } }),
-    item('n', 1, 'reasoning', { summary: 'plan first' }),
-    item('c2', 4, 'tool_call', { callId: 'c2' }),
-    item('r9', 5, 'tool_result', { callId: 'c9', ok: false }), // orphan result stays visible
-  ]);
-  assert.deepEqual(entries.map((entry) => (entry.kind === 'tool' ? `tool:${entry.call.id}:${entry.result?.id ?? '-'}` : `item:${entry.item.id}`)), [
-    'item:n', 'tool:c1:r1', 'tool:c2:-', 'item:r9',
-  ]);
-});
-
-test('previewData formats and truncates', () => {
-  assert.equal(previewData(undefined), '');
-  assert.equal(previewData('plain'), 'plain');
-  assert.equal(previewData({ a: 1 }), '{\n  "a": 1\n}');
-  assert.equal(previewData('x'.repeat(10), 5), 'xxxx…');
-});

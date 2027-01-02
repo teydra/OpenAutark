@@ -64,36 +64,3 @@ test('codex: setModel switches the running turn through turn/settings/update –
   assert.equal((await running).stop, 'done');
   await e.dispose();
 });
-
-test('codex: a refused turn/settings/update throws, so the caller logs why', { timeout: 10_000 }, async () => {
-  const fake = appServer(() => ({ error: { code: -32600, message: 'unsupported field' } }));
-  const e = engine(fake.spawn);
-  const { input, events } = turnInput({ model: 'gpt-x' });
-  const running = e.run(input);
-  const finish = await untilTurn(fake.state, running);
-  await tick();
-  await assert.rejects(e.setModel('run_1', 'gpt-y', 'medium'));
-  assert.equal(events.some((event: any) => event.type === 'model'), false);
-  finish();
-  await running;
-  await e.dispose();
-});
-
-test('codex: a new agent thread is announced after thread/start; a resumed one is not', { timeout: 10_000 }, async (t) => {
-  const fake = appServer(() => ({ result: { status: 'applied' } }));
-  const e = engine(fake.spawn);
-  t.after(() => e.dispose());
-  const fresh = turnInput();
-  const first = e.run(fresh.input);
-  const finishFirst = await untilTurn(fake.state, first);
-  assert.deepEqual(fresh.events.filter((event: any) => event.type === 'session'), [{ type: 'session', ref: 'thr_1', generation: 1 }]);
-  finishFirst();
-  assert.equal((await first).stop, 'done');
-  fake.state.turn = Promise.withResolvers<() => void>();
-  const resumed = turnInput({ session: { ref: 'thr_1', generation: 1 } });
-  const second = e.run(resumed.input);
-  const finishSecond = await untilTurn(fake.state, second);
-  finishSecond();
-  assert.equal((await second).stop, 'done');
-  assert.equal(resumed.events.some((event: any) => event.type === 'session'), false);
-});

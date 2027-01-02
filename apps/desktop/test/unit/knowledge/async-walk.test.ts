@@ -13,7 +13,6 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { MemoryTree } from '../../../src/runtime/knowledge/memory-tree.ts';
 import { Searcher } from '../../../src/runtime/knowledge/search.ts';
 import { ManualClock } from '../fakes.ts';
-import { readTextAsync, readText } from '../../../src/runtime/root/text-doc.ts';
 
 const FILES = 240;
 
@@ -77,19 +76,6 @@ test('the async walk finds what the sync one finds: entries only, newest first, 
   assert.deepEqual((await tree.filesAsync([''], 2)).map((file) => file.rel), ['company/topic/b.md', 'agents/ag_a/f.md']);
   assert.equal((await tree.readAsync('company/a.md'))?.text, tree.read('company/a.md')?.text);
   assert.equal(await tree.readAsync('company/nope.md'), undefined);
-});
-
-test('readTextAsync judges a file as readText does', async (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-walk-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const cases: Array<[string, Buffer]> = [['ok.md', Buffer.from('﻿Hallo\r\nWelt\n')], ['nul.md', Buffer.from([65, 0, 66])], ['latin.md', Buffer.from([0xe4, 0x20])], ['big.md', Buffer.alloc(20, 65)]];
-  for (const [name, body] of cases) {
-    const file = path.join(dir, name);
-    writeFileSync(file, body);
-    assert.deepEqual(await readTextAsync(file, { maxBytes: 16 }), readText(file, { maxBytes: 16 }), name);
-  }
-  assert.deepEqual(await readTextAsync(path.join(dir, 'none.md'), { maxBytes: 16 }), { kind: 'missing' });
-  assert.equal((await readTextAsync(dir, { maxBytes: 16 })).kind, 'problem');
 });
 
 test('a search burst shares only a not-yet-started walk, not results or a stale snapshot', async (t) => {

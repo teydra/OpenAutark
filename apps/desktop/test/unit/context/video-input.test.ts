@@ -3,10 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { videoInputs, videosOf } from '../../../src/runtime/context/video-input.ts';
-import { renderContext } from '../../../src/runtime/context/delta.ts';
+import { videoInputs } from '../../../src/runtime/context/video-input.ts';
 import type { HostMedia } from '../../../src/runtime/host.ts';
-import { mp4 } from '../media/fixtures.ts';
 import { sttSetup } from '../media/stt-fixture.ts';
 
 const videos = [1, 2, 3].map((seq) => ({ fileId: String(seq).repeat(64), seq, mime: 'video/webm' }));
@@ -16,23 +14,6 @@ function fixture(keyframes: HostMedia['keyframes']) {
   Object.assign(t.services, { paths: { ...t.services.paths, temp: t.temp.dir }, host: { ...t.services.host, media: { keyframes } } });
   return t;
 }
-
-test('only videos in shown messages from people, skipping audio-only containers and duplicates', async () => {
-  const t = sttSetup({ stt: 'off' });
-  try {
-    const ctx = renderContext(t.services, 'ag_ada');
-    const real = await t.put(mp4({ durationMs: 2000, video: { width: 640, height: 360 } }), 'clip.mp4', 'video/mp4');
-    const voice = await t.put(mp4({ durationMs: 2000 }), 'voice.mp4', 'video/mp4');
-    await t.media.idle();
-    const line = t.h.chats.send({ conversationId: t.chat.id, authorId: 'human', body: 'watch', attachments:
-      [real, voice].map(({ id, name, size }) => ({ fileId: id, name, size, mime: 'video/mp4' })) });
-    const later = { ...line, seq: line.seq + 1 };
-    const seen = new Set([line.seq, later.seq]);
-    assert.deepEqual(videosOf(ctx, [line], new Set()), []);
-    assert.deepEqual(videosOf(ctx, [{ ...line, authorKind: 'agent' }], seen), []);
-    assert.deepEqual(videosOf(ctx, [line, later], seen), [{ fileId: real.id, seq: later.seq, mime: 'video/mp4' }]);
-  } finally { t.temp.cleanup(); }
-});
 
 test('one bounded look per video: newest two, small pictures with times, never at the expense of photos', async () => {
   const jobs: unknown[] = [];

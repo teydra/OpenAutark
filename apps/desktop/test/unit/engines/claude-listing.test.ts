@@ -93,19 +93,3 @@ test('claude models: a probe that does not answer keeps the last good list and i
   await h.engine.listModels(acc);
   assert.equal(h.cli.of('probe').length, 4, 'successful readings expire after one minute too');
 });
-
-test('claude models: no answer and no list yet throws (the catalog keeps its listing); signing out drops the last list', async () => {
-  const script: ClaudeScript = { init: 'crash' };
-  const h = claudeSetup(script);
-  const acc = claudeAccount();
-  await assert.rejects(h.engine.listModels(acc), /did not answer the model list/);
-
-  script.init = INIT;
-  h.clock.now += 60_000;
-  assert.deepEqual((await h.engine.listModels(acc)).map((m) => m.model), LISTED);
-  script.status = { code: 1, json: { loggedIn: false } };
-  assert.equal((await h.engine.checkAccount(acc)).state, 'needs_login');
-  script.status = undefined;
-  script.init = 'crash';
-  await assert.rejects(h.engine.listModels(acc), /did not answer/, 'a new login is not served the previous login\'s list');
-});

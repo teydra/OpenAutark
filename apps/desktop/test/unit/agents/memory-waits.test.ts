@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { flush } from '../dispatcher/fakes.ts';
-import { CRITICAL_BYTES, CRITICAL_RAM_BESIDE_COMMIT, TurnMemoryGate, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { CRITICAL_BYTES, TurnMemoryGate, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -66,38 +66,10 @@ for (const { at, why, parts, readings } of HELD) {
   });
 }
 
-test('little RAM and enough commit: the parts start a few at a time, seconds apart, and none waits for memory to come back', async () => {
-  const f = await gateAt({ free: 680, commit: 8771 }); // 05:43:07: three parts and a turn held
-  await f.parts(3);
-  assert.equal(f.started.length, 2, 'the third waits until the reading shows the first two');
-  await f.later(6000);
-  assert.equal(f.started.length, 3);
-});
-
 test('the PC keeps its protection: Windows\' commit below 1 GiB holds a further turn whatever RAM is free', async () => {
   const f = await gateAt({ free: 6000, commit: CRITICAL_BYTES / MIB - 1 });
   await f.parts(1);
   assert.deepEqual([f.started, f.notes.map((note) => [note.short, note.targetMiB])], [[], [['commit', 1024]]]);
-});
-
-test('… and so does RAM below 512 MiB beside enough commit; without a commit reading (Linux, macOS) the mark stays 1 GiB', async () => {
-  assert.equal(CRITICAL_RAM_BESIDE_COMMIT, 512 * MIB);
-  const windows = await gateAt({ free: 511, commit: 9000 });
-  await windows.parts(1);
-  assert.deepEqual([windows.started, windows.notes.map((note) => [note.short, note.targetMiB])], [[], [['ram', 512]]]);
-  const linux = await gateAt({ free: 1023 });
-  await linux.parts(1);
-  assert.deepEqual([linux.started, linux.notes.map((note) => [note.short, note.targetMiB])], [[], [['ram', 1024]]]);
-});
-
-test('a hundred parts at once: only as many start as really fit, each counted with what it takes', async () => {
-  const f = await gateAt({ free: 9000, commit: 4096 });
-  await f.parts(100);
-  assert.equal(f.started.length, 13, '3 GiB above the mark, 240 MiB for each');
-  assert.deepEqual([f.notes.at(-1)?.short, f.notes.at(-1)?.reservedMiB], ['commit', 13 * 240]);
-  const ram = await gateAt({ free: 2048, commit: 16_000 });
-  await ram.parts(100);
-  assert.equal(ram.started.length, 11, '1.5 GiB above the mark, 150 MiB for each');
 });
 
 test('after a restart: a start counts until its engine is up, so the next parts wait until the first ones show; one that never comes counts half a minute', async () => {

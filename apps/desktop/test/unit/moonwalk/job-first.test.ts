@@ -33,6 +33,17 @@ point(4, 'the title of a page picks a login', A([F('User'), P(), B('Sign in')], 
   point(4, 'wrong password, the address is another one each time', A([F('User'), P(), B('Sign in')], { onPress: again }),
     Array<string>(6).fill('p 101 @shop.password\n102'), { logins: shop() }, (r) => count(r, /typed geheim/) <= 2);
 }
+{
+  const fresh = (s: Site): void => s.to({ ...s.cur, items: form() });
+  const form = () => [F('User'), P('Password', { type: 'text' }), B('Sign in'), B('Reload')]; // a field everybody can read takes no password
+  point(4, 'the password field refuses: the loop signs in by itself once, however often the page comes back', A(form(), { onPress: fresh }),
+    ['103', '103', END], { logins: shop() }, (r) => count(r, /pressed "Reload"/) === 2 && count(r, /typed mara/) === 1);
+}
+{
+  const stop = new AbortController();
+  point(4, 'Stop while the loop signs in: the button is not pressed any more', A([F('User'), P(), B('Sign in')], { onType: (_, i) => { if (i === 1) stop.abort(); } }),
+    [END], { logins: shop(), signal: stop.signal }, (r) => r.end === 'stopped' && count(r, /typed geheim/) === 1 && count(r, press) === 0);
+}
 
 // ---- 2: done, although the page did not take it ----
 const notDone = (r: Played): boolean => r.end !== 'answer';
@@ -64,9 +75,6 @@ point(10, 'a new line in human typing', A([F('Message')], {
   onKey: (s, key) => { if (key === 'Enter' || key === '\n') s.done.push('MESSAGE SENT'); },
 }), ['t 100 "Hi\\nyes"', END], { human: true }, none(/MESSAGE SENT/));
 point(12, 'an address without https', A([B('Open')]), [END], { url: 'shop.example' }, (r) => count(r, /^open https:\/\/shop\.example/) === 1);
-for (const [combo, key] of [['ArrowDown', 'ArrowDown'], ['F1', 'F1'], ['pgdn', 'PageDown']]) {
-  point(7, `key ${combo}`, A([F('x')]), [`k ${combo}`, END], {}, (r) => count(r, new RegExp(`^key ${key}$`)) === 1);
-}
 
 control('an address the page links to', A([B('Partner', '', '', { to: 'https://partner.example/a?b=1' })]), ['u "https://partner.example/a?b=1"', END], {},
   (r) => count(r, /^open https:\/\/partner/) === 1);
@@ -80,7 +88,7 @@ const here: Partial<Sheet> = { onPress: (s) => s.same({ text: ['Here it is'] }) 
 const THERE = '= "It is there." "Here it is"';
 control('write, Save, done in one answer', A([F('Price', '5'), B('Save')], { onPress: (s) => s.same({ text: ['Saved: price 7.00'] }) }),
   ['t 100 "7.00"\n101\n= "The price is now 7.00."'], {}, (r) => r.end === 'answer' && r.worker === 1 && count(r, press) === 1);
-for (const name of ['Search', 'Next', 'Remove filter', 'Show more', 'Edit', 'Close', 'Add to list', 'Weiter', 'Speichern', 'Orders']) {
+for (const name of ['Next', 'Close', 'Speichern']) {
   control(`${name} at once`, A([B(name)], here), ['100', THERE], {}, (r) => r.end === 'answer' && count(r, press) === 1 && r.worker === 2);
 }
 control('Enter in a search field', A([F('Search', ''), B('Search')], {

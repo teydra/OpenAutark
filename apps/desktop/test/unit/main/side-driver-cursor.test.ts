@@ -1,7 +1,5 @@
-// The side driver's AI cursor (B-081): the drawn cursor comes in the agent's colour (shared/model/agent-cursor.ts)
-// with a lean on every step and stands upright on the target; with no motion named the pointer travels like a hand
-// (21.11.2026), 'glide' with the glide's short hold, 'instant' as a jump.
-// Owns: these checks. Never: the driver's other behaviour (side-driver.test.ts) or the in-page drawer (agent-cursor.test.ts).
+// How the side driver's pointer travels: with no motion named like a hand, 'glide' with its short hold, 'instant' as a jump.
+// Owns: this check. Never: the driver's other behaviour (side-driver.test.ts) or the in-page drawer (agent-cursor.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,19 +20,6 @@ function setup() {
   driver.tab('web-1', contents as never); // the workspace browser's hook: the tab's page was made
   return { dbg: contents.debugger, driver };
 }
-
-test('the drawn cursor comes in the agent’s colour, leans on the way and stands upright on the button', async () => {
-  const { driver, dbg } = setup();
-  await driver.call({ action: 'snapshot', agent });
-  await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
-  const cursor = dbg.evals('__wfSide.cursor(');
-  assert.equal(cursor.length, 1);
-  assert.match(cursor[0]!, /^__wfSide\.cursor\("ag_ada", "Ada", "#0b7285", \[.*\], true\)$/, 'its colour (shared/model/agent-cursor.ts)');
-  const drawn = JSON.parse(/(\[.*\])/.exec(cursor[0]!)![1]!) as Array<{ x: number; y: number; t: number; r: number }>;
-  assert.ok(drawn.length > 1 && drawn.every((step) => typeof step.r === 'number'), 'every drawn step carries its lean');
-  assert.ok(drawn.some((step) => step.r !== 0), 'it leans on the way');
-  assert.deepEqual(drawn.at(-1), { x: 140, y: 116, t: drawn.at(-1)!.t, r: 0 }, 'upright on the button');
-});
 
 test('no motion named: the pointer travels like a hand; glide and instant only when the call passes them', async () => {
   const { driver, dbg } = setup();

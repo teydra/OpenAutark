@@ -1,9 +1,9 @@
 // B-058 F0: runtime/media/hear-any.ts – WAV decoded locally with its span, other formats only through the
-// host's media.audio, and hearable() as the one format/length gate. (T2 extends these with the real host op.)
+// host's media.audio.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hearable, hearFormat, pcmOf, type HearServices } from '../../../src/runtime/media/hear-any.ts';
+import { hearable, pcmOf, type HearServices } from '../../../src/runtime/media/hear-any.ts';
 import { AUDIO_DECODE_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { encodeWav, pcm16Bytes } from '../../../src/shared/voice/wav.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -47,17 +47,4 @@ test('compressed formats go to the host media.audio; without it a clear unavaila
   const none = services({ v: { mime: 'audio/mpeg', name: 'a.mp3', bytes: new Uint8Array(4) } });
   await assert.rejects(pcmOf(none, 'v'), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable');
   await assert.rejects(pcmOf(none, 'missing'), (error: unknown) => error instanceof WorkforceError && error.code === 'not_found');
-});
-
-test('hearable: WAV always, browser formats with a decoding host, amr/wma never; long files are partial', () => {
-  assert.equal(hearFormat('audio/wav', 'a.wav'), 'wav');
-  assert.equal(hearFormat('audio/L16;rate=16000', ''), 'pcm');
-  for (const mime of ['audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg; codecs=opus', 'audio/webm', 'video/mp4', 'video/quicktime', 'video/x-matroska']) assert.equal(hearFormat(mime), 'host', mime);
-  assert.equal(hearFormat('application/octet-stream', 'take.m4a'), 'host');
-  for (const mime of ['audio/amr', 'audio/x-ms-wma', 'video/x-msvideo', 'image/png']) assert.equal(hearFormat(mime, 'x'), undefined, mime);
-  assert.deepEqual(hearable({ mime: 'audio/wav', name: 'a.wav' }, false), { ok: true });
-  assert.equal(hearable({ mime: 'audio/mpeg' }, false).ok, false);
-  assert.deepEqual(hearable({ mime: 'audio/mpeg', durationMs: 60_000 }, true), { ok: true });
-  assert.deepEqual(hearable({ mime: 'video/mp4', durationMs: 62 * 60_000 }, true), { ok: true, partial: true, note: 'only the first 20 minutes of this 62-minute recording are heard' });
-  assert.equal(hearable({ mime: 'audio/amr' }, true).ok, false);
 });

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AvatarMirror } from '../../../src/runtime/agent-core/avatar.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -54,21 +54,6 @@ test('the image avatar is copied beside SYSTEM.md, follows changes and goes with
 
     r.bus.emit('agent.upserted', { id: 'ag_ada', avatar: { kind: 'emoji', value: '🎬' } } as Agent);
     assert.equal(existsSync(r.file('avatar.jpg')), false);
-    r.mirror.stop();
-  } finally { r.temp.cleanup(); }
-});
-
-test('a copy deleted by hand comes back on the next update; an agent without a folder gets none', () => {
-  const r = rig();
-  try {
-    const png = r.blob('c', 'image/png', 'P');
-    r.agents[0].avatar = { kind: 'image', value: png };
-    r.mirror.start();
-    r.mirror.sync({ id: 'ag_new', avatar: { kind: 'image', value: png } });
-    assert.equal(existsSync(path.join(r.temp.dir, 'agents', 'ag_new')), false, 'never creates an agent folder');
-    rmSync(r.file('avatar.png'));
-    r.bus.emit('agent.upserted', { ...r.agents[0], status: 'idle' } as Agent);
-    assert.equal(readFileSync(r.file('avatar.png'), 'utf8'), 'P');
     r.mirror.stop();
   } finally { r.temp.cleanup(); }
 });

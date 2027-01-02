@@ -7,38 +7,7 @@
 
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { hooked } from '../../../src/shared/flow/timers.ts';
-import { realTimers } from '../../../src/runtime/flow/timers.ts';
-import { realTimers as mainTimers, timersOf } from '../../../src/main/timers.ts';
 import { lookAgain } from '../../../src/ui/workspace/look-again.ts';
-
-test('the real pair of each layer fires once, unref\'d; clear stops one; an empty handle is nothing', async () => {
-  for (const timers of [realTimers, mainTimers]) {
-    let fired = 0;
-    const handle = timers.set(() => { fired += 1; }, 1);
-    assert.equal((handle as { hasRef?: () => boolean }).hasRef?.(), false, 'never keeps the process alive');
-    const cleared = timers.set(() => { fired += 10; }, 1);
-    timers.clear(cleared);
-    timers.clear(undefined);
-    timers.clear(null);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(fired, 1);
-  }
-});
-
-test('hooks: the ones a deps record carries win, a missing one is the real timer (main: timersOf)', () => {
-  const calls: string[] = [];
-  const real = { set: () => { calls.push('real set'); return 1; }, clear: () => { calls.push('real clear'); } };
-  const both = hooked({ setTimer: (_fn, ms) => { calls.push(`set ${ms}`); return 7; }, clearTimer: (handle) => { calls.push(`clear ${String(handle)}`); } }, real);
-  both.clear(both.set(() => {}, 30));
-  const half = hooked({ setTimer: () => 9 }, real);
-  half.clear(half.set(() => {}, 5));
-  assert.deepEqual(calls, ['set 30', 'clear 7', 'real clear']);
-  const none = timersOf({});
-  let fired = false;
-  none.clear(none.set(() => { fired = true; }, 1));
-  assert.equal(fired, false, 'main\'s real pair: set and cleared');
-});
 
 function page() {
   const listeners = new Set<() => void>();

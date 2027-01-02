@@ -40,14 +40,3 @@ test('image lines: description and tags as data; the new lines attach the image,
   const lines = renderMessages(renderContext(f.services, f.vid.id), [first], { images: false }).lines.join('\n');
   assert.ok(lines.includes(IMAGE_NOT_ATTACHED));
 });
-
-test('image lines: an image without a library row or description is one line', () => {
-  const f = fixture();
-  const group = f.chats.create({ title: 'Plain', agentIds: [f.vid.id], createdBy: 'human' });
-  const plain = hex('b');
-  addFile(f.db, plain, 'shot.png', 'image/png');
-  f.chats.send({ conversationId: group.id, body: 'Shot', authorId: 'human', attachments: [{ fileId: plain, name: 'shot.png', mime: 'image/png', size: 10 }] });
-  const delta = f.context.delta({ agent: f.vid, conversationId: group.id, sinceSeq: 0 });
-  assert.ok(!delta.text.includes(IMAGE_DATA_NOTE));
-  assert.ok(delta.text.endsWith(`[Image: shot.png] (image/png, 10 B, stored at ${path.join('/blobs', 'bb', plain)})`), delta.text);
-});

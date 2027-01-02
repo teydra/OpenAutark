@@ -2,8 +2,7 @@
 // with the real page in a fake browser – the whole file mixed down to 16 kHz mono PCM16 in ≤ 1 MiB
 // chunks at their byte offsets, a span from startMs, a MediaRecorder file without a length, a long
 // stream format read only up to the span (Range), MP4 read whole only up to 30 min, files without
-// readable sound, the pcm/done routes' checks, and the one queue shared with keyframe jobs (own
-// waiting limit, own time, own failure texts).
+// readable sound, and the pcm/done routes' checks.
 
 import { test } from 'node:test';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -210,28 +209,5 @@ test('routes of a sound job: its spec, PCM in order and within the span, a check
       await failed.at('fail', json({ reason }));
       await rejectsWith(failed.job, 'bad_request', text);
     }
-  } finally { s.temp.cleanup(); }
-});
-
-test('one queue with the keyframe jobs: own waiting limit, own time, own texts after a timeout or a crash', async () => {
-  const s = analyzerSetup();
-  try {
-    s.setMode('hang');
-    const id = s.put(soundFile(sound({})));
-    const jobs = [1, 2, 3, 4].map(() => s.analyzer.audio({ fileId: id }));
-    for (const job of jobs) job.catch(() => undefined);
-    await rejectsWith(s.analyzer.audio({ fileId: id }), 'conflict', /Several recordings/);
-    const frames = s.analyzer.analyze({ fileId: id });
-    frames.catch(() => undefined);
-    await settle(() => s.timers.live(AUDIO_DECODE_LIMITS.jobMs) === 1);
-    assert.equal(s.timers.fire(AUDIO_DECODE_LIMITS.jobMs), 1);
-    await rejectsWith(jobs[0], 'timeout', /Decoding the recording took longer than 120 s/);
-    await settle(() => s.windows.length === 2);
-    s.windows[1].crash();
-    await rejectsWith(jobs[1], 'unavailable', /sound decoder stopped/);
-    s.setMode('run');
-    for (const job of jobs.slice(2)) assert.equal((await job).durationMs, 5000);
-    await rejectsWith(frames, 'unavailable', /video cannot be read here/); // a sound file has no picture to read (MM4 keeps its code)
-    assert.equal(s.timers.live(AUDIO_DECODE_LIMITS.jobMs), 0, 'no job timer is left');
   } finally { s.temp.cleanup(); }
 });

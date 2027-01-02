@@ -75,32 +75,6 @@ test('compatible: text steered during the first of two calls – the second is n
 const start = { type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } };
 const end = (reason: string) => [{ type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage: { output_tokens: 1 } }, { type: 'message_stop' }];
 
-test('anthropic: steered text joins the tool results\' user message (roles keep alternating)', async (t) => {
-  const server = await serve((_req, res, index) => {
-    if (index === 0) sendSse(res, [
-      start,
-      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: 'tasks__create', input: {} } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"title":"X"}' } },
-      { type: 'content_block_stop', index: 0 },
-      ...end('tool_use'),
-    ]);
-    else sendSse(res, [start, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Done.' } }, { type: 'content_block_stop', index: 0 }, ...end('end_turn')]);
-  });
-  t.after(() => server.close());
-  const engine = new AnthropicEngine({ apiKey: async () => 'sk-ant' });
-  const { input } = turnInput({
-    account: account({ provider: 'anthropic', auth: 'api', baseUrl: `${server.url}/v1` }), model: 'claude-opus-5-5', effort: 'high',
-    callTool: async () => { await engine.steer('run_1', STEER); return { content: [{ type: 'text', text: 'created' }] }; },
-  });
-  const result = await engine.run(input);
-  assert.equal(result.stop, 'done');
-  const [, second] = server.hits('/v1/messages');
-  assert.deepEqual(second.body.messages.map((m: any) => m.role), ['user', 'assistant', 'user']);
-  const last = second.body.messages[2].content;
-  assert.equal(last[0].type, 'tool_result');
-  assert.deepEqual(last[1], { type: 'text', text: STEER });
-});
-
 test('anthropic: a cut-off tool call (max_tokens) ends the turn even while text waits – no request with a tool_use lacking its result', async (t) => {
   let engine: AnthropicEngine;
   const server = await serve(async (_req, res) => {

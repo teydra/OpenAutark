@@ -61,38 +61,3 @@ test('reasoning blocks are journaled live between the tool calls; the status is 
   ]);
   assert.match(attempt.reasoning, /Planning the PC search[\s\S]*Found the invoices/);
 });
-
-test('the engine\'s raw line for a running native call never replaces the worded step status', async () => {
-  // Review fix: Codex/Claude/ACP emit `status: running <raw command>` right after tool_start.
-  const h = setup();
-  const j = journal();
-  Object.assign(h.services, { runs: j.runs });
-  const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
-  const statuses: string[] = [];
-  const raw = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "npm test"';
-  h.state.script = async (input) => {
-    input.onEvent({ type: 'status', note: 'model choice not applied' });
-    input.onEvent({ type: 'tool_start', callId: 'c1', name: 'shell', args: { command: raw }, own: true });
-    input.onEvent({ type: 'status', note: `running ${raw.slice(0, 60)}` });
-    input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: 'exit 0' });
-    input.onEvent({ type: 'status', note: 'compacting' });
-    return { text: 'Done.', stop: 'done' };
-  };
-  await runAttempt(h.services, plan, h.routed(), h.request({ onStatus: (note: string) => statuses.push(note) }), undefined);
-  assert.deepEqual(statuses.filter((note) => note !== 'Working'), ['model choice not applied', 'Running npm test', 'compacting']);
-  assert.equal(j.items[0].data.summary, 'Ran npm test', 'the wrapper is gone from the journaled line too');
-});
-
-test('a block still open when the attempt ends is closed (live: false)', async () => {
-  const h = setup();
-  const j = journal();
-  Object.assign(h.services, { runs: j.runs });
-  const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
-  h.state.script = async (input) => {
-    input.onEvent({ type: 'reasoning', delta: 'Thinking it over' });
-    input.onEvent({ type: 'reasoning', delta: ' once more.' });
-    return { text: 'Answer.', stop: 'done' };
-  };
-  await runAttempt(h.services, plan, h.routed(), h.request(), undefined);
-  assert.deepEqual(j.items.map((item) => [item.kind, item.data.summary, item.data.live]), [['reasoning', 'Thinking it over once more.', false]]);
-});

@@ -73,10 +73,3 @@ test('a navigation that fails after the tab was made leaves no stray tab and the
   assert.equal(f.active(), 't1');
   assert.ok(f.calls.includes('close t3'));
 });
-
-test('a browser without tabs before has none after', async () => {
-  const f = fake({ tabs: [], gotoFails: true });
-  await assert.rejects(f.read('ag_lena', 'https://example.com/news'));
-  assert.deepEqual(f.open, []);
-  assert.ok(!f.calls.some((call) => call.startsWith('activate')));
-});

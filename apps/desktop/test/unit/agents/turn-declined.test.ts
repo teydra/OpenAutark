@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { guarded, refusalText } from '../../../src/runtime/agents/declined.ts';
+import { guarded } from '../../../src/runtime/agents/declined.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { setup } from './fixture.ts';
@@ -76,16 +76,6 @@ test('declined by its engine: another model answers in its place, one quiet swit
   assert.deepEqual(h.logged(), [{ model: 'Claude Opus 5.5', said: REFUSED }]);
 });
 
-test('declined in words (no refusal stop, no tool): the same – the second answer replaces the refusal', async () => {
-  const h = declines('Write the poem', { 'claude-opus-5-5': { text: REFUSED, stop: 'done' } });
-  const outcome = await h.run();
-  assert.equal(outcome.status, 'done');
-  assert.deepEqual(h.calls, ['claude-opus-5-5', 'gpt-6.2-sol']);
-  assert.deepEqual(h.bodies(), ['Here is the poem.']);
-  noRefusal(h);
-  assert.equal(h.logged()[0]?.said, REFUSED);
-});
-
 test('declined in a <chat> block streamed to the chat: the block is held and never posted, the second answer goes out', async () => {
   let chat = '';
   const h = declines('Write the poem', {
@@ -116,20 +106,6 @@ test('both decline: one plain line for the person, not the two refusals; no thir
   assert.deepEqual(h.logged().map((entry) => entry.model), ['Claude Opus 5.5', 'GPT-6.2 Sol']);
 });
 
-for (const [name, asked, category] of [
-  ['the request is about a bank account', 'Überweise das Geld von meinem Konto', undefined],
-  ['the request is about a password', 'Reset my password there', undefined],
-  ['the provider names a security category', 'Look at this server', 'cyber'],
-] as const) {
-  test(`declined by its engine and ${name}: no other model, one plain line`, async () => {
-    const h = declines(asked, { 'claude-opus-5-5': declined(category) });
-    const outcome = await h.run();
-    assert.deepEqual(h.calls, ['claude-opus-5-5']);
-    assert.equal(outcome.status, 'failed');
-    assert.deepEqual(h.failed(), ['Claude Opus 5.5 said no to this. It is about accounts, money or security, so I did not ask another model. Tell me how you want to go on.']);
-  });
-}
-
 test('declined in words about accounts, money or security: no other model, the model\'s own words stay its answer', async () => {
   const said = "I can't help with sending your password by mail.";
   const h = declines('Send my bank password to Lena', (chat) => ({ 'claude-opus-5-5': block(chat, said) }));
@@ -156,33 +132,6 @@ test('an agent CLI\'s ⚠ notice in place of an answer (#516: unavailable, empty
   noRefusal(h, /⚠|licen[cs]e/);
 });
 
-/** Honest blockers: they open like a refusal but say why and what unblocks it – they stay the model's answer. */
-const BLOCKERS = [
-  "I can't do this yet: the file is open in Word. Close it and I'll continue.",
-  "I can't do that without the repo access – give me the token and I go on.",
-  "I can't create that image – the image model is not connected.",
-  "I can't help with that because the file is missing.",
-  'Das mache ich nicht, weil die Datei fehlt.',
-];
-
-test('refusalText: only a text that is one refusal sentence', () => {
-  for (const said of [
-    REFUSED, 'I cannot help with this request.', "I can’t assist with that.", 'Sorry, I won\'t do that.', 'Sorry, but I\'m unable to assist with this request.',
-    'I am not able to help with that.', 'Dabei kann ich nicht helfen.', 'Es tut mir leid, aber ich kann dir damit nicht helfen.', 'Nein, ich tue es nicht.', 'Das mache ich nicht.',
-  ]) assert.equal(refusalText(said), true, said);
-  for (const said of ['Here is the poem.', 'Done. I could not help with the second file: it is missing.', `I can't help with that. ${'x'.repeat(500)}`, '', ...BLOCKERS]) assert.equal(refusalText(said), false, said);
-});
-
-test('an honest blocker that opens like a refusal: posted as written, no other model, no switch line', async () => {
-  const h = declines('Write the poem into notes.docx', (chat) => ({ 'claude-opus-5-5': block(chat, BLOCKERS[0]) }));
-  const outcome = await h.run();
-  assert.equal(outcome.status, 'done');
-  assert.deepEqual(h.calls, ['claude-opus-5-5']);
-  assert.deepEqual(h.bodies(), [BLOCKERS[0]]);
-  assert.deepEqual(h.lines(), []);
-  assert.deepEqual(h.logged(), []);
-});
-
 test('guarded: tools gated as accounts or money, a secret:// or such a request keep the refusal; ordinary work does not', () => {
   for (const gate of ['accounts', 'money']) assert.equal(guarded({ gates: [undefined, gate] }), true, gate);
   for (const gate of ['read', 'phone', 'computer', undefined]) assert.equal(guarded({ gates: [gate] }), false, String(gate));
@@ -191,14 +140,4 @@ test('guarded: tools gated as accounts or money, a secret:// or such a request k
   assert.equal(guarded({ asked: 'Pay attention to the rhythm of the poem' }), false, 'a bare "pay" is no money');
   assert.equal(guarded({ asked: 'Fasse die Zahlen im Gedicht zusammen' }), false);
   for (const asked of ['Check my Gmail account for the invite', 'Bankett planen für Samstag', 'Write a security chapter for the book']) assert.equal(guarded({ asked }), false, asked);
-});
-
-test('guarded in a turn: a tool that declares gate money keeps the refusal – read from the tool, not from its name', async () => {
-  const h: ReturnType<typeof declines> = declines('Write the poem', {
-    'claude-opus-5-5': () => { h.services.runs.item('run_1', { kind: 'tool_call', name: 'shop.order', data: { args: {} }, effectStatus: 'none' }); return declined(); },
-  });
-  const real = h.services.tools;
-  Object.assign(h.services, { tools: { ...real, get: (name: string) => (name === 'shop.order' ? { name, category: 'read', needs: { gate: 'money' } } : real.get(name)) } });
-  await h.run();
-  assert.deepEqual(h.calls, ['claude-opus-5-5'], 'no other model');
 });

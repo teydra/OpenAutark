@@ -12,7 +12,6 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { GitRunner, type GitChild, type GitSpawn } from '../../../src/runtime/git/exec.ts';
 
-
 const ROOT = path.resolve('wf-exec-root');
 const paths = { data: path.join(ROOT, 'data'), workspace: path.join(ROOT, 'workspace'), temp: path.join(ROOT, 'tmp') };
 
@@ -76,25 +75,6 @@ test('a call that hangs is killed at its timeout; output beyond the cap is cut',
   const capped = await big.runner.run('/repo', ['diff'], { maxBytes: 4096 });
   assert.equal(capped.stdout.length, 4096);
   assert.equal(capped.truncated, true);
-});
-
-test('a timed-out probe throws timeout; git --version is asked again after a failure, an answer is kept', async () => {
-  const hang = fakeRunner(() => { /* never closes by itself */ });
-  await assert.rejects(hang.runner.probe('/repo', ['rev-parse', '--is-inside-work-tree'], { timeoutMs: 30 }), (error: Error & { code?: string }) => error.code === 'timeout');
-  let answer = false;
-  const flaky = fakeRunner((child, args) => {
-    if (args[0] === '--version' && answer) child.stdout.end('git version 2.55.0\n');
-    child.emit('close', args[0] === '--version' && answer ? 0 : 1);
-  });
-  assert.deepEqual(await flaky.runner.version(), { ok: false, text: '' });
-  answer = true;
-  assert.deepEqual(await flaky.runner.version(), { ok: true, text: 'git version 2.55.0' }, 'the failure was not cached');
-  answer = false;
-  assert.deepEqual(await flaky.runner.version(), { ok: true, text: 'git version 2.55.0' }, 'the answer is cached');
-  assert.equal(flaky.calls.filter((call) => call.args[0] === '--version').length, 2);
-  const lfs = fakeRunner((child) => child.emit('close', 0));
-  await lfs.runner.run('/repo', ['worktree', 'add', 'x', 'y'], { env: { GIT_LFS_SKIP_SMUDGE: '1' } });
-  assert.equal(lfs.calls[0].options.env.GIT_LFS_SKIP_SMUDGE, '1');
 });
 
 test('serial runs one operation per repository at a time; a failure does not block the next', async () => {

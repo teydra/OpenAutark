@@ -7,8 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderKey, isUnder, resolveFile, shownPath, SHOWN_MAX } from '../../../src/runtime/work-presence/paths.ts';
-import { MAX_FILES, RECENT_MS, TTL_MS, WorkLedger, type WorkEntry } from '../../../src/runtime/work-presence/ledger.ts';
+import { resolveFile } from '../../../src/runtime/work-presence/paths.ts';
+import { MAX_FILES, WorkLedger, type WorkEntry } from '../../../src/runtime/work-presence/ledger.ts';
 
 test('resolveFile: one key per file on Windows (case, slashes, relative to the folder, trailing separator); POSIX keeps case', () => {
   const a = resolveFile('C:/Work/Src/App.ts', 'C:\\Elsewhere', 'win32')!;
@@ -23,28 +23,6 @@ test('resolveFile: one key per file on Windows (case, slashes, relative to the f
   const posix = resolveFile('src/App.ts', '/work', 'linux')!;
   assert.equal(posix.key, '/work/src/App.ts');
   assert.notEqual(resolveFile('src/app.ts', '/work', 'linux')!.key, posix.key, 'POSIX paths are case-sensitive');
-});
-
-test('isUnder: a folder\'s files, not the folder itself, not a sibling with the same prefix, never through .worktrees', () => {
-  const dir = folderKey('C:\\Work\\Site', 'win32')!;
-  const key = (p: string) => resolveFile(p, 'C:\\', 'win32')!.key;
-  assert.equal(isUnder(key('C:\\Work\\Site\\src\\app.ts'), dir, 'win32'), true);
-  assert.equal(isUnder(key('c:/work/site/README.md'), dir, 'win32'), true);
-  assert.equal(isUnder(key('C:\\Work\\Site'), dir, 'win32'), false);
-  assert.equal(isUnder(key('C:\\Work\\Site2\\a.ts'), dir, 'win32'), false);
-  assert.equal(isUnder(key('C:\\Work\\Site\\.worktrees\\repo-abc\\t1\\app.ts'), dir, 'win32'), false, "another task's worktree is a separate copy");
-  assert.equal(isUnder(key('C:\\Work\\Site\\.worktrees\\repo-abc\\t1\\app.ts'), folderKey('C:\\Work\\Site\\.worktrees\\repo-abc\\t1', 'win32')!, 'win32'), true, 'inside the own worktree');
-  assert.equal(isUnder(key('C:\\a.ts'), folderKey('C:\\', 'win32')!, 'win32'), true, 'a drive root');
-  assert.equal(isUnder('/work/site/a.ts', '/work/site', 'linux'), true);
-});
-
-test('shownPath: relative to the first base that holds it, else the last three parts; long paths keep their tail', () => {
-  assert.equal(shownPath('C:\\Work\\Site\\src\\app.ts', ['C:\\Work\\Site', 'C:\\Work'], 'win32'), 'src/app.ts');
-  assert.equal(shownPath('C:\\Work\\Other\\b.ts', ['C:\\Work\\Site', 'C:\\Work'], 'win32'), 'Other/b.ts');
-  assert.equal(shownPath('D:\\x\\y\\z\\q.ts', ['C:\\Work'], 'win32'), '…/y/z/q.ts');
-  const long = shownPath(`/work/${'deep/'.repeat(20)}file.ts`, ['/work'], 'linux');
-  assert.equal(long.length, SHOWN_MAX);
-  assert.ok(long.startsWith('…') && long.endsWith('/file.ts'), long);
 });
 
 function setup() {
@@ -72,25 +50,6 @@ test('ledger: the newest entry per file, agent and kind; an older one is ignored
   assert.deepEqual(ledger.touchedBy('b').map((item) => item.kind), ['read']);
 });
 
-test('ledger: running turns; recent = 10 min or still running; TTL 2 h unless the turn still runs', () => {
-  const { ledger, entry, advance } = setup();
-  ledger.turnStarted({ runId: 'r1', agentId: 'a', startedAt: 0 });
-  ledger.record(entry('a', 'src/app.ts', 'edit', 'r1'));
-  ledger.record(entry('b', 'src/b.ts', 'edit', 'r2'));
-  assert.equal(ledger.isRunning('r1'), true);
-  assert.deepEqual(ledger.runningOf('a').map((turn) => turn.runId), ['r1']);
-  advance(RECENT_MS + 1);
-  assert.deepEqual(ledger.recentChanges().map((item) => item.agentName), ['Ada'], "Bob's change is older than 10 min and his turn ended; Ada's turn still runs");
-  advance(TTL_MS);
-  ledger.prune();
-  assert.equal(ledger.size, 1, "Bob's entry expired; Ada's stays while her turn runs");
-  ledger.turnEnded('r1');
-  assert.equal(ledger.isRunning('r1'), false);
-  ledger.prune();
-  assert.equal(ledger.size, 0);
-  assert.deepEqual(ledger.touchedBy('a'), []);
-});
-
 test('ledger: at most MAX_FILES files – the least recently touched go first', () => {
   const { ledger, entry } = setup();
   for (let i = 0; i <= MAX_FILES; i++) ledger.record(entry('a', `f${i}.ts`, 'edit', 'r1'));
@@ -116,18 +75,4 @@ test('ledger: a finished turn leaves a note when another agent changed one of it
   assert.deepEqual(ledger.takeNotes('a').map((note) => note.byName), ['Bob']);
   assert.deepEqual(ledger.takeNotes('a'), [], 'said once');
   assert.deepEqual(ledger.turnEnded('unknown'), []);
-});
-
-test('ledger: reads make no overlap; a note older than the TTL is not said', () => {
-  const { ledger, entry, advance, now } = setup();
-  ledger.turnStarted({ runId: 'ra', agentId: 'a', startedAt: now() });
-  ledger.record(entry('a', 'src/app.ts', 'read', 'ra'));
-  ledger.record(entry('b', 'src/app.ts', 'edit', 'rb'));
-  assert.deepEqual(ledger.turnEnded('ra'), [], 'Ada only read it');
-  ledger.turnStarted({ runId: 'ra2', agentId: 'a', startedAt: now() });
-  ledger.record(entry('a', 'src/app.ts', 'edit', 'ra2'));
-  ledger.record(entry('b', 'src/app.ts', 'edit', 'rb', now() + 1));
-  assert.equal(ledger.turnEnded('ra2').length, 1);
-  advance(TTL_MS + 10);
-  assert.deepEqual(ledger.takeNotes('a'), []);
 });

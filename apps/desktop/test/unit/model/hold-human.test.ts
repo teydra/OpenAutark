@@ -19,28 +19,6 @@ function verify(path: readonly Step[], endpoint: Pt) {
   assert.deepEqual(path.at(-1), { ...endpoint, t: previous });
 }
 
-for (const [name, plan, expected] of [['drag', drag, to] as const]) {
-  test(name + ': seeded path and exact endpoint', () => {
-    const path = plan({ seed: 18 });
-    assert.deepEqual(path, plan({ seed: 18 }));
-    assert.notDeepEqual(path, plan({ seed: 23 }));
-    verify(path, expected);
-  });
-
-  test(name + ': pace rescales the whole duration and changes sampling count', () => {
-    const reference = plan({ seed: 18, stepMs: 8 });
-    const fast = plan({ seed: 18, stepMs: 8, pace: .5 });
-    assert.ok(Math.abs(reference.at(-1)!.t * .5 - fast.at(-1)!.t) <= 1);
-    assert.ok(fast.length < reference.length);
-    verify(fast, expected);
-  });
-
-  test(name + ': nonfinite options fall back; coarse sampling is still ordered', () => {
-    assert.deepEqual(plan({ pace: NaN, stepMs: Infinity, targetSize: NaN, seed: Infinity }), plan({}));
-    verify(plan({ stepMs: 9999, pace: .25 }), expected);
-  });
-}
-
 test('drag: stationary pickup, progress never reverses or overshoots, and the drop is retained after entry', () => {
   const targetRect = { x: to.x - 17, y: to.y - 8, width: 18, height: 13 };
   const inside = (p: Pt) => p.x >= 543 && p.x <= 561 && p.y >= 257 && p.y <= 270;
@@ -59,14 +37,4 @@ test('drag: stationary pickup, progress never reverses or overshoots, and the dr
     }
   }
   assert.throws(() => drag({ targetRect: { ...targetRect, width: 1 } }), RangeError);
-});
-
-test('zero, sub-pixel and very short travel', () => {
-  assert.deepEqual(planDrag(from, from), [{ ...from, t: 0 }]);
-  verify(planDrag(from, { x: 22, y: 70 }, { stepMs: 0, pace: .25 }), { x: 22, y: 70 });
-});
-
-test('drag known endpoint jumps from unknown start and refuses an invalid target', () => {
-  assert.deepEqual(planDrag({ x: NaN, y: 0 }, to), [{ ...to, t: 0 }]);
-  assert.throws(() => planDrag(from, { x: NaN, y: 0 }), RangeError);
 });

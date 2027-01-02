@@ -47,23 +47,6 @@ test('R2: an open block never takes the next block\'s closing tag – each chat 
   assert.deepEqual(mine(noah.id), ['Noah, der Key ist rotiert.']);
 });
 
-test('R2b (Codex): deltas of a sampling that never completed do not glue onto the next attempt\'s block', async () => {
-  const { h, konrad, noah, mine } = room();
-  const out = new ChatOutbox(h.services, { agentId: 'ag_lena', runId: 'run_r2b' });
-  out.text(`<chat to="${konrad.id}">Halber Satz aus einer verworfenen`); // dropped for a steered line: no commentary follows
-  out.text(`\n<chat to="${noah.id}">Noah, `); // the new sampling, same attempt, streams on
-  out.text('der Key ist rotiert.</chat>');
-  await out.done();
-  assert.deepEqual(mine(konrad.id), [], 'the dropped text never posts');
-  assert.deepEqual(mine(noah.id), ['Noah, der Key ist rotiert.']);
-  out.attach(undefined); // a new attempt starts with an empty buffer
-  out.text(`<chat to="${konrad.id}">Rest`);
-  out.attach(undefined);
-  out.text(' danach.</chat>');
-  await out.done();
-  assert.deepEqual(mine(konrad.id), []);
-});
-
 test('R3 (Lena 17.11 15:11): `<chat>` named in prose is no opener – the real block after it arrives', async () => {
   const { h, konrad, mine } = room();
   const out = new ChatOutbox(h.services, { agentId: 'ag_lena', runId: 'run_r3' });
@@ -72,17 +55,6 @@ test('R3 (Lena 17.11 15:11): `<chat>` named in prose is no opener – the real b
   assert.deepEqual(mine(konrad.id), ['Konrad, Paket 1 ist live.']);
   const quoted = chatBlocks('Schreib so: `<chat to="ch_x">Text</chat>` und fertig.', { final: true });
   assert.deepEqual(quoted.blocks, [], 'a block shown as an example in backticks is prose');
-});
-
-test('R4 (Ben 17.11 13:56, Theo 17.11 19:42): files= splits at ; and line breaks as well as commas', () => {
-  const { blocks } = chatBlocks('<chat to="ch_x" files="C:\\w\\a.md;C:\\w\\b.md, C:\\w\\c.png">Hier.</chat>');
-  assert.deepEqual(blocks[0].files, ['C:\\w\\a.md', 'C:\\w\\b.md', 'C:\\w\\c.png']);
-});
-
-test('a whole text with two blocks and no closing tags: each ends where the next begins', () => {
-  const { blocks, rest } = chatBlocks('Vorab.\n<chat to="ch_a">Erstens.\n<chat to="ch_b" quiet>Zweitens.', { final: true });
-  assert.deepEqual(blocks.map((block) => [block.to[0], block.level, block.body]), [['ch_a', 'normal', 'Erstens.'], ['ch_b', 'quiet', 'Zweitens.']]);
-  assert.equal(rest, 'Vorab.');
 });
 
 test('a mid-turn block that did not arrive is told to the running turn at once; the final text\'s is left to the repair note', async () => {

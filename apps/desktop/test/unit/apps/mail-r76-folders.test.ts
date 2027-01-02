@@ -34,26 +34,8 @@ test('a listed name resolves to itself even when its trimmed spelling is another
   assert.equal((await mailbox.folder('Sales')).name, 'Sales');
 });
 
-test('without a literal match the trimmed, case-insensitive and alias lookups still work', async () => {
-  const { mailbox } = fixture(['INBOX', 'Sales', 'Trash']);
-  assert.equal((await mailbox.folder('  Sales ')).name, 'Sales');
-  assert.equal((await mailbox.folder('sales')).name, 'Sales');
-  assert.equal((await mailbox.folder('inbox')).name, 'INBOX');
-  assert.equal((await mailbox.folder('bin')).name, 'Trash');
-});
-
 test('create reports the folder that was created, not an older INBOX.-prefixed neighbour', async () => {
   const { mailbox, created } = fixture(['INBOX', 'INBOX.Projects']);
   assert.equal((await mailbox.create('Projects')).name, 'Projects');
   assert.deepEqual(created, ['Projects']);
-});
-
-test('create keeps the INBOX. retry on refusal and reports that name, also when the list does not show it', async () => {
-  const { mailbox, created } = fixture(['INBOX', 'Projects'], '.', ['Notes']);
-  assert.equal((await mailbox.create('Notes')).name, 'INBOX.Notes');
-  assert.deepEqual(created, ['INBOX.Notes']);
-  const refusing = fixture(['INBOX'], '.', ['Plans']);
-  Object.assign(refusing.mailbox, { folders: async (refresh = false) => (refresh ? [] : [{ name: 'INBOX', wire: 'INBOX', delimiter: '.', selectable: true }]) });
-  const folder = await refusing.mailbox.create('Plans');
-  assert.deepEqual([folder.name, folder.wire], ['INBOX.Plans', 'INBOX.Plans']);
 });

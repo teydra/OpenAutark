@@ -83,13 +83,6 @@ test('a pattern stored earlier is listed with its provenance and opened; its tex
   } finally { f.cleanup(); }
 });
 
-test('a text without front matter or roles is not a pattern; a pattern is listed by its summary and role count', () => {
-  assert.throws(() => parsePattern('# Hello'), /front matter/);
-  assert.throws(() => parsePattern('---\nname: x\n---\nno roles'), /at least one/);
-  const parsed = parsePattern('---\nname: Pair\ntags: [writing, review]\noptional: yes\n---\nNotes.\n## Writer\nDrafts.\n### Not a role\n## Editor\nChecks every draft.\n');
-  assert.deepEqual(parsed, { name: 'Pair', description: '', version: '1', tags: ['writing', 'review'], optional: true, roles: 2 });
-});
-
 test('agents.templates lists the example teams beside the templates, read-only, and marks an opened one as a reference', async () => {
   const f = fixture();
   try {

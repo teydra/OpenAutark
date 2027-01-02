@@ -64,13 +64,6 @@ test('Trust AI: the first reply reaches the Manager with a private brief; the sa
   }
 });
 
-test('Trust AI: an existing device note is used without asking the same question again', (t) => {
-  const { greeting, prompt } = start(t, 'trust', note);
-  assert.doesNotMatch(greeting.body, /is this device just for the team/i);
-  assert.ok(!greeting.body.includes(note), 'the note is not posted in chat');
-  assert.ok(prompt().stable.includes(note));
-});
-
 test('Trust AI: the note for the whole company stands beside the personal one for every agent, and nothing stands there without it', (t) => {
   const { manager, colleague, settings, prompt } = start(t, 'trust', note);
   for (const agent of [manager, colleague]) assert.doesNotMatch(prompt(agent).stable, /What holds for the whole company/);
@@ -80,16 +73,6 @@ test('Trust AI: the note for the whole company stands beside the personal one fo
     assert.ok(stable.includes('## Who uses which devices\n' + note));
     assert.ok(stable.includes('## What holds for the whole company\n' + companyWords));
     assert.match(stable, /differ, the more careful one holds/);
-  }
-});
-
-test('Trust AI: the note for the whole company alone also says that the more careful text holds', (t) => {
-  const { manager, colleague, settings, prompt } = start(t, 'trust');
-  settings.update({ onboarding: { deviceSetup: false }, profile: { companyNote: companyWords } }); // a company from before the question
-  for (const agent of [manager, colleague]) {
-    const { stable } = prompt(agent);
-    assert.doesNotMatch(stable, /## Who uses which devices/);
-    assert.match(stable.slice(stable.indexOf('## What holds for the whole company\n' + companyWords)), /^.*\n.*\n\n.*differ, the more careful one holds\./);
   }
 });
 

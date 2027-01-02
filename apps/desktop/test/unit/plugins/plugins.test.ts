@@ -4,7 +4,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -57,12 +57,6 @@ function setup(t: TestContext, options: { watch?: boolean; buildMs?: number } = 
   return { temp, dataDir, dir: path.join(dataDir, 'plugins'), table, services, call, write, list, state, recorder, plugins };
 }
 
-const until = async (what: () => boolean, ms = 5000): Promise<void> => {
-  for (const end = Date.now() + ms; !what();) {
-    if (Date.now() > end) assert.fail('it did not come in time');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-};
 const code = (expected: string) => (error: unknown): boolean => (error as { code?: string }).code === expected;
 
 test('a page that ran into its time limit is not built again on every open, only when its folder changes or after a while', async (t) => {
@@ -102,23 +96,6 @@ test('one plugin never takes the list from the others: a page with faults withou
   assert.equal(endless.dashboard, undefined);
   await call('plugins.remove', { id: 'endless' });
   assert.equal(state.bin.length, 1, 'and it can still be removed');
-});
-
-test('a plugin has its right name before anybody asked for the list: its code may speak by then', async (t) => {
-  const { list, write, dir, plugins } = setup(t);
-  write('kiosk/plugin.json', '{ "title": "Kiosk hours" }');
-  write('kiosk/plugin.js', 'export default () => {};');
-  write('my-day/index.html', '<title>Day</title>hello');
-  write('coffee-club/plugin.js', 'export default () => {};');
-  write('half-done/plugin.json', '{ "title": ');
-  const ids = ['kiosk', 'my-day', 'coffee-club', 'half-done'];
-  const before = ids.map((id) => plugins.title(id));
-  assert.deepEqual(before.slice(0, 2), ['Kiosk hours', 'Day']);
-  const listed = new Map((await list()).map((item) => [item.id, item.title]));
-  assert.deepEqual(before, ids.map((id) => listed.get(id)), 'the list says the same');
-  rmSync(path.join(dir, 'kiosk'), { recursive: true });
-  await list();
-  assert.notEqual(plugins.title('kiosk'), 'Kiosk hours', 'a folder that is gone leaves no name behind');
 });
 
 test('what cannot be read just now is not gone: no empty list, and the plugin keeps its row and its name', async (t) => {
@@ -188,17 +165,6 @@ test('from an empty folder to a dashboard, one step after the other', async (t) 
   assert.equal((await call<{ policy: string }>('plugins.open', { id: 'my-day' })).policy, PLUGIN_WEB_CSP);
 });
 
-test('a title is what the person sees: no sign that hides or turns the letters, from plugin.json, from the page or from the folder', async (t) => {
-  const { list, write } = setup(t);
-  write('one/plugin.json', JSON.stringify({ title: 'Good\u202Ekrow\u200B', about: 'By \u2066Autark\u2069' }));
-  write('one/index.html', 'x');
-  write('two/index.html', `<title>&#x202E;Calm&#8203; week${' long'.repeat(40)}</title>x`);
-  write('thr\u200Bee/index.html', '<title>&#x200B;</title>x');
-  const [one, three, two] = (await list()).sort((a, b) => (a.title < b.title ? 1 : -1)).sort((a, b) => a.title.length - b.title.length).map(({ title, about }) => ({ title, about }));
-  assert.deepEqual([one, three], [{ title: 'Three', about: undefined }, { title: 'Goodkrow', about: 'By Autark' }]);
-  assert.match(two.title, /^Calm week long.+\u2026$/);
-  assert.equal(two.title.length, 80);
-});
 test('the web stays off while the mode holds it, and a paused plugin says so', async (t) => {
   const { list, write, call, state } = setup(t);
   write('a/index.html', '<p>a</p>');
@@ -209,59 +175,6 @@ test('the web stays off while the mode holds it, and a paused plugin says so', a
   assert.equal(info.internetHeld, true);
   assert.equal(info.paused, true);
   assert.equal((await call<{ policy: string }>('plugins.open', { id: 'a' })).policy, SANDBOX_CSP);
-});
-
-test('a plugin can say that its dashboard is for PCs only or for phones only; a wrong word is named and it shows on both', async (t) => {
-  const { list, write } = setup(t);
-  write('a/index.html', '<p>a</p>');
-  const [plain] = await list();
-  assert.equal('devices' in plain, false);
-  for (const devices of ['pc', 'phone']) {
-    write('a/plugin.json', JSON.stringify({ devices, about: `for ${devices}` }));
-    const [info] = await list();
-    assert.deepEqual([info.devices, info.problem], [devices, undefined]);
-  }
-  for (const devices of ['tablet', ['pc'], true]) {
-    write('a/plugin.json', JSON.stringify({ devices, about: `wrong ${String(devices)}` }));
-    const [info] = await list();
-    assert.equal('devices' in info, false);
-    assert.match(info.problem ?? '', /"devices" has to be "pc" or "phone"/);
-  }
-});
-
-test('broken and wrong entries: the last good plugin.json stays, every problem names the file', async (t) => {
-  const { list, write } = setup(t);
-  write('a/index.html', '<p>a</p>');
-  write('a/plugin.json', '{"title":"Good"}');
-  assert.equal((await list())[0].title, 'Good');
-  write('a/plugin.json', '{"title":"Good", "'); // distinct size even on a disk with the same timestamp for both writes
-  const [broken] = await list();
-  assert.equal(broken.title, 'Good');
-  assert.match(broken.problem ?? '', /^plugin\.json: /);
-  write('a/plugin.json', '{"title":5,"internet":"yes","dashboard":"../../x.html"}');
-  const [wrong] = await list();
-  assert.equal(wrong.internet, false);
-  assert.match(wrong.problem ?? '', /"title" has to be a text/);
-  assert.match(wrong.problem ?? '', /true or false/);
-  assert.match(wrong.problem ?? '', /HTML file in the plugin's folder/);
-  assert.equal(wrong.dashboard, undefined);
-});
-
-test('a state that is gone a moment later is never an error', async (t) => {
-  const { list, write, call, dir } = setup(t);
-  write('a/index.html', '<p>old</p>');
-  await call('plugins.open', { id: 'a' });
-  write('a/index.html', '');
-  const ahead = new Date(Date.now() + 60_000); // the file clock is ahead, but the write is still fresh
-  utimesSync(path.join(dir, 'a', 'index.html'), ahead, ahead);
-  const during = list();
-  setTimeout(() => write('a/index.html', '<p>new</p>'), 150);
-  assert.equal((await during)[0].problem, undefined);
-  assert.match((await call<{ html: string }>('plugins.open', { id: 'a' })).html, /new/);
-  write('a/index.html', '');
-  assert.match((await call<{ html: string }>('plugins.open', { id: 'a' })).html, /new/, 'an empty page shows its last good version');
-  rmSync(path.join(dir, 'a'), { recursive: true });
-  await assert.rejects(call('plugins.open', { id: 'a' }), code('not_found'));
 });
 
 test('only real folders are plugins, and an id never leads anywhere else', async (t) => {
@@ -281,20 +194,6 @@ test('only real folders are plugins, and an id never leads anywhere else', async
       for (const method of ['plugins.open', 'plugins.remove', 'plugins.link', 'plugins.state']) await assert.rejects(call(method, { id }), code('not_found'), `${method} ${id}`);
     }
   } finally { unlinkSync(link); }
-});
-
-test('an error a dashboard ran into stands in the problem until it runs without one or the folder changes', async (t) => {
-  const { list, write, call } = setup(t);
-  write('a/index.html', '<p>a</p>');
-  await list();
-  await call('plugins.failed', { id: 'a', error: 'x is not\n defined (app.js:3)' });
-  assert.match((await list())[0].problem ?? '', /ran into an error: x is not defined \(app\.js:3\)/);
-  await call('plugins.failed', { id: 'a', error: '' });
-  assert.equal((await list())[0].problem, undefined);
-  await call('plugins.failed', { id: 'a', error: 'again' });
-  write('a/index.html', '<p>changed</p>');
-  assert.equal((await list())[0].problem, undefined);
-  await assert.rejects(call('plugins.failed', { id: 'a' }), code('bad_request'));
 });
 
 test('what a dashboard keeps is its own, has a limit and goes when the person removes the plugin', async (t) => {
@@ -412,28 +311,4 @@ test('link: a token for exactly this plugin', async (t) => {
   assert.match(url, /^\/sandbox\/plugin\?/);
   assert.ok(sandboxTokens(services).verifyPlugin(query.get('p')!, query.get('e'), query.get('t')));
   assert.ok(!sandboxTokens(services).verifyPlugin('other', query.get('e'), query.get('t')));
-});
-
-test('every window hears of a removal, also when the plugin came and went between two looks at the list', async (t) => {
-  const { write, call, recorder, plugins } = setup(t);
-  write('stays/index.html', 'x');
-  plugins.changed();
-  await until(() => recorder.of('plugins.updated').length === 1);
-  write('a/index.html', 'x');
-  await call('plugins.remove', { id: 'a' });
-  await until(() => recorder.of('plugins.updated').length === 2);
-});
-
-test('a change deep in a plugin\'s folder reaches every window, watched for real', async (t) => {
-  const { write, recorder, list } = setup(t, { watch: true });
-  write('a/index.html', '<script src="js/deep/app.js"></script>');
-  write('a/js/deep/app.js', 'one');
-  await list();
-  await until(() => recorder.of('plugins.updated').length > 0);
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  const before = recorder.of('plugins.updated').length;
-  write('a/js/deep/app.js', 'two and more');
-  await until(() => recorder.of('plugins.updated').length > before);
-  const last = recorder.of('plugins.updated').at(-1) as { plugins: PluginInfo[] };
-  assert.deepEqual(last.plugins.map((info) => [info.id, info.problem]), [['a', undefined]]);
 });

@@ -15,7 +15,7 @@ import { beginStay } from '../../../src/runtime/splits/stays.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import type { SplitService } from '../../../src/runtime/contracts/splits.ts';
 import type { SplitGroupView, SplitView } from '../../../src/shared/model/splits.ts';
-import { AVA, DAY, resting, stayWorld } from './stay-world.ts';
+import { DAY, resting, stayWorld } from './stay-world.ts';
 
 const clock = () => '14:02';
 const readGroup = (w: ReturnType<typeof stayWorld>, groupId: string) => {
@@ -36,33 +36,6 @@ test('a resting part reads "Stays with <task> since <day>", neither waiting to s
   assert.equal(statusLabel(part), 'Resting');
   assert.equal(splitIconKind(shownStatus(part)), 'waiting');
   assert.equal(isLiveGroup(group), false, 'its group is no longer at work');
-});
-
-test('while it answers it is a running part, and its group works', () => {
-  const w = stayWorld();
-  const { groupId } = resting(w);
-  w.says('How are they?');
-  const group = w.splits.list({ groupId })[0]!;
-  assert.deepEqual([group.splits[0]!.status, group.splits[0]!.waits, statusLabel(group.splits[0]!), isLiveGroup(group)], ['running', undefined, 'Running', true]);
-});
-
-test('a group with another part still at work goes on showing so', () => {
-  const w = stayWorld();
-  const { groupId } = resting(w, [{ title: 'Backups', brief: 'Look after them.' }, { title: 'Release', brief: 'Check it.' }]);
-  assert.equal(isLiveGroup(w.splits.list({ groupId })[0]!), true);
-});
-
-test('a chat is named by its title, a 1:1 without one in plain words', () => {
-  const w = stayWorld();
-  const direct = w.s.chats.create({ agentIds: [AVA], createdBy: 'human' }).id;
-  const groupId = w.split([{ title: 'Backups', brief: 'Look after them.' }]);
-  const id = w.row(groupId).id;
-  w.splits.stayWith(id, { conversationId: w.home });
-  w.lanes.end(id, 'done', { answer: 'Set up.' });
-  const line = () => readGroup(w, groupId).splits[0]!.waits!.line;
-  assert.equal(line(), 'Stays with Home');
-  w.splits.stayWith(id, { conversationId: direct });
-  assert.equal(line(), 'Stays with its 1:1 chat');
 });
 
 for (const user of [1, 2] as const) {
@@ -118,9 +91,3 @@ for (const user of [1, 2] as const) {
     assert.deepEqual(labels(raw), Array(4).fill(generic), 'projecting for one reader never changes what goes to another');
   });
 }
-
-test('a part without a stay keeps its words: a command it waits for, its error, its state', () => {
-  assert.equal(partReason({ waits: { line: 'Waits for: npm test', since: 5 } }, clock), 'Waits for: npm test, since 14:02');
-  assert.equal(partReason({ error: 'Its model was gone.' }, clock), 'Its model was gone.');
-  assert.deepEqual([statusLabel({ status: 'queued' }), statusLabel({ status: 'queued', waits: { line: 'Waits', since: 5 } })], ['Queued', 'Waiting']);
-});

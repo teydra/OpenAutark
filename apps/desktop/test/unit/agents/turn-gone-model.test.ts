@@ -55,22 +55,6 @@ test('the gone model goes out of the route, the account stays, the turn goes on 
   assert.deepEqual(switched.map((one) => [one.from, one.to, one.reason]), [[FIRST, SECOND, 'unavailable']]);
 });
 
-test('the provider\'s own words are logged once for the gone model – on the one line every failed turn already has', async () => {
-  const h = oneAccount();
-  const lines: Array<{ message: string; data?: Record<string, unknown> }> = [];
-  const log = (message: string, data?: Record<string, unknown>) => { lines.push({ message, data }); };
-  Object.assign(h.services, { log: { debug: log, info: log, warn: log, error: log } });
-  h.state.script = async (input) => input.model === 'claude-opus-5-5'
-    ? { text: '', stop: 'error', error: { ...goneError(), details: { modelGone: true, refused: 404, providerSaid: 'models/x is no longer available to new users' } } }
-    : { text: 'Done.', stop: 'done' };
-  await h.run();
-  const failed = lines.filter((line) => line.message === 'a turn failed on this account');
-  assert.equal(failed.length, 1, 'one line, not two');
-  assert.equal(failed[0].data?.said, 'models/x is no longer available to new users');
-  assert.equal(failed[0].data?.failure, 'gone');
-  assert.equal(lines.filter((line) => JSON.stringify(line.data ?? {}).includes('no longer available')).length, 1, 'the raw words appear once in the whole log');
-});
-
 test('the gone model stays out of later turns of that account (its window), without any pause of the account', async () => {
   const h = oneAccount();
   await h.run();

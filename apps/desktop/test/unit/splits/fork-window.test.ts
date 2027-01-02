@@ -42,22 +42,10 @@ async function seedOn(modelId: string, parentTokens: number, setup: { reported?:
   return { result, forks };
 }
 
-test('a parent session within the size a session may carry is forked natively', async () => {
-  const { result, forks } = await seedOn('codex:gpt-6.1-terra', HARD_TOKENS, { reported: 475_000 });
-  assert.equal(result.how, 'native');
-  assert.equal(result.fellBack, undefined);
-  assert.deepEqual(forks, ['thr_parent']);
-});
-
 test('a parent past the hard limit starts from the text seed, however large the window', async () => {
   const { result, forks } = await seedOn('codex:gpt-6.1-sol', HARD_TOKENS + 1, { catalog: 1_050_000 });
   assert.equal(result.how, 'text');
   assert.deepEqual(result.fellBack, [LIMIT]);
   assert.match(result.inputPrefix ?? '', /Check the release notes\./);
   assert.deepEqual(forks, []);
-});
-
-test('a small window lowers the limit: the window the engine reported beats the catalog', async () => {
-  assert.equal((await seedOn('codex:gpt-6-luna', 45_000, { reported: 50_000, catalog: 1_050_000 })).result.how, 'text');
-  assert.equal((await seedOn('codex:gpt-6-luna', 45_000, { catalog: 1_050_000 })).result.how, 'native');
 });

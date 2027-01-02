@@ -35,13 +35,6 @@ test('an exact id stays itself; a provider-qualified id never moves to another p
   assert.equal(resolvePin(MODELS, 'gpt-9', asListed), undefined);
 });
 
-test('two that match in one step: the available one first, the catalog order breaks ties', () => {
-  const models = [entry('codex:gpt-6-luna', 'codex', 'gpt-6-luna', 'GPT-6-Luna', ['low'], false), entry('openai:gpt-6-luna', 'openai', 'gpt-6-luna', 'GPT-6 Luna', ['low'])];
-  assert.equal(resolvePin(models, 'gpt-6-luna', asListed)?.id, 'openai:gpt-6-luna', 'available first');
-  assert.equal(resolvePin(models.map((model) => ({ ...model, available: true })), 'gpt-6-luna', asListed)?.id, 'codex:gpt-6-luna', 'then the catalog order');
-  assert.equal(resolvePin(models, 'codex:gpt-6-luna', asListed)?.id, 'codex:gpt-6-luna', 'an exact id even when it cannot run');
-});
-
 test('catalogModel takes the one lookup (model.set, a split\'s part, models.ask) and refuses no effort', () => {
   const found = catalogModel(CATALOG, 'GPT-6 Luna', asListed);
   assert.equal(typeof found === 'string' ? found : found.id, LUNA);

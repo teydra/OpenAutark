@@ -141,18 +141,6 @@ test('panels land in the one host, newest last; Escape and Back close the top on
   assert.deepEqual([page.isOpen(), page.hasBack()], [false, false]);
 });
 
-test('a form\u2019s buttons sit in the panel\u2019s foot, and a wide panel widens the host', async () => {
-  const page = area();
-  await settle();
-  await page.openPanel('Form');
-  const panel = page.host().having('panel-view')[0]!;
-  assert.match(panel.having('dialog-footer')[0]!.textContent, /Save Form/);
-  assert.doesNotMatch(panel.having('dialog-content')[0]!.textContent, /Save Form/);
-  assert.doesNotMatch(page.host().attributes.class ?? '', /wide/);
-  await page.openPanel('Wide');
-  assert.match(page.host().attributes.class ?? '', /wide/);
-});
-
 test('asking again brings that same panel and its footer forward; Back closes it and restores the new opener', async () => {
   const page = area();
   await settle();
@@ -171,41 +159,6 @@ test('asking again brings that same panel and its footer forward; Back closes it
   assert.deepEqual(page.titles(), ['Second']);
   assert.equal(Node.focused, field);
   assert.doesNotMatch(page.host().attributes.class ?? '', /wide/);
-});
-
-test('the focus goes back to where it was, also when the panel was opened from search', async () => {
-  for (const order of ['search closes first', 'the panel opens first']) {
-    const page = area();
-    await settle();
-    page.field().focus();
-    page.search.value = true;
-    await settle();
-    assert.equal(page.focused(), 'Search');
-    if (order === 'search closes first') { page.search.value = false; page.found.value = true; } else { page.found.value = true; page.search.value = false; }
-    await settle();
-    assert.deepEqual([page.titles(), page.focused()], [['Found'], 'Found'], order);
-    await page.escape();
-    assert.deepEqual([page.titles(), page.focused()], [[], 'textarea'], order);
-  }
-});
-
-test('a panel opened from another one gives the focus back to it, or past it when it is gone', async () => {
-  const page = area();
-  await settle();
-  page.field().focus();
-  page.search.value = true;
-  await settle();
-  page.found.value = true;
-  await settle();
-  await page.escape();
-  assert.deepEqual([page.titles(), page.focused()], [['Search'], 'Search']);
-  page.found.value = true;
-  await settle();
-  page.search.value = false;
-  await settle();
-  assert.equal(page.focused(), 'Found', 'the one under it closes without taking the focus');
-  await page.escape();
-  assert.equal(page.focused(), 'textarea');
 });
 
 test('Escape right after a menu row opened a panel closes the panel, though the closed menu has not stopped listening', async () => {

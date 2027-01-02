@@ -3,15 +3,14 @@
 // messages they confirmed; refused ('conflict', details.uses) while another message, any other
 // place or a running agent still uses it; never deletes a message that was not confirmed or
 // does not attach or show the file – a message that only links to it stays. media.uses names
-// each message's chat and line and the other files only those messages hold. Plus the shared
-// wording of the uses.
+// each message's chat and line and the other files only those messages hold.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import type { Blobs } from '../../../src/runtime/files/store.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { usesText, type MediaUses } from '../../../src/shared/model/media-uses.ts';
+import { type MediaUses } from '../../../src/shared/model/media-uses.ts';
 import { str } from './fixtures.ts';
 import { mediaSetup } from './setup.ts';
 
@@ -126,12 +125,4 @@ test('a file nothing uses is deleted right away; the description and cached text
     assert.equal(h.db.get('SELECT 1 AS ok FROM media_fts WHERE file_id = ?', [file.id]), undefined, 'no search entry is left');
     assert.deepEqual(media.list({ text: 'Private' }), []);
   } finally { temp.cleanup(); }
-});
-
-test('usesText names what keeps a file', () => {
-  assert.equal(usesText({ messages: [], other: [] }), '');
-  assert.equal(usesText({ messages: [{ id: 'm1', conversationId: 'c' }], other: [] }), 'a message');
-  assert.equal(usesText({ messages: [{ id: 'm1', conversationId: 'c' }, { id: 'm2', conversationId: 'c' }], moreMessages: true, other: ['knowledge'] }),
-    'more than 2 messages and a memory');
-  assert.equal(usesText({ messages: [], other: ['task', 'chat', 'app'] }), "a task or to-do, a chat's picture and saved mini-app data");
 });

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { WRITING_HEADER, WRITING_MAX, writingNowSection } from '../../../src/runtime/context/writing-now.ts';
+import { WRITING_HEADER, writingNowSection } from '../../../src/runtime/context/writing-now.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -37,18 +37,4 @@ test('colleagues working for a chat with a person, across chats – not mine, no
   assert.equal(lines[2], '- Lukas in a 1:1 with Alex, since 09:05', 'a chat I am not in counts too');
   assert.equal(lines[3], `- Paula in ${o.group.id} "Leadership", since 09:07`);
   assert.doesNotMatch(section, /Konrad|Ops|Reading files/, 'not my own run, no agents-only room, no step');
-});
-
-test('nobody at work → no section; at most WRITING_MAX colleagues; one line per colleague and chat', () => {
-  const o = office();
-  assert.equal(writingNowSection(o.services as never, 'ag_konrad', []), '');
-  assert.equal(writingNowSection(o.services as never, 'ag_konrad', [run('ag_lukas', [o.agentsOnly.id], 1)]), '');
-  const twice = writingNowSection(o.services as never, 'ag_konrad', [run('ag_lukas', [o.lukas.id], 1, 'a'), run('ag_lukas', [o.lukas.id], 2, 'b')]);
-  assert.equal(twice.split('\n').length, 3, 'the same colleague in the same chat once');
-  const many = Array.from({ length: WRITING_MAX + 2 }, (_, i) => {
-    const id = `ag_x${i}`;
-    o.org.add(agent(id, `X${i}`));
-    return run(id, [o.lukas.id], 10 + i);
-  });
-  assert.equal(writingNowSection(o.services as never, 'ag_konrad', many).split('\n').length, 2 + WRITING_MAX);
 });

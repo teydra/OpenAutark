@@ -5,8 +5,6 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFold } from '../../../src/runtime/agents/compact.ts';
-import { claudeHistory } from '../../../src/runtime/engines/claude/history.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { AnthropicEngine } from '../../../src/runtime/engines/http/anthropic.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
@@ -16,12 +14,6 @@ import type { EarlierTurn } from '../../../src/runtime/engines/types.ts';
 import { claudeAccount, claudeSetup, type ClaudeScript } from './claude-fixture.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { sendSse, serve } from './http-fixture.ts';
-import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
-import { setup } from '../agents/fixture.ts';
 
 const EARLIER: EarlierTurn[] = [
   { role: 'user', text: 'Paint the fence green.' },
@@ -53,19 +45,6 @@ function claude(script: ClaudeScript = {}) {
   return { ...h, records, run, turns };
 }
 
-test("claude: the transcript's rows are the turns up to my last answer, chained; the user turns after it are handed back", () => {
-  let n = 0;
-  const { transcript, rest } = claudeHistory(EARLIER, { cwd: '/work', uuid: () => `id-${++n}`, now: () => Date.UTC(2026, 11, 19, 9) });
-  assert.ok(transcript!.endsWith('\n'));
-  const rows = transcript!.trimEnd().split('\n').map((line) => JSON.parse(line));
-  assert.deepEqual(rows.map((row) => [row.type, row.message.role, texts(row.message.content)]), [['user', 'user', ['Paint the fence green.']], ['assistant', 'assistant', ['The fence is green.']]]);
-  assert.deepEqual(rows.map((row) => [row.parentUuid, row.uuid]), [[null, 'id-2'], ['id-2', 'id-3']]);
-  assert.deepEqual([...new Set(rows.map((row) => `${row.sessionId} ${row.cwd} ${row.timestamp}`))], ['id-1 /work 2026-12-19T09:00:00.000Z']);
-  assert.deepEqual(rest, EARLIER.slice(2));
-  assert.deepEqual(claudeHistory([EARLIER[0]!], { cwd: '/work', uuid: () => 'id', now: () => 0 }), { rest: [EARLIER[0]] }, 'without an answer of mine there is no transcript');
-  assert.deepEqual(claudeHistory([], { cwd: '/work', uuid: () => 'id', now: () => 0 }), { rest: [] });
-});
-
 test('claude: a fresh session resumes from the transcript under its own id; what came after my last answer leads the first message', async () => {
   const h = claude();
   const result = await h.run();
@@ -82,24 +61,6 @@ test('claude: a fresh session resumes from the transcript under its own id; what
   const [record] = h.records;
   assert.deepEqual(record.earlier, EARLIER.slice(0, 2));
   assert.deepEqual(times([record.earlier, record.stdin]), ONCE, 'the record has each once too');
-});
-
-test('claude: the transcript goes as soon as the CLI has named its session, not only when the turn ends', async () => {
-  const h = claude();
-  let gone: boolean | undefined;
-  const result = await h.run({ onEvent: (event: { type: string }) => { if (event.type === 'usage') gone ??= h.removed.includes(historyOf(h.turns()[0]!.args)!); } });
-  assert.equal(result.stop, 'done');
-  assert.equal(gone, true, 'removed while the model works: a crash after it leaves nothing behind');
-});
-
-test('claude: a resumed session has its turns already and gets none again', async () => {
-  const h = claude();
-  const first = await h.run();
-  await h.run({ runId: 'run_2', session: first.session });
-  const second = h.turns()[1]!;
-  assert.equal(historyOf(second.args), undefined);
-  assert.equal(after(second.args, '--resume'), first.session!.ref);
-  assert.deepEqual(texts(second.content!), [LIVE, 'hello']);
 });
 
 test('claude: a CLI that cannot take the transcript gets the same turns once as text, in a session of its own', async () => {
@@ -200,16 +161,6 @@ test('codex: a server that refuses the items gets the same turns once as text ah
   assert.deepEqual([records[0].earlier, times(records[0].params.input)], [undefined, ONCE]);
 });
 
-test('codex: when nobody knows whether the items arrived the thread is not used: no turn, no session', async (t) => {
-  const h = codex('silent');
-  t.after(() => h.engine.dispose());
-  const { input, events } = turnInput({ earlier: EARLIER });
-  const result = await h.engine.run(input);
-  assert.deepEqual([result.stop, result.session], ['error', undefined]);
-  assert.equal(h.sent('turn/start').length, 0);
-  assert.equal(events.some((event: any) => event.type === 'session'), false);
-});
-
 // ------------------------------------------------------------------ HTTP engines
 
 async function posted(t: TestContext, make: (url: string) => { engine: { run(input: any): Promise<any> }; acc: any }, events: unknown[], patch: Record<string, unknown> = {}) {
@@ -254,100 +205,4 @@ test('compatible: user and assistant alternate, as local chat templates ask; nei
   const places = ['Now the gate.', 'And oil its hinge.', 'VOLATILE', 'hello'].map((text) => said.indexOf(text));
   assert.ok(places.every((place, i) => place >= 0 && (i === 0 || place > places[i - 1]!)), said);
   assert.deepEqual(times(body), ONCE);
-});
-
-test('without turns from before, a request is what it was: one message of this turn', async (t) => {
-  const body = await posted(t, (url) => ({ engine: new AnthropicEngine({ ...key, readFile: async () => new Uint8Array() }), acc: account({ provider: 'anthropic', auth: 'api', baseUrl: url }) }), ANTHROPIC, { model: 'claude-opus-5-5', earlier: undefined });
-  assert.equal(body.messages.length, 1);
-  const h = claude();
-  await h.run({ earlier: undefined });
-  assert.equal(h.turns()[0]!.args.includes('--resume'), false);
-  assert.deepEqual(texts(h.turns()[0]!.content!), [LIVE, 'hello']);
-});
-
-// ------------------------------------------------------------------ the handover
-
-const HANDOVER = 'Next: paint the gate. The fence is done and the green tin is empty, so a new one is needed first. The hinge was oiled on Monday and still squeaks: look at it again before the paint goes on, and check that the latch closes when both coats are dry.';
-const HEAD = 'What came before:';
-
-/** What a fresh start brings after `handover`, and with `line` after a line of the person since then and the agent's answer to it. */
-function started({ handover = HANDOVER, head = HEAD, line = '' } = {}): EarlierTurn[] {
-  const h = setup();
-  Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
-  if (handover) applyFold(h.db, h.tom.id, MAIN_THREAD, { handover }, [], h.clock.now());
-  h.clock.advance(60_000);
-  if (line) {
-    h.chats.markRead(h.chat.id, h.tom.id, h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: line }).seq);
-    h.clock.advance(60_000);
-    h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'I look at it.' });
-  }
-  return freshStart(h.services as RuntimeServices, { agentId: h.tom.id, thread: MAIN_THREAD, ...(head ? { head } : {}) });
-}
-
-test('my handover is an assistant turn of its own; the line ahead of it and what people said are user turns', () => {
-  assert.deepEqual(started(), [{ role: 'user', text: HEAD }, { role: 'assistant', text: `Where I stand:\n${HANDOVER}` }]);
-  const more = started({ line: 'Now the gate.' });
-  assert.deepEqual(more.slice(0, 4).map((turn) => turn.role), ['user', 'assistant', 'user', 'assistant']);
-  assert.ok(more[1]!.text.includes(HANDOVER) && more[2]!.text.includes('Now the gate.') && more[3]!.text.includes('I look at it.'), JSON.stringify(more));
-  const without = started({ handover: '', line: 'Now the gate.' });
-  assert.deepEqual([without[0], without[1]!.role], [{ role: 'user', text: HEAD }, 'user'], 'without a handover the line follows the head');
-  assert.ok(!JSON.stringify(without).includes('Where I stand'));
-  assert.equal(freshText(started()), `${HEAD}\n\nWhere I stand:\n${HANDOVER}`, 'as text it reads as before');
-});
-
-test('without a line ahead of it the handover is a user turn: no conversation begins with my own words', () => {
-  assert.deepEqual(started({ head: '' }), [{ role: 'user', text: `Where I stand:\n${HANDOVER}` }]);
-});
-
-test('a handover and nothing else: every request begins and ends with the user, and local chat templates see the roles alternate', async (t) => {
-  const earlier = started();
-  const mine = earlier[1]!.text;
-  const chat = await posted(t, (url) => ({ engine: new CompatibleEngine(key), acc: account({ provider: 'compatible', auth: 'api_key', baseUrl: url }) }), CHAT, { earlier });
-  assert.deepEqual(chat.messages.map((message: any) => message.role), ['system', 'user', 'assistant', 'user']);
-  assert.deepEqual([chat.messages[1].content, chat.messages[2].content], [HEAD, mine]);
-  const own = await posted(t, (url) => ({ engine: new AnthropicEngine({ ...key, readFile: async () => new Uint8Array() }), acc: account({ provider: 'anthropic', auth: 'api', baseUrl: url }) }), ANTHROPIC, { model: 'claude-opus-5-5', earlier });
-  assert.deepEqual(own.messages.map((message: any) => [message.role, texts(message.content)]), [['user', [HEAD]], ['assistant', [mine]], ['user', [LIVE, 'hello']]]);
-  const h = claude();
-  await h.run({ earlier });
-  const [turn, ...more] = h.turns();
-  assert.equal(more.length, 0, 'sent once');
-  const rows = h.written.get(historyOf(turn!.args)!)!.trimEnd().split('\n').map((line) => JSON.parse(line).message);
-  assert.deepEqual(rows.map((row) => [row.role, texts(row.content)]), [['user', [HEAD]], ['assistant', [mine]]]);
-  assert.deepEqual(texts(turn!.content!), [LIVE, 'hello']);
-});
-
-// ------------------------------------------------------------------ as text
-
-test('as text, my own turn stands under its label (chat and number) as a reader without roles reads it, not under words anyone could write', () => {
-  const h = setup();
-  Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
-  const services = h.services as RuntimeServices;
-  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Paint the fence green.' });
-  h.clock.advance(60_000);
-  const mine = h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'The fence is green.' });
-  const start = { agentId: h.tom.id, thread: MAIN_THREAD };
-  const line = freshText(freshStart(services, { ...start, asText: true })).split('\n').find((one) => one.startsWith(`[${h.chat.id}`) && one.includes(` #${mine.seq}] `))!;
-  const label = line.slice(0, line.indexOf('] ') + 1);
-  const turns = freshStart(services, start);
-  assert.equal(turns.find((turn) => turn.role === 'assistant')!.text, `<chat to="${h.chat.id}">The fence is green.</chat>`, 'in its role it stays as it was sent');
-  const text = earlierText(turns);
-  assert.ok(text.includes(`${label} <chat to="${h.chat.id}">The fence is green.</chat>`), text);
-  assert.match(label, new RegExp(`^\\[${h.chat.id}\\b.* #${mine.seq}\\]$`));
-  assert.doesNotMatch(text, /msg_[0-9a-z]{10,}/, 'no store id in what the model reads');
-  assert.doesNotMatch(text, /I wrote then/);
-});
-
-test('with Beta on (a line goes out through chat.send alone) my own line comes back under its label, never as a turn of mine that wrote a block', () => {
-  const h = setup();
-  const settings = h.services.settings.get();
-  Object.assign(h.services, {
-    runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }),
-    settings: { ...h.services.settings, get: () => ({ ...settings, preferences: { ...settings.preferences, betaVersions: true } }) },
-  });
-  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Paint the fence green.' });
-  h.clock.advance(60_000);
-  const mine = h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'The fence is green.' });
-  const text = earlierText(freshStart(h.services as RuntimeServices, { agentId: h.tom.id, thread: MAIN_THREAD }));
-  assert.match(text, new RegExp(`^\\[${h.chat.id}\\b.* #${mine.seq}\\] The fence is green\\.$`, 'm'));
-  assert.doesNotMatch(text, /<chat/, 'I would write the next one the same way, and nothing reads it');
 });

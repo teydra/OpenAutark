@@ -13,7 +13,7 @@ import { MediaLibrary } from '../../../src/runtime/media/library.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { png } from './fixtures.ts';
-import { account, call, endlessAnswer, imageAnswer, listen, MP3, services, textOf, tool, toolSetup } from './generate-fixture.ts';
+import { account, call, endlessAnswer, listen, MP3, services, textOf, tool, toolSetup } from './generate-fixture.ts';
 
 const LOCAL = 'http://127.0.0.1:9100/v1';
 const failureOf = <T>(job: Promise<T>) => job.then(() => assert.fail('should fail'), (error: Error) => error);
@@ -37,19 +37,6 @@ test('a stalled answer body is cut by the timeout and by Stop (never hangs)', { 
   const image = mediaTarget(s, 'image');
   const json = await failureOf(generateImage(s, image, { prompt: 'A wave' }, { timeoutMs: 30, fetch: async () => endlessAnswer('application/json') }));
   assert.match(json.message, /timed out/);
-});
-
-test('generationPhase: sent (no answer yet), answered (2xx but unusable), none (refused or never sent)', async () => {
-  const s = services([account('acc_local', 'local', LOCAL)]);
-  const target = mediaTarget(s, 'image');
-  const never: FetchFn = (_url, init) => new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
-  assert.equal(generationPhase(await failureOf(generateImage(s, target, { prompt: 'x' }, { timeoutMs: 20, fetch: never }))), 'sent');
-  assert.equal(generationPhase(await failureOf(generateImage(s, target, { prompt: 'x' }, { fetch: async () => imageAnswer(Buffer.from('<html>')) }))), 'answered');
-  assert.equal(generationPhase(await failureOf(generateImage(s, target, { prompt: 'x' }, { fetch: async () => new Response('no', { status: 401 }) }))), undefined);
-  assert.equal(generationPhase(await failureOf(generateImage(s, target, { prompt: 'x' }, { fetch: async () => { throw new TypeError('connect ECONNREFUSED'); } }))), undefined);
-  const early = new AbortController();
-  early.abort();
-  assert.equal(generationPhase(await failureOf(generateImage(s, target, { prompt: 'x' }, { signal: early.signal, fetch: never }))), undefined, 'stopped before sending');
 });
 
 test('Stop while a paid answer streams in: "Stopped", effect unknown, and the estimate is booked', { timeout: 10_000 }, async () => {

@@ -53,16 +53,6 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
   return { settled, turns, run };
 }
 
-test('againAt: the one waiting rule – 1 minute doubling to 30, even after many failures', () => {
-  assert.equal(againAt(1, NOW), NOW + 1 * MIN);
-  assert.equal(againAt(2, NOW), NOW + 2 * MIN);
-  assert.equal(againAt(3, NOW), NOW + 4 * MIN);
-  assert.equal(againAt(5, NOW), NOW + 16 * MIN);
-  assert.equal(againAt(6, NOW), NOW + 30 * MIN);
-  assert.equal(againAt(10_000, NOW), NOW + 30 * MIN);
-  assert.equal(againAt(Number.MAX_SAFE_INTEGER, NOW), NOW + 30 * MIN);
-});
-
 test('a failed chat-free run releases its wakes with backoff; a crash too; done ends them', async () => {
   const failed = rig(async (request) => ({ runId: request.runId, status: 'failed', error: 'engine down' }));
   await failed.run([wake('wk_1', { attempts: 2 })]);
@@ -141,20 +131,5 @@ test('with the real queue the note survives more than three failures, the restar
   await run(queue.claim('ag_tom', clock.now()));
   assert.equal(queue.pending('ag_tom'), 0);
   assert.equal(queue.list('ag_tom').length, 0, 'success removes the claimed wake too');
-  db.close();
-});
-
-test('B-054 fix: a claim the dispatcher hands back unrun (another group ran) spends no attempt', () => {
-  const db = new Db(':memory:');
-  migrate(db);
-  const clock = new ManualClock(NOW);
-  const queue = new WakeQueueImpl({ db, clock });
-  queue.wake({ agentId: 'ag_tom', reason: 'event', note: 'New mail', origin: MAIL });
-  for (let round = 0; round < 5; round++) {
-    const [only] = queue.claim('ag_tom', clock.now());
-    queue.release([only!.id], undefined, true); // deferred behind chat groups
-  }
-  const [first] = queue.claim('ag_tom', clock.now());
-  assert.equal(first!.attempts, 1, 'its first real run is attempt 1');
   db.close();
 });

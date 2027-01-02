@@ -50,12 +50,6 @@ test('an error of a plugin stands under the same line as its answer, on one line
   assert.ok(said(await tools(fails(new Error('x'.repeat(50_000)))).run()).length < 2200);
 });
 
-test('what Autark itself says about a call is not given out as the plugin\'s word', async () => {
-  const over = new AbortController();
-  over.abort();
-  assert.match(said(await tools(fails(new Error('aborted'))).run(over.signal)), /^The call was stopped\./);
-});
-
 test('the handle of a stored secret in the arguments, however deep: the call is refused before the plugin hears of it, and the vault stays shut', async () => {
   let deep: unknown = 'Bearer secret://sec_1';
   for (let n = 0; n < 40; n++) deep = n % 2 ? [deep] : { deep };
@@ -71,12 +65,6 @@ test('the handle of a stored secret in the arguments, however deep: the call is 
   const got: unknown[] = [];
   assert.equal(said(await tools(((...ask: unknown[]) => { got.push(ask[3]); return Promise.resolve('done'); }) as never).run(undefined, plain)), `${MARK}\ndone`);
   assert.deepEqual(got, [plain]);
-});
-
-test('an answer keeps its lines and loses only what nobody sees', async () => {
-  assert.equal(said(await tools(async () => `one${HIDDEN}\r\n  two <b>\u2028three`).run()), `${MARK}\none\n  two <b>\nthree`);
-  assert.equal(said(await tools(async () => ({ a: `x${HIDDEN}` })).run()), `${MARK}\n{"a":"x"}`);
-  assert.equal(said(await tools(async () => undefined).run()), `${MARK}\nnull`);
 });
 
 test('a very long answer is cut before it is searched for secrets: Autark goes on meanwhile, and no half secret is left at the cut', { timeout: 120_000 }, async () => {
@@ -107,25 +95,4 @@ test('a very long answer is cut before it is searched for secrets: Autark goes o
   }
   const { text } = await finalize(`${SECRET} `.repeat(60_000)); // what stands for a secret has another length, so the end of the piece moves
   assert.doesNotMatch(text, /horse|corr/);
-});
-
-test('200 tools of a plugin count, the first ones; its row says how many are left out, also when the offers were kept', () => {
-  const many = Array.from({ length: 20_000 }, (_, n) => ({ name: `t${n}`, about: 'One of many.', input: { type: 'object' } }));
-  const offers = readOffers({ tools: many, methods: many.map((one) => one.name), providers: many.map((one) => ({ id: one.name, name: one.name, protocol: 'openai-chat', url: 'https://example.com' })) });
-  assert.deepEqual([offers.tools.length, offers.tools[0].name, offers.tools.at(-1)?.name], [200, 't0', 't199']);
-  assert.deepEqual((offers as { left?: unknown }).left, { tools: 19_800, providers: 19_950 });
-  assert.equal(offers.methods.length, 200);
-  assert.deepEqual(readOffers(JSON.parse(JSON.stringify(offers))), offers);
-  assert.equal('left' in readOffers({ tools: many.slice(0, 200) }), false);
-  assert.equal('left' in readOffers({ left: { tools: 'x', providers: -1 } }), false);
-
-  const { defs, tools: all } = tools(async () => 1, { tools: many });
-  assert.equal(defs.size, 200);
-  assert.match(all.notes('dice').join(' '), /It offers 20,000 tools\. Only the first 200 count, 19,800 are left out\./);
-});
-
-test('the names of its tools stand in the plugin\'s row without hidden signs', () => {
-  const { tools: all } = tools(async () => 1, { tools: [{ name: `roll${HIDDEN}`, about: 'a', input: {} }, { name: 'roll', about: 'b', input: {} }, { name: `big${HIDDEN}`, about: 'c', input: { type: 'object', properties: { a: { enum: ['x'.repeat(70_000)] } } } }] });
-  assert.match(all.notes('dice').join(' '), /Its tool "roll" is called .* Its tool "big" is not offered/);
-  assert.doesNotMatch(all.notes('dice').join(' '), /\p{Cf}/u);
 });

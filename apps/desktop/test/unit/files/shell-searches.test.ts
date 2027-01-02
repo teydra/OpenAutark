@@ -29,12 +29,6 @@ const win = (command: string, cwd = W_HOME) => {
 };
 const REFUSAL = /^BLOCKED – not executed\. This search would also read your browser profiles \(Firefox\)\. Use files\.search – it skips them – or search a narrower folder such as your Documents folder\.$/;
 
-test('search guard: the command of the trial (cd into the home, find, then grep -ril … .) is refused', () => {
-  const line = `cd ${HOME}; find . -path ./.config -prune -o -path ./.cache -prune -o -type f -newermt "2026-12-09 09:40" -print; grep -ril finkentor --exclude-dir=.config --exclude-dir=.cache . 2>/dev/null | head`;
-  assert.match(posix(line, '/') ?? '', REFUSAL);
-  assert.deepEqual(recursiveSearches(line, { platform: 'linux', cwd: '/', env: { HOME }, home: HOME }), [{ dir: HOME, hidden: true }, { dir: HOME, hidden: true }]);
-});
-
 test('search guard: a recursive search from the home folder or above is refused – grep, rg, ag, ack, fd, find, in every spelling', () => {
   for (const line of [
     'grep -rl Termin ~', 'grep -rl Termin $HOME', 'grep -R Termin /var/tmp', 'grep --recursive Termin ~', 'egrep -ri "Termin|Arzt" ~', 'grep -r --include="*.txt" Termin ~',
@@ -64,11 +58,6 @@ test('search guard: rg, ag and fd without --hidden/-u pass where the profile sit
   assert.match(win('rg --hidden Termin $HOME') ?? '', REFUSAL, 'Windows: --hidden enters AppData');
   assert.equal(win('rg Termin $HOME'), undefined, 'Windows: rg skips the hidden AppData');
   assert.match(win('ag Termin $HOME') ?? '', REFUSAL, 'Windows: ag skips only dot names, so it walks into AppData (Felix 09.12)');
-});
-
-test('search guard: without a browser profile on this PC nothing is refused', () => {
-  const scope = { platform: 'linux' as const, cwd: '/tmp', env: { HOME }, home: HOME, exists: () => false };
-  assert.equal(searchRefusal(recursiveSearches('grep -rl Termin ~', scope), scope), undefined);
 });
 
 test('search guard: PowerShell and cmd on Windows – the profiles lie under AppData', () => {

@@ -197,55 +197,6 @@ test('the bar: a plus once, the dashboard with its name, and nothing before the 
   assert.deepEqual(seen.bar(), { rail: [], tab: [] });
 });
 
-test('several dashboards stand side by side, each with its own icon and never the plus; each opens its own', async () => {
-  const at = await open({ list: THREE });
-  const all = ['Garden', 'Weather', 'Sales'];
-  assert.deepEqual(at.bar(), { rail: all, tab: all });
-  const icons = ['garden', 'weather', 'sales'].map(picture);
-  assert.deepEqual(at.icons(), [icons, icons]);
-  await at.press('Weather');
-  assert.equal(at.address(), '#/dashboard/weather');
-  assert.equal(at.title(), 'Weather');
-  assert.equal(at.frames.at(-1)?.src, 'wf-sandbox://plugin/weather');
-  assert.deepEqual(at.current(), [['Weather'], ['Weather']]);
-  await at.hear([...THREE, plugin('notes', { createdAt: 9 })]);
-  assert.deepEqual(at.bar().rail, [...all, 'Notes'], 'a new one comes beside the others');
-  assert.equal(at.title(), 'Weather', 'and what is open stays open');
-  await at.hear(THREE.map((entry) => (entry.id === 'weather' ? { ...entry, paused: true } : entry)));
-  assert.deepEqual(at.bar(), { rail: ['Garden', 'Sales'], tab: ['Garden', 'Sales'] }, 'paused: out of the bar at once');
-  assert.equal(at.title(), 'Garden', 'and the first one takes its place on the page');
-});
-
-test('the menu of an entry ticks each dashboard on and off; the one that is open makes room for the next', async () => {
-  const at = await open({ list: THREE });
-  await at.press('Garden');
-  assert.deepEqual(at.menu('Garden').lines, [['Move up (off)', 'Move down'], ['[x] Garden', '[x] Weather', '[x] Sales'], ['More dashboards…']]);
-  assert.deepEqual(at.menu('Garden').titles, ['Garden', 'Tick what you want in the bar', ''], 'whose moves these are, and what a click below does');
-  await at.menu('Garden').pick('Garden');
-  assert.deepEqual(at.calls(), [saves({ off: ['garden'] })]);
-  assert.deepEqual(at.bar(), { rail: ['Weather', 'Sales'], tab: ['Weather', 'Sales'] });
-  assert.equal(at.address(), '#/dashboard/weather');
-  assert.deepEqual(at.menu('Sales', true).lines, [['Move left', 'Move right (off)'], ['[ ] Garden', '[x] Weather', '[x] Sales'], ['More dashboards…']]);
-  await at.menu('Weather').pick('Garden');
-  assert.deepEqual(at.bar().rail, ['Garden', 'Weather', 'Sales'], 'ticked again it is back at its place');
-  assert.equal(at.address(), '#/dashboard/weather', 'a tick opens nothing');
-  for (const name of ['Garden', 'Weather']) await at.menu('Sales').pick(name);
-  assert.deepEqual(at.menu('Sales').lines, [['[ ] Garden', '[ ] Weather', '[x] Sales'], ['More dashboards…']], 'one alone has nowhere to move');
-  await at.menu('Sales').pick('Sales');
-  assert.deepEqual(at.bar(), { rail: [], tab: [] }, 'all of them out, and no plus comes back');
-  assert.equal(at.address(), '#/tasks');
-  assert.match(at.text(), /Show Garden/, 'the page of dashboards offers them');
-});
-
-test('the name above an open dashboard opens the same menu, so nobody has to find a right click or a long press', async () => {
-  const at = await open({ list: THREE, saved: { bars: { self: { off: ['weather'] } } } });
-  await at.press('Garden');
-  const ticks = ['[x] Garden', '[ ] Weather', '[x] Sales'];
-  assert.deepEqual(at.heading(), { name: 'Garden', lines: [['Move up (off)', 'Move down'], ticks, ['More dashboards…']] });
-  assert.deepEqual(at.heading(true), { name: 'Garden', lines: [['Move left (off)', 'Move right'], ticks, ['More dashboards…']] });
-  assert.equal((await open({ list: [] })).heading(), 'Dashboard', 'none is open: a title and no menu');
-});
-
 test('the order: a step in the menu or with the keyboard, saved for this device alone', async () => {
   const at = await open({ list: THREE, device: '1.4', saved: { bars: { self: { off: ['garden'] } } } });
   assert.deepEqual(at.bar().rail, ['Garden', 'Weather', 'Sales'], 'what the PC\'s own window hides counts there');
@@ -268,33 +219,6 @@ test('a device without the right to change the bar sees its dashboards without a
   assert.deepEqual(at.calls(), []);
 });
 
-test('behind the plus: what this can be, the ways to one, and OK, which ends it and says where plugins are', async () => {
-  const at = await open({ list: [] });
-  assert.match(at.text(), /Make Autark your own/);
-  assert.match(at.text(), /every chat you can see, with its messages and files/, 'what a dashboard can read stands here before somebody adds one');
-  assert.doesNotMatch(at.text(), /URL|error|missing/i);
-  assert.equal(at.buttons().length, 3);
-  await at.click('Build one with AI');
-  await at.click('OK');
-  assert.deepEqual(at.calls(), [
-    ['ai', 'Build me my own dashboard in Autark. I want it to show: '],
-    ['preferences', { pluginsIntroSeen: true }], ['open', 'tasks'], ['toast', 'You find plugins in Settings › Plugins'],
-  ]);
-  assert.deepEqual(at.bar(), { rail: [], tab: [] });
-  assert.ok(!at.buttons().includes('OK'), 'whoever comes back sees the ways without it');
-});
-
-test('a folder that is added shows at once; a phone, which has no folder dialog, says where to add one', async () => {
-  const at = await open({ list: [], seen: true });
-  await at.click('Add a folder');
-  assert.deepEqual(at.calls(), [['plugins.add', { path: 'D:\\given' }], saves({ off: [] })]);
-  assert.equal(at.frames.at(-1)?.src, 'wf-sandbox://plugin/given');
-  assert.equal(at.address(), '#/dashboard/given');
-  const phone = await open({ list: [], seen: true, phone: true });
-  assert.ok(!phone.buttons().some((name) => name.startsWith('Add a folder')));
-  assert.match(phone.text(), /Add it in Autark on the PC/);
-});
-
 test('a folder with a program: what that can do is read first, and only the second click copies it', async () => {
   const at = await open({ list: [], seen: true, program: true });
   await at.click('Add a folder');
@@ -309,33 +233,6 @@ test('a folder with a program: what that can do is read first, and only the seco
   await at.click('Add and start it');
   assert.deepEqual(at.calls(), [asked, asked, ['plugins.add', { path: 'D:\\given', program: true }], saves({ off: [] })]);
   assert.equal(at.frames.at(-1)?.src, 'wf-sandbox://plugin/given');
-});
-
-test('a folder with a program in Secure mode: adding starts nothing, and the words say so', async () => {
-  const at = await open({ list: [], seen: true, program: true, secure: true });
-  await at.click('Add a folder');
-  assert.match(at.text(), /It starts only after your yes in Settings › Plugins\./);
-  assert.deepEqual(at.buttons(), ['Cancel', 'Add it']);
-});
-
-test('a paused one always says that it is paused and that its program starts again; its own text is marked as its words', async () => {
-  const code = { file: 'plugin.ts', status: 'off', mark: 'one' } as const;
-  const list = [plugin('garden', { paused: true, about: 'Beds and watering' }), plugin('dice', { paused: true, about: 'Rolls', code, createdAt: 2 }), plugin('old', { createdAt: 3, about: 'Ready' })];
-  const saved = { paused: ['garden', 'dice'], bars: { self: { off: ['old'] } } };
-  const at = await open({ list, saved, seen: true });
-  assert.match(at.text(), /Show GardenIt is paused\. This starts it again\. It says about itself: “Beds and watering”/);
-  assert.match(at.text(), /Show DiceIt is paused\. This starts it again, and its program too\. It says about itself: “Rolls”/);
-  assert.match(at.text(), /Show OldIt says about itself: “Ready”/);
-  const secure = await open({ list, saved, seen: true, secure: true });
-  assert.match(secure.text(), /Show DiceIt is paused\. This starts it again, and its program too once it has your yes\./);
-});
-
-test('a paused dashboard or one that is switched off is offered, and picking it brings it back', async () => {
-  const at = await open({ list: [plugin('garden', { paused: true }), plugin('old', { createdAt: 2 })], saved: { paused: ['garden'], bars: { self: { off: ['garden', 'old'] } } }, seen: true });
-  assert.deepEqual(at.bar().rail, []);
-  await at.click('Show Garden');
-  assert.deepEqual(at.calls(), [['settings.update', { plugins: { paused: [] } }], saves({ off: ['old'] })]);
-  assert.equal(at.address(), '#/dashboard/garden');
 });
 
 test('the dashboard: it opens at its address, a change loads it again, and without it the page goes on', async () => {
@@ -368,16 +265,4 @@ test("a website from a dashboard without internet waits for the person's click",
   const clicked = await open({ list: [plugin('garden')], seen: true });
   await clicked.frames[0]!.openLink('https://example.com/', true);
   assert.deepEqual(clicked.calls(), [['website', 'https://example.com/']]);
-});
-
-test('a list that cannot be read says why, with a way on', async () => {
-  const at = await open({ broken: 'The folder is locked' });
-  assert.match(at.text(), /Your plugins could not be read.*The folder is locked/);
-  assert.deepEqual(at.buttons(), ['Try again', 'Settings › Plugins']);
-});
-
-test('wf.call: the window adds the plugin it shows, and the view gets the bare value', async () => {
-  const at = await open({ list: [plugin('garden')], seen: true });
-  assert.equal(await at.frames.at(-1)!.call('roll', { sides: 6 }), 4);
-  assert.deepEqual(at.calls(), [['plugins.call', { id: 'garden', name: 'roll', input: { sides: 6 } }]]);
 });

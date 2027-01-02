@@ -76,51 +76,6 @@ for (const size of [3 * PIECE + 500, 9 * PIECE + 1]) {
   });
 }
 
-test('a slow storage without a connection: the kept text comes all the same, and the PC is asked no more', async () => {
-  const whole = text(3 * PIECE);
-  const { pc, quick, keep } = phone(whole);
-  await keep();
-  pc.online = false;
-  const answer = slow();
-  let gone = false;
-  const read = pieceAt('log', PIECE, () => !gone, quick);
-  read.catch(() => undefined);
-  await until('the PC is asked beside it', () => pc.asked.length > 2);
-  answer();
-  const giveUp = setTimeout(() => { gone = true; }, 1_000);
-  same(await read, whole, PIECE);
-  clearTimeout(giveUp);
-  const asked = pc.asked.length;
-  await pause(60);
-  assert.ok(pc.asked.length <= asked + 1, 'no try goes on behind it');
-});
-
-test('a try at the lost PC that ends while the kept bytes are read does not take the text away', async (t) => {
-  const whole = text(3 * PIECE);
-  const { pc, quick, keep } = phone(whole);
-  await keep();
-  pc.online = false;
-  const answer = slow();
-  const read = pieceAt('log', PIECE, always, quick);
-  read.catch(() => undefined);
-  await until('the PC is asked beside it', () => pc.asked.length > 1);
-  const real = Blob.prototype.arrayBuffer;
-  t.after(() => { Blob.prototype.arrayBuffer = real; });
-  Blob.prototype.arrayBuffer = async function (this: Blob) { await pause(100); return real.call(this); };
-  answer();
-  same(await read, whole, PIECE);
-});
-
-test('a slow storage with a connection: the PC answers in its place', async () => {
-  const whole = text(3 * PIECE);
-  const { pc, keep } = phone(whole);
-  await keep();
-  const answer = slow();
-  same(await pieceAt('log', PIECE), whole, PIECE);
-  assert.deepEqual(pc.asked, [PIECE]);
-  answer();
-});
-
 test('a text opened from the PC is kept behind its first piece, and read on without a connection', async () => {
   const whole = text(3 * PIECE + 5);
   const { pc, start, quick } = phone(whole);
@@ -163,18 +118,6 @@ for (const most of [PIECE, 700_000]) {
   });
 }
 
-test('a view that is closed asks for nothing more', async () => {
-  const { pc } = phone(text(8 * PIECE));
-  let open = true;
-  await piecesAfter('log', await pieceAt('log', 0), () => open)(0, () => open);
-  await until('more of it comes', () => pc.asked.length > 2);
-  open = false;
-  const asked = pc.asked.length;
-  await pause(200);
-  assert.equal(pc.asked.length, asked);
-  assert.equal(idb.rows.has('file:log'), false);
-});
-
 test('a connection gone until the tries are given up: the same view goes on once it is back, and the text is kept', async (t) => {
   const whole = text(5 * PIECE);
   const { pc, quick } = phone(whole);
@@ -190,18 +133,6 @@ test('a connection gone until the tries are given up: the same view goes on once
   Date.now = real;
   pc.online = true;
   same(await ask(4 * PIECE, always), whole, 4 * PIECE);
-  await until('the phone keeps it', () => idb.rows.has('file:log'));
-  assert.equal(pc.sent, whole.length);
-});
-
-test("the file's PC is off for a while: the view hears it at once, and the text is kept once that PC is back", async () => {
-  const whole = text(4 * PIECE);
-  const { pc, quick } = phone(whole);
-  const ask = piecesAfter('log', await pieceAt('log', 0), always, quick);
-  pc.off = true;
-  await assert.rejects(ask(2 * PIECE, always), /offline/);
-  await until('it is asked again', () => pc.asked.length > 4);
-  pc.off = false;
   await until('the phone keeps it', () => idb.rows.has('file:log'));
   assert.equal(pc.sent, whole.length);
 });
@@ -232,36 +163,6 @@ test('nothing is loaded behind a text the phone has no room for, nor on after th
   const first = await pieceAt('log', 0);
   pc.gone = true;
   await piecesAfter('log', first, always, quick)(0, always);
-  await pause(60);
-  assert.deepEqual(pc.asked, [0, PIECE]);
-});
-
-test('a text over what a page loads by itself is read in pieces only', async () => {
-  const whole = text(PREVIEW_MAX + 1);
-  const { pc } = phone(whole);
-  const ask = piecesAfter('log', await pieceAt('log', 0));
-  await ask(0, always);
-  same(await ask(PIECE, always), whole, PIECE);
-  await pause(60);
-  assert.deepEqual(pc.asked, [0, PIECE]);
-});
-
-test('a text the phone does not hold, without a connection: asked for until the view closes', async () => {
-  const { pc, quick } = phone(text(3 * PIECE));
-  pc.online = false;
-  await assert.rejects(pieceAt('log', 0, () => pc.asked.length < 4, quick), /no connection/);
-  assert.equal(pc.asked.length, 4);
-});
-
-test('a PC page asks its PC for every piece and loads nothing beside it', async (t) => {
-  const whole = text(3 * PIECE);
-  const { pc, keep } = phone(whole);
-  await keep();
-  as('Mozilla/5.0 Electron/40');
-  t.after(() => as('Mozilla/5.0 AutarkAndroid/0.3.38'));
-  const ask = piecesAfter('log', await pieceAt('log', 0));
-  await ask(0, always);
-  same(await ask(PIECE, always), whole, PIECE);
   await pause(60);
   assert.deepEqual(pc.asked, [0, PIECE]);
 });

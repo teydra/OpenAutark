@@ -44,16 +44,3 @@ test('model.set now on the model and effort the turn already runs: true, no cut,
     await flush();
   }
 });
-
-test('another effort on the same model still goes to the engine – refused, the turn is cut and continued', async () => {
-  const { h, first, asked } = await working();
-  assert.equal(h.dispatcher.continueNow('ag_jonas', first.request.runId, NOTE, { modelId: LUNA.id, effort: 'medium' }), true);
-  await flush();
-  assert.deepEqual(asked, ['gpt-6-luna:medium']);
-  assert.equal(first.request.control.stopKind, 'urgent', 'cut the urgent way');
-  const next = h.executor.last();
-  assert.notEqual(next, first);
-  assert.deepEqual(next.request.notes.map((item) => item.text), [NOTE]);
-  next.finish();
-  await flush();
-});

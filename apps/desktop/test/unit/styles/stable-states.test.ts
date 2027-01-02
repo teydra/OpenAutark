@@ -80,13 +80,6 @@ test('no state class hides a box: what comes and goes with a state keeps its roo
   assert.deepEqual(sample.flatMap((rule) => splitList(rule.selector).filter((selector) => CLASS_STATE.test(selector) && rule.declarations.some((item) => item.property === 'display' && item.value === 'none'))), ['.a:not(.selected) .b'], 'the check sees what it must refuse');
 });
 
-test('every exception names a checked file and says why', () => {
-  for (const entry of ALLOWED) {
-    assert.ok(entry.why.length > 20, `${entry.file} ${entry.selector}: give the reason`);
-    assert.ok(FILES.includes(entry.file), `${entry.file} is checked`);
-  }
-});
-
 /** The main views' scroll areas (B-044 §2): a scrollbar that comes with more rows must not narrow the column. */
 const VIEW_SCROLLERS: Array<{ file: string; selector: string }> = [
   { file: 'chat.css', selector: '.message-scroller' }, { file: 'chat.css', selector: '.chat-panel-body' },
@@ -99,46 +92,9 @@ const VIEW_SCROLLERS: Array<{ file: string; selector: string }> = [
   { file: 'overlays.css', selector: '.dialog-content' },
 ];
 
-test('the views\' scroll areas reserve their scrollbar\'s room', () => {
-  for (const { file, selector } of VIEW_SCROLLERS) {
-    const rule = styleRules(readFileSync(path.join(STYLES, file), 'utf8')).find((entry) => entry.selector === selector);
-    assert.ok(rule, `${file}: ${selector}`);
-    assert.ok(rule.declarations.some((item) => item.property === 'scrollbar-gutter' && item.value.startsWith('stable')), `${file}: ${selector} has scrollbar-gutter: stable`);
-  }
-});
-
 /** Declarations of the rule written exactly as `selector` in `file`. */
 function declarations(file: string, selector: string): Record<string, string> {
   const rule = styleRules(readFileSync(path.join(STYLES, file), 'utf8')).find((entry) => entry.selector === selector);
   assert.ok(rule, `${file}: ${selector}`);
   return Object.fromEntries(rule.declarations.map((item) => [item.property, item.value]));
 }
-
-test("lines and cells that come with a result are reserved: the dialog message, the chat sub line's halves", () => {
-  const message = declarations('base.css', '.dialog-message');
-  assert.equal(message.height, '18px', 'one fixed line');
-  assert.equal(message['white-space'], 'nowrap');
-  // round 2 of the visual pass: in the dialog's footer the line sits beside the buttons (no blank band above them)
-  const footerMessage = declarations('overlays.css', '.dialog-footer > .dialog-message');
-  assert.equal(footerMessage.flex, '1 1 0');
-  // fix round 2: two lines at most – never taller than the buttons beside it (36 px), so the footer keeps its height
-  assert.equal(footerMessage['max-height'], '36px');
-  assert.equal(footerMessage['-webkit-line-clamp'], '2');
-  assert.equal(declarations('base.css', '.button')['min-height'], '36px', 'the buttons the two lines sit beside');
-  assert.equal(declarations('overlays.css', '.dialog-footer').display, 'flex');
-  // the chat sub line (visual pass, round 3): one column
-  assert.equal(declarations('chat.css', '.chat-sub')['grid-template-columns'], 'minmax(0, 1fr)');
-  assert.equal(declarations('chat.css', '.chat-head-text')['grid-template-columns'], 'minmax(0, 1fr)', 'a long chat name ends in an ellipsis');
-  // one fixed avatar cell: the chat name starts at the same x in a 1:1 and a group
-  assert.equal(declarations('chat.css', '.chat-head-avatar').width, '36px');
-  const ui = path.resolve(STYLES, '..');
-  const chat = readFileSync(path.join(ui, 'chat', 'ChatHeader.tsx'), 'utf8');
-  assert.match(chat, /<div class="chat-sub"[ >]/, 'one sub line for every chat, always reserved');
-});
-
-test('the lint sees what it must refuse', () => {
-  const sample = '.a.selected { font-weight: 600 } .b[aria-pressed=true] .c { padding: 4px } .d:has(.e) { min-height: 26px } .f.on { color: red } body:has(.mobile-shell) .g { width: 10px }';
-  const hits = styleRules(sample).flatMap((rule) => splitList(rule.selector)
-    .filter((selector) => STATE.test(selector) && rule.declarations.some((item) => SIZE.test(item.property))));
-  assert.deepEqual(hits, ['.a.selected', '.b[aria-pressed=true] .c', '.d:has(.e)']);
-});

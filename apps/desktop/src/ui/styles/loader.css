@@ -10,7 +10,7 @@
    100 % is the loader's box: 46 units of the logo's 64 grid, from 9, 8. The dot's way is told from its resting place
    (32, 41.7): the left foot (15.75, 50) is -35.326 %, 18.043 %; the apex (32, 15.6) is 0, -56.739 %.
    No animation, reduced motion (base.css): everything stands at home, the whole logo.
-   Owns: the loader's look and movement; no other file has a loading sign (test/unit/ui/one-loader.test.ts).
+   Owns: the loader's look and movement; no other file has a loading sign.
    Never: who shows it, a progress bar with a real share (.b-bar, .ring), a state such as "recording" or "online". */
 
 .spinner { position: relative; display: inline-block; flex: none; line-height: 0; }

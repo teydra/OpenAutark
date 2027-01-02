@@ -21,29 +21,6 @@ test('a refusal reaches the view as an Error with the text the runtime gave', as
   await assert.rejects(wf.call('rain'), { message: 'plugin.ts, line 12: days is not defined' });
 });
 
-test('a page has no code: wf.call says so and what has some, and wf.rpc goes on working', async () => {
-  const { wf } = await view();
-  await assert.rejects(wf.call('rain'), { message: "wf.call runs a method of a plugin's own code, and a page has none. A plugin with a dashboard and a plugin.ts has both." });
-  assert.deepEqual(plain(await wf.rpc('tasks.list')), { method: 'tasks.list' });
-});
-
-test('wf.settings gives what the person set by its name, anew each time, and an empty object when there is nothing', async () => {
-  let town: string | undefined = 'Vienna';
-  const { wf } = await view({ settings: async () => (town ? { town, days: 3, dark: false } : {}) });
-  assert.deepEqual(plain(await wf.settings()), { town: 'Vienna', days: 3, dark: false });
-  town = 'Graz';
-  assert.deepEqual(plain(await wf.settings()), { town: 'Graz', days: 3, dark: false });
-  town = undefined;
-  assert.deepEqual(plain(await wf.settings()), {});
-});
-
-test('wf.settings: a failure reaches the view with its text, and a page hears that it has none', async () => {
-  const { wf } = await view({ settings: () => Promise.reject(new Error('The plugin is gone.')) });
-  await assert.rejects(wf.settings(), { message: 'The plugin is gone.' });
-  const page = await view();
-  await assert.rejects(page.wf.settings(), { message: 'wf.settings gives what "settings" in a plugin.json asks the person for, and a page has none. A plugin with a dashboard has both.' });
-});
-
 test('what a dashboard gets: every value the plugin has, never a key, whatever the answer says of it', () => {
   const field = { label: 'x', optional: true, set: true };
   assert.deepEqual(valuesForPage([

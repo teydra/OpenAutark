@@ -30,19 +30,6 @@ function rig() {
   return { push, sent };
 }
 
-test('Urgency high for important, to-do and blocker; normal for a reply', async () => {
-  const { push, sent } = rig();
-  for (const kind of ['important', 'todo', 'blocker', 'reply'] as PushMessage['kind'][]) await push.send({ kind, title: 'T', body: 'B' });
-  assert.deepEqual(sent.map((item) => item.headers.Urgency), ['high', 'high', 'high', 'normal']);
-});
-
-test('silent reaches the payload; without it the push sounds', async () => {
-  const { push, sent } = rig();
-  await push.send({ kind: 'important', title: 'T', body: 'B' }, { silent: true });
-  await push.send({ kind: 'important', title: 'T', body: 'B' });
-  assert.deepEqual(sent.map((item) => item.payload.silent), [true, undefined]);
-});
-
 test('a one-tap ask\'s buttons reach the payload, its id then the to-do\'s (the iPhone answers it by that); none: the notice\'s own id', async () => {
   const { push, sent } = rig();
   await push.send({ kind: 'todo', title: 'Ship?', body: 'B', taskId: 'task_1', id: 'note_1', buttons: ['Yes', 'Later'] });

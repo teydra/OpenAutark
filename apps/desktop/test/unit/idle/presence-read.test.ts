@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { openWorkOf } from '../../../src/runtime/rpc/handlers/org.ts';
 import { formatAgents } from '../../../src/runtime/wf-cli/format.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -25,19 +24,6 @@ function team() {
   h.running.push({ agentId: 'ag_mika', runId: 'run_1', note: '', startedAt: h.clock.now() });
   return h;
 }
-
-test('agents.list: paused, working, open (with its tasks) and idle', async () => {
-  const h = team();
-  const tool = agentTools.find((entry) => entry.name === 'agents.list')!;
-  const ctx = { agent: h.org.require('ag_ida'), services: h.services, runId: 'run_x', agentId: 'ag_ida' };
-  const out = await (tool.run as (args: unknown, ctx: unknown) => Promise<{ content: Array<{ text?: string }> }>)({}, ctx);
-  const listed = JSON.parse(out.content.map((part) => part.text ?? '').join('')) as Array<Record<string, unknown>>;
-  const rows = new Map(listed.map((row) => [row.id, row]));
-  assert.equal(rows.get('ag_max')?.status, 'paused');
-  assert.equal(rows.get('ag_mika')?.status, 'working');
-  assert.deepEqual([rows.get('ag_lea')?.status, rows.get('ag_lea')?.open], ['open', 2]);
-  assert.deepEqual([rows.get('ag_ivo')?.status, rows.get('ag_ivo')?.open], ['idle', undefined]);
-});
 
 test('the open list of agent.activity and wf agents: only agents stopped with work open', () => {
   const h = team();

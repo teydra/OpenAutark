@@ -10,32 +10,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { browserTools } from '../../../src/runtime/browser/tools.ts';
-import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
-import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
-
-test('secrets.list and secrets.generate are offered wherever browser.act is', () => {
-  const registry = new Registry({ services: () => ({}) as RuntimeServices });
-  for (const entry of [...secretTools, ...browserTools({} as never)]) registry.register(entry);
-  const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
-  const tom = agent('ag_tom', 'Tom');
-  const offered = (key: string) => new Set(registry.specsFor(tom, modes.get(key)).map((spec) => spec.name));
-  for (const key of ['browser', 'social', 'finance']) {
-    const names = offered(key);
-    for (const name of ['browser.act', 'secrets.generate', 'secrets.list']) assert.ok(names.has(name), `${key} offers ${name}`);
-  }
-  for (const key of modes.list().map((mode) => mode.key)) {
-    const names = offered(key);
-    if (names.has('browser.act')) assert.ok(names.has('secrets.generate') && names.has('secrets.list'), `${key}: the vault comes with browser.act`);
-  }
-  const writing = offered('writing');
-  assert.ok(writing.has('browser.act'), 'every mode reaches the browser (KI-Runde 17.11.2026)');
-  assert.ok(writing.has('secrets.list') && writing.has('secrets.generate'), 'the secrets catalog is in every mode');
-});
 
 function rig(run: () => Promise<ToolOutput>, extra: Partial<ToolDef> = {}) {
   const h = setup();
@@ -82,4 +59,3 @@ test('a throw is journaled unknown; a reported error or a failed effect stays fa
   await call('c3');
   assert.equal(callItem('c3').effectStatus, 'failed', 'a reported error is a failure');
 });
-

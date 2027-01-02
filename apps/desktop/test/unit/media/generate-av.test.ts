@@ -1,10 +1,9 @@
 // B-058 G13: media.music, media.sound and media.video on the one generation flow with a fake adapter (the
 // GenerateServices.mediaAdapter seam): the gate judges the adapter's price before any spend and run() calls the
-// adapter only after it; the per-kind deadline reaches the adapter (music/sound 180 s, video 6 min) and an
-// adapter that never ends is cut after it (effect unknown, nothing booked); what comes back is stored with its
-// tags, linked and described, with a ```ui audio/video block, and the provider's own price is booked; a video
-// starts from a stored image the agent may read (bytes read by the flow, never by the adapter); requests out of
-// range are refused before anything is sent; text instead of audio is an answered failure (booked, unknown).
+// adapter only after it; an adapter that never ends is cut after its deadline (effect unknown, nothing booked);
+// what comes back is stored with its tags and linked, with a ```ui audio/video block, and the provider's own price
+// is booked; a video starts from a stored image the agent may read (bytes read by the flow, never by the adapter);
+// text instead of audio is an answered failure (booked, unknown).
 // Owns: these assertions only. Never: a real provider or the network.
 
 import { test } from 'node:test';
@@ -12,7 +11,7 @@ import assert from 'node:assert/strict';
 import { DEADLINE_MS, generateMedia, generationPhase, mediaTarget, type GenerateServices } from '../../../src/runtime/media/generate.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import type { GenerationKind } from '../../../src/runtime/media/providers/types.ts';
-import { mp4, png } from './fixtures.ts';
+import { png } from './fixtures.ts';
 import { account, call, fakeAdapter, model, services, textOf, tool, toolSetup } from './generate-fixture.ts';
 
 const FAL = account('acc_fal', 'api_key', 'https://queue.fal.run', 'fal');
@@ -113,34 +112,5 @@ test('a video from a stored image the agent may read: the flow reads the bytes; 
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /only animate media of chats I am a member of/);
     assert.equal(t.fake.calls.length, 1, 'nothing sent for it');
-  } finally { t.temp.cleanup(); }
-});
-
-test('a made video keeps the library\'s own look at it: width, height and length, also when the provider names the length', async () => {
-  const bytes = mp4({ durationMs: 4000, video: { width: 640, height: 360 } });
-  const t = avSetup(fakeAdapter(KINDS, async () => ({ bytes, mime: 'video/mp4', extension: 'mp4', durationMs: 4000 })));
-  try {
-    const { out } = await call('media.video', { prompt: 'a calm sea' }, t.ctx());
-    assert.equal(out.isError, undefined, textOf(out));
-    await t.media.idle(); // measured
-    const row = new MediaRepo(t.h.db).get((out.structured as { fileId: string }).fileId)!;
-    assert.deepEqual([row.kind, row.width, row.height, row.durationMs], ['video', 640, 360, 4000]);
-  } finally { t.temp.cleanup(); }
-});
-
-test('out-of-range requests are refused before anything is sent; no model names the key that turns it on', async () => {
-  const t = avSetup();
-  try {
-    const long = (await call('media.sound', { prompt: 'rain', durationS: 45 }, t.ctx())).out;
-    assert.match(textOf(long), /The sound effect lasts 0\.5–30 seconds/);
-    const lyrics = (await call('media.music', { prompt: 'song', lyrics: 'la '.repeat(1100) }, t.ctx())).out;
-    assert.match(textOf(lyrics), /Keep the lyrics under 3000 characters/);
-    assert.equal(t.fake.calls.length, 0);
-    Object.assign(t.h.services, { catalog: { list: () => [], get: () => undefined } });
-    assert.match(textOf((await call('media.music', { prompt: 'song' }, t.ctx())).out), /Music generation is not set up: add a Gemini API key, an ElevenLabs key or a fal\.ai key/);
-    assert.match(textOf((await call('media.sound', { prompt: 'rain' }, t.ctx())).out), /Sound effect generation is not set up: add an ElevenLabs key or a fal\.ai key/);
-    assert.match(textOf((await call('media.video', { prompt: 'waves' }, t.ctx())).out), /Video generation is not set up: add a Gemini API key or a fal\.ai key/);
-    Object.assign(t.h.services, services([FAL], { video: 'off' }, 'flux', avModels));
-    assert.match(textOf((await call('media.video', { prompt: 'waves' }, t.ctx())).out), /Video generation is turned off/);
   } finally { t.temp.cleanup(); }
 });

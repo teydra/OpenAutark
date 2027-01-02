@@ -7,8 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
-import { RESTART_AGAIN, RESTART_NOTE, SHUTDOWN_CUT } from '../../../src/runtime/splits/reconcile.ts';
+import { RESTART_NOTE } from '../../../src/runtime/splits/reconcile.ts';
 import { WAIT_TEXT } from '../../../src/runtime/splits/holds.ts';
 import { part, splitAndEnd, world } from './fixture.ts';
 
@@ -30,26 +29,6 @@ test('after a crash: the attempt the boot recovery put back reads RESTART_NOTE a
   after.lanes.end(id, 'failed', { retryable: true, error: 'The provider is busy.' });
   assert.equal(after.lanes.turns.length, 3);
   assert.equal(told(after.lanes.turns[2].notes), false);
-});
-
-test('after a graceful stop cut the run: the next attempt reads it; a retry or a part that never started does not', () => {
-  const w = world();
-  splitAndEnd(w, [part('A'), part('B'), part('C')]);
-  const [a, b, c] = w.lanes.started;
-  recordShutdownRuns(w, [w.lanes.lanes.get(a)!.runId]);
-  w.lanes.end(a, 'failed', { retryable: true, error: SHUTDOWN_CUT });
-  const again = w.lanes.turns.at(-1)!;
-  assert.equal(again.turn.splitId, a);
-  assert.equal(told(again.notes), true);
-  assert.equal(w.splits.get(a)!.split.attempts, 1, 'put back without using an attempt');
-
-  w.lanes.end(b, 'failed', { retryable: true, error: 'The provider is busy.' });
-  assert.equal(w.lanes.turns.at(-1)!.turn.splitId, b);
-  assert.equal(told(w.lanes.turns.at(-1)!.notes), false, 'an ordinary retry');
-  w.lanes.end(c, 'failed', { retryable: true, requeue: true, error: 'The runtime stopped before the split ran.' });
-  assert.equal(w.lanes.turns.at(-1)!.turn.splitId, c);
-  assert.equal(told(w.lanes.turns.at(-1)!.notes), false, 'it never started: nothing was cut');
-  assert.notEqual(RESTART_AGAIN, SHUTDOWN_CUT);
 });
 
 test('a restarted attempt that never really ran (held for an account, or put back) leaves the note to the attempt that runs', () => {

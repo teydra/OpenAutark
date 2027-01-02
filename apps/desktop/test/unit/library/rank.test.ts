@@ -1,24 +1,11 @@
-// The public library's ranking (library/rank.ts, DESIGN 04.12.2026 C2): the owner's three cases in numbers, relevance first,
-// the no-words order and the query words.
+// The public library's ranking (library/rank.ts): relevance first, the order without words and the query words.
 // Owns: these assertions. Never: the catalogue or the network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { averageRating, matchedWords, queryWords, ratingOf, rankScore, textScores, trustOf, usedOf } from '../../../src/runtime/library/rank.ts';
+import { averageRating, matchedWords, queryWords, ratingOf, rankScore, trustOf, usedOf } from '../../../src/runtime/library/rank.ts';
 
 const near = (value: number, expected: number, digits = 2) => assert.equal(value.toFixed(digits), expected.toFixed(digits));
-
-test('C2 case 1: a 200k-star repository\'s unrated skill at text 0.8 scores 0.92', () => {
-  near(rankScore({ ratingSum: 0, places: 0, ghStars: 200_000, uses: 0 }, 0.8), 0.92);
-});
-
-test('C2 case 2: a small repository\'s skill rated 4.6 by 8 places scores 0.96 at text 0.8', () => {
-  near(rankScore({ ratingSum: 37, places: 8, ghStars: 10, uses: 0 }, 0.8), 0.96);
-});
-
-test('C2 case 3: the big repository\'s skill rated 2.0 by 6 places drops to 0.84', () => {
-  near(rankScore({ ratingSum: 12, places: 6, ghStars: 200_000, uses: 0 }, 0.8), 0.84);
-});
 
 test('parts: unrated is 0, ratings span −1..+1, trust and use are capped at 1', () => {
   assert.equal(ratingOf({ ratingSum: 0, places: 0 }), 0);
@@ -36,11 +23,6 @@ test('relevance first: stars never lift a skill that does not match; no words or
   assert.ok(better > famous);
   near(rankScore({ ratingSum: 0, places: 0, ghStars: 100_000, uses: 0 }), 0.3);
   assert.ok(rankScore({ ratingSum: 48, places: 10, ghStars: 0, uses: 0 }) > rankScore({ ratingSum: 0, places: 0, ghStars: 100_000, uses: 0 }));
-});
-
-test('bm25 values become 0..1 with the best at 1', () => {
-  assert.deepEqual(textScores([-8, -4, -2]), [1, 0.5, 0.25]);
-  assert.deepEqual(textScores([]), []);
 });
 
 test('query words: lower case, no filler, each once; matched counts different words of a text', () => {

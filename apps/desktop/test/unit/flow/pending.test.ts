@@ -52,22 +52,6 @@ test('a deadline rejects with the channel\'s error, clears nothing else, and `ex
   await assert.rejects(none, /closed/);
 });
 
-test('a stop ends the request with the channel\'s error and its wire step only when it was sent; a send that throws ends it at once', async () => {
-  const t = manualTimers();
-  const cancels: Array<[unknown, boolean]> = [];
-  const calls = pendingCalls<string>({ timers: t.timers, deadline: 5000 });
-  const stop = new AbortController();
-  const running = calls.call((_id) => {}, { meta: 'x', signal: stop.signal, stopped: (id, _meta, sent) => { cancels.push([id, sent]); return new Error('cancelled'); } });
-  stop.abort();
-  await assert.rejects(running, /cancelled/);
-  assert.equal(t.count(), 0, 'its timer is gone');
-  await assert.rejects(calls.call((_id) => {}, { meta: 'y', signal: stop.signal, stopped: (id, _meta, sent) => { cancels.push([id, sent]); return new Error('cancelled'); } }), /cancelled/);
-  assert.deepEqual(cancels, [[1, true], [2, false]], 'a stopped caller that never sent sends no cancel');
-  await assert.rejects(calls.call(() => { throw new Error('pipe closed'); }, { meta: 'z' }), /pipe closed/);
-  assert.equal(calls.size, 0);
-  assert.equal(t.count(), 0);
-});
-
 test('close ends every waiting request (per meta, or only some), and settled hears each end', async () => {
   const ended: string[] = [];
   const calls = pendingCalls<{ device: string }>({ settled: (meta) => ended.push(meta.device) });

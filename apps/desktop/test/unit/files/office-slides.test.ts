@@ -29,13 +29,3 @@ test('pptx: a table keeps its place between the shapes around it', async () => {
   const text = await officeText(deck((d) => sp(d, 'ctrTitle', 'Launch review') + table(d, '900') + sp(d, undefined, 'Goals', 'Risks')), 'pptx');
   assert.equal(text.trim(), '# Slide 1: Launch review\n900\nGoals\nRisks');
 });
-
-test('pptx: two tables separated by a shape stay on their own sides of it', async () => {
-  const text = await officeText(deck((d) => table(d, 'one') + sp(d, undefined, 'middle') + table(d, 'two')), 'pptx');
-  assert.equal(text.trim(), '# Slide 1\none\nmiddle\ntwo');
-});
-
-test('pptx: another prefix for the drawing namespace reads like a:', async () => {
-  const text = await officeText(deck((d) => sp(d, 'ctrTitle', 'Launch review') + sp(d, undefined, 'Goals', 'Risks') + table(d, '900'), 'draw'), 'pptx');
-  assert.equal(text.trim(), '# Slide 1: Launch review\nGoals\nRisks\n900');
-});

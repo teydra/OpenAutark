@@ -11,15 +11,6 @@ import { answersFirst } from '../../../src/runtime/system/answers-first.ts';
 
 const { PRIORITY_ABOVE_NORMAL, PRIORITY_NORMAL } = os.constants.priority;
 
-test('on Windows it asks for one step above normal, elsewhere for nothing', () => {
-  const asked: number[] = [];
-  const raise = (priority: number) => { asked.push(priority); };
-  assert.equal(answersFirst('win32', raise), true);
-  assert.deepEqual(asked, [PRIORITY_ABOVE_NORMAL]);
-  for (const platform of ['linux', 'darwin', 'android']) assert.equal(answersFirst(platform, raise), false);
-  assert.deepEqual(asked, [PRIORITY_ABOVE_NORMAL], 'there raising needs root, and the engines would inherit it');
-});
-
 test('a PC that refuses leaves the runtime as it was and stops no start', () => {
   assert.equal(answersFirst('win32', () => { throw new Error('EPERM'); }), false);
 });

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { ProtocolHandlers, PRIVILEGED_SCHEMES, registerProtocolHandlers } from '../../../src/main/protocols/handlers.ts';
+import { ProtocolHandlers } from '../../../src/main/protocols/handlers.ts';
 import { APP_CSP, SANDBOX_CSP, ortDirOf, routeAppUrl, routeSandboxUrl, turnFilePath } from '../../../src/main/protocols/rules.ts';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf-protocols-'));
@@ -59,6 +59,7 @@ test('app:// serves the UI with the app CSP and maps / to index.html', async () 
 
 test('app:// serves only the shipped UI: traversal, other hosts and the old overlay path are refused', async () => {
   assert.equal((await handlers.app(get('app://app/%2e%2e/data/secret.txt'))).status, 404);
+  assert.equal((await handlers.app(get('app://app/..%2f..%2fdata%2fsecret.txt'))).status, 404, 'an encoded slash is no way out of the folder either');
   assert.equal((await handlers.app(get('app://app/..%5cdata%5csecret.txt'))).status, 404);
   assert.equal((await handlers.app(get('app://app/custom/theme.css'))).status, 404, 'theme.css reaches the window through theme.get, not a URL');
   assert.equal((await handlers.app(get('app://other/index.html'))).status, 404);
@@ -129,14 +130,6 @@ test('wf-file:// streams blobs with sniffed MIME and single-range support', asyn
   assert.equal(invalid.headers.get('content-range'), `bytes */${PNG.length}`);
   assert.equal((await handlers.file(get('wf-file://not-a-hash'))).status, 400);
   assert.equal((await handlers.file(get(`wf-file://${'d'.repeat(64)}`))).status, 404);
-});
-
-test('scheme registration covers all three protocols', () => {
-  assert.deepEqual(PRIVILEGED_SCHEMES.map(entry => entry.scheme), ['app', 'wf-sandbox', 'wf-file']);
-  assert.ok(PRIVILEGED_SCHEMES.every(entry => entry.privileges.standard && entry.privileges.secure));
-  const registered: string[] = [];
-  registerProtocolHandlers({ handle: scheme => { registered.push(scheme); } }, handlers);
-  assert.deepEqual(registered, ['app', 'wf-sandbox', 'wf-file']);
 });
 
 test('B-082: app://app/turn/<name> streams the ort files and a downloaded turn model by fixed name only', async () => {

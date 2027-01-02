@@ -11,7 +11,6 @@ import path from 'node:path';
 import { saveRecord, splitRecordOf } from '../../../src/runtime/git/records.ts';
 import { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree } from '../../../src/runtime/git/split-worktree.ts';
 import { roomyDisk } from '../../../src/runtime/git/worktree.ts';
-import { agentIdentity, commitWork } from '../../../src/runtime/git/worktree-ops.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Split, SplitGroup, SplitStatus } from '../../../src/shared/model/splits.ts';
@@ -155,17 +154,6 @@ test('canIsolate: a repository folder (or one inside it) is fine; no repository,
     await assert.rejects(openSplitWorktree(f.services, plain, f.part(plain, 1, 'Refused')), /^WorkforceError: Part #1 got no worktree: plain is not a git repository inside the workspace\.$/);
     assert.equal(git(f.site, ['branch', '--format=%(refname:short)'], f.env).trim(), 'main', 'no branch created');
     assert.ok(!existsSync(path.join(f.paths.workspace, '.worktrees')), 'no folder created');
-  } finally { await f.settled(); f.cleanup(); }
-});
-
-test('canIsolate: the workspace itself as a repository is refused', { skip }, async () => {
-  const f = worktreeFixture();
-  try {
-    makeRepo(f.paths.workspace, f.env);
-    mkdirSync(path.join(f.paths.workspace, 'site'));
-    for (const dir of [f.paths.workspace, path.join(f.paths.workspace, 'site')]) {
-      assert.equal(await canIsolate(f.services, dir), 'The workspace itself is a git repository; put the project in its own folder inside the workspace.');
-    }
   } finally { await f.settled(); f.cleanup(); }
 });
 

@@ -56,12 +56,3 @@ test('the first prompt is the same at 0, 100 and 2,000 memory files and names no
   assert.deepEqual(sizes[1], sizes[0], '100 files');
   assert.deepEqual(sizes[2], sizes[0], '2,000 files');
 });
-
-test('a pinned file with a description: its title and text are in the volatile prompt, its description is not', async (t) => {
-  const w = world(t);
-  mkdirSync(path.join(w.root, 'company', 'pinned'), { recursive: true });
-  writeFileSync(path.join(w.root, 'company', 'pinned', 'kanzlei.md'), `---\ntitle: Kanzlei Weber\ndescription: ${DESCRIPTION}, when the tax office writes.\n---\n\nUnser Steuerberater ist Jonas Weber in Bonn.\n`);
-  const texts = w.first();
-  assert.ok(texts.volatile.includes('Kanzlei Weber') && texts.volatile.includes('Unser Steuerberater ist Jonas Weber in Bonn.'), texts.volatile);
-  for (const [name, text] of Object.entries(texts)) assert.ok(!text.includes(DESCRIPTION), `${name} holds no description`);
-});

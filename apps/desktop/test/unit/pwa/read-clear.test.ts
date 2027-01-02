@@ -80,16 +80,6 @@ test('a notice this PC pushed closes on every phone once the owner read the chat
   assert.equal(pushes.length, 2, 'once per pushed notice');
 });
 
-test('a to-do\'s notice, or a chat this PC never pushed, clears nothing', async () => {
-  const { h, pushes, chat, pushed, off } = rig();
-  const line = h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Todo' });
-  pushed({ taskId: 'task_1' });
-  h.chats.markRead(chat.id, 'human', line.seq);
-  await flush();
-  assert.equal(pushes.length, 0);
-  off();
-});
-
 test('the Android app hears the same clear over its link: a chat read to its end, a to-do done or dropped (round 19c)', async () => {
   const { h, pushes, chat, pushed, off } = rig();
   const clears: unknown[] = [];

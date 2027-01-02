@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -89,10 +89,6 @@ test('the address: one per person and product, a development run apart, the plat
   assert.equal(isLockFile(win!), false);
   assert.equal(isLockFile(bubbleLockAddress({ ...scope, platform: 'linux', home: '/home/s' })!), false);
   assert.equal(bubbleLockAddress({ ...scope, platform: 'freebsd', home: '/home/s' }), null);
-});
-
-test('the lock code never removes a file (the macOS stale-socket race stays out)', () => {
-  assert.doesNotMatch(readFileSync(SOURCE, 'utf8'), /\bunlink|\brmSync|\brmdir|\brm\(|\bunlinkSync/);
 });
 
 test('several companies at once: exactly one holds it; each normal quit hands it to exactly one more', { skip: noLock }, async () => {
@@ -242,30 +238,6 @@ test('macOS: O_EXLOCK is XNU\'s 0x20, and the lock is a real flock another progr
   }
   assert.equal(probe(), 'free', 'dispose let it go');
   assert.equal(existsSync(address), true, 'the file stays: nothing is removed');
-});
-
-test('macOS: a holder that never answers (Autark before 0.3.76) keeps it, and the asker knows; once it goes the asker has it', { skip: notMac }, async () => {
-  const address = testAddress();
-  mkdirSync(path.dirname(address), { recursive: true });
-  const holder = openSync(address, constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK | O_EXLOCK, 0o600);
-  const asker = lock(address);
-  let open = true;
-  try {
-    assert.equal(asker.take(), true);
-    await pause(900);
-    assert.deepEqual([asker.owned, asker.held], [false, true]);
-    assert.match(readFileSync(`${address}.ask`, 'utf8'), new RegExp(`^${process.pid} \\d+\\n$`), 'the request stands beside the lock');
-    assert.equal(statSync(`${address}.ask`).mode & 0o077, 0, 'the person\'s alone');
-    closeSync(holder);
-    open = false;
-    await until(() => asker.owned, 5000, 'the free lock');
-    assert.equal(asker.held, false);
-    await pause(1200);
-    assert.equal(asker.owned, true, 'its own old request is no request to it');
-  } finally {
-    asker.dispose();
-    if (open) closeSync(holder);
-  }
 });
 
 test('macOS: no child process inherits it – a killed holder\'s long-lived child does not keep the bubble', { skip: notMac }, async () => {

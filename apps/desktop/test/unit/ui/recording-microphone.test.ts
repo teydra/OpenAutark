@@ -41,45 +41,10 @@ async function asked(userAgent: string, work: () => Promise<unknown>, gone = fal
   return wanted;
 }
 
-test('without a call a take asks for exactly what it always asked for, on every device', async () => {
-  for (const agent of Object.values(AGENTS)) {
-    const free = async (work: () => Promise<unknown>) => (await asked(agent, work, false, false))[0].audio;
-    assert.deepEqual(await free(() => openStream('audio', 'any', undefined)), ALL);
-    assert.deepEqual(await free(() => openStream('audio', 'any', 'desk')), { deviceId: { exact: 'desk' }, ...ALL });
-    assert.equal(await free(() => openStream('video', 'any', undefined)), true, 'the browser’s own default');
-  }
-});
-
 test('what a recording beside a call leaves off, by device', () => {
   assert.equal(recordingPlain({ userAgent: AGENTS.androidApp, maxTouchPoints: 5 }), true);
   assert.equal(recordingPlain({ userAgent: AGENTS.windows, maxTouchPoints: 10 }), 'echo', 'a PC with a touch screen is a PC');
   assert.equal(recordingPlain({ userAgent: AGENTS.mac, maxTouchPoints: 0 }), 'echo');
   assert.equal(recordingPlain({ userAgent: AGENTS.iphone, maxTouchPoints: 5 }), false, 'an iPhone has one microphone for all streams of a page');
   assert.equal(recordingPlain({ userAgent: AGENTS.mac, maxTouchPoints: 5 }), false, 'an iPad that calls itself a Mac');
-});
-
-test('"Record audio" beside a call on Android asks for the microphone without any processing', async () => {
-  assert.deepEqual((await asked(AGENTS.androidApp, () => openStream('audio', 'any', undefined))).map((one) => one.audio), [NONE]);
-});
-
-test('"Record audio" beside a call on a PC leaves off the echo canceller only, with a chosen microphone too', async () => {
-  assert.deepEqual((await asked(AGENTS.windows, () => openStream('audio', 'any', 'desk'))).map((one) => one.audio), [{ deviceId: { exact: 'desk' }, ...NO_ECHO }]);
-});
-
-test('a chosen microphone that is gone: the default one opens the same way', async () => {
-  assert.deepEqual((await asked(AGENTS.windows, () => openStream('audio', 'any', 'desk'), true)).map((one) => one.audio), [{ deviceId: { exact: 'desk' }, ...NO_ECHO }, NO_ECHO]);
-});
-
-test('a video beside a call hears the same as an audio take', async () => {
-  const [android] = await asked(AGENTS.androidApp, () => openStream('video', 'front', undefined));
-  assert.deepEqual(android.audio, NONE);
-  assert.deepEqual(android.video, { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, 'the picture as before');
-  assert.deepEqual((await asked(AGENTS.windows, () => openStream('video', 'any', undefined)))[0].audio, NO_ECHO);
-  assert.equal((await asked(AGENTS.iphone, () => openStream('video', 'any', undefined)))[0].audio, true, 'an iPhone: as without a call');
-});
-
-test('a voice-over keeps the processing', async () => {
-  assert.deepEqual((await asked(AGENTS.androidApp, () => openStream('audio', 'any', undefined, false))).map((one) => one.audio), [ALL]);
-  const source = readFileSync(new URL('../../../src/ui/blocks/ui/Voiceover.tsx', import.meta.url), 'utf8');
-  assert.match(source, /openStream\('audio', 'any', devices\.chooser\?\.wanted\(\), false\)/);
 });

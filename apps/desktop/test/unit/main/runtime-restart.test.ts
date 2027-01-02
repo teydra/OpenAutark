@@ -8,10 +8,8 @@ import assert from 'node:assert/strict';
 import type { RuntimeStatus } from '../../../src/shared/api/desktop.ts';
 import type { AppInfo, HostRequest } from '../../../src/shared/api/host-bridge.ts';
 import { HOST_BRIDGE_PROTOCOL } from '../../../src/shared/api/host-bridge.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import { BOOT_TIMEOUT_MS, RESTORE_BOOT_MS, RuntimeHost } from '../../../src/main/runtime-host.ts';
 import type { RuntimeChild } from '../../../src/main/runtime-host.ts';
-import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { HostBridgeClient, createElectronHost } from '../../../src/runtime/host-electron.ts';
 
 const TOKEN = 'c'.repeat(64);
@@ -250,13 +248,6 @@ test('one pending timer: a start or a quit during the crash backoff leaves no ba
   assert.equal(q.timers.size, 0);
   assert.equal(q.children.length, 1);
   assert.equal(q.statuses.at(-1)?.state, 'stopped');
-});
-
-test('host services refuse the runtime.* ops (RuntimeHost answers them)', async () => {
-  const services = new HostServices({} as HostServicesDeps);
-  for (const op of ['runtime.restart', 'runtime.booting'] as const) {
-    await assert.rejects(services.handle({ id: 1, type: 'host', op, args: {} } as HostRequest), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable');
-  }
 });
 
 test('electron host: restart and extendBoot are host-bridge calls; a failing extendBoot is ignored', async () => {

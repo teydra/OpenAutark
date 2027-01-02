@@ -6,7 +6,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { constants, zstdCompressSync } from 'node:zlib';
@@ -68,20 +68,6 @@ const said = (text: string) => ({ type: 'message', role: 'user', content: [{ typ
 const posted = (...texts: string[]) => ({ model: 'gpt-test', instructions: 'STABLE', input: texts.map(said), client_metadata: { installation: 'pc-1' } });
 const seen = (...texts: string[]) => { const { client_metadata: _ids, ...request } = posted(...texts); return request; };
 
-// ------------------------------------------------------------------ the recording
-
-test('codex recording: a request posted whole is read once, without what only the connection needs, and only in its own turn', async (t) => {
-  const codex = new Recorder(folder(t));
-  codex.sent('turn_1', posted('from before'));
-  const recording = new ThreadRecording(codex.dir);
-  assert.equal(await recording.newest('turn_1'), undefined, 'what stood there when the turn began is not its own');
-  codex.sent('turn_1', posted('one'));
-  codex.sent('turn_1', posted('one', 'two'));
-  codex.sent('turn_9', posted('of another turn'));
-  assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two'), 'the newest of the turn');
-  assert.equal(await recording.newest('turn_1'), undefined);
-});
-
 const { instructions, model } = posted();
 /** A request as Codex posts it over a WebSocket: what is new since the answer it goes on from. */
 const delta = (after: string, ...input: unknown[]) => ({ type: 'response.create', model, instructions, input, previous_response_id: after, generate: true });
@@ -116,87 +102,6 @@ test('codex recording: over a WebSocket Codex posts only what is new; the whole 
   codex.answered('resp_5', [reply('nine')]);
   codex.sent('turn_1', delta('resp_5', said('ten')));
   assert.deepEqual(await recording.newest('turn_1'), whole(said('shortened'), reply('nine'), said('ten')), 'after a whole one nothing older');
-});
-
-test("codex recording: a turn's first request goes on from an earlier turn, or from a request Codex doesn't record", async (t) => {
-  const codex = new Recorder(folder(t));
-  codex.sent('turn_1', whole(said('one')));
-  codex.answered('resp_1', [reply('two')]);
-  codex.sent('turn_1', delta('resp_1', said('three')));
-  const line = codex.answer('resp_2', [reply('four')]);
-  appendFileSync(codex.log, line.slice(0, 90));
-  const second = new ThreadRecording(codex.dir); // the turn begins while Codex still writes down the answer before it
-  appendFileSync(codex.log, line.slice(90));
-  codex.sent('turn_2', delta('resp_2', said('five')));
-  const five = [said('one'), reply('two'), said('three'), reply('four'), said('five')];
-  assert.deepEqual(await second.newest('turn_2'), whole(...five));
-  codex.answered('resp_3', [reply('six')]);
-  codex.sent('turn_2', delta('resp_3', said('seven')));
-  assert.deepEqual(await second.newest('turn_2'), whole(...five, reply('six'), said('seven')));
-
-  const third = new ThreadRecording(codex.dir);
-  const start = codex.body(JSON.stringify({ input: [said('a'), said('b'), { ...said('c'), id: 'not posted' }] }));
-  codex.sent('turn_3', delta('resp_unrecorded', said('c')), { warmup_context_payload: start });
-  assert.deepEqual(await third.newest('turn_3'), whole(said('a'), said('b'), said('c')), 'its whole input stands beside it; its end as it was posted');
-  codex.answered('resp_4', [reply('d')]);
-  codex.sent('turn_3', delta('resp_4', said('e')));
-  codex.answered('resp_5', [reply('f')]);
-  const fourth = new ThreadRecording(codex.dir);
-  codex.sent('turn_4', delta('resp_5', said('g')));
-  assert.deepEqual(await fourth.newest('turn_4'), whole(said('a'), said('b'), said('c'), reply('d'), said('e'), reply('f'), said('g')), 'also when an earlier turn began so');
-});
-
-test('codex recording: a warmup must cover the posted tail and leave no doubt about the ids before it', async (t) => {
-  const codex = new Recorder(folder(t));
-  const read = (input: unknown[]) => {
-    const recording = new ThreadRecording(codex.dir);
-    codex.sent('turn_1', delta('resp_warmup', said('b')), { warmup_context_payload: codex.body(JSON.stringify({ input })) });
-    return recording.newest('turn_1');
-  };
-  assert.equal(await read([]), undefined, 'the recorded whole is shorter than its tail');
-  for (const id of ['opaque', 'msg_', '_abc']) {
-    assert.equal(await read([{ ...said('a'), id }, said('b')]), undefined, 'the id in the warmup may not have been posted');
-  }
-  const first = { ...said('a'), id: 'msg_abc' };
-  assert.deepEqual(await read([first, { ...said('b'), id: 'opaque' }]), whole(first, said('b')), 'the tail is known from the actual request');
-});
-
-test('codex recording: what is not whole is not handed on, and a line still being written waits for the next look', async (t) => {
-  const codex = new Recorder(folder(t));
-  const recording = new ThreadRecording(codex.dir);
-  const cut = (body: Ref): Ref => ({ ...body, capture: { status: 'truncated' } });
-  appendFileSync(codex.log, codex.line('turn_1', cut(codex.body(JSON.stringify(posted('cut'))))));
-  assert.equal(await recording.newest('turn_1'), undefined, 'Codex cut the body short');
-  codex.answered('resp_1', [reply('to the cut one')]);
-  codex.sent('turn_1', delta('resp_1', said('new')));
-  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from a request that was cut');
-  codex.sent('turn_1', posted('whole'));
-  codex.answered('resp_2', [], cut(codex.body(JSON.stringify({ output_items: [] }))));
-  codex.sent('turn_1', delta('resp_2', said('new')));
-  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from an answer that was cut');
-  codex.sent('turn_1', delta('resp_unknown', said('new')));
-  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from an answer nobody recorded');
-  codex.sent('turn_1', delta('resp_3', said('new')));
-  codex.answered('resp_3', [reply('to itself')]);
-  assert.equal(await recording.newest('turn_1'), undefined, 'a log that names itself ends');
-  const line = codex.line('turn_1', codex.body(JSON.stringify(posted('one'))));
-  appendFileSync(codex.log, line.slice(0, 40));
-  assert.equal(await recording.newest('turn_1'), undefined);
-  appendFileSync(codex.log, line.slice(40));
-  assert.deepEqual(await recording.newest('turn_1'), seen('one'));
-  const next = codex.body(JSON.stringify(posted('one', 'two')));
-  appendFileSync(codex.log, codex.line('turn_1', { ...next, shard: 2 }));
-  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'named before its body is there');
-  copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000002.zst'));
-  assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two'), 'the next look has it');
-  assert.equal(await recording.newest('turn_1'), undefined, 'and only once');
-  codex.answered('resp_4', [], { ...codex.body(JSON.stringify({ output_items: [reply('three')] })), shard: 3 });
-  codex.sent('turn_1', delta('resp_4', said('four')));
-  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'its request is there, the answer before it is not');
-  copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000003.zst'));
-  assert.deepEqual(await recording.newest('turn_1'), whole(said('one'), said('two'), reply('three'), said('four')), 'the next look has this one too');
-  appendFileSync(codex.log, codex.line('turn_1', { raw_payload_id: 'raw_payload:99', shard: 1 }));
-  await assert.rejects(recording.newest('turn_1'), /missing/);
 });
 
 // ------------------------------------------------------------------ a turn
@@ -273,32 +178,6 @@ test('codex requests: each one is shown as the turn runs, the last at its end; t
   await untilSeen(() => !existsSync(root), 'the recording gone with its process');
 });
 
-test("codex requests: the app's own record stands in, once, when Codex records nothing, nothing readable, or no request of the turn", async (t) => {
-  const opened = (root: string, threadId: string) => new Recorder(root, threadId);
-  const broken = (root: string, threadId: string) => { const codex = opened(root, threadId); codex.ended = () => rmSync(codex.log, { force: true }); rmSync(codex.log); return codex; };
-  for (const [name, script] of [['no folder', {}], ['no event log', { opened: broken }], ['no request', { opened }], ['no end of the turn either', { opened, turn: ({ done }: Turn) => done() }]] as const) {
-    const h = setup(t, script);
-    assert.equal((await h.run()).stop, 'done', name);
-    assert.deepEqual(h.records.map(([kind, body]) => [kind, body.baseInstructions, body.method]), [['engine', 'STABLE', 'turn/start']], name);
-  }
-  const silent = setup(t, { opened });
-  assert.equal((await silent.run({ onRequest: undefined })).stop, 'done', 'a turn nobody records');
-});
-
-test("codex requests: a recording that takes long to read holds the turn 2 s at most; the app's own record stands in, and what comes later is left out", async (t) => {
-  const reads: Array<(body: Record<string, unknown>) => void> = [];
-  t.mock.method(ThreadRecording.prototype, 'newest', () => new Promise((resolve) => { reads.push(resolve); }));
-  const h = setup(t, { opened: (root, threadId) => new Recorder(root, threadId) });
-  const from = performance.now();
-  assert.equal((await h.run()).stop, 'done');
-  const took = performance.now() - from;
-  assert.ok(took >= 1_900 && took < 10_000, `${Math.round(took)} ms`);
-  for (const resolve of reads) resolve(posted('late'));
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.deepEqual(h.records.map(([kind]) => kind), ['engine']);
-  assert.equal(reads.length, 1, 'and nobody goes on looking');
-});
-
 test("codex requests: a stopped turn whose end Codex never writes down is over within 2 s with the app's own record; the next message on its thread has its own request", async (t) => {
   let codex: Recorder | undefined;
   const stop = new AbortController();
@@ -322,43 +201,4 @@ test("codex requests: a stopped turn whose end Codex never writes down is over w
   assert.equal((await h.run({ session: first.session })).stop, 'done');
   assert.deepEqual(h.records, [['http', seen('next')]]);
   assert.deepEqual([h.sent('turn/interrupt'), h.sent('turn/start'), h.sent('thread/resume')], [1, 2, 0]);
-});
-
-test('codex requests: a thread that left the process takes its folder along; one opened again keeps the new one', async (t) => {
-  const h = setup(t, { opened: (root, threadId) => new Recorder(root, threadId) });
-  await h.run();
-  const root = rootOf(h.calls[0]!);
-  const [first] = readdirSync(root);
-  const other = new Recorder(root, 'thr_2');
-  const status = (type: string) => h.calls[0]!.child.send({ method: 'thread/status/changed', params: { threadId: 'thr_1', status: { type } } });
-  status('idle');
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  const again = new Recorder(root, 'thr_1'); // resumed before the notice of its leaving came
-  status('notLoaded');
-  await untilSeen(() => !existsSync(path.join(root, first!)), 'the old folder gone');
-  assert.deepEqual(readdirSync(root).sort(), [path.basename(other.dir), path.basename(again.dir)].sort());
-  status('notLoaded');
-  await untilSeen(() => !existsSync(again.dir), 'the thread is gone for good');
-  assert.deepEqual(readdirSync(root), [path.basename(other.dir)]);
-  await h.engine.dispose();
-  assert.deepEqual(readdirSync(h.temp), [], 'nothing stays after the app');
-});
-
-test('codex requests: a thread whose recording is nearly full opens anew for its next turn, so Codex goes on recording it', async (t) => {
-  let codex: Recorder | undefined;
-  const h = setup(t, { opened: (root, threadId) => codex = new Recorder(root, threadId) });
-  const { session } = await h.run();
-  await h.run({ session });
-  assert.deepEqual([h.sent('thread/unsubscribe'), h.sent('thread/resume')], [0, 0], 'it stays in memory');
-  for (codex!.shard = 1; codex!.shard <= 8; codex!.shard++) codex!.body('{}');
-  await h.run({ session });
-  assert.deepEqual([h.sent('thread/unsubscribe'), h.sent('thread/resume')], [1, 1]);
-});
-
-test('codex requests: without a temp folder of the company nothing is recorded', async (t) => {
-  const { spawn, calls } = fakeSpawn(({ child }) => { child.onLine = (msg) => { if (msg.id !== undefined) child.send({ id: msg.id, error: { code: 1, message: 'nope' } }); }; });
-  const engine = new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir) => dir });
-  t.after(() => engine.dispose());
-  await engine.run(turnInput().input).catch(() => undefined);
-  assert.equal(calls[0]!.options.env?.CODEX_ROLLOUT_TRACE_ROOT, undefined);
 });

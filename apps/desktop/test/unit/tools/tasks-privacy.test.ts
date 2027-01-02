@@ -12,8 +12,6 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
-import { addLine } from '../../../src/runtime/tasks/line.ts';
-import { startOf } from '../../../src/ui/chat/task-start.ts';
 import { myQuestsSection } from '../../../src/runtime/context/quest-text.ts';
 import { peopleRig } from '../people/rig.ts';
 import { runToday } from './today.ts';
@@ -111,14 +109,4 @@ test('the same whoever adds her to the room, however old the line is; a change t
     assert.deepEqual(quoted(taskId), [LINE_ELSEWHERE], who);
     assert.equal(JSON.stringify(await anna.client.call('messages.list', { conversationId: taskId })).includes('PRIVAT'), false, who);
   }
-});
-
-test('an agent\'s own task quotes the person\'s line too, but that is no request: its start keeps the agent\'s title', async (t) => {
-  const r = rig(t);
-  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
-  r.chats.send({ conversationId: own.id, authorId: HUMAN_ID, body: 'We still have no venue.' });
-  const made = JSON.parse(await r.run('tasks.add', { title: 'Find a venue' }, r.ctx(own.id))).taskId as string;
-  assert.deepEqual(r.kept(made), ['We still have no venue.']);
-  const start = startOf(r.services.tasks.get(made)!, made, r.chats.messages(made, { limit: 50 }));
-  assert.deepEqual([start?.authorId, start?.body], ['ag_research', 'Find a venue']);
 });

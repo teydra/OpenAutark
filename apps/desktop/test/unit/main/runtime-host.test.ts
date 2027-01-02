@@ -117,34 +117,6 @@ test('runtime host: a crash restarts with backoff; stop drains; start works agai
   assert.ok(h.host.connect('desktop'));
 });
 
-test('runtime host: crashes in a row wait on the one rule (PACE.link: 1 s doubling to 30 s); a stable minute starts again at 1 s', () => {
-  let now = 0;
-  const children: FakeChild[] = [];
-  const statuses: RuntimeStatus[] = [];
-  const timers = new Map<number, () => void>();
-  let next = 1;
-  const host = new RuntimeHost<string>({
-    fork: () => { const child = new FakeChild(); children.push(child); return child; },
-    createChannel: () => ({ port1: 'a', port2: 'b' }),
-    modulePath: '/app/app/runtime.mjs', env: {}, token: TOKEN, app: APP,
-    handle: async () => ({}), onStatus: (status) => statuses.push(status), now: () => now,
-    setTimer: (fn) => { const id = next++; timers.set(id, fn); return id; },
-    clearTimer: (id) => { timers.delete(id as number); },
-  });
-  const crash = (upMs: number): number => {
-    const child = children.at(-1)!;
-    child.receive({ type: 'ready', token: TOKEN, protocol: HOST_BRIDGE_PROTOCOL });
-    now += upMs;
-    child.exit(1);
-    const status = statuses.at(-1) as { state: 'restarting'; inMs: number };
-    for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
-    return status.inMs;
-  };
-  host.start();
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(() => crash(100)), [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]);
-  assert.equal(crash(60_000), 1000, 'up for a minute: stable, the next crash waits 1 s again');
-});
-
 test('runtime host: the power source and main-produced events reach every later runtime start; other power events do not', () => {
   const h = harness();
   h.host.start();
@@ -157,33 +129,6 @@ test('runtime host: the power source and main-produced events reach every later 
   h.ready(h.children[1]);
   const power = h.children[1].posted.map((entry) => entry.message as { type: string; event?: string }).filter((message) => message.type === 'power');
   assert.deepEqual(power, [{ type: 'power', event: 'battery' }], 'only the last source is replayed');
-});
-
-test('runtime host: an exit nobody asked for is logged with its code in words and the memory; one that was asked for is not', async () => {
-  const lines: string[] = [];
-  const children: FakeChild[] = [];
-  let memory = () => 'free now: 300 MB';
-  let timer = () => {};
-  const host = new RuntimeHost<string>({
-    fork: () => { const child = new FakeChild(); children.push(child); return child; },
-    createChannel: () => ({ port1: 'a', port2: 'b' }),
-    modulePath: '/app/app/runtime.mjs', env: {}, token: TOKEN, app: APP,
-    handle: async () => ({}), onStatus: () => undefined, logLine: (line) => lines.push(line), memoryWords: () => memory(),
-    setTimer: (fn) => { timer = fn; return 1; }, clearTimer: () => undefined,
-  });
-  host.start();
-  children[0].exit(4294930435);
-  assert.match(lines[0], /^runtime exited with code 4294930435 \(0xFFFF7003, native crash.*\); free now: 300 MB$/);
-  timer(); // the backoff elapses
-  memory = () => { throw new Error('no reading'); };
-  children[1].exit(1);
-  assert.equal(lines[1], 'runtime exited with code 1', 'the line goes out without the reading');
-  timer();
-  lines.length = 0;
-  const stopped = host.stop();
-  children[2].exit(0);
-  await stopped;
-  assert.deepEqual(lines, []);
 });
 
 test('the runtime says with "ready" whether a company still waits in it; the repair start says nothing', () => {

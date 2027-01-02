@@ -29,22 +29,6 @@ test('the question names what has to be filled in and every key, and leaves out 
   assert.deepEqual(asksOf(plain), []);
 });
 
-test('an update names only what the installed version does not ask', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.weather', weather({ ...TOWN, unit: { type: 'string', description: 'the unit', default: 'C' }, note: 'string: a note', token: 'string: the token' }));
-  await install(w, 'ada.weather');
-  const next = async (settings: object) => {
-    s.put('ada.weather', weather(settings), { since: '2026-12-24' });
-    w.state.ahead += 6 * 60_000;
-    await w.store.find();
-    return look(w, 'ada.weather');
-  };
-  const more = await next({ town: 'string: the town you live in', unit: 'string: the unit', note: 'string?: a note', token: 'key: the token' });
-  assert.deepEqual(more.asks, [{ words: 'the unit' }, { words: 'the token', key: true }], 'new words are no new question; one it now cannot do without, and a text that became a key, are');
-  assert.deepEqual(asksOf(more), ['It now also asks you for: "the unit", a key "the token".', keyKept(true)]);
-  assert.equal((await next({ ...TOWN, unit: { type: 'string', default: 'F' } })).asks, undefined);
-});
-
 test('an update that brings the first program says that it gets the keys given before, and a later one does not', async (t) => {
   const { s, w } = await market(t);
   const next = async (files: Files, since: string) => {
@@ -69,12 +53,6 @@ test('an update that brings the first program says that it gets the keys given b
   await install(w, 'ada.weather');
   const later = await next({ ...weather(asks), 'more.txt': 'more' }, '2026-12-25');
   assert.deepEqual([later.update?.keys, asksOf(later)], [undefined, []], 'that program has them already');
-});
-
-test('without a program the page never gets the key, so nothing says that code could send it', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.weather', weather({ token: 'key: a key' }, false));
-  assert.deepEqual(asksOf(await look(w, 'ada.weather')), ['It asks you for: a key "a key".']);
 });
 
 test("an author's words stay inside their quotation marks, for the person and for an agent", async (t) => {

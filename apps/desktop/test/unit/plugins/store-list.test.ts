@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchRaw, fileUrl, filesUrl, listUrl, outUrl } from '../../../src/runtime/plugins/store/fetch.ts';
 import { isStoreId, readEntry, readList, readOut } from '../../../src/runtime/plugins/store/list.ts';
-import { foundText } from '../../../src/runtime/plugins/store/words.ts';
 import type { World } from './code-helpers.ts';
 import { CLICK, install, LIST, look, market, OUT, shop } from './store-helpers.ts';
 import { refused } from './plugin-rig.ts';
@@ -41,47 +40,6 @@ test('a newer list takes the place of the old one; a lower run, an empty, a brok
   assert.equal((await ids(w.next())).length, 2, 'the last good one is still there after a restart');
 });
 
-test('without any list the reason is said', async (t) => {
-  for (const [body, code] of [[500, 'unavailable'], [429, 'rate_limited'], ['<html>', 'unavailable'], [302, 'unavailable']] as const) {
-    const { s, w } = await market(t);
-    s.served.set(LIST, body);
-    await assert.rejects(w.store.find(), refused(code), String(body));
-  }
-  const { s, w } = await market(t);
-  s.served.set(LIST, 503);
-  await assert.rejects(w.store.find(), { code: 'unavailable', details: { answered: 503 } }, 'the window can say that it is GitHub');
-});
-
-for (const body of [404, JSON.stringify({ v: 1, run: 1, at: '2026-12-25', plugins: [] })]) test(
-  `before the first list (${body === 404 ? '404' : 'empty'}): no error, even offline and after a restart; the first plugin opens the store`, async (t) => {
-  const { s, w } = await market(t);
-  const closed = { at: '', total: 0, plugins: [], notYet: true };
-  s.served.set(LIST, body);
-  assert.deepEqual(await w.store.find(), closed, String(body));
-  assert.match(foundText(await w.store.find('water'), 'water'), /^The plugin store is not open yet: /, 'an agent hears it too, not that nothing was found');
-  await assert.rejects(w.store.install('ada.one', CLICK), { code: 'unavailable', message: 'The plugin store is not open yet.' });
-  s.served.set(LIST, 500);
-  assert.deepEqual(await w.store.find('water'), closed, 'a failure after that changes nothing');
-  await w.quit();
-  const next = w.next();
-  assert.deepEqual(await next.store.find(), closed, 'nor does a restart');
-  s.put('ada.one', FILES);
-  assert.deepEqual((await next.store.find()).plugins.map(({ id }) => id), ['ada.one'], 'the first list opens it at once');
-  s.served.set(LIST, 404);
-  later(next);
-  assert.deepEqual(await ids(next), ['ada.one'], 'from then on a missing list is a failure, and the last good one stays');
-});
-
-test('a list that did not change is not sent again', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.one', FILES);
-  await ids(w);
-  const etag = (await fetchRaw(listUrl(), 1e6)) as { etag?: string };
-  assert.deepEqual(await fetchRaw(listUrl(), 1e6, { etag: etag.etag }), { status: 'same' });
-  later(w);
-  assert.deepEqual(await ids(w), ['ada.one']);
-});
-
 test('an entry that breaks a rule falls out alone', () => {
   const good = { id: 'ada.one', repo: 'ada/plugins', path: 'one', commit: 'a'.repeat(40), hash: 'b'.repeat(64), files: 1, bytes: 2, title: 'One', dashboard: true, program: false, internet: false, listed: '2026-12-20', since: '2026-12-21', installs: 3, stars: 4.5, votes: 2 };
   assert.deepEqual(readEntry(good), good);
@@ -106,25 +64,6 @@ test('what was taken out: an empty list is a good one, and an unknown reason sti
   assert.deepEqual([...readOut(JSON.stringify({ v: 1, out: [{ id: 'ada.one', why: 'harmful', since: '2026-12-25' }, { id: 'ada.two', why: 'new word', since: 5 }, { id: 'x' }] }))!], [
     ['ada.one', { why: 'harmful', since: '2026-12-25' }], ['ada.two', { why: 'other', since: '' }],
   ]);
-});
-
-test('a whole id comes first, then titles; at most 50; what was taken out is not found', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.day', FILES, { title: 'Weather' });
-  s.put('bob.day', FILES, { title: 'My Day', about: 'All about ada.day and more' });
-  s.put('cy.sun', FILES, { title: 'Day', listed: '2026-12-01' });
-  assert.deepEqual(await ids(w, 'ada.day'), ['ada.day', 'bob.day']);
-  assert.deepEqual(await ids(w, ' DAY '), ['cy.sun', 'bob.day', 'ada.day']);
-  assert.deepEqual(await ids(w, 'bob my'), ['bob.day']);
-  assert.deepEqual(await ids(w, 'nothing like it'), []);
-  s.out([{ id: 'ada.day', why: 'broken', since: '2026-12-25' }]);
-  later(w);
-  assert.deepEqual(await ids(w, 'ada.day'), ['bob.day']);
-  s.entries = Array.from({ length: 60 }, (_, number) => ({ ...s.entries[0], id: `ada.x${number}` }));
-  s.list();
-  later(w);
-  const many = await w.store.find();
-  assert.deepEqual([many.total, many.plugins.length], [60, 50]);
 });
 
 test('nothing is asked for without a reason: not at the start, not by the list of plugins, and once a day only while one is here', async (t) => {

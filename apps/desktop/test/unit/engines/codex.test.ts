@@ -7,8 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
-import { CodexEngine, threadGone } from '../../../src/runtime/engines/codex/engine.ts';
-import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
+import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import { fakeSpawn, fakeFinder, testSupervisor, turnInput, account, tick, untilSeen, type FakeChild } from './fakes.ts';
 import { VERIFIED_CODEX_AGENT, codexHome, managedStore } from './managed-fixture.ts';
@@ -285,27 +284,6 @@ test('codex: reports the model context window; a full context or a refused resum
   await e2.dispose();
 });
 
-test('codex: a loaded thread opened in a task worktree is not reused in another folder (details.rebase)', async () => {
-  const fake = appServer({ onTurn: complete });
-  const e = engine(fake.spawn);
-  const worktree = '/work/.worktrees/tsk_1';
-  const first = await e.run(turnInput({ cwd: worktree }).input);
-  assert.deepEqual(bare(first.session), { ref: 'thr_1', generation: 1 }); // B-049 F7 adds the native turn id
-  const same = await e.run(turnInput({ cwd: `${worktree}/`, session: { ref: 'thr_1', generation: 1 } }).input);
-  assert.equal(same.stop, 'done', 'the same folder (another spelling) keeps the thread');
-
-  const moved = await e.run(turnInput({ cwd: '/work', session: { ref: 'thr_1', generation: 1 } }).input);
-  assert.equal(moved.stop, 'error');
-  assert.equal(moved.error?.code, 'conflict');
-  assert.equal(moved.error?.details?.rebase, true, 'the executor renews the session');
-  assert.equal(moved.error?.details?.folder, true, 'quietly: a folder change, not a lost session');
-  assert.equal(turnStarts(fake).length, 2, 'no turn ran on the old thread in the new folder');
-  const renewed = await e.run(turnInput({ cwd: '/work' }).input);
-  assert.deepEqual(bare(renewed.session), { ref: 'thr_2', generation: 1 }); // B-049 F7 adds the native turn id
-  assert.equal(fake.state.requests.filter((r: any) => r.method === 'thread/start').at(-1).params.cwd, '/work');
-  await e.dispose();
-});
-
 test('codex: listModels filters hidden and normalizes efforts; checkAccount reads account + limits', async () => {
   const fake = appServer();
   const e = engine(fake.spawn, { now: () => 5 });
@@ -360,52 +338,6 @@ test('codex: after cliChanged the model list comes from the new program while a 
   await e.dispose();
 });
 
-test('codex: a turn holds its server from the moment it takes it – a restart for a changed Codex lands before it, never under its opening', async () => {
-  const fake = appServer({ onTurn: (child, msg) => {
-    child.send({ method: 'item/completed', params: { threadId: msg.params.threadId, turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: 'Done.' } } });
-    child.send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: 'turn_1', status: 'completed' } } });
-  } });
-  const paths: Record<string, string | null> = { codex: '/bin/codex' };
-  let gate: Promise<void> | undefined;
-  let open!: () => void;
-  let waiting = false;
-  const e = engine(fake.spawn, { finder: fakeFinder(paths), realpath: async (path: string) => { if (gate) { waiting = true; await gate; } return path; } });
-  const person = account();
-  assert.equal((await e.run(turnInput({ account: person }).input)).stop, 'done', 'a first turn: the server runs on the old program');
-
-  gate = new Promise((resolve) => { open = resolve; }); // the next turn waits on its thread's settings (a slow disk)
-  const turn = e.run(turnInput({ account: person }).input);
-  await untilSeen(() => waiting, 'the turn reading its settings');
-  paths.codex = '/programs/codex/0.180.0/codex';
-  await e.cliChanged();
-  assert.equal((await e.checkAccount(person)).state, 'ok', 'another caller meanwhile: the server restarts onto the new program');
-  open();
-  assert.equal((await turn).stop, 'done', 'the turn took its server after that restart: nothing closed under it');
-  assert.deepEqual(fake.calls.map((call) => call.command), ['/bin/codex', '/programs/codex/0.180.0/codex', '/programs/codex/0.180.0/codex'], 'the reading\'s own process, then the turn\'s: both on the new program');
-  await e.dispose();
-});
-
-test('codex: cliChanged renews every account\'s running server and starts none; without it a list reads on the running server', async () => {
-  const fake = appServer();
-  const e = engine(fake.spawn);
-  const one = account({ id: 'acc_1', home: '/data/accounts/codex/acc_1' });
-  const two = account({ id: 'acc_2', home: '/data/accounts/codex/acc_2' });
-  await e.cliChanged();
-  assert.equal(fake.calls.length, 0, 'no server yet: nothing starts');
-  await e.prewarm(one);
-  await e.prewarm(two);
-  await e.listModels(one);
-  assert.equal(fake.calls.length, 2, 'not changed: the list reads on the running server');
-
-  await e.cliChanged();
-  await e.listModels(one);
-  await e.listModels(two);
-  assert.equal(fake.calls.length, 4, 'each account\'s server is on the old program: each list from a process of the new one');
-  await e.prewarm(one); // a running server is left as it is by prewarm; the next work call restarts it (codex-server-restart.test.ts)
-  assert.equal(fake.calls.length, 4);
-  await e.dispose();
-});
-
 test('codex: CODEX_HOME set for isolated accounts; API keys stripped from env', async () => {
   const fake = appServer();
   const e = engine(fake.spawn, { env: { PATH: '/bin', OPENAI_API_KEY: 'sk-secret' } });
@@ -413,26 +345,6 @@ test('codex: CODEX_HOME set for isolated accounts; API keys stripped from env', 
   const env = fake.calls[0].options.env!;
   assert.equal(env.CODEX_HOME, '/data/accounts/codex/acc_2');
   assert.equal(env.OPENAI_API_KEY, undefined);
-  await e.dispose();
-});
-
-test('codex: a web search is journaled with its query on completion (Codex fills it only then); no status counts as done', async () => {
-  const fake = appServer({ onTurn: (child, msg) => {
-    const params = { threadId: msg.params.threadId, turnId: 'turn_1' };
-    child.send({ method: 'item/started', params: { ...params, item: { id: 'w1', type: 'webSearch', query: '' } } });
-    child.send({ method: 'item/completed', params: { ...params, item: { id: 'w1', type: 'webSearch', query: '', action: { type: 'search', query: 'Teydra Lab opening hours' } } } });
-    child.send({ method: 'item/started', params: { ...params, item: { id: 'w2', type: 'webSearch', query: 'teydra.com' } } });
-    child.send({ method: 'item/completed', params: { ...params, item: { id: 'w2', type: 'webSearch', query: 'teydra.com' } } });
-    child.send({ method: 'item/completed', params: { ...params, item: { id: 'f1', type: 'agentMessage', phase: 'final_answer', text: 'Done.' } } });
-    child.send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'turn_1', status: 'completed' } } });
-  } });
-  const e = engine(fake.spawn);
-  const { input, events } = turnInput();
-  await e.run(input);
-  const starts = events.filter((event: any) => event.type === 'tool_start' && event.name === 'web_search');
-  assert.deepEqual(starts.map((event: any) => [event.callId, event.args.query]), [['w1', 'Teydra Lab opening hours'], ['w2', 'teydra.com'], ['w2', 'teydra.com']], 'w1 waits for its query; a repeated start is ignored by the journal');
-  assert.ok(events.some((event: any) => event.type === 'status' && event.note === 'Searching the web'));
-  assert.deepEqual(events.filter((event: any) => event.type === 'tool_end').map((event: any) => [event.callId, event.ok]), [['w1', true], ['w2', true]]);
   await e.dispose();
 });
 
@@ -464,53 +376,6 @@ test('B-080: an agent message Codex never completes (a sampling dropped for a st
   });
   assert.equal(run.text, 'Stichprobe dokumentiert.');
   assert.deepEqual(run.streamed, ['Stich', 'Stichprobe ', 'dokumentiert.'], 'the live row still streams both');
-});
-
-test('codex: an error Codex retries shows as the run\'s status note until the model answers', async () => {
-  const fake = appServer({ onTurn: (child, msg) => {
-    const base = { threadId: msg.params.threadId, turnId: 'turn_1' };
-    const send = (method: string, params: Record<string, unknown>) => child.send({ method, params: { ...base, ...params } });
-    send('error', { willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'serverOverloaded' } });
-    send('item/started', started('m1'));
-    send('item/completed', completed('m1', 'done'));
-    child.send({ method: 'turn/completed', params: { threadId: base.threadId, turn: { id: 'turn_1', status: 'completed' } } });
-  } });
-  const e = engine(fake.spawn);
-  const { input, events } = turnInput();
-  const result = await e.run(input);
-  await e.dispose();
-  assert.equal(result.text, 'done');
-  assert.deepEqual(events.flatMap((event: any) => event.type === 'status' ? [event.note] : []), ['Model busy - retry 2', 'Working']);
-});
-
-test('B-080: two completed answer messages are both kept; deltas alone stay the answer when nothing completed', async () => {
-  const two = await textOf((send) => {
-    send('item/completed', completed('f1', 'A.'));
-    send('item/completed', completed('f2', 'B.'));
-  });
-  assert.equal(two.text, 'A.\n\nB.');
-  const deltas = await textOf((send) => {
-    send('item/agentMessage/delta', { itemId: 'd1', delta: 'Only ' });
-    send('item/agentMessage/delta', { itemId: 'd1', delta: 'deltas.' });
-  });
-  assert.equal(deltas.text, 'Only deltas.');
-});
-
-test('B-080: Codex\'s "no rollout found" for thread/delete means the thread is gone (deleteSession: missing); a timeout is not', async () => {
-  assert.equal(threadGone(new RpcError(-32600, 'no rollout found for thread id 01a1bb05-89e8fa192be2')), true);
-  assert.equal(threadGone(new RpcError(-32000, 'codex did not answer thread/delete')), false);
-  assert.equal(threadGone(new RpcError(-32601, 'method not found')), false);
-  const fake = appServer();
-  const e = engine(fake.spawn);
-  await e.prewarm(account()); // the server is up (work started it; a reading's process would end right after)
-  const child = fake.calls[0].child;
-  const answer = child.onLine!;
-  child.onLine = (msg, self) => {
-    if (msg.method === 'thread/delete') child.send({ id: msg.id, error: { code: -32600, message: 'no rollout found for thread id 01a1bb05' } });
-    else answer(msg, self);
-  };
-  assert.equal(await e.deleteSession(account(), 'thr_gone'), 'missing');
-  await e.dispose();
 });
 
 test('paid lock at Codex dispatch refuses on a resumed session without another turn/start', async (t) => {

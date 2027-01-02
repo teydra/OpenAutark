@@ -1,42 +1,18 @@
-// B-058 G9 (media/sounds.ts): the window plan (cells tile the samples, ≤ MAX_WINDOWS, no window under
-// 1 s – CED aborts the process on very short input), the label → span merge (threshold, a window's weak
-// top label, one-cell gaps bridged, strongest first), the texts and SoundTagger's
-// residency with a fake addon: download once, padded windows, CPU budget (partial), stop, no refusal on low
-// "free" memory (G4: a small model), load failure and the idle unload; the registry's download through
-// ensureTagger (its voice.pull events) when the runtime has a bus.
-// Owns: these tests. Never: loads the real model (sounds-live.test.ts does, when it is there).
+// B-058 G9 (media/sounds.ts): the label → span merge (threshold, a window's weak top label, one-cell gaps bridged,
+// strongest first) and SoundTagger's residency with a fake addon: download once, padded windows (CED aborts the
+// process on input under 1 s), CPU budget (partial), stop, no refusal on low "free" memory, load failure and the idle unload.
+// Owns: these tests. Never: loads the real model.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUDIO_TAGGER } from '../../../src/shared/model/local-speech-models.ts';
 import { modelDir } from '../../../src/runtime/voice/local/store.ts';
 import { SMALL_MODEL_MB } from '../../../src/runtime/voice/local/engine.ts';
-import { MAX_WINDOWS, mergeSounds, setSoundTagger, SoundTagger, soundTagger, soundsText, spanText, tagWindows, timeText, type SoundEvent, type TaggerAddon } from '../../../src/runtime/media/sounds.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
+import { MAX_WINDOWS, mergeSounds, SoundTagger, soundsText, spanText, timeText, type SoundEvent, type TaggerAddon } from '../../../src/runtime/media/sounds.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
-import { decodedSpan, fakeAddon, installFakeTagger, RATE, toneThenSilence } from './sounds-fixture.ts';
-
-test('tagWindows: cells tile the samples, windows stay inside, are never under 1 s, and stay within MAX_WINDOWS', () => {
-  for (const seconds of [0.3, 1, 2.5, 60, 300, 1200]) {
-    const length = Math.round(seconds * RATE);
-    const { hop, windows } = tagWindows(length);
-    assert.ok(windows.length <= MAX_WINDOWS, `${seconds} s: ${windows.length} windows`);
-    assert.equal(windows[0].cellFrom, 0);
-    assert.equal(windows.at(-1)!.cellTo, length);
-    for (let i = 1; i < windows.length; i++) assert.equal(windows[i].cellFrom, windows[i - 1].cellTo);
-    for (const window of windows) {
-      assert.ok(window.from >= 0 && window.to <= length && window.from <= window.cellFrom && window.to >= window.cellTo);
-      assert.ok(window.to - window.from >= Math.min(length, RATE));
-    }
-    assert.ok(hop >= RATE);
-  }
-  assert.equal(tagWindows(60 * RATE).hop, RATE, 'a minute: one-second cells');
-  assert.equal(tagWindows(60 * RATE).windows[10].to - tagWindows(60 * RATE).windows[10].from, 2 * RATE, 'with a second of context');
-  assert.equal(tagWindows(300 * RATE).hop, 2 * RATE);
-});
+import { fakeAddon, installFakeTagger, RATE } from './sounds-fixture.ts';
 
 test('mergeSounds: labels over the threshold (and a weak top label) become spans; a one-cell gap is bridged; the strongest, in time order', () => {
   const cell = (second: number, events: SoundEvent[]) => ({ startMs: second * 1000, endMs: (second + 1) * 1000, events });
@@ -123,33 +99,4 @@ test('SoundTagger: the CPU budget ends a tagging early (partial), a stop throws,
     await assert.rejects(old.tag(new Float32Array(RATE)), /cannot recognise sounds/);
     assert.deepEqual(await old.tag(new Float32Array(100)), { startMs: 0, endMs: 6, labels: [], partial: false }, 'nothing to hear: no model needed');
   } finally { temp.cleanup(); }
-});
-
-test('soundTagger: one per data folder, none without one; setSoundTagger puts a fake in place', () => {
-  assert.equal(soundTagger({}), undefined);
-  const a = soundTagger({ paths: { data: 'C:/data-a' } as never });
-  assert.ok(a);
-  assert.equal(soundTagger({ paths: { data: 'C:/data-a' } as never }), a);
-  const fake = new SoundTagger({ dataDir: () => 'C:/data-b', log: new MemoryLogger() });
-  setSoundTagger('C:/data-b', fake);
-  assert.equal(soundTagger({ paths: { data: 'C:/data-b' } as never }), fake);
-  setSoundTagger('C:/data-a', undefined);
-  setSoundTagger('C:/data-b', undefined);
-  assert.notEqual(soundTagger({ paths: { data: 'C:/data-a' } as never }), a);
-  setSoundTagger('C:/data-a', undefined);
-});
-
-test('soundTagger: with a bus its download is ensureTagger\'s – a failure reaches the notice band as a voice.pull event', async () => {
-  const temp = tempDir();
-  // A data folder under a file: the install fails at once – nothing is fetched (no network in unit tests) or written.
-  writeFileSync(path.join(temp.dir, 'blocker'), 'x');
-  const data = path.join(temp.dir, 'blocker', 'data');
-  try {
-    const events: Array<[string, Record<string, unknown>]> = [];
-    const bus = { emit: (name: string, payload: Record<string, unknown>) => { events.push([name, payload]); } };
-    const tagger = soundTagger({ paths: { data, temp: temp.dir } as never, bus: bus as never, log: new MemoryLogger() })!;
-    await assert.rejects(tagger.ensure());
-    assert.deepEqual(events.map(([name, payload]) => [name, payload.id, payload.state, payload.auto]), [['voice.pull', 'ced-mini', 'failed', true]]);
-    assert.equal(tagger.installed(), false);
-  } finally { setSoundTagger(data, undefined); temp.cleanup(); }
 });

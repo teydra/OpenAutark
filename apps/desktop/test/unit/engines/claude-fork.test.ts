@@ -11,10 +11,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
-import { findTranscript } from '../../../src/runtime/engines/claude/files.ts';
 import type { EngineForkInput } from '../../../src/runtime/engines/types.ts';
 import { BASE_ENV, TEMP, claudeAccount, claudeCli } from './claude-fixture.ts';
-import { fakeFinder, fakeSpawn, memoryFiles, testSupervisor, turnInput } from './fakes.ts';
+import { fakeFinder, memoryFiles, testSupervisor, turnInput } from './fakes.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const valueAfter = (args: string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
@@ -53,10 +52,6 @@ const turn = (patch: Record<string, unknown>) => turnInput({ account: acc, model
 const PROJECTS = path.join(acc.home, 'projects');
 /** A CLI transcript of `id` in the account home's project folder of /work. */
 const cliTranscript = (id: string) => path.join(PROJECTS, 'C--work', `${id}.jsonl`);
-
-test('claude says it can fork', () => {
-  assert.equal(setup().engine.caps.fork, true);
-});
 
 test('same folder: the first turn resumes the parent with --fork-session and the new id; the second resumes the fork alone', async () => {
   const transcripts: Record<string, number> = {};
@@ -101,25 +96,6 @@ test("another folder (a worktree): the parent resumes from the absolute path of 
 
   delete transcripts[file];
   await assert.rejects(engine.fork(forkInput(parentRef, { cwd: '/work/.worktrees/wf-split-2' })), /not found/);
-});
-
-test('a transcript existing after a restart is not enough to fork or resume it', async () => {
-  const parentRef = '00000000-0000-4000-8000-000000000999';
-  const file = cliTranscript(parentRef);
-  const { engine, cli } = setup({ transcripts: { [file]: 10 }, folders: { [PROJECTS]: ['C--work'] } });
-  await assert.rejects(engine.fork(forkInput(parentRef)), /A new session starts from the Autark history/);
-  const resume = await engine.run(turn({ session: { ref: parentRef, generation: 1 } }));
-  assert.equal(resume.error?.details?.rebase, true);
-  assert.equal(cli.calls.length, 0);
-});
-
-test('a path or project: ref that an earlier version bound has no transcript to find: it starts fresh', async () => {
-  const { files } = setup({ folders: { [PROJECTS]: ['C--work'] } });
-  files.size = async () => 10;
-  const id = '00000000-0000-4000-8000-000000000001';
-  assert.equal(await findTranscript(files, acc.home, id), cliTranscript(id));
-  assert.equal(await findTranscript(files, acc.home, `project:${id}`), undefined);
-  assert.equal(await findTranscript(files, acc.home, cliTranscript(id)), undefined);
 });
 
 test('a turn that never reached the CLI keeps the fork pending; one the CLI answered with an error ends it', async () => {

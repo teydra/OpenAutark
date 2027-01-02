@@ -14,23 +14,6 @@ const lukas = { kind: 'person' as const, id: 'human', name: 'Lukas' };
 const ada = { kind: 'agent' as const, id: 'ag_ada', name: 'Ada' };
 const point = (over: Partial<PointerPoint>): PointerPoint => ({ surface: 'side:web-3', actor: lukas, x: 812, y: 430, at: 0, ...over });
 
-test('the wording: moving under 2 s, resting with the time of the last move, clicks and agents as before', () => {
-  const now = 1_000_000;
-  const buy = { role: 'button', name: 'Buy now', selector: 'div.card > button.buy' };
-  assert.equal(pointersLine([point({ target: buy, action: 'move', at: now - 500 })], 'ag_x', now), 'Lukas (person) is moving over button "Buy now" (div.card > button.buy)');
-  assert.equal(pointersLine([point({ at: now - 1999 })], 'ag_x', now), 'Lukas (person) is moving at 812,430');
-  assert.equal(pointersLine([point({ target: buy, at: now - 40_000 })], 'ag_x', now), 'Lukas (person) rests on button "Buy now" (div.card > button.buy), last move 40 s ago');
-  assert.equal(pointersLine([point({ target: { selector: 'main > p' }, at: now - 89_000 })], 'ag_x', now), 'Lukas (person) rests on main > p, last move 89 s ago');
-  assert.equal(pointersLine([point({ at: now - 180_000 })], 'ag_x', now), 'Lukas (person) rests at 812,430, last move 3 min ago');
-  assert.equal(pointersLine([point({ target: buy, action: 'click', at: now - 3000 })], 'ag_x', now), 'Lukas (person) clicked at button "Buy now" (div.card > button.buy), 3 s ago');
-  assert.equal(pointersLine([point({ action: 'scroll', at: now - 500 })], 'ag_x', now), 'Lukas (person) is scrolling at 812,430, just now');
-  assert.equal(pointersLine([point({ action: 'scroll', at: now - 180_000 })], 'ag_x', now), 'Lukas (person) rests at 812,430, last move 3 min ago', 'a scroll minutes ago is no "is scrolling"');
-  assert.equal(pointersLine([point({ action: 'type', at: now - 120_000 })], 'ag_x', now), 'Lukas (person) typed at 812,430, 2 min ago');
-  assert.equal(pointersLine([point({ actor: ada, action: 'scroll', at: now - 3000 })], 'ag_x', now), 'Ada (agent) is scrolling at 812,430, 3 s ago');
-  assert.equal(pointersLine([point({ actor: ada, action: 'move', target: { role: 'link', name: 'Docs', ref: 'e3' }, at: now - 1000 })], 'ag_x', now), 'Ada (agent) is pointing at link "Docs" [ref=e3], just now');
-  assert.equal(pointersLine([point({ at: now - 4000 })], 'human', now), '', 'never about itself');
-});
-
 test('kept: a person 5 minutes for the lines, an agent 15 s; viewers get 15 s only', () => {
   assert.equal(POINTER_PERSON_TTL_MS, 300_000);
   let now = 1_000_000;

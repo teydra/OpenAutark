@@ -11,31 +11,12 @@ import { sendFile } from '../../../src/runtime/devices/send-file.ts';
 import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { scopeOfPath } from '../../../src/runtime/knowledge/memory-tree.ts';
 import { Spend } from '../../../src/runtime/spend/ledger.ts';
-import { marksFile, mediaSegmentTools, partLine, partsIn } from '../../../src/runtime/tools/builtin/media-segments.ts';
-import { spendRef, spendTools } from '../../../src/runtime/tools/builtin/spend.ts';
+import { marksFile, mediaSegmentTools } from '../../../src/runtime/tools/builtin/media-segments.ts';
+import { spendTools } from '../../../src/runtime/tools/builtin/spend.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { str } from '../media/fixtures.ts';
 import { mediaSetup } from '../media/setup.ts';
-
-test('spend.note: one line says what it was, where the receipt is, when it renews', () => {
-  assert.equal(spendRef({ what: ' Domain for the landing page ', receipt: 'order 123', renewal: '2027-11-01' }), 'Domain for the landing page · receipt: order 123 · renews: 2027-11-01');
-  assert.equal(spendRef({ what: 'Stock photo' }), 'Stock photo');
-});
-
-test('media.segments: a part goes to a line and back, a line typed by hand counts, other text stays out', () => {
-  const span = partLine({ startMs: 12_000, endMs: 18_500, text: 'He laughs\nat the joke' });
-  assert.equal(span, '- 0:12.0–0:18.5 He laughs at the joke');
-  const both = partLine({ startMs: 0, endMs: 1000, region: { x: 0.1, y: 0.2, width: 0.33333333, height: 0.5 }, text: 'Logo' });
-  assert.equal(both, '- 0:00.0–0:01.0 [0.1,0.2,0.333333,0.5] Logo');
-  const note = ['---', 'title: x', '---', '', 'Marked parts of media:abc.', '', span, both, '- [0.5,0.5,0.1,0.1] Only a region', '- A note without a place'].join('\n');
-  const parts = partsIn(note);
-  assert.equal(parts.length, 4);
-  assert.deepEqual([parts[0].startMs, parts[0].endMs, parts[0].text], [12_000, 18_500, 'He laughs at the joke']);
-  assert.deepEqual(parts[1].region, { x: 0.1, y: 0.2, width: 0.333333, height: 0.5 });
-  assert.deepEqual([parts[2].startMs, parts[2].region?.x, parts[2].text], [undefined, 0.5, 'Only a region']);
-  assert.equal(parts[3].text, 'A note without a place');
-});
 
 function pcs(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-send-'));

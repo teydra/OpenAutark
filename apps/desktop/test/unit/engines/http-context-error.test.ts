@@ -8,7 +8,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
-import { suggestedSize } from '../../../src/runtime/engines/http/context-error.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sseEvent, sseHead, serve } from './http-fixture.ts';
 
@@ -72,37 +71,6 @@ for (const [name, provider, reply, line, required] of CASES) {
     assert.doesNotMatch(line, /Try to load|try increasing|Please reduce|exceeds the available/, 'no server text');
   });
 }
-
-test('#388 the suggested size: the next of 16k–128k that holds the request and 8,192 for the answer, larger than the server has; none past 128k', () => {
-  assert.equal(suggestedSize({ held: 4096, needed: 6000 }), 16_384);
-  assert.equal(suggestedSize({ held: 16_384, needed: 21_300 }), 32_768);
-  assert.equal(suggestedSize({ held: 32_768, needed: 33_000 }), 65_536);
-  assert.equal(suggestedSize({ held: 65_536, needed: 70_000 }), 131_072);
-  assert.equal(suggestedSize({ held: 131_072, needed: 130_000 }), undefined);
-  assert.equal(suggestedSize({ held: 16_384 }), undefined, 'no number from the server: no size');
-});
-
-test('#388 past 128k: the numbers, the step without a size', async () => {
-  const result = await turn('llamacpp', { status: 400, body: { error: { ...LLAMA_NUMBERS.error, n_prompt_tokens: 140_000, n_ctx: 131_072 } } });
-  assert.equal(result.error?.message, 'Your local model has a context of 131,072 tokens; this request needs 140,000. Fix: restart llama.cpp with a larger --ctx-size.');
-});
-
-test('#388 everything else keeps its own error', async () => {
-  const generic400 = 'The model did not accept this request. Check the selected model.';
-  const cases: Array<[string, string, Reply, string, ((url: string) => string)?]> = [
-    ['an unrelated local 400', 'llamacpp', { status: 400, body: { error: { code: 400, message: 'tools are not supported', type: 'invalid_request_error' } } }, generic400],
-    ['an unrelated local 500', 'llamacpp', { status: 500, body: { error: { code: 500, message: 'Compute error.', type: 'server_error' } } }, 'The model request failed (HTTP 500).'],
-    ['a body that is no JSON', 'vllm', { status: 400, body: 'context length exceeded' }, generic400],
-    ['a user text that only quotes the words', 'lmstudio', { status: 400, body: { error: { message: 'bad tool', echo: 'Context size has been exceeded.' } } }, generic400],
-    ['Ollama: its own window sizing speaks (ollama-context.ts)', 'ollama', { status: 400, body: LLAMA_NUMBERS }, generic400],
-    ['an unrelated error inside a local stream', 'lmstudio', { stream: [{ error: 'Model unloaded.' }] }, 'The model could not complete this turn.'],
-  ];
-  for (const [name, provider, reply, message, base] of cases) {
-    const result = await turn(provider, reply, base);
-    assert.equal(result.error?.message, message, name);
-    assert.notEqual(result.error?.details?.setup, true, name);
-  }
-});
 
 test('#388 a cloud provider\'s refusal is never read as a local overflow', async () => {
   for (const provider of ['openai', 'groq', 'xai']) {

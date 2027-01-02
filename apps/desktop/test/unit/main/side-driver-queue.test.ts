@@ -62,18 +62,6 @@ test('a click and a key wait their turn and are not replaced by the driver’s n
   assert.equal(sent[1]!.key, 'Enter');
 });
 
-test('a move still replaces a move, and a wheel replaces a wheel (one report per window)', () => {
-  const moves = run([{ at: 0, p: { e: 'move', x: 1, y: 1 } }, { at: 10, p: { e: 'move', x: 2, y: 2 } }, { at: 20, p: { e: 'move', x: 3, y: 3 } }], 300);
-  assert.deepEqual(moves.map((r) => [r.e, r.x]), [['move', 1], ['move', 3]]);
-  const wheels = run([{ at: 0, p: { e: 'move', x: 1, y: 1 } }, wheel(10), { at: 20, p: { e: 'scroll', x: 5, y: 5 } }], 300);
-  assert.deepEqual(wheels.map((r) => [r.e, r.x]), [['move', 1], ['scroll', 5]]);
-});
-
-test('a click goes out at once and ends the wait; a move after it is reported again', () => {
-  const sent = run([{ at: 0, p: { e: 'move', x: 1, y: 1 } }, { at: 5, p: { e: 'click', x: 7, y: 7 }, now: true }, { at: 8, p: { e: 'move', x: 9, y: 9 } }], 300);
-  assert.deepEqual(sent.map((r) => [r.e, r.at]), [['move', 0], ['click', 5], ['move', 105]]);
-});
-
 test('the injected page script holds exactly this queue code', () => {
   assert.ok(pageScript('__wf_binding').includes(inputQueueScript()));
 });

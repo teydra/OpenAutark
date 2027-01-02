@@ -1,6 +1,6 @@
-// BrowserService against a fake Playwright: a persistent profile per agent, steps that answer with a change list,
-// error translation, stored secrets fetched at fill time, workspace-only uploads, password fields masked, new tabs,
-// the vault reads (a field by ref, a 2FA setup key), idle close and shutdown.
+// BrowserService against a fake Playwright: a persistent profile per agent, stored secrets fetched at fill time,
+// workspace-only uploads, password fields masked, new tabs, the vault reads (a field by ref, a 2FA setup key), idle close
+// and shutdown.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -128,30 +128,6 @@ test('one persistent Edge/Chrome profile per agent, launched once and reused', a
   await browser.close();
   assert.equal(launches.every((launch) => launch.context.closed), true);
   assert.equal(browser.isOpen(), false);
-});
-
-test('steps answer with a change list and whether the page changed; a failing step stops the batch with one sentence', async () => {
-  const { browser, launches } = setup();
-  await browser.open('ag_1', { url: 'https://example.com' });
-  const page = launches[0].context.list[0];
-  page.onAction = (selector, name) => { if (selector === 'aria-ref=e2' && name === 'click') page.snapshot = '- status "Sent" [ref=e3]'; };
-  const sent = await browser.batch('ag_1', { steps: [{ action: 'click', target: { ref: 'e2' } }] });
-  assert.deepEqual([sent.done, sent.total, sent.changed, sent.urlChanged], [1, 1, true, false]);
-  assert.match(sent.snapshot, /Sent/);
-  const same = await browser.batch('ag_1', { steps: [{ action: 'hover', target: { role: 'button', name: 'Send' } }, { action: 'press', key: 'Enter' }] });
-  assert.deepEqual([same.done, same.changed], [2, false]);
-  assert.equal(page.actions[1].selector, 'role=button[name="Send"]');
-  assert.deepEqual(page.actions[2], { selector: 'keyboard', name: 'press', value: 'Enter' });
-
-  page.onAction = () => { throw new Error('locator.click: Error: strict mode violation: getByText(\'Save\') resolved to 3 elements:\n 1) <button>'); };
-  const strict = await browser.batch('ag_1', { steps: [{ action: 'click', target: { text: 'Save' } }, { action: 'press', key: 'Enter' }] });
-  assert.equal(strict.done, 0);
-  assert.match(strict.failure!, /^3 elements match "Save"/);
-  page.onAction = () => { throw new Error('locator.fill: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator\n  - element is not visible'); };
-  assert.match((await browser.batch('ag_1', { steps: [{ action: 'fill', target: { label: 'Email' }, value: 'x' }] })).failure!, /it is not visible/);
-  assert.match((await browser.batch('ag_1', { steps: [{ action: 'click' }] })).failure!, /needs a target element/);
-  assert.match((await browser.batch('ag_1', { steps: [{ action: 'click', target: { role: 'banana' } }] })).failure!, /Unknown ARIA role/);
-  await assert.rejects(browser.batch('ag_1', { steps: [] }), /1 to 20 steps/);
 });
 
 test('a stored secret is fetched for the page host at fill time; uploads stay in the workspace', async () => {

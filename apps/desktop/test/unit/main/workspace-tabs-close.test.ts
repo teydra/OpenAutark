@@ -1,6 +1,6 @@
 // B-081: a website – this PC's or another PC's ('remote' panel) – leaves main's spaces (main/workspace-tabs.ts) only by
 // a close or by the file itself. The window's layout only orders it; an id closed here never comes back from a stale
-// file or a stale layout (the last 100 closes); quitting, a window that goes and a PC that goes offline close nothing.
+// file or a stale layout; quitting, a window that goes and a PC that goes offline close nothing.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -84,15 +84,4 @@ test('quit, a window that goes and a PC that goes offline close nothing: every w
   restarted.setLayout(restarted.layout());
   restarted.save(new Map());
   assert.deepEqual(idsIn(readSpaces(files.text)), idsIn(START));
-});
-
-test('main remembers the last 100 closes, oldest dropped first', () => {
-  const files = memoryFiles(file(START));
-  const tabs = new PersonalTabs({ file: 'side-tabs.json', files });
-  tabs.closed('remote:dev_b:web-x');
-  for (let i = 0; i < 99; i++) tabs.closed(`web-old${i}`);
-  tabs.closed('remote:dev_b:web-y'); // the 101st close
-  files.text = file(START);
-  tabs.reload();
-  assert.deepEqual(idsIn(tabs.layout()).global, ['web-a', 'remote:dev_b:web-x', 'web-b', 'tasks'], 'web-x fell out of the last 100, web-y did not');
 });

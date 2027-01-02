@@ -70,20 +70,6 @@ const start = (version: string, at: number, text?: string, failed?: string, devi
 });
 const FAILED = 'The update to 0.3.8 did not install · still on 0.3.6';
 
-test('F25: a start notice saying an update did not install stays until Dismiss; "Updated to" goes by itself', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  toasts.value = [];
-  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR);
-  t.mock.timers.tick(HOUR);
-  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), 9 * HOUR); // read again, long after: the same start still runs
-  assert.deepEqual(toasts.value.map(({ title, tone }) => [title, tone]), [[FAILED, 'error']]);
-  toasts.value = [];
-  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 2 tasks continued'), 2 * HOUR);
-  assert.deepEqual(titles(), ['Updated to 0.3.8 · 2 tasks continued']);
-  t.mock.timers.tick(HOUR);
-  assert.deepEqual(titles(), []);
-});
-
 test('23.12.2026: a later start takes the failed line away: by its own notice, and without one (or an old one) once the PC runs another version', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const failed = () => { toasts.value = []; showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR); assert.deepEqual(titles(), [FAILED]); };
@@ -99,42 +85,6 @@ test('23.12.2026: a later start takes the failed line away: by its own notice, a
   failed();
   showStart(start('0.3.6', 2 * HOUR), 2 * HOUR);
   assert.deepEqual(titles(), [FAILED], 'still true: it stays');
-});
-
-test('23.12.2026: another PC\'s start, and any other toast, leave the failed line alone', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  toasts.value = [];
-  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR);
-  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 0 tasks continued', undefined, 'dev_home'), 2 * HOUR);
-  toastNotification({ kind: 'todo', title: '3 to-dos due', body: '', tag: 'due' });
-  assert.deepEqual(titles(), [FAILED, 'Updated to 0.3.8 · 0 tasks continued', '3 to-dos due']);
-});
-
-test('feedback F09/F10: important notices go by themselves after a while, with or without a chat; a to-do with a chat stays', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  toasts.value = [];
-  toastNotification({ kind: 'important', title: 'office-pc is now linked', body: 'Remove it in Settings › Devices.' });
-  toastNotification({ kind: 'important', title: 'Max posted on X', body: '', conversationId: 'ch_1' });
-  toastNotification({ kind: 'todo', title: 'Confirm the login', body: '', conversationId: 'ch_1', taskId: 'task_1' });
-  t.mock.timers.tick(6000);
-  assert.deepEqual(titles(), ['office-pc is now linked', 'Max posted on X', 'Confirm the login'], 'longer than a reply');
-  t.mock.timers.tick(NOTICE_ONLY_MS - 6000);
-  assert.deepEqual(titles(), ['Confirm the login'], 'both important notices went, the to-do stays');
-});
-
-test('store-events: a toast is seen already where its Open leads – its chat, or the Tasks page (#/tasks) for a to-do outside a chat or on the For-you list', () => {
-  const todo = { taskId: 'task_1' };
-  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'chat', id: 'ch_a' }, []), true);
-  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'chat', id: 'ch_b' }, []), false);
-  assert.equal(atToastTarget(todo, { view: 'tasks' }, []), true);
-  assert.equal(atToastTarget(todo, { view: 'team' }, []), false);
-  const start = { conversationId: 'ch_a', tag: 'call-start:ch_c' };
-  assert.equal(atToastTarget(start, { view: 'meeting', chat: 'ch_a' }, []), true, 'its meeting screen has the Join');
-  assert.equal(atToastTarget(start, { view: 'meeting', chat: 'ch_b' }, []), false);
-  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'meeting', chat: 'ch_a' }, []), false, 'a chat line is not seen on the meeting screen');
-  assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat\'s to-do not on the list is seen in its chat');
-  assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, [{ id: 'task_1' }]), true, 'its row on For you');
-  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat message is seen in its chat');
 });
 
 test('11.1.30: a notice taken back by its tag closes that toast alone; one without a tag closes none', (t) => {

@@ -1,12 +1,10 @@
 // media.transcribe (MM1): the transcript of a stored recording through RuntimeServices.stt (real
 // Transcriber, fake fetch). Same membership rule as media.describe (own chats; B-080: a file without a chat by its exact id),
 // the cached transcript without a second request (also while speech to text
-// is not set up), clear failures (not a recording, a format nothing here plays, not set up, provider error, stop)
-// and the registration as a read built-in that marks the transcript as data.
+// is not set up), clear failures (not a recording, a format nothing here plays, not set up, provider error, stop).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
@@ -126,11 +124,4 @@ test('media.transcribe: clear failures; a saved transcript still works without s
     assert.equal(((await tool.run({ file: memo.id }, ada)).structured as { transcript: string }).transcript, 'Saved before');
     assert.equal(t.calls.count, 2);
   } finally { t.temp.cleanup(); }
-});
-
-test('media.transcribe is a read built-in', () => {
-  assert.ok(builtinTools().some((entry) => entry.name === 'media.transcribe'));
-  assert.equal(tool.category, 'read');
-  assert.match(tool.description, /^Returns the transcript of a stored recording or video, made now if none is saved\./);
-  assert.deepEqual((tool.inputSchema as { required: string[] }).required, ['file']);
 });

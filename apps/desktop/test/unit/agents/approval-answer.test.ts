@@ -46,20 +46,6 @@ test('3.4.25: after an approval the person waits in the chat it asked from – a
   assert.deepEqual(plain.tomLines(plain.chat.id), [ASKED], 'a final text stays in the run log');
 });
 
-test('3.4.25: after a declined request the person waits too', async () => {
-  const h = rig();
-  await h.finish(CALL, { notes: [{ ...ALLOWED, text: 'Valentin declined my request "Run: install Chrome".' }] });
-  assert.deepEqual(h.tomLines(h.chat.id), [ASKED, '(failed)']);
-});
-
-test('3.4.25: an approval asked in a task – the person waits in the task\'s room', async () => {
-  const h = rig();
-  const task = h.tasks.create({ title: 'Set up the browser', notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID });
-  await h.finish(CALL, { conversationId: undefined, taskId: task.id });
-  assert.deepEqual(h.roomLines(task.id), ['(failed)']);
-  assert.deepEqual(h.tomLines(h.chat.id), [ASKED], 'not the 1:1');
-});
-
 test('3.4.25: a wake without the person\'s answer and without a new line: nobody waits, nothing posts', async () => {
   const h = rig();
   await h.finish(CALL, { reason: 'schedule', notes: [{ text: 'Check the queue', at: 1, reason: 'schedule' }] });

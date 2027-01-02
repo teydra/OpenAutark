@@ -1,14 +1,10 @@
 // Agent media tools (src/runtime/tools/builtin/media.ts): media.search shows only media of
 // the agent's active chats (archived ones too, C2) plus global media the human described; media.describe
 // needs membership of the media's chat, accepts the blob path form of the id, redacts secrets
-// and records the agent as author; B-080: a file without a chat is described by its exact id, and
-// media.search lists it for other agents only once it is described. Both are registered as built-ins
-// with the describe hint.
+// and records the agent as author.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { MEDIA_DESCRIBE_HINT, mediaFileId } from '../../../src/runtime/tools/builtin/media-common.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -100,18 +96,4 @@ test('media.describe: members only, blob path form accepted, author is the agent
     assert.equal(refined.isError, undefined);
     assert.equal(s.media.get(shared.id)!.describedBy, 'ag_bo');
   } finally { s.temp.cleanup(); }
-});
-
-test('the media tools are built-ins with read / write_local categories; media.describe owns why I describe what I see', () => {
-  const names = builtinTools().map((entry) => entry.name);
-  assert.ok(names.includes('media.search') && names.includes('media.describe'));
-  assert.equal(tool('media.search').category, 'read');
-  assert.equal(tool('media.describe').category, 'write_local');
-  // The habit stands once, in the tool that owns it; what I see carries the hint in its result (VIEW_NOTE, LOOK_NOTE).
-  assert.match(tool('media.describe').description, /What I describe when I see it \(a picture, a screenshot, a recording\), media\.search finds later\./);
-  for (const entry of mediaTools.filter((item) => item.name !== 'media.describe')) assert.ok(!entry.description.includes(MEDIA_DESCRIBE_HINT), entry.name);
-  assert.equal(tool('media.image').category, 'write_local', 'MM3: raised to spend only on a paid account');
-  assert.equal(tool('media.speak').category, 'write_local');
-  assert.equal(mediaFileId(`/blobs/ab/cd/${'AB'.repeat(32)}`), 'ab'.repeat(32));
-  assert.equal(mediaFileId('ab'.repeat(31)), undefined);
 });

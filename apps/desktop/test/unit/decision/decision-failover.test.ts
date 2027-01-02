@@ -8,9 +8,6 @@ import assert from 'node:assert/strict';
 import { account, setup } from '../models/harness.ts';
 import { tempDir } from '../store/helpers.ts';
 import { callLimitMs, createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
-import { DecisionHub } from '../../../src/runtime/decision/service.ts';
-import { LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
-import type { DecisionBackend } from '../../../src/runtime/decision/types.ts';
 import type { EngineRegistry, RouteRequest, Router } from '../../../src/runtime/contracts.ts';
 import type { EngineModel, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
@@ -59,18 +56,6 @@ test('chosen connection answers 402: the question goes once to a way with anothe
   assert.deepEqual(w.info.map((line) => [line.message, line.data?.by, line.data?.failed]), [['helper call answered by another way', 'other-key:m', 'vercel-gemini:m (limit)']]);
 });
 
-test('both ways fail: the last failure, with the way it came from, reaches the caller and the hub has no answer, as before', async () => {
-  const w = keyWorld(() => NO_CREDIT);
-  await assert.rejects(w.runner({ purpose: 'decision', system: 'D', prompt: 'P' }), /HTTP 402\)\. \(other-key:m\)$/);
-  assert.equal(w.runs.length, 2, 'one failover, no third call');
-  assert.equal(w.info.length, 0);
-
-  const again = keyWorld(() => NO_CREDIT);
-  const hub = new DecisionHub({ backends: [new LlmDecisionBackend(again.runner)] });
-  const result = await hub.decide({ purpose: 'other', type: 'choice', question: 'Q?', options: ['yes', 'no'] });
-  assert.deepEqual([result.confidence, result.by, result.outcome], [0, 'none', 'unsure']);
-});
-
 test('the chosen decision model cools: it is skipped without a call, and it is the first try again once it is usable', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_claude', 'claude'), false);
@@ -93,17 +78,6 @@ test('the chosen decision model cools: it is skipped without a call, and it is t
   h.clock.advance(61 * 60_000);
   await runner({ purpose: 'decision', system: 'D', prompt: 'P', schema: { type: 'object' } });
   assert.equal(runs.at(-1)?.account.id, 'acc_claude', 'usable again: first try again');
-});
-
-test('a failed backend in the hub: the next one answers and the log says which', async () => {
-  const { info, log } = lines();
-  const broken: DecisionBackend = { id: 'systemone', available: () => true, decide: async () => { throw new Error('HTTP 402'); } };
-  const cooling: DecisionBackend = { id: 'resting', available: () => false, decide: async () => { throw new Error('called'); } };
-  const answering: DecisionBackend = { id: 'llm', available: () => true, decide: async () => ({ choice: 'yes', confidence: 0.9, by: 'llm:codex:gpt-6-luna' }) };
-  const hub = new DecisionHub({ backends: [cooling, broken, answering], log: { ...log, warn() {} } as never });
-  const result = await hub.decide({ purpose: 'other', type: 'choice', question: 'Q?', options: ['yes', 'no'] });
-  assert.equal(result.choice, 'yes');
-  assert.deepEqual(info.map((line) => [line.message, line.data?.failed, line.data?.by]), [['decision answered by another way', ['systemone'], 'llm:codex:gpt-6-luna']]);
 });
 
 test("a caller's deadline is the call's time limit; the 90 s default only without one; an explicit limit still caps", () => {

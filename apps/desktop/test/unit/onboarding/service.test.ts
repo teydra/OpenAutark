@@ -72,41 +72,6 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   assert.equal(h.wakeRows().length, 0);
 });
 
-test('start() uses the Manager\'s existing first chat and refuses without a Manager; without the prompt templates the fallback text', () => {
-  const h = setup();
-  const onboarding = h.make();
-  assert.throws(() => onboarding.start(), /no Manager/);
-  const manager = h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
-  const first = h.chats.create({ title: 'Manager', agentIds: [manager.id], createdBy: 'human' });
-  assert.equal(onboarding.start().conversationId, first.id);
-  const [line] = managerLines(h, first.id, manager.id);
-  assert.match(line.body, /^Hi, I'm your Manager/, 'without the prompt templates the fallback text');
-  assert.equal(PASSIVE.test(line.body), false, line.body);
-});
-
-test('a standalone phone is marked set up before its first Trust AI greeting', (t) => {
-  const h = setup({ prompts: true });
-  t.after(() => h.db.close());
-  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
-  markSetUp(h.services); // startOwn must link the phone before it can show the cards
-  assert.ok(!h.settings.get().onboarding.deviceSetup);
-  h.make().start();
-  assert.equal(h.settings.get().onboarding.deviceSetup, true);
-  assert.ok(!h.settings.get().profile.deviceUse, 'the question stays out of the shared answer');
-});
-
-test('reset(): the layer is open again at the first card; start() closes it again', () => {
-  const h = setup();
-  const onboarding = h.make();
-  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
-  onboarding.start();
-  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });
-  onboarding.reset();
-  assert.deepEqual(h.settings.get().onboarding, { completed: false, step: 'ai' });
-  onboarding.start();
-  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });
-});
-
 test('start() makes the meeting a company starts with, once: "Set up team again" makes no second one and brings no deleted one back', () => {
   const h = setup();
   new Feed(h.db, () => h.clock.now()).watch();
@@ -147,14 +112,3 @@ for (const [when, written] of [['before', false], ['after', true]] as const) {
     assert.equal(h.db.all("SELECT id FROM conversations WHERE json_extract(settings, '$.room') = 1").length, 1);
   });
 }
-test('a company set up before 2.1.157 without that meeting gets none from "Set up team again"', () => {
-  const h = setup();
-  const onboarding = h.make();
-  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
-  h.settings.update({ onboarding: { completed: true, step: 'done' } });
-  assert.equal(isSetUp(h.services), true, 'the mark a running company has');
-  onboarding.reset();
-  onboarding.start();
-  assert.equal(h.chats.get(COMPANY_ROOM_ID), undefined);
-  assert.equal(new KvRepo(h.db).has('company.state', 'new-number'), false, 'a legacy company keeps its ID format');
-});

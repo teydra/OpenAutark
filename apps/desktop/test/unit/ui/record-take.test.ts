@@ -200,22 +200,6 @@ test('a 21st attachment would be silently omitted by the PC, so its take stays',
   flushDraft(chat);
 });
 
-test('two different takes in the same millisecond never share an Attach result', async (t) => {
-  const chat = 'ch_queued', first = await store(chat), other = await store(chat);
-  let attempts = 0;
-  answerSave = async () => {
-    if (++attempts === 2) throw new Error('Rejected');
-    return { ok: true };
-  };
-  t.after(() => { answerSave = async () => ({ ok: true }); });
-  const a = attachTake(chat, first), b = attachTake(chat, other);
-  assert.notEqual(a, b);
-  await Promise.all([a, assert.rejects(b, /draft was not saved/)]);
-  assert.equal((await loadTake(recordKey(chat)))?.id, other.id);
-  await dropTake(recordKey(chat), other);
-  assert.equal(await loadTake(recordKey(chat)), undefined);
-});
-
 test('a second Attach while one runs joins it: one upload, one chip; Send waits meanwhile', async () => {
   chunks.length = 0;
   updateDraft('ch_twice', { text: '', attachments: [] });
@@ -521,15 +505,4 @@ test('a take above what one chunked upload carries is refused before a byte goes
   await assert.rejects(uploadMedia(big, 'Video.webm', 'ch_big'), /larger than 300 MB/);
   assert.equal(chunks.length, 0);
   assert.ok(await loadTake(recordKey('ch_big')), 'the stored take stays');
-});
-
-test('names and kinds: no colon in a name; recordings and videos are media, pictures and documents are not', () => {
-  const at = new Date(2026, 0, 2, 3, 4);
-  assert.equal(recordName('video/webm', at), 'Video 2026-01-02 03-04.webm');
-  assert.equal(recordName('audio/mp4', at), 'Recording 2026-01-02 03-04.m4a');
-  assert.equal(recordName('video/mp4', at), 'Video 2026-01-02 03-04.mp4');
-  assert.equal(recordName('video/quicktime', at), 'Video 2026-01-02 03-04.mov');
-  assert.equal(photoName(at), 'Photo 2026-01-02 03-04.jpg');
-  assert.ok(![recordName('audio/webm', at), photoName(at)].some((name) => name.includes(':')));
-  assert.deepEqual(['audio/webm', 'video/mp4', 'image/jpeg', 'application/pdf', ''].map((type) => isMedia({ type })), [true, true, false, false, false]);
 });

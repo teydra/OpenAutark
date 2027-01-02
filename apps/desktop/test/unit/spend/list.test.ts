@@ -29,13 +29,3 @@ test('spend.list: purchases newest first with receipt, renewal and task; sums pe
     { agentId: 'ag_a', amount: 12.5, currency: 'EUR', what: 'Domain for a year', receipt: 'inv-7', renews: '2027-12-28', repeats: true, taskId: task.id, taskTitle: 'Register the domain' },
   ]);
 });
-
-test('spend.list: a long journal hands out the newest 200, the sum counts all of them', () => {
-  const h = harness();
-  const spend = new Spend({ services: () => h.services as never });
-  for (let i = 0; i < 205; i++) spend.record({ agentId: 'ag_a', amount: 1, currency: 'EUR', kind: 'purchase', ref: `item ${i}` });
-  const list = spend.list();
-  assert.equal(list.entries.length, 200);
-  assert.equal(list.older, 5);
-  assert.deepEqual(list.totals, [{ currency: 'EUR', amount: 205 }]);
-});

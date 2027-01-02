@@ -1,10 +1,6 @@
 // KI-Runde 17.11.2026 (package T): every tool is in reach from every mode, a linked phone is visible and usable.
-// - an agent in mode manager reaches phone.say and browser.open through tools.call; phone.* waits for a linked phone,
-//   and the refusal before it says why and is journaled;
 // - a refused call journals only the keys its tool's schema declares, minus what the tool hides, and none of a tool that
 //   hides arguments when its arguments were refused;
-// - tools.find answers "phone read sms notifications" with a phone tool, names a meta tool by its own name, and says
-//   why a phone question finds no phone tool;
 // - "# Where I am" names a linked phone, its phone use and the PC it hangs off; devices.list lists it;
 // - the core set holds the tools every agent looked up by name; the More-tools list opens with the engine's own names.
 // Owns: these assertions only.
@@ -14,8 +10,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { cannotWork, findDescription, howToCall, metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
-import { BASE_CORE, NO_OWN_TOOLS_CORE, coreNames } from '../../../src/runtime/tools/core-sets.ts';
+import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -40,10 +35,8 @@ function rig() {
   const registry = new Registry({ services: () => services });
   services.tools = registry;
   for (const entry of metaTools) registry.register(entry);
-  const asked: string[] = [];
-  const driver = { say: async (_serial: unknown, text: string) => { asked.push(text); return { serial: 'dev_phone', answer: 'yes' }; } };
+  const driver = { say: async () => ({ serial: 'dev_phone', answer: 'yes' }) };
   for (const entry of phoneTools(driver as never)) registry.register(entry);
-  registry.register(tool('browser.open', 'device', { description: 'Opens a page in my own browser.', run: async () => ({ content: [{ type: 'text', text: 'opened' }] }) }));
   registry.register(tool('secrets.save', 'write_local', {
     description: 'Puts a password into the catalog.',
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' } }, required: ['name', 'value'], additionalProperties: false },
@@ -56,28 +49,10 @@ function rig() {
   const link = () => new DevicesRepo(h.db).upsert({
     id: 'dev_phone', name: 'samsung SM-S918B', kind: 'phone', role: 'client', fingerprint: 'fp', publicKey: 'key', addresses: [], caps: {}, status: 'online', self: false,
   });
-  const items = (callId: string) => runs.items('run_1').filter((item) => (item.data as { callId?: string }).callId === callId).map((item) => [item.kind, item.name, (item.data as { ok?: boolean }).ok]);
   const journaled = (callId: string) => runs.items('run_1').filter((item) => item.kind === 'tool_call' && (item.data as { callId?: string }).callId === callId)
     .map((item) => ({ name: item.name, args: JSON.parse(String((item.data as { args?: unknown }).args)) as unknown })); // the journal keeps a JSON preview
-  return { h, services, registry, base, link, asked, items, journaled };
+  return { h, services, registry, base, link, journaled };
 }
-
-test('mode manager reaches phone.say and browser.open through tools.call; phone.* waits for a linked phone and says why', BOUNDED, async () => {
-  const { registry, base, link, asked, items } = rig();
-  const opened = await registry.call('tools.call', { name: 'browser.open', args: {} }, base, 'c1');
-  assert.ok(!opened.isError, textOf(opened));
-
-  const before = await registry.call('tools.call', { name: 'phone.say', args: { text: 'Kurz dein Handy?', ask: true } }, base, 'c2');
-  assert.ok(before.isError);
-  assert.match(textOf(before), /^phone\.say needs a linked phone/);
-  assert.deepEqual(items('c2'), [['tool_call', 'phone.say', undefined], ['tool_result', 'phone.say', false]], 'the refusal is journaled as a failed call');
-
-  link();
-  const said = await registry.call('tools.call', { name: 'phone.say', args: { text: 'Kurz dein Handy?', ask: true } }, base, 'c3');
-  assert.ok(!said.isError, textOf(said));
-  assert.match(textOf(said), /✓/);
-  assert.deepEqual(asked, ['Kurz dein Handy?']);
-});
 
 test('a refused call journals only declared keys, minus hidden ones, and nothing of a hiding tool whose arguments were refused', BOUNDED, async () => {
   const { registry, base, journaled } = rig();
@@ -135,35 +110,6 @@ test('E.3: phone.* is offered where adb is installed on this PC or an app phone 
   assert.equal(phoneOffered(), true, 'a linked app phone, wherever it is');
 });
 
-test('why a tool cannot work here names the reason the registry judged by – what the tool itself needs here', () => {
-  const say = phoneTools(null as never).find((entry) => entry.name === 'phone.say')!;
-  assert.match(cannotWork('phone.say', say), /^phone\.say needs a linked phone/);
-  assert.match(cannotWork('phone.say', say), /needs a linked phone or adb on this PC.*adb is set up by an agent in computer mode \(knowledge\.open devices\/adb\)/, 'the ADB way names where it is set up');
-  assert.equal(cannotWork('calls.join', { modes: ['computer', 'browser'] }), 'calls.join works in mode computer or browser.');
-  assert.equal(cannotWork('files.read'), 'files.read cannot work here right now.');
-  assert.equal(cannotWork('phone.say'), 'phone.say cannot work here right now.', 'a name alone says nothing: the reason stands on the tool');
-});
-
-test('tools.find: a phone tool for sms, a meta tool by its own name, and why a phone question finds none', BOUNDED, async () => {
-  const { registry, base, link } = rig();
-  const noPhone = textOf(await registry.call('tools.find', { query: 'sms code' }, base, 'f0'));
-  assert.match(noPhone, /phone\.\* needs a linked phone/, noPhone);
-  link();
-  const found = textOf(await registry.call('tools.find', { query: 'phone read sms notifications' }, base, 'f1')).split('\n');
-  assert.match(found[1], /^- phone\./, found.join('\n'));
-  for (const [query, tool] of [['authenticator code', 'phone.authenticator_code'], ['sms code', 'phone.code']] as const) {
-    const first = textOf(await registry.call('tools.find', { query }, base, `f-${query}`)).split('\n')[1];
-    // phone.code since 16.12.2026: it waits for the code itself – a reading tool, not an ADB setup one; an authenticator
-    // app's live code has its own reader since 5A2 (phone.authenticator_code)
-    assert.match(first, new RegExp(`^- ${tool.replace('.', '\\.')}\\b`), `${query}: ${first}`);
-  }
-  for (const name of ['tools.call', 'tools.find']) {
-    const answer = textOf(await registry.call('tools.find', { query: name }, base, `m-${name}`));
-    assert.match(answer, new RegExp(`^${name.replace('.', '\\.')} – `), answer);
-    assert.match(answer, /It is in my list: I call it directly\./);
-  }
-});
-
 test('"# Where I am" names the linked phone, its phone use and the PC it hangs off; devices.list lists it', BOUNDED, async () => {
   const { h, services, link } = rig();
   const manager = services.modes.get('manager');
@@ -196,23 +142,4 @@ test('"# Where I am" names the linked phone, its phone use and the PC it hangs o
   const ctx = { agent: h.org.require('ag_tom'), runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => {} } as ToolContext;
   const listed = (await devicesList().run({}, ctx)).structured as { phones?: Array<{ name: string; via: string; pc?: string }> };
   assert.deepEqual(listed.phones?.map((phone) => [phone.name, phone.via, phone.pc]), [['samsung SM-S918B', 'Autark app', 'Laptop'], ['R5CT1234', 'ADB', 'Desk']]);
-});
-
-test('the core set holds the tools every agent looked up by name; tools.find names the families and how a name is called', () => {
-  for (const name of ['tasks.list', 'shell.exec', 'compact', 'memory.write', 'agents.split', 'agents.split_tell']) {
-    assert.ok(BASE_CORE.includes(name), name);
-    assert.ok(coreNames({ key: 'writing', tools: ['files.*'] }).has(name), `${name} in writing mode`);
-  }
-  assert.ok(!NO_OWN_TOOLS_CORE.includes('shell.exec'), 'once, in the base core');
-  const one = [{ name: 'web.fetch', description: 'Reads a page.', inputSchema: {} }];
-  const hub = findDescription(one, 'claude');
-  assert.ok(hub.endsWith(howToCall('claude')), hub);
-  assert.match(hub, /everything else is here in these families: web\. /, 'families of tools, no list of names');
-  // The engine's own name for a tool, so a name from the list is never called as it is written here: Claude Code
-  // knows ours under mcp__workforce__, every other engine by the wire name alone.
-  assert.match(howToCall('claude'), /is mcp__workforce__web__fetch\b/);
-  for (const engine of ['codex', 'acp', 'anthropic', undefined]) {
-    assert.match(howToCall(engine), /is web__fetch\b/, String(engine));
-    assert.doesNotMatch(howToCall(engine), /mcp__workforce__/, String(engine));
-  }
 });

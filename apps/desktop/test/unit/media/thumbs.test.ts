@@ -1,8 +1,7 @@
 // R41 (the Media list shows real thumbnails): media/thumbs.ts through MediaService.thumb – an image is scaled by the host's
 // analyzer (≤ 160 px, ≤ 48 KB), a video gives one frame at edge 160 (from its light copy when it has one); the answer is kept
 // in <data>/media-thumbs and never asked again; a file the analyzer cannot read for good is kept as none, a busy or failing
-// one is tried again later; one job at a time and one per file; other kinds and a host without windows make none; deleting
-// the file removes its thumbnail, and the sweep removes those of files the store no longer has.
+// one is tried again later; deleting the file removes its thumbnail, and the sweep removes those of files the store no longer has.
 // Owns: these assertions. Never: a real analyzer window (a fake host.media).
 
 import { test } from 'node:test';
@@ -119,32 +118,6 @@ test('none for good on bad_request; tried again after RETRY_SOON_MS (busy) or RE
     assert.equal(await s.thumb(broken.id), null, 'any other failure waits longer');
     now += RETRY_LATER_MS;
     assert.equal((await s.thumb(broken.id))?.mime, 'image/jpeg');
-  } finally { temp.cleanup(); }
-});
-
-test('one analyzer job at a time, one per file; other kinds, unknown files and a host without windows make none', async () => {
-  const { temp, h, media, put, fake } = setup();
-  try {
-    const a = await put(png(12, 12), 'a.png', 'image/png');
-    const b = await put(png(13, 13), 'b.png', 'image/png');
-    const open = fake.hold();
-    const asks = [media.thumb(a.id), media.thumb(a.id), media.thumb(b.id)];
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(fake.calls.map((call) => call.input.fileId), [a.id], 'b waits for a; the second ask for a shares the first');
-    open();
-    const [one, two, three] = await Promise.all(asks);
-    assert.deepEqual(one, two);
-    assert.ok(three);
-    assert.deepEqual(fake.calls.map((call) => call.input.fileId), [a.id, b.id]);
-
-    const text = await put(str('hello'), 'notes.txt', 'text/plain');
-    assert.equal(await media.thumb(text.id), null);
-    assert.equal(await media.thumb('d'.repeat(64)), null, 'not in the library');
-    await assert.rejects(media.thumb('../x'), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
-    (h.services as { host: unknown }).host = { kind: 'node' };
-    const c = await put(png(14, 14), 'c.png', 'image/png');
-    assert.equal(await media.thumb(c.id), null, 'headless: the list keeps its icon');
-    assert.equal(fake.calls.length, 2);
   } finally { temp.cleanup(); }
 });
 

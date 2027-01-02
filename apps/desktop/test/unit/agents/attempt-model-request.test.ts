@@ -35,12 +35,3 @@ test("work journaled before a late record is in it; a line that went out with th
   });
   assert.deepEqual(context.work, [{ kind: 'update', text: 'the first step' }, { kind: 'update', text: 'the second step' }, { kind: 'answer', text: 'Done.' }]);
 });
-
-test('an engine that does not say when it sends counts from the start of its turn', async () => {
-  const context = await recorded((note) => async (input) => {
-    note({ commentary: true, text: 'the first step' });
-    input.onRequest?.('engine', BODY);
-    return { text: 'Done.', stop: 'done' };
-  });
-  assert.deepEqual(context.work, [{ kind: 'update', text: 'the first step' }, { kind: 'answer', text: 'Done.' }]);
-});

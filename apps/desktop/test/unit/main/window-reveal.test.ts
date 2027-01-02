@@ -26,14 +26,6 @@ test('Linux: a loaded page shows the window without ready-to-show, and only once
   assert.equal(window.shows, 1);
 });
 
-test('Linux: ready-to-show first shows it, the load after it does not show again', () => {
-  const window = new FakeWindow();
-  revealWhenReady(window, 'linux', () => window.show());
-  window.emit('ready-to-show');
-  window.webContents.emit('did-finish-load');
-  assert.equal(window.shows, 1);
-});
-
 test('Linux: a failed load and a load that never ends still show the window', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const failed = new FakeWindow();

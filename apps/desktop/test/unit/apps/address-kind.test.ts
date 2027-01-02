@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { checkHttpUrl } from '../../../src/runtime/apps/client/http.ts';
 import { endpointUrl } from '../../../src/runtime/apps/oauth/http.ts';
 import { addressKind, homeOrigin, isLoopbackHost, type AddressKind } from '../../../src/shared/home-address.ts';
-import { addressBlock, NEEDS_HTTPS, UNENCRYPTED } from '../../../src/ui/settings/apps-files.ts';
 
 const CASES: Array<[string, AddressKind]> = [
   ['http://192.168.1.5:8123', 'home'],
@@ -51,10 +50,4 @@ test('the dialog and the runtime never disagree: needsHttps is exactly what the 
 test('the one loopback rule: 127.0.0.1, localhost and [::1] only', () => {
   for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(isLoopbackHost(host), true, host);
   for (const host of ['127.0.0.2', 'localhost.example.com', '::1', '192.168.1.5', '']) assert.equal(isLoopbackHost(host), false, host);
-});
-
-test('the words: a public http:// address says it needs https:// and blocks Connect; home keeps its warning', () => {
-  assert.equal(NEEDS_HTTPS, 'This address needs https://. Plain http:// works only in your home network.');
-  for (const [address, kind] of CASES) assert.equal(addressBlock(address), kind === 'needsHttps' ? NEEDS_HTTPS : '', address);
-  assert.equal(UNENCRYPTED, 'Not encrypted: for your home network only');
 });

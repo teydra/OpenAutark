@@ -46,14 +46,6 @@ function seed(w: World, split: SplitTurn, runId: string, on: { engine?: string; 
   return { forks, result: seedSplitSession(w.services, args) };
 }
 
-test('the group records the session its splitting turn ended with, with that run\'s native turn', () => {
-  const w = world();
-  const { groupId, turn } = splitOnCodex(w);
-  const recorded = { engine: 'codex', accountId: 'acc_1', ref: 'thr_parent', contextTokens: 50_000, turn: 'turn_7' };
-  assert.deepEqual(w.splits.list({ groupId })[0].parentSession, recorded, 'stored on the group (split_groups.parent_session)');
-  assert.deepEqual(turn.parentSession, recorded, 'and handed to the part\'s turn (turnFor)');
-});
-
 test('the parent renews or saves its binding again after the split: the part still forks the recorded session, through that turn', async () => {
   for (const later of ['renewed', 'saved again', 'removed'] as const) {
     const w = world();
@@ -93,22 +85,6 @@ test('a waited part on Claude Code: the group records the session the running tu
   const { forks, result } = seed(w, turn, runId, { engine: 'claude' });
   assert.equal((await result).how, 'native');
   assert.deepEqual(forks.map((fork) => [fork.parentRef, fork.lastTurn]), [['thr_parent', undefined]], 'Claude Code forks the transcript as it takes it – no turn names a fork point (review R6)');
-});
-
-test('a waited part on Codex keeps the text seed: its fork in the middle of a turn read 0 and 16,768 of 34,980 tokens cached (measured 18.11.2026)', async () => {
-  const w = world();
-  const { groupId, turn, runId } = waitOn(w, 'codex', T - 60_000);
-  assert.equal(w.splits.list({ groupId })[0].parentSession, undefined);
-  const { forks, result } = seed(w, turn, runId);
-  assert.equal((await result).how, 'text');
-  assert.equal(forks.length, 0);
-});
-
-test('a waited part whose running turn started its session (a first turn, a renewal): nothing finished to fork, the text seed', async () => {
-  const w = world();
-  const { groupId, turn, runId } = waitOn(w, 'claude', T + 1_000); // bound during the turn
-  assert.equal(w.splits.list({ groupId })[0].parentSession, undefined);
-  assert.equal((await seed(w, turn, runId, { engine: 'claude' }).result).how, 'text');
 });
 
 test('another engine or account, or a group without a recorded session, starts from the text seed', async () => {

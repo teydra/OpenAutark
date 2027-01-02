@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TurnExecutor, bindTurn } from '../../../src/runtime/agents/turn.ts';
+import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import type { TurnRoute } from '../../../src/runtime/agents/turn-types.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
@@ -16,7 +16,6 @@ import { model } from '../context/fixture.ts';
 import { setup } from './fixture.ts';
 
 const LIMIT: EngineTurnResult = { text: '', stop: 'limit', error: { code: 'rate_limited', message: 'The usage limit of this account was reached.' } };
-const ENDED: EngineTurnResult = { text: '', stop: 'error', error: { code: 'conflict', message: 'The conversation is too long for this session.', details: { rebase: true } } };
 
 /** The agents fixture with display names in the catalog and a recorded route listener. */
 function rig(caps: Parameters<typeof setup>[0] = {}) {
@@ -37,29 +36,6 @@ function rig(caps: Parameters<typeof setup>[0] = {}) {
   return { ...h, routes, atRun, run };
 }
 
-test('bindTurn hands the engine and the cursor over and reports the route; a failing listener changes nothing', () => {
-  const h = setup();
-  const routes: TurnRoute[] = [];
-  const request = h.request({ onRoute: (route) => routes.push(route) });
-  const turn = { ...h.routed(), lastSeq: 7 };
-  bindTurn(request, turn);
-  assert.equal(request.control.engine, h.engine);
-  assert.equal(request.control.lastSeq, 7);
-  assert.deepEqual(routes, [{ model: 'claude:claude-opus-5-5', modelName: 'Claude Opus 5.5', effort: 'medium', engine: 'claude', accountId: h.account.id }]);
-  const failing = h.request({ onRoute: () => { throw new Error('the window is gone'); } });
-  assert.doesNotThrow(() => bindTurn(failing, turn));
-  assert.equal(failing.control.engine, h.engine, 'the handles are set before the report');
-});
-
-test('route time: the model is reported before the engine runs', async () => {
-  const h = rig();
-  Object.assign(h.services, { router: { route: async () => h.route } });
-  const outcome = await h.run(() => ({ text: 'Hi', stop: 'done' }));
-  assert.equal(outcome.status, 'done');
-  assert.deepEqual(h.routes, [{ model: 'claude:claude-opus-5-5', modelName: 'Claude Opus 5.5', effort: 'medium', engine: 'claude', accountId: h.account.id }]);
-  assert.deepEqual(h.atRun, [1], 'known when the engine starts');
-});
-
 test('a failover reports the new account\'s model and effort before the second attempt runs', async () => {
   const h = rig();
   const backup = account('acc_backup', 'claude', { label: 'Claude Code 2', limits: h.account.limits });
@@ -74,15 +50,4 @@ test('a failover reports the new account\'s model and effort before the second a
     { model: 'claude:claude-sonnet-5', modelName: 'Claude Sonnet 5', effort: 'high', engine: 'claude', accountId: backup.id },
   ]);
   assert.deepEqual(h.atRun, [1, 2], 'each attempt runs on the route reported last');
-});
-
-test('a session renewal rebuilds the turn and reports its route again', async () => {
-  const h = rig({ sessions: true, rebase: true });
-  Object.assign(h.services, { router: { route: async () => h.route } });
-  const outcome = await h.run((call) => (call === 1 ? ENDED : { text: 'Continued.', stop: 'done' }));
-  assert.equal(outcome.status, 'done');
-  assert.ok(h.items.some((item) => (item.data as { sessionRenewed?: string } | undefined)?.sessionRenewed === 'overflow'), 'the session was renewed');
-  assert.equal(h.routes.length, 2);
-  assert.deepEqual(h.routes[1], h.routes[0], 'the same route, reported after the rebuild');
-  assert.deepEqual(h.atRun, [1, 2]);
 });

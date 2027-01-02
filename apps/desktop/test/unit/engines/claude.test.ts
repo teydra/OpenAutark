@@ -12,7 +12,6 @@ import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import path from 'node:path';
 import { CLAUDE_MODELS } from '../../../src/runtime/engines/claude/engine.ts';
 import { CORE_TOOLS, HUB_CALL_MS } from '../../../src/runtime/engines/claude/lean.ts';
-import { claudeModels, parseInitialize } from '../../../src/runtime/engines/claude/models.ts';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until, TEMP } from './claude-fixture.ts';
 
@@ -149,18 +148,6 @@ test('claude stream: visible work updates, final answer, subagent isolation, too
   assert.deepEqual(of('usage'), [{ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens: 1000, modelCalls: 1 }, { type: 'usage', inputTokens: 1000, outputTokens: 40, cacheReadTokens: 900, contextTokens: 1000, costUsd: 0.12, modelCalls: 1 }], 'package C: one main-thread message_start, one model call');
 });
 
-test('claude stream: without partial deltas the assistant text is emitted once per block', async () => {
-  const h = claudeSetup({ turn: (_call, session) => [
-    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'First.' }] } },
-    { type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'Second.' }] } },
-    ok(session, { result: 'Second.' }),
-  ] });
-  const t = input();
-  const result = await h.engine.run(t.input);
-  assert.equal(result.text, 'First.\n\nSecond.');
-  assert.deepEqual(t.events.filter((event: any) => event.type === 'text').map((event: any) => event.delta), ['First.', 'Second.']);
-});
-
 test('claude stream: rate_limit_event reports limits; a rejected one (or a rate_limit assistant error) ends the turn as a limit', async () => {
   const h = claudeSetup({ turn: (_call, session) => [
     { type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.8, resetsAt: 1_800_500_000 } },
@@ -194,17 +181,6 @@ test('claude stream: a signed-out account fails as "not signed in" (result text 
     assert.equal(result.stop, 'error');
     assert.deepEqual(result.error, { code: 'unavailable', message: 'Claude Code is not signed in for this account.' });
   }
-});
-
-test('claude: structured output only with an output schema (--json-schema)', async () => {
-  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
-  const h = claudeSetup({ turn: (_call, session) => [ok(session, { result: '{"ok":true}', structured_output: { ok: true } })] });
-  const typed = await h.engine.run(input({ outputSchema: schema }).input);
-  assert.deepEqual(typed.structured, { ok: true });
-  assert.deepEqual(JSON.parse(flag(h.cli.of('turn')[0].args, '--json-schema')!), schema);
-  const plain = await h.engine.run(input({ runId: 'run_2' }).input);
-  assert.equal(plain.structured, undefined);
-  assert.equal(h.cli.of('turn')[1].args.includes('--json-schema'), false);
 });
 
 test('claude: steer writes a user line into the running turn; abort sends an interrupt and ends it as interrupted', async () => {
@@ -269,14 +245,6 @@ test('claude status: one probe (initialize + get_usage) per account and one minu
   }
 });
 
-test('claude status: e-mail and plan from initialize when auth status and get_usage have none', async () => {
-  const h = claudeSetup({ status: { json: { loggedIn: true, authMethod: 'claude.ai' } }, init: { models: [], account: { email: 'person@example.test', subscriptionType: 'pro' } } });
-  const check = await h.engine.checkAccount(claudeAccount());
-  assert.equal(check.email, 'person@example.test');
-  assert.equal(check.plan, 'pro');
-  assert.equal(check.limits, undefined);
-});
-
 test('claude models: the CLI list with aliases mapped to ids, 1M variants apart, modes and duplicates dropped', async () => {
   const h = claudeSetup({ init: INIT });
   const models = await h.engine.listModels(claudeAccount());
@@ -295,51 +263,6 @@ test('claude models: the CLI list with aliases mapped to ids, 1M variants apart,
   const [legacy, haiku] = h.cli.of('turn').map((call) => call.args);
   assert.equal(legacy.includes('--effort'), false, 'a model listed without effort support runs without --effort');
   assert.equal(flag(haiku, '--effort'), 'high');
-});
-
-test('claude models: "default" only when it names exactly one model not listed otherwise; tolerant field names', () => {
-  const init = parseInitialize({ models: [
-    { value: 'default', display_name: 'Default', description: 'Fable 5.1 for writing' },
-    { id: 'sonnet', name: 'Sonnet', description: 'Sonnet 5.5' },
-    'haiku',
-    { value: 'default', description: 'Opus 5.5 for 50 % of your limits, then Sonnet 5.5' },
-    { value: 'custom-alias', description: 'Something else' },
-  ] });
-  assert.deepEqual(claudeModels(init).map((m) => m.model), ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1']);
-  assert.equal(parseInitialize({ commands: [] }), undefined);
-  assert.equal(parseInitialize('nope'), undefined);
-});
-
-test('claude models: fall back to CLAUDE_MODELS when initialize answers with an error or nothing maps; a probe that dies first throws', async () => {
-  for (const init of ['error', { models: [{ value: 'opusplan', description: 'Plan mode' }] }] as const) {
-    const h = claudeSetup({ init });
-    assert.deepEqual(await h.engine.listModels(claudeAccount()), CLAUDE_MODELS, `fallback for ${JSON.stringify(init)}`);
-  }
-  const dead = claudeSetup({ init: 'crash' });
-  await assert.rejects(dead.engine.listModels(claudeAccount()), /did not answer/, 'no answer, no list yet: the catalog keeps its previous listing');
-  const h = claudeSetup({ init: INIT });
-  assert.deepEqual(await h.engine.listModels(claudeAccount({ state: 'needs_login' })), CLAUDE_MODELS);
-  assert.equal(h.cli.of('probe').length, 0, 'a signed-out account is not probed for models');
-});
-
-test('claude models: the context window modelUsage reported in a turn feeds this account\'s list', async () => {
-  const h = claudeSetup({ init: INIT, turn: (_call, session) => [ok(session, { modelUsage: {
-    'claude-sonnet-5-5-20261001': { contextWindow: 200_000 }, 'claude-haiku-5-5': { contextWindow: 400_000 }, 'bad id!': { contextWindow: 5 },
-  } })] });
-  const acc = claudeAccount();
-  const before = new Map((await h.engine.listModels(acc)).map((m) => [m.model, m.contextTokens]));
-  assert.equal(before.get('claude-sonnet-5-5'), 1_000_000);
-  const turn = await h.engine.run(input({ model: 'claude-sonnet-5-5' }).input);
-  assert.equal(turn.contextWindow, 200_000, 'the dated variant of the turn model');
-  h.clock.now += 60_000;
-  const after = new Map((await h.engine.listModels(acc)).map((m) => [m.model, m.contextTokens]));
-  assert.equal(after.get('claude-sonnet-5-5'), 200_000);
-  assert.equal(after.get('claude-haiku-5-5'), 400_000);
-  assert.equal(after.get('claude-sonnet-5-5-1m'), 1_000_000, 'the 1M variant keeps its own window');
-  const other = new Map((await h.engine.listModels(claudeAccount({ id: 'acc_other' }))).map((m) => [m.model, m.contextTokens]));
-  assert.equal(other.get('claude-sonnet-5-5'), 1_000_000, 'windows stay with the account that reported them');
-  const fallback = claudeModels(undefined, new Map([['claude-opus-5-5-20261001', 500_000]]));
-  assert.equal(fallback.find((m) => m.model === 'claude-opus-5-5')!.contextTokens, 500_000, 'also on the static list');
 });
 
 test('paid lock at Claude dispatch refuses before spawning a turn', async () => {

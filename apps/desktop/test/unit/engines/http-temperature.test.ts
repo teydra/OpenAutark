@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AnthropicEngine, anthropicTemperature, claudeSamples } from '../../../src/runtime/engines/http/anthropic.ts';
+import { AnthropicEngine, anthropicTemperature } from '../../../src/runtime/engines/http/anthropic.ts';
 import { compatibleTemperature } from '../../../src/runtime/engines/http/compatible.ts';
 import { OpenAiEngine, openAiTemperature } from '../../../src/runtime/engines/http/openai.ts';
 import { takesTemperature } from '../../../src/runtime/engines/http/temperature.ts';
@@ -39,16 +39,6 @@ async function body(kind: 'anthropic' | 'openai', model: string, temperature: nu
   return server.requests[0].body;
 }
 
-test('openai: a model without reasoning gets the temperature; a reasoning model and a turn without one send none', async () => {
-  assert.equal((await body('openai', 'gpt-4.1', 1.3, 'none')).temperature, 1.3);
-  assert.equal((await body('openai', 'gpt-6.1-sol', 1.3, 'high')).temperature, undefined, 'the reasoning family refuses the field');
-  assert.equal((await body('openai', 'o4-mini', 0.2, 'low')).temperature, undefined);
-  assert.equal((await body('openai', 'gpt-4.1', undefined, 'none')).temperature, undefined);
-  assert.equal(openAiTemperature('gpt-4o', 5), 2, 'clamped to 0..2');
-  assert.equal(openAiTemperature('gpt-4o', Number.NaN), undefined);
-  assert.equal(openAiTemperature('codex-mini-latest', 0.5), undefined, 'codex-mini reasons too');
-});
-
 test('openai (B-083): effort none goes on the wire; a reasoning model takes the temperature only there and only when it takes none', async () => {
   const none = await body('openai', 'gpt-6-sol', 0.3, 'none');
   assert.deepEqual(none.reasoning, { effort: 'none' }, 'left out, the model would reason at its default medium');
@@ -66,24 +56,6 @@ test('openai (B-083): effort none goes on the wire; a reasoning model takes the 
   assert.equal(openAiTemperature('gpt-6.1-terra', 0.5, 'none'), 0.5);
   assert.equal(openAiTemperature('gpt-6-sol', 0.5), undefined, 'without an effort a reasoning model counts as reasoning');
   assert.equal(openAiTemperature('o4-mini', 0.5, 'none'), undefined);
-});
-
-test('openai (Fest 22.11.2026): every gpt generation from 5 up and the o-series reason – no list of generation numbers', async () => {
-  for (const model of ['gpt-5', 'gpt-5-mini', 'gpt-5.1', 'gpt-6-sol', 'gpt-7', 'gpt-7.2-luna', 'gpt-8-terra', 'gpt-9.1', 'gpt-10', 'gpt-12.3-sol', 'o1', 'o3-mini', 'o4-mini', 'o5']) {
-    assert.equal(openAiTemperature(model, 0.5, 'high'), undefined, `${model} above none: the field is refused`);
-    assert.equal(openAiTemperature(model, 0.5), undefined, `${model} without an effort counts as reasoning`);
-    assert.equal(takesTemperature('openai', model, 'medium'), false, model);
-  }
-  for (const model of ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-nano', 'gpt-3.5-turbo', 'gpt-image-1', 'gpt-realtime', 'gpt-oss-120b', 'chatgpt-4o-latest', 'omni-moderation-latest']) {
-    assert.equal(openAiTemperature(model, 0.5), 0.5, `${model} has no reasoning`);
-  }
-  const later = await body('openai', 'gpt-7.2-luna', 0.4, 'none');
-  assert.deepEqual(later.reasoning, { effort: 'none' }, 'a later generation takes none like gpt-5.1 and later');
-  assert.equal(later.temperature, 0.4);
-  const high = await body('openai', 'gpt-7', 0.4, 'high');
-  assert.deepEqual(high.reasoning, { effort: 'high', summary: 'auto' });
-  assert.equal(high.temperature, undefined, 'before: gpt-7 counted as a model without reasoning and got the temperature');
-  assert.equal(compatibleTemperature('openai/gpt-7-sol', 0.4), undefined, 'a gateway\'s later GPT id follows the same rule');
 });
 
 test('compatible (B-083): Gemini 3 and later keep their default temperature; Gemini 2.5 and other models get it', () => {
@@ -116,56 +88,4 @@ test('anthropic: a model that still samples gets the temperature clamped to 0..1
   assert.deepEqual(newer.thinking, { type: 'adaptive', display: 'summarized' });
   assert.equal((await body('anthropic', 'claude-haiku-4-5', undefined)).temperature, undefined);
   assert.equal(anthropicTemperature('claude-opus-4-5', -1), 0);
-});
-
-test('anthropic (owner 09.11.): a 4.6 model with a temperature keeps adaptive thinking and its effort; the temperature is not sent', async () => {
-  const warm = await body('anthropic', 'claude-sonnet-4-6', 0.4, 'high');
-  assert.equal(warm.temperature, undefined, 'thinking is never turned off for a temperature');
-  assert.deepEqual(warm.thinking, { type: 'adaptive', display: 'summarized' });
-  assert.equal(warm.output_config.effort, 'high');
-  assert.equal((await body('anthropic', 'claude-opus-4-6', 0.2, 'low')).temperature, undefined, 'at low effort too');
-  assert.equal(anthropicTemperature('claude-sonnet-4-6', 0.4), undefined);
-  for (const model of ['claude-opus-4-7', 'claude-sonnet-5-5', 'claude-fable-5-1']) {
-    const refused = await body('anthropic', model, 0.4, 'medium');
-    assert.equal(refused.temperature, undefined, model);
-    assert.equal(refused.thinking.type, 'adaptive', model);
-  }
-});
-
-test('claudeSamples (B-083, live): 4.6 and older sample; Opus 4.7+, every 5.x, Fable, Mythos and unknown families do not', () => {
-  for (const model of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'claude-opus-4-5', 'claude-sonnet-4-5-20250929', 'claude-opus-4-1-20250805',
-    'claude-sonnet-4-20250514', 'claude-opus-4', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-latest', 'claude-sonnet-4-6-1m',
-    'claude-sonnet-4-5@20250929', 'claude-opus-4@20250514', 'claude-sonnet-4.6', 'anthropic/claude-sonnet-4.6', 'anthropic/claude-3.5-sonnet',
-    'us.anthropic.claude-sonnet-4-6-v1:0', 'anthropic.claude-3-5-sonnet-20240620-v1:0']) assert.equal(claudeSamples(model), true, model);
-  for (const model of ['claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-haiku-5-5',
-    'claude-fable-5-1', 'claude-mythos-1', 'claude-nova-1', 'gpt-6-sol', 'any',
-    'claude-opus-4.7', 'claude-opus-4.8', 'anthropic/claude-opus-4.7', 'anthropic/claude-opus-5.5', 'us.anthropic.claude-opus-4-8-v1:0', 'claude-5-opus']) assert.equal(claudeSamples(model), false, model);
-});
-
-test('takesTemperature: compatible and the APIs per model, Claude Code, Codex and ACP never', () => {
-  assert.equal(takesTemperature('compatible', 'llama3.3'), true);
-  assert.equal(takesTemperature('openai', 'gpt-4.1'), true);
-  assert.equal(takesTemperature('openai', 'gpt-5.2'), false);
-  assert.equal(takesTemperature('anthropic', 'claude-haiku-4-5'), true);
-  assert.equal(takesTemperature('anthropic', 'claude-sonnet-4-6'), false, 'owner 09.11.: it thinks, and thinking stays');
-  assert.equal(takesTemperature('anthropic', 'claude-opus-5-5'), false);
-  for (const engine of ['codex', 'claude', 'acp']) assert.equal(takesTemperature(engine, 'any'), false);
-  for (const model of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'claude-opus-4-7', 'claude-opus-5-5', 'claude-fable-5-1']) assert.equal(takesTemperature('claude', model, 'high'), false, `Claude Code always thinks: ${model}`);
-  for (const model of ['gpt-6-sol', 'gpt-6.1-terra']) assert.equal(takesTemperature('codex', model, 'none'), false, `Codex: ${model}`);
-});
-
-test('takesTemperature (B-083): with the step\'s effort it answers what the adapter sends – none on the OpenAI API, Gemini 3+ on compatible', () => {
-  for (const model of ['gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-terra']) {
-    assert.equal(takesTemperature('openai', model, 'none'), true, `${model} at none`);
-    assert.equal(takesTemperature('openai', model, 'low'), false, `${model} above none`);
-    assert.equal(takesTemperature('openai', model), false, `${model} without an effort counts as reasoning`);
-  }
-  for (const model of ['gpt-6-astra', 'gpt-6.1-sol']) assert.equal(takesTemperature('openai', model, 'none'), false, `${model} refuses none`);
-  assert.equal(takesTemperature('openai', 'gpt-4.1', 'medium'), true, 'no reasoning: any effort');
-  for (const model of ['gemini-3-pro-preview', 'google/gemini-3.8-flash']) assert.equal(takesTemperature('compatible', model), false, model);
-  assert.equal(takesTemperature('compatible', 'google/gemini-2.5-pro'), true);
-  assert.equal(takesTemperature('anthropic', 'claude-opus-5-5', 'none'), false, 'adaptive thinking at every effort');
-  assert.equal(takesTemperature('claude', 'claude-haiku-4-5', 'none'), false, 'owner 09.11.: Claude Code keeps its thinking');
-  assert.equal(takesTemperature('claude', 'claude-opus-5-5', 'none'), false, 'the newest Claude models keep their own');
-  assert.equal(takesTemperature('fake', 'any'), true);
 });

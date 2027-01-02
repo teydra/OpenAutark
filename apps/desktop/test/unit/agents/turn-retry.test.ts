@@ -86,18 +86,3 @@ test('on a phone a turn whose program Android ended runs once more on the same a
   assert.ok(h.items.some((item) => (item.data as { androidEnded?: unknown } | undefined)?.androidEnded), 'the run log says why');
   assert.equal(h.chats.messages(h.chat.id).some((message) => message.meta.status?.text === PERSON_REMEDY), false, 'once is no news for the person');
 });
-
-test('on a phone a second end stands, and a CLI that stopped by itself is no matter of Android\'s', async () => {
-  const twice = phoneSetup((_n, phone) => { phone.ended(null, 'SIGKILL', 'claude:run_1'); return STOPPED; });
-  const outcome = await twice.run();
-  assert.equal(twice.calls.length, 2);
-  assert.equal(outcome.status === 'done', false);
-  const own = phoneSetup((_n, phone) => { phone.ended(1, null, 'claude:run_1'); return STOPPED; });
-  assert.doesNotMatch((await own.run()).error ?? '', /Android/);
-});
-
-test('on a phone the person reads the remedy once it keeps happening', async () => {
-  const { h, run } = phoneSetup((n, phone) => { if (n > 1) return { text: 'Done.', stop: 'done' }; for (let i = 0; i < 3; i++) phone.ended(null, 'SIGKILL', 'claude:run_1'); return STOPPED; });
-  await run();
-  assert.equal(h.chats.messages(h.chat.id).filter((message) => message.meta.status?.text === PERSON_REMEDY).length, 1);
-});

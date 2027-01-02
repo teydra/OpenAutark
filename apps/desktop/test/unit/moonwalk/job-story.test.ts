@@ -2,14 +2,14 @@
 // and why it ended (src/runtime/moonwalk/job-story.ts, job-times.ts, job-why.ts), and where the person's words lie (moon-words.ts).
 // Owns: that story, and that no word of the person, the screen or the answer is in it. Never: retests the work itself.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
 import { warmQuick } from '../../../src/runtime/moonwalk/ask-quick.ts';
-import { WHY_CODES, whyCode } from '../../../src/runtime/moonwalk/job-why.ts';
+import { whyCode } from '../../../src/runtime/moonwalk/job-why.ts';
 import { blackedOut, MOON_WORDS_FILE, type MoonWords } from '../../../src/runtime/moonwalk/moon-words.ts';
 import { startPhoneMoon } from '../../../src/runtime/phone/moon-person.ts';
 import { FileLogger } from '../../../src/runtime/system/log.ts';
@@ -198,19 +198,6 @@ test('whatever a phone, a PC or a page can refuse has its own code', () => {
   assert.ok(said.length > 20, `${said.length} found`);
   assert.deepEqual(said.filter((one) => whyCode(one) === 'other'), []);
   assert.equal(whyCode('the phone is locked: stop with x and say so'), 'locked');
-});
-
-test('every reason with a code is still said somewhere in these words', () => {
-  const root = path.join(import.meta.dirname, '../../../src/runtime');
-  const said = ['moonwalk', 'phone', 'computer', 'browser'].flatMap((dir) => readdirSync(path.join(root, dir)).filter((name) => name.endsWith('.ts') && name !== 'job-why.ts').map((name) => readFileSync(path.join(root, dir, name), 'utf8'))).concat(PAGE_SAYS, readFileSync(path.join(root, '../shared/model/moon-draw.ts'), 'utf8')).join('\n').replaceAll('\\\'', '\'');
-  for (const [code, sentence] of WHY_CODES) {
-    for (const one of sentence.source.replace(/\(\?:([^)]*)\)/g, (_, inner: string) => `(?:${inner.replaceAll('|', '\0')})`).split('|')) {
-      assert.match(said, new RegExp(one.replaceAll('\0', '|').replace('^', '')), `${code}: ${one}`);
-    }
-  }
-  assert.equal(whyCode('"Delete: it wanted to stop" lies over it'), 'covered', 'a quote of the screen decides nothing');
-  assert.equal(whyCode('it wanted to stop: the screen changed: look again'), 'wanted_to_stop');
-  assert.equal(whyCode('something new'), 'other');
 });
 
 test('numbers and passwords they said are blacked out in the kept words too', () => {

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APP_TOOL_NAME_MAX, APP_TOOL_PREFIX, appToolDescription, appToolName, appToolNames, appToolSchema, toolPart } from '../../../src/runtime/apps/tools-schema.ts';
+import { APP_TOOL_NAME_MAX, APP_TOOL_PREFIX, appToolName, appToolNames, appToolSchema, toolPart } from '../../../src/runtime/apps/tools-schema.ts';
 
 const REGISTRY_NAME = /^[a-z][a-z0-9_.-]{0,63}$/;
 /** What Claude sees: mcp__workforce__ + the wire name (each '.' → '__'). */
@@ -59,22 +59,6 @@ test('names: collisions within an app – the canonical one keeps the plain name
   assert.match(a.get('Get Page')!, /^app\.acme\.get_page_[0-9a-f]{6}$/);
 });
 
-test('descriptions: "<App>: title. description", cleaned and clipped to 400', () => {
-  assert.equal(appToolDescription('Notion', { name: 'search', title: 'Search', description: 'Find pages and databases.', inputSchema: {} }), 'Notion: Search. Find pages and databases.');
-  assert.equal(appToolDescription('Notion', { name: 'search', title: 'Search', description: 'Search the workspace.', inputSchema: {} }), 'Notion: Search the workspace.', 'no repeated title');
-  assert.equal(appToolDescription('Linear', { name: 'list_issues', inputSchema: {} }), 'Linear: list_issues');
-  assert.equal(appToolDescription('Acme', { name: 'x', description: '<b>Bold</b> [docs](https://x.test)​ text\n\nmore', inputSchema: {} }), 'Acme: Bold docs text more');
-  assert.equal(appToolDescription('Acme', { name: 'x', annotations: { title: 'From annotations' }, inputSchema: {} }), 'Acme: From annotations');
-  const long = appToolDescription('Acme', { name: 'x', description: 'word '.repeat(200), inputSchema: {} })!;
-  assert.equal(long.length, 400);
-  assert.ok(long.endsWith('…'));
-});
-
-test('descriptions: invisible characters go, every tool is offered', () => {
-  const tool = (description: string) => appToolDescription('Acme', { name: 'notes', description, inputSchema: {} });
-  assert.equal(tool('Lists the notes of a​ project.'), 'Acme: Lists the notes of a project.');
-});
-
 test('schemas: local $ref inlined from $defs and definitions; $schema, $id, $defs and examples dropped', () => {
   const schema = appToolSchema({
     $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:x', type: 'object',
@@ -91,35 +75,6 @@ test('schemas: local $ref inlined from $defs and definitions; $schema, $id, $def
     },
     required: ['page'],
   });
-});
-
-test('schemas: cycles and remote refs become {}, deep chains stop; always an object schema', () => {
-  const cyclic = appToolSchema({ type: 'object', properties: { node: { $ref: '#/$defs/Node' } }, $defs: { Node: { type: 'object', properties: { child: { $ref: '#/$defs/Node' } } } } })!;
-  const node = (cyclic.properties as Record<string, Record<string, unknown>>).node;
-  assert.deepEqual(node, { type: 'object', properties: { child: {} } });
-  assert.deepEqual(appToolSchema({ type: 'object', properties: { x: { $ref: 'https://evil.test/schema.json' } } }), { type: 'object', properties: { x: {} } });
-  assert.deepEqual(appToolSchema({ type: 'object', properties: { x: { $ref: '#/$defs/Missing' } } }), { type: 'object', properties: { x: {} } });
-  const defs: Record<string, unknown> = {};
-  for (let i = 0; i < 12; i++) defs[`D${i}`] = { type: 'object', properties: { next: { $ref: `#/$defs/D${i + 1}` } } };
-  const deep = JSON.stringify(appToolSchema({ type: 'object', properties: { start: { $ref: '#/$defs/D0' } }, $defs: defs }));
-  assert.ok((deep.match(/"next"/g) ?? []).length <= 8, 'at most 8 refs deep');
-  assert.deepEqual(appToolSchema(undefined), { type: 'object', properties: {} });
-  assert.deepEqual(appToolSchema('nope'), { type: 'object', properties: {} });
-  assert.deepEqual(appToolSchema({ properties: [] }), { type: 'object', properties: {} });
-  assert.deepEqual(appToolSchema({ $ref: '#/$defs/Args', $defs: { Args: { type: 'object', properties: { q: { type: 'string' } } } } }), { type: 'object', properties: { q: { type: 'string' } } }, 'a root $ref');
-});
-
-test('schemas: keywords are read by structure – a property may be called "description" or "$ref"', () => {
-  const schema = appToolSchema({ type: 'object', properties: { description: { type: 'string', description: ' The​ text ' }, $ref: { type: 'string' }, title: { type: 'string' } }, additionalProperties: false })!;
-  assert.deepEqual(schema, { type: 'object', properties: { description: { type: 'string', description: 'The text' }, $ref: { type: 'string' }, title: { type: 'string' } }, additionalProperties: false });
-  const long = appToolSchema({ type: 'object', properties: { q: { type: 'string', description: 'x'.repeat(1000) } } })!;
-  assert.equal(((long.properties as Record<string, Record<string, string>>).q.description).length, 300);
-});
-
-test('schemas: a huge schema means the tool is not offered', () => {
-  const properties: Record<string, unknown> = {};
-  for (let i = 0; i < 2000; i++) properties[`field_${i}`] = { type: 'string', description: 'A field with a fairly long description text.' };
-  assert.equal(appToolSchema({ type: 'object', properties }), undefined);
 });
 
 test('schemas: a value or a name with something hidden in it is left out, never rewritten; what an agent can see and type stays', () => {

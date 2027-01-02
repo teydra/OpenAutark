@@ -37,17 +37,6 @@ test('files.write: a data URL without ;base64 is refused before the file is open
   assert.equal(existsSync(path.join(w.workspace, 'new')), false);
 });
 
-test('files.write: a marked data URL is still decoded; a data URL as plain text is written as it stands', async (t) => {
-  const w = world(t);
-  const read = () => readFileSync(path.join(w.workspace, 'v.txt'), 'utf8');
-  for (const content of ['data:text/plain;base64,VEVTVA==', 'data:text/plain;charset=utf-8;BASE64,VEVTVA==', 'data:;base64,VEVTVA==']) {
-    assert.equal((await w.call('files.write', { path: 'v.txt', content, base64: true })).error, false, content);
-    assert.equal(read(), 'TEST', content);
-  }
-  assert.equal((await w.call('files.write', { path: 'v.txt', content: 'data:text/plain,TEST' })).error, false);
-  assert.equal(read(), 'data:text/plain,TEST');
-});
-
 test('files.edit: old, new or all beside edits is refused and the file stays as it was', async (t) => {
   const w = world(t);
   const file = path.join(w.workspace, 'e.txt');

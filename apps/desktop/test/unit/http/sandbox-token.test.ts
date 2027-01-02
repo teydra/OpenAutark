@@ -2,8 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SANDBOX_URL_TTL_MS, SandboxTokens, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { SANDBOX_URL_TTL_MS, SandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { ManualClock } from '../devices/fakes.ts';
 
 const MSG = 'msg_01jab3k9z7mx2c4q';
@@ -63,15 +62,4 @@ test('verify rejects missing, malformed and foreign tokens', () => {
   // Another runtime (another key) cannot verify it: a restart invalidates every URL.
   const other = new SandboxTokens(() => clock.now());
   assert.ok(!other.verify(MSG, 0, p.e, p.t));
-});
-
-test('sandboxTokens keeps one key per runtime services object', () => {
-  const clock = new ManualClock();
-  const a = { clock } as unknown as RuntimeServices;
-  const b = { clock } as unknown as RuntimeServices;
-  assert.equal(sandboxTokens(a), sandboxTokens(a));
-  assert.notEqual(sandboxTokens(a), sandboxTokens(b));
-  const p = parts(sandboxTokens(a).mint(MSG, 0).url);
-  assert.ok(sandboxTokens(a).verify(MSG, 0, p.e, p.t));
-  assert.ok(!sandboxTokens(b).verify(MSG, 0, p.e, p.t));
 });

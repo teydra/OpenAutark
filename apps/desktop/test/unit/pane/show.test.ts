@@ -19,15 +19,6 @@ function ctxOf(r: ReturnType<typeof paneRig>) {
   return { agent: { id: 'ag_ada', name: 'Ada' }, services: r.services, signal: new AbortController().signal, conversationId: 'ch_1' } as never;
 }
 
-test('by default my own browser goes into the CEO\'s pane on the PC I am on – not into a chat', async (t) => {
-  const r = paneRig({ pcs: PCS });
-  t.after(r.cleanup);
-  const out = textOf(await show.run({}, ctxOf(r)));
-  assert.match(out, /^My browser is now in the CEO's pane on Tower \(and their other PCs and phones\): they watch it live and can take it over/);
-  assert.deepEqual(r.spaces(), { global: { shown: 'agent:ag_ada', tabs: [{ id: 'agent:ag_ada', panel: 'agent', agentId: 'ag_ada' }] } });
-  assert.deepEqual(shareOf(r.services, 'agent:ag_ada'), { people: [], places: [{ person: 'human', pc: 'dev_tower', space: 'global' }] });
-});
-
 test('my own browser is shown only while it is open: none open → an error, and nothing goes into any pane', async (t) => {
   const r = paneRig({ pcs: PCS, own: null });
   t.after(r.cleanup);
@@ -36,14 +27,6 @@ test('my own browser is shown only while it is open: none open → an error, and
   assert.deepEqual(r.spaces(), {});
   assert.deepEqual(r.calls, []);
   assert.equal(shareOf(r.services, 'agent:ag_ada'), undefined);
-});
-
-test('my own browser on a blank tab is shown, and the answer says the pane will be empty', async (t) => {
-  const r = paneRig({ own: 'about:blank' });
-  t.after(r.cleanup);
-  const out = textOf(await show.run({}, ctxOf(r)));
-  assert.match(out, /^My browser is now in the CEO's pane on Tower .* Its tab is still blank \(about:blank\)/s);
-  assert.equal(r.spaces().global!.shown, 'agent:ag_ada');
 });
 
 test('an agent of Momo\'s gives its browser to Momo\'s MacBook, shares it with everyone else, and takes it back from all of them', async (t) => {

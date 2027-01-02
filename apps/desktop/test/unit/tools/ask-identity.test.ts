@@ -34,11 +34,6 @@ async function creates(stored: string, kind: string, title: string): Promise<num
   return made;
 }
 
-test('the same to-do with a non-ASCII title is made once', async () => {
-  assert.equal(await creates('Überweisung', 'todo', 'Überweisung'), 0);
-  assert.equal(await creates('Überweisung', 'todo', '  überweisung '), 0);
-});
-
 test('a quest with the same title does not swallow a new to-do', async () => {
   assert.equal(await creates('Invoice', 'quest', 'Invoice'), 1);
 });

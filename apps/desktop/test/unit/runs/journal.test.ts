@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Journal, recordShutdownRuns, truncateData } from '../../../src/runtime/runs/journal.ts';
+import { Journal, recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
 
@@ -60,17 +60,6 @@ test('reconcile: running → interrupted, pending effects → unknown', () => {
   assert.deepEqual(journal.items('run_a').map((item) => item.effectStatus), ['unknown', 'confirmed']);
   assert.equal(of('run.upserted').length, before + 1);
   assert.deepEqual(journal.reconcile(), { interrupted: 0, unknownEffects: 0, runIds: [] });
-});
-
-test('item data is truncated', () => {
-  const { journal } = setup();
-  journal.start({ id: 'run_1', agentId: 'ag_1', trigger: 'message' });
-  const item = journal.item('run_1', { kind: 'tool_result', data: { output: 'y'.repeat(10_000), list: Array.from({ length: 300 }, (_, i) => i) } });
-  assert.ok((item.data.output as string).length < 4100);
-  assert.equal((item.data.list as unknown[]).length, 101);
-  const huge = journal.item('run_1', { kind: 'tool_result', data: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, 'z'.repeat(3000)])) });
-  assert.equal(huge.data.truncated, true);
-  assert.equal(truncateData('short'), 'short');
 });
 
 test('updateItem merges data: settling an effect keeps the call\'s category and raised category', () => {

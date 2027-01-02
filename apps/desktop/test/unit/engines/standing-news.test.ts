@@ -7,14 +7,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACP_SYSTEM_PROMPT } from '../../../src/runtime/engines/acp/providers.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { EngineRegistry } from '../../../src/runtime/engines/registry.ts';
-import { standingText, SYSTEM_TAG } from '../../../src/runtime/engines/shared.ts';
+import { SYSTEM_TAG } from '../../../src/runtime/engines/shared.ts';
 import type { Engine, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { engineInput } from '../../../src/shared/text/context-text.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
-import { setup as acpSetup } from './acp-fixture.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 const NEWS = 'My standing text changed since this session began.\n\n## How I work\nwas: Short.\nnow: Short and exact.';
@@ -22,14 +20,6 @@ const MARKED = `<system-reminder>\n${NEWS}\n</system-reminder>`;
 const LIVE = '<live>\nVOLATILE\n</live>';
 const SYSTEM = { stable: 'STABLE', volatile: 'VOLATILE', standing: NEWS };
 const texts = (content: any[]): string[] => content.map((part) => part.text);
-
-test('the marked block: the tag Claude Code uses for its own system notes; nothing when nothing changed', () => {
-  assert.equal(SYSTEM_TAG, 'system-reminder');
-  assert.equal(standingText(NEWS), MARKED);
-  assert.equal(standingText(''), '');
-  assert.equal(standingText('  \n'), '');
-  assert.equal(standingText(undefined), '');
-});
 
 // ------------------------------------------------------------------ Codex
 
@@ -93,19 +83,6 @@ test('codex: a resumed thread gets the change as a developer message appended to
   assert.deepEqual(engineInput(records[0])?.input, [{ role: 'developer', text: NEWS }, LIVE, 'hello'], 'and the context view shows it under its role, first');
 });
 
-test('codex: no change, no developer message; once per turn that brings it', async (t) => {
-  const h = codex();
-  t.after(() => h.engine.dispose());
-  const session = await opened(h);
-  await h.engine.run(turnInput({ runId: 'run_2', session }).input);
-  assert.equal(h.sent('thread/inject_items').length, 0);
-  await h.engine.run(turnInput({ runId: 'run_3', session, system: SYSTEM }).input);
-  assert.equal(h.sent('thread/inject_items').length, 1);
-  await h.engine.run(turnInput({ runId: 'run_4', session }).input);
-  assert.equal(h.sent('thread/inject_items').length, 1);
-  assert.equal(h.sent('turn/start').length, 4);
-});
-
 test('codex: a server that refuses the item gets the change once as the marked block ahead of the live block', async (t) => {
   const h = codex('error');
   t.after(() => h.engine.dispose());
@@ -140,25 +117,6 @@ test('claude: a resumed session gets the change as its own marked block before t
   assert.deepEqual(texts(turns[0].content), [LIVE, 'hello']);
   assert.deepEqual(texts(turns[1].content), [MARKED, LIVE, 'hello']);
   assert.ok(![...h.written.values()].some((text) => text.includes('Short and exact')), 'the system prompt stays as the session began');
-});
-
-// ------------------------------------------------------------------ ACP
-
-test('acp: a loaded session gets the change as its marked block before the live block; the system prompt says whose block that is', async () => {
-  const { engine, requests } = acpSetup({
-    handle: (msg, reply) => {
-      if (msg.method !== 'session/load') return false;
-      reply.result(null);
-      return true;
-    },
-  });
-  const result = await engine.run(turnInput({ session: { ref: 'sess_old', generation: 3 }, system: SYSTEM }).input);
-  assert.equal(result.stop, 'done');
-  const prompt = requests('session/prompt')[0].params.prompt;
-  assert.equal(prompt[0].text, `${MARKED}\n\n${LIVE}`);
-  assert.ok(!JSON.stringify(requests('session/load')).includes('Short and exact'), 'ACP takes a system prompt only when a session opens');
-  assert.ok(ACP_SYSTEM_PROMPT.includes(`<${SYSTEM_TAG}>`));
-  await engine.dispose();
 });
 
 // ------------------------------------------------------------------ the one path

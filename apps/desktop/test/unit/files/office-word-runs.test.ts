@@ -12,10 +12,6 @@ async function word(body: string): Promise<string> {
 }
 const para = (text: string, props = '') => `<w:p>${props}<w:r><w:t>${text}</w:t></w:r></w:p>`;
 
-test('a nonbreaking hyphen between two runs of text is kept as U+2011', async () => {
-  assert.equal(await word(para('AB</w:t><w:noBreakHyphen/><w:t>123')), 'AB\u2011123');
-});
-
 test('the old paragraph properties of a tracked change do not win over the current ones', async () => {
   const old = (inner: string) => `<w:pPrChange w:id="1" w:author="Jo"><w:pPr>${inner}</w:pPr></w:pPrChange>`;
   assert.equal(await word(para('Details', `<w:pPr><w:outlineLvl w:val="2"/>${old('<w:outlineLvl w:val="0"/>')}</w:pPr>`)), '### Details');

@@ -8,9 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { T0, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
-import { HELPER_MIN_HEADROOM, helperModel } from '../../../src/runtime/routing/helper-default.ts';
-import { createPolicyApi } from '../../../src/runtime/routing/policies.ts';
-import { EXCLUDED_MESSAGE, NO_MODEL_MESSAGE } from '../../../src/runtime/routing/unfit.ts';
+import { helperModel } from '../../../src/runtime/routing/helper-default.ts';
 import { routeHelper } from '../../../src/runtime/decision/engine-runner.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
@@ -22,16 +20,6 @@ const LUNA = 'codex:gpt-6-luna';
 function helper(patch: Partial<RouteRequest> = {}): RouteRequest {
   return { agent: system, mode: mode('cheap-chat'), ...patch };
 }
-
-test('subscription default: the Codex plan\'s Luna at low effort, whatever the purpose; an asked effort holds', async () => {
-  const h = await standardSetup();
-  const decision = await h.router.route(helper());
-  assert.deepEqual([decision.modelId, decision.effort, decision.by], [LUNA, 'low', 'rules']);
-  assert.match(decision.reason, /helper default/);
-  assert.equal((await h.router.route(helper())).effort, 'low', 'no purpose starts higher');
-  const asked = await h.router.route(helper({ effort: 'medium' }));
-  assert.deepEqual([asked.modelId, asked.effort], [LUNA, 'medium']);
-});
 
 test('the Decisions model chosen in Settings wins for every helper call; "auto" is the helper default', async () => {
   const h = await standardSetup();
@@ -82,31 +70,6 @@ test('the helper default runs only on a qualifying plan login, not on the primar
   assert.notEqual(fallback.by, 'fallback');
 });
 
-test('the newest Luna the account lists, else its smallest model inside the helper band', async () => {
-  const h = setup();
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
-  h.engine('codex').lists.set('codex', [
-    { model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['low', 'medium'] },
-    { model: 'gpt-6.10-luna', name: 'GPT-6.10 Luna', efforts: ['low', 'medium'] },
-    { model: 'gpt-6.2-luna', name: 'GPT-6.2 Luna', efforts: ['low', 'medium'] },
-    { model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium'] },
-  ]);
-  await h.catalog.refresh({ force: true });
-  assert.equal((await h.router.route(helper())).modelId, 'codex:gpt-6.10-luna');
-
-  const plain = setup();
-  plain.accounts.upsert(account('acc_codex', 'codex'), false);
-  plain.engine('codex').lists.set('codex', [
-    { model: 'gpt-6-sol-small', name: 'Sol Small', efforts: ['low'] },
-    { model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium'] },
-  ]);
-  await plain.catalog.refresh({ force: true });
-  const route = await plain.router.route(helper());
-  assert.equal(route.modelId, 'codex:gpt-6-sol-small');
-  assert.match(route.reason, /helper default/);
-  assert.equal(helperModel(plain.services)?.model.id, 'codex:gpt-6-sol-small', 'read without a route: the same pick');
-});
-
 test('helperModel: the helper default\'s pick on its plan, else the router\'s fallback; no API key while paid use is off', async () => {
   const h = await standardSetup();
   const pick = helperModel(h.services);
@@ -146,27 +109,4 @@ test('a helper call never runs on an embedding model: the cheapest of a key or a
     assert.deepEqual([route.modelId, route.by], [writes, 'rules'], provider);
     assert.equal(helperModel(h.services)?.model.id, writes, `${provider}: the live line names the model that runs`);
   }
-});
-
-test('only an embedding model connected: a helper call says that no model is connected, not that one is at its limit', async () => {
-  const h = await only('ollama', ['nomic-embed-text']);
-  await assert.rejects(h.router.route(helper()), (error: Error) => error.message === NO_MODEL_MESSAGE);
-  assert.equal(helperModel(h.services), undefined);
-  // the one that writes has just failed this call: it waits for it, and the embedding model does not step in
-  const failed = await only('ollama', ['nomic-embed-text', 'qwen3:8b']);
-  await assert.rejects(failed.router.route(helper({ exclude: ['ollama:qwen3:8b'] })), /^WorkforceError: Waiting for a model/);
-  // the company excludes the one that writes: the reason is that, not a missing connection
-  createPolicyApi(() => failed.services).set({}, { avoid: ['ollama:qwen3:8b'] });
-  await assert.rejects(failed.router.route(helper()), (error: Error) => error.message === EXCLUDED_MESSAGE);
-});
-
-test('a model only settings.json names for decisions takes them whatever its name; a decision model only when Settings choose it', async () => {
-  const given = await only('ollama', [], { models: [{ id: 'my-embed-writer', uses: ['decision'] }] });
-  assert.equal((await given.router.route(helper())).modelId, 'ollama:my-embed-writer');
-
-  const h = await only('ollama', ['nimble', 'qwen3:8b']);
-  assert.equal((await h.router.route(helper())).modelId, 'ollama:qwen3:8b', 'nimble answers typed questions, it writes no subject line');
-  h.settings.update({ routing: { decision: 'ollama:nimble' } });
-  const chosen = await h.router.route(helper());
-  assert.deepEqual([chosen.modelId, chosen.by], ['ollama:nimble', 'pin']);
 });

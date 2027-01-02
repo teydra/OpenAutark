@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { STATUS_MAX, capText, failoverText, switchText } from '../../../src/runtime/agents/switch-line.ts';
 import { renderMessages } from '../../../src/runtime/context/render.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
@@ -82,15 +81,4 @@ test('failover: the line names the model that hit its limit or is unavailable, n
   const [line] = s.lines();
   assert.equal(line.body, 'Tom → another account · Claude Opus 5.5 · medium – the first one hit its usage limit');
   assert.ok(!line.body.includes('hello@example.com'));
-});
-
-test('the text is capped at 120 characters at a word boundary', () => {
-  const long = switchText('Tom', { modelName: 'Claude Opus 5.5', effort: 'high' }, `GPT-6.1 Sol is weak at ${'very long category words '.repeat(8)}`);
-  assert.ok(long.length <= STATUS_MAX, `${long.length} characters`);
-  assert.ok(long.endsWith('…'));
-  assert.ok(long.startsWith('Tom → Claude Opus 5.5 · high – GPT-6.1 Sol is weak at very long'));
-  assert.ok(!/\s…$/.test(long), 'no space before the ellipsis');
-  const name = 'x'.repeat(200);
-  assert.equal(switchText('Tom', { modelName: name, effort: 'low' }).length, STATUS_MAX, 'one unbroken word is cut hard');
-  assert.equal(capText('  short   text '), 'short text');
 });

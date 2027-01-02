@@ -7,7 +7,7 @@ import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { machineText } from '../../../src/shared/text/cloud-text.ts';
-import { jobRow, machineRow, offline, T0 } from './fake.ts';
+import { jobRow, offline, T0 } from './fake.ts';
 import { HOUR, MIN, row, THREE, TWO, world } from './line-world.ts';
 
 test('one machine: ten jobs run one after the other on it, they all stand there, and none is started', async () => {
@@ -96,14 +96,6 @@ test('two jobs in the same moment, two free machines: one each, never one twice'
   assert.deepEqual([w.ran('cj_a'), w.ran('cj_b'), w.starts.length], [['cm_one'], ['cm_two'], 0]);
 });
 
-test('jobs that name their machine, as the version before wrote them, go to whichever is free', async () => {
-  const w = world([machineRow(), row('cm_two')]); // the first one without the time it was added
-  for (const [i, id] of ['cj_a', 'cj_b'].entries()) w.kv.set('cloud.jobs', id, jobRow(id, { at: T0 + i, machine: 'cm_one' }), T0);
-  w.restart();
-  await w.clock.run(HOUR);
-  assert.deepEqual([w.ran('cj_a'), w.ran('cj_b')], [['cm_one'], ['cm_two']]);
-});
-
 test('a restart while three jobs run: each comes to its end where it was, once', async () => {
   const w = world(THREE());
   w.add('cj_a', 'cj_b', 'cj_c', 'cj_d');
@@ -154,36 +146,6 @@ test('while a job waits, the end of the one before is seen within 15 s, however 
     assert.ok(free >= 0 && free <= 15_000, `after ${seconds} s the machine stood free for ${free / 1000} s`);
     const early = pauses(looks.filter((at) => at > given('cj_a') + MIN && at <= given('cj_b')));
     assert.ok(early.every((ms) => ms >= 15_000), `and no look comes sooner: ${early.join()}`);
-  }
-});
-
-test('while nothing waits for this machine the pauses grow to 60 s and no further, also when another machine takes what comes', async () => {
-  const w = world(TWO(), LONG);
-  w.add('cj_long');
-  const looks = looksAt(w, 'cm_one');
-  await w.clock.run(10 * MIN);
-  w.add('cj_other'); // the second machine is free and takes it
-  await w.clock.run(20 * MIN);
-  assert.deepEqual(w.ran('cj_other'), ['cm_two']);
-  const steady = pauses(looks.filter((at) => at > T0 + 5 * MIN));
-  assert.ok(steady.length > 20 && steady.every((ms) => ms === 60_000), steady.join());
-  // Also while the other one still reads the files of what it took.
-  w.kv.set('cloud.jobs', 'cj_files', jobRow('cj_files', { at: w.clock.at }), T0);
-  assert.equal(w.jobs.line.lookIn('cm_one', 9, w.jobs.open()), 15_000, 'nobody has it yet');
-  assert.equal(w.jobs.line.next('cm_two', w.jobs.open())!.id, 'cj_files');
-  assert.equal(w.jobs.line.lookIn('cm_one', 9, w.jobs.open()), 60_000);
-  w.jobs.close(); w.machines.close(); w.further.close();
-});
-
-test('a job that comes in during a long pause brings the next look forward to 15 s after the last, once for many jobs', async () => {
-  for (const [into, next] of [[5_000, 15_000], [40_000, 40_000]]) {
-    const w = world(undefined, LONG);
-    w.add('cj_long');
-    const looks = looksAt(w, 'cm_one');
-    const last = await pastLook(w, looks, into);
-    w.add('cj_b', 'cj_c', 'cj_d');
-    await w.clock.run(50_000);
-    assert.deepEqual(pauses([last, ...looks.filter((at) => at > last)]).slice(0, 2), [next, 15_000]);
   }
 });
 

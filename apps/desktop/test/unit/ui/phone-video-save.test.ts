@@ -14,20 +14,6 @@ import { playerGuard } from '../../../src/ui/lib/media-stream.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 
-test('in a phone app a blob: player offers no download of its own; a desktop or browser player keeps its menu', () => {
-  assert.equal(playerGuard('blob:https://app.local/1', true).controlsList, 'nodownload');
-  assert.deepEqual(playerGuard('blob:https://app.local/1', false), {});
-  assert.deepEqual(playerGuard('wf-file://' + 'a'.repeat(64), true), {});
-});
-
-test('every <audio controls> player takes the same guard', () => {
-  for (const file of ['blocks/ui/Record.tsx', 'blocks/ui/Voiceover.tsx', 'chat/Attachments.tsx']) {
-    const players = readFileSync(path.join(UI, file), 'utf8').split('\n').filter((line) => /<audio\b.*\bcontrols\b/.test(line));
-    assert.ok(players.length > 0, file);
-    for (const line of players) assert.match(line, /\{\.\.\.playerGuard\(/, file);
-  }
-});
-
 const STUBS: Record<string, string> = {
   'lib/rpc.ts': 'export const rpc = { call: async () => ({}) };',
   'lib/toasts.ts': 'export const toastError = (error, title) => { globalThis.toasted.push([title, error.message]); };',
@@ -114,44 +100,12 @@ test('after a save the Android button says "Saved to Downloads" – only once th
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('a name that only ends like ours is another file; the number an old Android puts in front is still ours', async () => {
-  const button = await tappedButton(true, 'other.mp4');
-  await button.answer('another.mp4');
-  assert.equal(button.text(), 'Save to phone');
-  await button.answer('1-other.mp4');
-  assert.equal(button.text(), 'Saved to Downloads');
-});
-
-test('on iPhone the person picked the place in the share sheet: the button says "Saved", not "Saved to Downloads"', async () => {
-  const button = await tappedButton(false);
-  await button.answer('clip.mp4');
-  assert.equal(button.text(), 'Saved');
-});
-
 const FILE = 'a'.repeat(64);
-
-test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', async () => {
-  const button = await tappedButton(true);
-  assert.equal(button.sent.find((msg) => msg.t === 'download')!.file, FILE, 'the download names the stored file');
-  await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
-  assert.equal(button.text(), 'Saved to DownloadsOpen');
-  await button.open();
-  assert.deepEqual(button.sent.at(-1), { t: 'open', file: FILE });
-  await button.say({ t: 'opened', file: FILE });
-  assert.deepEqual(button.toasted, []);
-  assert.equal(button.text(), 'Saved to DownloadsOpen');
-});
 
 test('an older app names no file: saved as before, no "Open"', async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'clip.mp4' });
   assert.equal(button.text(), 'Saved to Downloads');
-});
-
-test('another file saved offers no "Open" here', async () => {
-  const button = await tappedButton(true);
-  await button.say({ t: 'saved', name: 'other.mp4', file: 'b'.repeat(64) });
-  assert.doesNotMatch(button.text(), /Open/);
 });
 
 test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', async () => {

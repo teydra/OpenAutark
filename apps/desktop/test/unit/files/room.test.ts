@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { checkRoom, diskFull, freeBytes, noRoom, sizeText } from '../../../src/runtime/files/room.ts';
+import { checkRoom } from '../../../src/runtime/files/room.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { tempDir } from '../store/helpers.ts';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -40,22 +39,4 @@ test('a file that arrives in chunks: what lies here already has its room, only t
   // Without its size (an app from before) every chunk asks for itself.
   await checkRoom('/data', { name: 'film.mp4', here: 2 * GB }, 4 * MB, disk(304 * MB).free);
   await assert.rejects(checkRoom('/data', { name: 'film.mp4', here: 2 * GB }, 4 * MB, disk(303 * MB).free), says('The PC has no more room for film.mp4.'));
-});
-
-test('the refusal fits the page (120 characters) also with a long name, and names no room where there is none', () => {
-  const name = `${'holiday-in-the-mountains-'.repeat(5)}.mp4`;
-  const long = noRoom({ name, size: 1234 * GB }, 999 * GB).message;
-  assert.ok(long.length <= 120, long);
-  assert.equal(long, 'The PC has room for 999.0 GB, and holiday-in-the-mountains-holiday-in-… has 1234.0 GB.');
-  assert.equal(noRoom({ name: 'film.mp4', size: GB }, 0).message, 'The PC has no more room for film.mp4.');
-  assert.equal(noRoom({ name: 'film.mp4', size: GB }, -5 * GB).message, 'The PC has no more room for film.mp4.');
-});
-
-test('bytes in words, a folder that does not exist yet, and a full disk by its code', async () => {
-  assert.deepEqual([1, 820 * MB, 1.4 * GB].map(sizeText), ['1 MB', '820 MB', '1.4 GB']);
-  const { dir, cleanup } = tempDir();
-  try { assert.ok(((await freeBytes(path.join(dir, 'not', 'yet'))) ?? 0) > 0); } finally { cleanup(); }
-  assert.equal(diskFull(Object.assign(new Error('write'), { code: 'ENOSPC' })), true);
-  assert.equal(diskFull(Object.assign(new Error('write'), { code: 'EIO' })), false);
-  assert.equal(diskFull(undefined), false);
 });

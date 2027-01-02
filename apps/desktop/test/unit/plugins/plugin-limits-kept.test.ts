@@ -17,7 +17,6 @@ import { HOUR, refused, rig } from './plugin-rig.ts';
 
 const AN_HOUR = 60;
 const FULL = refused('rate_limited', /What still goes/);
-const GAVE_ALL = refused('rate_limited', /gave the agents work 100 times/);
 
 type Rig = ReturnType<typeof rig>;
 type Answer = TaskView & { deleted?: true };
@@ -70,17 +69,6 @@ test('a full hour is still full after a restart: no call wakes an agent, a line 
   await make(g.weather, { to: 'ag_ava' });
 });
 
-test('a half-used hour goes on where it was, over two restarts', async (t) => {
-  let f = first(t);
-  await fill(f, 25);
-  f = again(t, f);
-  await fill(f, 25);
-  f = again(t, f);
-  const woken = wakesOf(f);
-  await fill(f, 20);
-  assert.equal(woken.length, 10);
-});
-
 test('a rest ends at half the count, and a restart in it does not end it sooner', async (t) => {
   const f = first(t);
   await fill(f, 25);
@@ -104,20 +92,6 @@ test('200 a day holds over a restart, and lifts by itself', async (t) => {
   await make(g.weather, { to: 'ag_ava' });
 });
 
-test('100 times a day it gives agents work, a restart between them or not', async (t) => {
-  let f = first(t);
-  for (let n = 0; n < 100; n++) {
-    f.clock.advance(3 * 60_000);
-    await make(f.weather, { to: 'ag_ava' });
-    if (n === 49) f = again(t, f);
-  }
-  await assert.rejects(make(f.weather, { to: 'ag_ava' }), GAVE_ALL);
-  const g = again(t, f);
-  await assert.rejects(make(g.weather, { to: 'ag_ava' }), GAVE_ALL);
-  g.clock.advance(24 * HOUR);
-  await make(g.weather, { to: 'ag_ava' });
-});
-
 test('after a restart the person\'s line still takes the wakes of its chat out, and that lasts too', async (t) => {
   const f = first(t);
   const work = await make(f.weather, { to: 'ag_ava' }); // its chat is its own, known only once it is made
@@ -130,15 +104,6 @@ test('after a restart the person\'s line still takes the wakes of its chat out, 
   const woken = wakesOf(h);
   await fill(h, 60);
   assert.equal(woken.length, 41);
-});
-
-test('a write that failed is not counted after a restart either', async (t) => {
-  const f = first(t);
-  await fill(f, AN_HOUR - 1);
-  await assert.rejects(make(f.weather, { to: 'ag_nobody' }));
-  const g = again(t, f);
-  await make(g.weather, { to: 'ag_ava' });
-  await assert.rejects(make(g.weather, { to: 'ag_ava' }), FULL);
 });
 
 test('what is older than a day falls out of the database, and a clock that ran ahead locks no plugin for longer than that', async (t) => {

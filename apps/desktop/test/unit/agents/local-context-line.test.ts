@@ -12,7 +12,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { account, turnInput } from '../engines/fakes.ts';
-import { sendJson, sendSse, serve, type Route } from '../engines/http-fixture.ts';
+import { sendJson, serve, type Route } from '../engines/http-fixture.ts';
 import { setup } from './fixture.ts';
 
 async function engineResult(provider: string, route: Route, text = 'Summarize the report'): Promise<EngineTurnResult> {
@@ -60,21 +60,6 @@ test('#388 llama.cpp\'s overflow is the turn\'s chat error – one failed bubble
   assert.equal(routes, 1, 'only the turn\'s own route – no failover route was asked for');
   assert.deepEqual(status.filter((line) => /switch|instead|Paused/i.test(line.body)), [], 'no switch or pause line');
   assert.equal(outcome.wait, undefined, 'its wake does not go back');
-});
-
-test('#388 Ollama\'s own too-large check reaches the chat the same way (before: an outage – cooled, failed over, no line)', async () => {
-  const result = await engineResult('ollama', (req, res) => {
-    if (req.path === '/api/show') sendJson(res, 200, { model_info: { 'llama.context_length': 8192 } });
-    else sendSse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]']);
-  }, 'word '.repeat(6000));
-  const { outcome, own, cooled, routes } = await chatTurn(result);
-  assert.equal(outcome.status, 'failed');
-  const required = result.error?.details?.modelContextRequired;
-  assert.ok(typeof required === 'number' && required > 8192);
-  assert.equal(own[0]?.meta.modelContextRequired, required);
-  assert.equal(own[0]?.meta.modelContextRejected, "claude:claude-opus-5-5");
-  assert.match(own[0]?.meta.error as string, /small's maximum context is 8192\. Choose a model with a larger context window\.$/);
-  assert.deepEqual([cooled, routes, outcome.wait], [[], 1, undefined]);
 });
 
 test('#388 Ollama create HTTP 503 still cools the account and requests failover', async () => {

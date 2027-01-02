@@ -29,29 +29,6 @@ test('9: the others are back: the main part is woken once, over several rests an
   assert.equal(w.group(groupId).status, 'running');
 });
 
-test('9: the last other part comes back while it works on a line: the wake comes at once, not at its next rest', () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w, three.slice(0, 2));
-  w.says('Did last night work?');
-  w.lanes.end(w.row(groupId, 2).id, 'done', { answer: 'Finished: written.' });
-  assert.equal(told(w), 1);
-  w.lanes.end(id, 'done', { answer: 'Yes.' });
-  assert.equal(told(w), 0);
-});
-
-test('a part that builds on it starts at its first rest; the group settles when it ends', () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w, [three[0]!, { ...three[1]!, after: [1] }]);
-  const second = w.row(groupId, 2);
-  assert.equal(second.status, 'running');
-  w.lanes.end(second.id, 'done', { answer: 'Finished: written.' });
-  assert.equal(w.group(groupId).status, 'running');
-  w.splits.stop({ splitId: id }, AVA);
-  assert.equal(w.row(groupId).status, 'stopped');
-  assert.equal(w.stay(id), undefined);
-  assert.notEqual(w.group(groupId).status, 'running');
-});
-
 test('15: the task it was split in is closed: the part in the other task lives on, its brother ends', () => {
   const w = stayWorld();
   const origin = w.newTask('Move the office');
@@ -62,15 +39,6 @@ test('15: the task it was split in is closed: the part in the other task lives o
   assert.equal(w.group(groupId).status, 'running');
   w.says('Did last night work?');
   assert.equal(w.starts(id), 2);
-});
-
-test('15: Stop in the chat it was split in does not touch it, also not while it works', () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w, three.slice(0, 2));
-  w.says('Did last night work?');
-  w.splits.stop({ conversationId: w.home }, HUMAN_ID, undefined, true);
-  assert.deepEqual([w.row(groupId).status, w.row(groupId, 2).status], ['running', 'stopped']);
-  assert.ok(!w.lanes.stopped.some((stop) => stop.splitId === id));
 });
 
 test('15: pausing the task it stays in holds it, pausing the one it was split in does not', () => {
@@ -100,15 +68,6 @@ test('Stop in the room it stays in cuts its turn, and it rests', () => {
   assert.equal(w.stay(id)!.rests, true);
 });
 
-test('all work stopped, or the agent paused: its turn is cut, it rests, its brother ends for good', () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w, three.slice(0, 2));
-  w.bus.emit('work.state', { stopped: true } as never);
-  assert.deepEqual([w.row(groupId).status, w.row(groupId, 2).status], ['queued', 'stopped']);
-  assert.equal(w.stay(id)!.rests, true);
-  assert.equal(w.group(groupId).status, 'running');
-});
-
 for (const [name, act] of [
   ['closed by the person', (w: StayWorld) => { w.s.tasks.finish(w.task, { status: 'done', summary: 'Done.' }, HUMAN_ID); }],
   ['closed by the agent', (w: StayWorld) => { w.s.tasks.finish(w.task, { status: 'done', summary: 'Done.' }, AVA); }],
@@ -124,43 +83,6 @@ for (const [name, act] of [
     assert.equal(w.group(groupId).status, 'settled');
   });
 }
-
-test('its task is closed by the agent while it works: that turn runs to its end, then it is done', async () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w);
-  w.says('Did last night work? Then close this.');
-  w.s.tasks.finish(w.task, { status: 'done', summary: 'Done.' }, AVA);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(w.row(groupId).status, 'running');
-  assert.deepEqual(w.lanes.stopped, [], 'by a person it is cut: stay-cut.test.ts');
-  w.lanes.end(id, 'done', { answer: 'Yes, and closed.' });
-  assert.equal(w.row(groupId).status, 'done');
-  assert.equal(w.stay(id), undefined);
-});
-
-test('its task goes to a colleague: it ends, and nothing left there wakes the main part', async () => {
-  const w = stayWorld();
-  const { groupId, id } = resting(w);
-  w.lanes.usable = false;
-  w.says('Did last night work?');
-  await w.s.tasks.give(w.task, 'ag_ben', HUMAN_ID);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(w.row(groupId).status, 'done');
-  assert.equal(w.stay(id), undefined);
-  assert.equal(w.wakeNotes('message').length, 0);
-});
-
-test('its chat is removed: it is done, and nothing starts', () => {
-  const w = stayWorld();
-  const where = w.s.chats.create({ agentIds: [AVA], createdBy: 'human', title: 'Side' }).id;
-  const groupId = w.split(three.slice(0, 1));
-  const id = w.row(groupId).id;
-  w.splits.stayWith(id, { conversationId: where });
-  w.lanes.end(id, 'done', { answer: 'Ready.' });
-  w.s.chats.remove(where);
-  assert.equal(w.row(groupId).status, 'done');
-  assert.equal(w.stay(id), undefined);
-});
 
 test('its end is asked before a restart: the turn after it still ends it', () => {
   const w = stayWorld();

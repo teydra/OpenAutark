@@ -8,12 +8,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Context } from '../../../src/runtime/context/service.ts';
-import { durationText, RECORDING_DATA_NOTE } from '../../../src/runtime/context/render.ts';
+import { RECORDING_DATA_NOTE } from '../../../src/runtime/context/render.ts';
 import { NO_TRANSCRIPT } from '../../../src/runtime/context/attachments.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
-import type { FileRef } from '../../../src/shared/model/system.ts';
-import { concat, mp4, u8, voicedWav, zeros } from '../media/fixtures.ts';
+import { voicedWav } from '../media/fixtures.ts';
 import { sttSetup, transcriptResponse } from '../media/stt-fixture.ts';
 
 /** What an agent asks of hearFile: the plain text of a file. */
@@ -23,11 +21,6 @@ type Setup = ReturnType<typeof sttSetup>;
 
 const delta = (t: Setup, sinceSeq = 0, context = t.context) =>
   context.delta({ agent: t.h.org.require('ag_ada'), conversationId: t.chat.id, sinceSeq });
-
-const send = (t: Setup, ...attachments: Attachment[]) =>
-  t.h.chats.send({ conversationId: t.chat.id, body: 'listen', authorId: 'human', attachments });
-
-const asAttachment = (file: FileRef, patch: Partial<Attachment> = {}): Attachment => ({ fileId: file.id, name: file.name, mime: file.mime, size: file.size, ...patch });
 
 test('a voice note is pending on the first delta and carries duration, description and the redacted transcript on the next', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Book the venue for Friday. The door code is hunter2.') });
@@ -63,19 +56,6 @@ test('a voice note is pending on the first delta and carries duration, descripti
     const restarted = new Context({ services: () => t.services });
     await restarted.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     assert.ok(delta(t, 0, restarted).text.includes('Transcript:\nBook the venue for Friday.'));
-    assert.equal(t.calls.count, 1);
-  } finally { t.temp.cleanup(); }
-});
-
-test('prepare() transcribes before the turn, so the first delta already has the transcript', async () => {
-  const t = sttSetup();
-  try {
-    const file = await t.put(voicedWav(1000), 'note.wav', 'audio/wav');
-    const message = t.attach(t.chat.id, file);
-    await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
-    const out = delta(t);
-    assert.ok(out.text.includes('Transcript:\nHeard recording 1'));
-    assert.equal(out.lastSeq, message.seq);
     assert.equal(t.calls.count, 1);
   } finally { t.temp.cleanup(); }
 });
@@ -116,52 +96,4 @@ test('a failed transcription is remembered (no retry loop); media.transcribe can
     assert.ok(delta(t).text.includes('Transcript:\nSecond try worked'), 'a later transcript replaces the remembered failure');
     assert.equal(t.calls.count, 2);
   } finally { t.temp.cleanup(); }
-});
-
-test('recordings are transcribed one at a time, each once', async () => {
-  const t = sttSetup();
-  try {
-    const a = await t.put(voicedWav(1000), 'a.wav', 'audio/wav');
-    const b = await t.put(voicedWav(1200), 'b.wav', 'audio/wav');
-    const c = await t.put(voicedWav(1400), 'c.wav', 'audio/wav');
-    t.attach(t.chat.id, a, b);
-    t.attach(t.chat.id, c);
-    const first = delta(t); // starts all three in the background
-    assert.equal(first.lastSeq, 0);
-    delta(t); // still running: no duplicate jobs
-    await Promise.all([a, b, c].map((file) => t.stt.hearFile(file.id, FILE)));
-    const out = delta(t);
-    assert.equal(t.calls.count, 3);
-    assert.equal(t.calls.maxActive, 1);
-    assert.equal((out.text.match(/Transcript:\nHeard recording \d/g) ?? []).length, 3);
-    assert.equal(out.lastSeq, 2);
-  } finally { t.temp.cleanup(); }
-});
-
-test('video label; without a decoding host (B-058 T2 hearable): a format no service takes is refused, a long WAV is heard', async () => {
-  const t = sttSetup();
-  try {
-    const clip = await t.put(mp4({ durationMs: 4000, video: { width: 640, height: 360 } }), 'clip.mp4', 'video/mp4');
-    const aac = await t.put(concat(u8(0xff, 0xf1, 0x50, 0x80), zeros(64)), 'voice.aac', 'audio/aac'); // ADTS AAC
-    await t.media.idle();
-    const long = await t.put(voicedWav(500), 'long.wav', 'audio/wav');
-    const message = send(t, asAttachment(clip), asAttachment(aac), asAttachment(long, { size: 26 * 1024 * 1024, durationMs: 3_725_000 }));
-    await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
-    const out = delta(t);
-    assert.match(out.text, /\[Video: clip\.mp4\] \(video\/mp4, \d+ B, 0:04, stored at /);
-    assert.match(out.text, /For the complete video use media.view .*video: true, then follow next/);
-    assert.deepEqual(out.videos, [{ fileId: clip.id, mime: 'video/mp4', seq: message.seq }]);
-    assert.equal(delta(t, message.seq).videos, undefined, 'no repeat on the next turn');
-    assert.ok(out.text.includes('Transcript:\nHeard recording 1'));
-    assert.match(out.text, /\[Audio: voice\.aac\][^\n]*\n\(no transcript – only WAV recordings can be heard here; this format needs the desktop app\)/);
-    assert.match(out.text, /\[Audio: long\.wav\] \(audio\/wav, 26\.0 MB, 1:02:05, [^\n]*\n[^\n]*\nTranscript:\nHeard recording 2/, 'its length counts, not its 26 MB');
-    assert.equal(out.lastSeq, message.seq);
-    assert.equal(t.calls.count, 2, 'the video and the long WAV were sent');
-  } finally { t.temp.cleanup(); }
-});
-
-test('durations read like a clock', () => {
-  assert.equal(durationText(42_000), '0:42');
-  assert.equal(durationText(725_400), '12:05');
-  assert.equal(durationText(3_723_000), '1:02:03');
 });

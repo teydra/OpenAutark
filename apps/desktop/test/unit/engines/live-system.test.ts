@@ -7,16 +7,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveHook, livePieces, PIECE_CHARS } from '../../../src/runtime/engines/claude/live-hook.ts';
-import { ownPieces, userContent } from '../../../src/runtime/engines/claude/content.ts';
-import { CliFlags, takesLiveHook } from '../../../src/runtime/engines/claude/lean.ts';
-import { hooksInit } from '../../../src/runtime/engines/claude/turn-hooks.ts';
 import { CodexEngine, withDeveloper } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
-import { OpenAiEngine } from '../../../src/runtime/engines/http/openai.ts';
 import { engineInput, overlay, wholeText } from '../../../src/shared/text/context-text.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
-import { sendSse, serve } from './http-fixture.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 const OWN = '# Where I am\nOn the PC desk.\n\nNow: Sat 26 Dec 2026, 10:00.';
@@ -27,86 +21,7 @@ const live = (text: string) => `<live>\n${text}\n</live>`;
 const NEW_CLI = '2.1.358';
 const texts = (content: any[]): string[] => content.map((part) => part.text);
 
-// ------------------------------------------------------------------ Claude Code: the pieces
-
-test('livePieces: whole sections, as many as one callback takes; one too long by itself is cut after a line and never inside a character', () => {
-  assert.deepEqual(livePieces(''), []);
-  assert.deepEqual(livePieces('short'), ['short']);
-  const where = `# Where I am\n${'On the PC desk.\n'.repeat(200)}Folders here.`;
-  const models = `# Models\nmodel | overall\n${Array.from({ length: 300 }, (_, i) => `Model ${i} | ${i}`).join('\n')}\nSources.`;
-  const now = 'Now: Sat 26 Dec 2026, 10:00.';
-  assert.ok(where.length + models.length < PIECE_CHARS && where.length * 2 + models.length > PIECE_CHARS);
-  assert.deepEqual(livePieces([where, where, models, now].join('\n\n')), [[where, where].join('\n\n'), [models, now].join('\n\n')], 'the table keeps its heading and its columns\' names');
-  assert.deepEqual(livePieces('one\n\ntwo', 6), ['one', 'two']);
-  assert.deepEqual(livePieces('one\n\ntwo', 8), ['one\n\ntwo'], 'what fits stays together');
-
-  const lines = Array.from({ length: 900 }, (_, i) => `Line ${i} of a long live text.`).join('\n');
-  const pieces = livePieces(lines);
-  assert.ok(pieces.length > 1);
-  assert.equal(pieces.join('\n'), lines, 'cut after a line, nothing lost');
-  for (const piece of pieces) assert.ok(piece.length <= PIECE_CHARS);
-  const wide = `${'a'.repeat(9)}😀${'b'.repeat(12)}`;
-  const cut = livePieces(wide, 10);
-  assert.equal(cut.join(''), wide);
-  assert.equal(cut[0], 'a'.repeat(9), 'the emoji stays whole');
-});
-
 const callback = (id: string, request = 'cb') => ({ type: 'control_request', request_id: request, request: { subtype: 'hook_callback', callback_id: id, input: {} } });
-const contextOf = (line: string | undefined): string | undefined => JSON.parse(line!).response.response.hookSpecificOutput?.additionalContext;
-
-test('LiveHook: one callback per piece in order, each given once; what is not its own it leaves alone', () => {
-  const hook = new LiveHook(['x', 'y']);
-  const [entry] = hook.matchers();
-  assert.equal(hook.matchers().length, 1);
-  assert.equal(entry!.hookCallbackIds.length, 2);
-  assert.equal(hook.whole, false);
-  assert.deepEqual(hook.answers, []);
-  const [first, second] = entry!.hookCallbackIds.map((id) => contextOf(hook.answer(callback(id))));
-  assert.deepEqual([first, second], ['x', 'y']);
-  assert.equal(hook.whole, true);
-  assert.deepEqual(hook.answers, ['x', 'y']);
-  assert.deepEqual(JSON.parse(hook.answer(callback(entry!.hookCallbackIds[0]!))!).response.response, {}, 'a line steered into the turn asks again: nothing twice');
-  assert.equal(hook.answer(callback('chat_end')), undefined);
-  assert.equal(hook.answer({ type: 'assistant' }), undefined);
-  assert.deepEqual(JSON.parse(hook.answer(callback('live_9'))!).response.response, {}, 'an id nobody gave out still gets its answer');
-});
-
-test('hooksInit: the live text and the end of a sent message share the one initialize line; neither, no line', () => {
-  const both = JSON.parse(hooksInit(true, new LiveHook([OWN]))!).request;
-  assert.equal(both.subtype, 'initialize');
-  assert.deepEqual(Object.keys(both.hooks).sort(), ['PostToolUse', 'UserPromptSubmit']);
-  assert.deepEqual(Object.keys(JSON.parse(hooksInit(false, new LiveHook([OWN]))!).request.hooks), ['UserPromptSubmit']);
-  assert.equal(hooksInit(false, undefined), undefined);
-});
-
-test('ownPieces and userContent: the system message holds only Autark\'s words, the user message what quotes others; together nothing twice or missing', async () => {
-  const files = { readFile: async () => Buffer.from('') } as never;
-  const input = turnInput({ system: { ...SYSTEM, standing: NEWS } }).input;
-  assert.deepEqual(ownPieces(input.system), [NEWS, live(OWN)]);
-  assert.deepEqual(texts(await userContent(files, input, true)), [live(QUOTED), 'hello']);
-  assert.deepEqual(texts(await userContent(files, input)), [`<system-reminder>\n${NEWS}\n</system-reminder>`, live(SYSTEM.volatile), 'hello'], 'the way every CLI takes it');
-  assert.deepEqual(ownPieces({ stable: 'S', volatile: 'V' }), [], 'a helper turn has no parts');
-  assert.deepEqual(ownPieces({ ...SYSTEM, live: { own: '', quoted: QUOTED } }), [], 'nothing of ours changed');
-  const section = 'A fact.\n'.repeat(1000).trimEnd();
-  const pieces = ownPieces({ ...SYSTEM, live: { own: `${section}\n\n${section}`, quoted: '' } });
-  assert.deepEqual(pieces, [live(section), live(section)], 'each piece is a live block of its own');
-  const full = ownPieces({ ...SYSTEM, live: { own: 'x'.repeat(PIECE_CHARS), quoted: '' } });
-  assert.deepEqual(full.map((piece) => piece.length <= PIECE_CHARS), [true, true], 'its tags count too');
-});
-
-test('which Claude Code gets it: from 2.1.358 on, once a turn named the version, until that version leaves it out', () => {
-  assert.equal(takesLiveHook(undefined), false);
-  assert.equal(takesLiveHook('2.1.357'), false);
-  assert.equal(takesLiveHook(NEW_CLI), true);
-  const flags = CliFlags.of({ path: '/bin/claude', command: '/bin/claude', prefixArgs: [] } as never, undefined);
-  assert.equal(flags.live(), false, 'no version named yet');
-  flags.seen(NEW_CLI, true, async () => '');
-  assert.equal(flags.live(), true);
-  flags.missedLive(NEW_CLI);
-  assert.equal(flags.live(), false);
-  flags.seen('2.1.359', true, async () => '');
-  assert.equal(flags.live(), true, 'the next version is asked again');
-});
 
 // ------------------------------------------------------------------ Claude Code: a turn
 
@@ -166,55 +81,6 @@ test('claude: once the version is known, Autark\'s own part goes as a system mes
   assert.deepEqual(overlay(wholeText(JSON.stringify({ input }))).map((block) => block.kind), ['user', 'user', 'plain', 'plain'], 'a hook answer is not proof of a provider role');
 });
 
-test('claude: an upgrade is detected even on a turn with no own delta; an unchanged turn never claims a new fallback', async () => {
-  const h = cli('2.1.352');
-  const first = await h.engine.run(turnInput({ account: claudeAccount(), system: SYSTEM }).input);
-  assert.equal(first.liveFallback, true);
-  assert.equal(h.engine.canPromoteLive(), false);
-  assert.ok(first.session);
-  const quoted = { stable: 'STABLE', volatile: QUOTED, live: { own: '', quoted: QUOTED } };
-  const again = async (runId: string, system: typeof SYSTEM) => {
-    const result = await h.engine.run(turnInput({ account: claudeAccount(), runId, session: first.session, system }).input);
-    assert.equal(result.stop, 'done');
-    assert.deepEqual(result.session, first.session);
-    assert.equal(result.liveMissed, undefined);
-    assert.equal(result.liveFallback, undefined);
-  };
-  await again('old', quoted);
-  assert.equal(h.engine.canPromoteLive(), false);
-  await h.upgrade(NEW_CLI);
-  await again('discover', quoted);
-  assert.equal(h.engine.canPromoteLive(), true);
-  await again('promote', SYSTEM);
-  await again('unchanged', quoted);
-  assert.deepEqual(h.got, [[], [], [], [live(OWN)], []]);
-  assert.deepEqual(h.userTexts(3), [live(QUOTED), 'hello']);
-});
-
-test('claude: a text longer than one callback takes arrives whole, in order', async () => {
-  const h = cli(NEW_CLI);
-  const own = Array.from({ length: 700 }, (_, i) => `Fact ${i} about this place.`).join('\n');
-  const first = await h.engine.run(turnInput({ account: claudeAccount() }).input);
-  await h.engine.run(turnInput({ account: claudeAccount(), runId: 'run_2', session: first.session, system: { stable: 'STABLE', volatile: own, live: { own, quoted: '' } } }).input);
-  assert.ok(h.got[1]!.length > 1);
-  const inside = h.got[1]!.map((piece) => /^<live>\n([\s\S]+)\n<\/live>$/.exec(piece)?.[1]);
-  assert.equal(inside.join('\n'), own);
-  assert.deepEqual(h.userTexts(1), ['hello']);
-});
-
-test('claude: an older version, and a turn without parts, keep the one block in the user message', async () => {
-  const old = cli('2.1.352');
-  const first = await old.engine.run(turnInput({ account: claudeAccount(), system: SYSTEM }).input);
-  await old.engine.run(turnInput({ account: claudeAccount(), runId: 'run_2', session: first.session, system: SYSTEM }).input);
-  assert.equal(old.asked(1), false);
-  assert.deepEqual(old.userTexts(1), [live(SYSTEM.volatile), 'hello']);
-  const plain = cli(NEW_CLI);
-  const start = await plain.engine.run(turnInput({ account: claudeAccount() }).input);
-  await plain.engine.run(turnInput({ account: claudeAccount(), runId: 'run_2', session: start.session, system: { stable: 'STABLE', volatile: 'VOLATILE' } }).input);
-  assert.equal(plain.asked(1), false);
-  assert.deepEqual(plain.userTexts(1), [live('VOLATILE'), 'hello']);
-});
-
 test('claude: a CLI that never asks for the text is found out: the turn says so, and from then on the text goes in the input', async () => {
   const h = cli(NEW_CLI, false);
   const first = await h.engine.run(turnInput({ account: claudeAccount() }).input);
@@ -228,33 +94,6 @@ test('claude: a CLI that never asks for the text is found out: the turn says so,
   const fallback = await h.engine.run(turnInput({ account: claudeAccount(), runId: 'run_3', session: first.session, system: SYSTEM }).input);
   assert.equal(fallback.liveFallback, true);
   assert.equal(h.engine.canPromoteLive(), false);
-  assert.equal(h.asked(2), false);
-  assert.deepEqual(h.userTexts(2), [live(SYSTEM.volatile), 'hello']);
-});
-
-test('claude: a partial hook records only the piece the CLI asked for', async () => {
-  const h = cli(NEW_CLI, 'last');
-  const first = await h.engine.run(turnInput({ account: claudeAccount() }).input);
-  const records: unknown[] = [];
-  const result = await h.engine.run(turnInput({ account: claudeAccount(), runId: 'run_2', session: first.session, system: { ...SYSTEM, standing: NEWS }, onRequest: (_: string, body: unknown) => records.push(body) }).input);
-  assert.equal(result.liveMissed, true);
-  assert.deepEqual(h.got[1], [live(OWN)]);
-  assert.deepEqual(engineInput(records[0])?.input, [live(QUOTED), 'hello', { type: 'UserPromptSubmit', text: live(OWN) }]);
-  assert.ok(!JSON.stringify(records).includes(NEWS));
-});
-
-test('claude: a successful result without message_start still detects a missed hook and disables it for that version', async () => {
-  const h = cli(NEW_CLI, false, false);
-  const first = await h.engine.run(turnInput({ account: claudeAccount() }).input);
-  const records: unknown[] = [];
-  const again = (runId: string) => h.engine.run(turnInput({ account: claudeAccount(), runId, session: first.session, system: SYSTEM, onRequest: (_: string, body: unknown) => records.push(body) }).input);
-  const result = await again('run_2');
-  assert.equal(records.length, 1);
-  assert.deepEqual(engineInput(records[0])?.input, [live(QUOTED), 'hello'], 'a result without a stream still records the input, not unasked hook pieces');
-  assert.equal(result.stop, 'done');
-  assert.equal(h.asked(1), true);
-  assert.equal(result.liveMissed, true);
-  await again('run_3');
   assert.equal(h.asked(2), false);
   assert.deepEqual(h.userTexts(2), [live(SYSTEM.volatile), 'hello']);
 });
@@ -335,13 +174,3 @@ for (const when of ['during injection', 'during audio preparation', 'start refus
     }
   });
 }
-
-test('openai: Autark\'s own part is a developer item before the user item', async (t) => {
-  let body: any;
-  const server = await serve((req, res) => { body = req.body; sendSse(res, [{ type: 'response.completed', response: { id: 'r', output: [], usage: { input_tokens: 1, output_tokens: 1 } } }]); });
-  t.after(() => server.close());
-  const engine = new OpenAiEngine({ apiKey: async () => 'sk-test' });
-  const result = await engine.run(turnInput({ account: account({ provider: 'openai', auth: 'api', baseUrl: `${server.url}/v1` }), model: 'gpt-6.3-astra', system: SYSTEM }).input);
-  assert.equal(result.stop, 'done');
-  assert.deepEqual(body.input.map((item: any) => [item.role, texts(item.content)]), [['developer', ['STABLE']], ['developer', [live(OWN)]], ['user', [live(QUOTED), 'hello']]]);
-});

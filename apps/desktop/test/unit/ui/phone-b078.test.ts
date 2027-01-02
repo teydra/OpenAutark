@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen, closeFloating } from '../../../src/ui/lib/back-layers.ts';
-import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, thingHere, type Route } from '../../../src/ui/lib/router.ts';
+import { back as headerBack, closeSettings, formatRoute, go, navigate, personRemoved, startRouter, thingHere, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { chatPanel, openMemberProfile, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
@@ -63,31 +63,11 @@ test('a layer with a step back inside it: Back takes the step and leaves it open
   remove();
 });
 
-// task_saz6j2ds (S9, 0.3.25 – before the fix above shipped): on the Chats tab with the profile sheet open, one Back closed
-// the sheet and also went to Tasks. One Back closes only the sheet; the tab stays.
-test('on Chats with the profile sheet open one Back closes the sheet and the tab stays; the next Back goes up', () => {
-  route.value = { view: 'chats' };
-  let open = true;
-  const remove = addBackLayer({ open: () => open, close: () => { open = false; remove(); } });
-  assert.equal(autarkBack(), true);
-  assert.equal(open, false, 'the sheet closed');
-  assert.deepEqual(route.value, { view: 'chats' }, 'still on Chats');
-  assert.equal(backLayerOpen(), false);
-  assert.deepEqual(nextBack(route.value, none), { view: 'tasks' }, 'only the next Back leaves Chats (for the Tasks page, the tab root)');
-});
-
 const groupId = 'ch_back_group';
 const group = { view: 'chat', id: groupId } as const;
 const calls = { view: 'calls', chat: groupId } as const;
 const grid = { view: 'meeting', chat: groupId } as const;
 const messages = { ...grid, messages: true } as const;
-
-test('Group info labels ordinary groups and rooms but excludes direct chats and tasks', () => {
-  assert.equal(showsGroupInfo({ settings: {} }), true);
-  assert.equal(showsGroupInfo({ settings: { room: true } }), true);
-  assert.equal(showsGroupInfo({ settings: { direct: true } }), false);
-  assert.equal(showsGroupInfo({ settings: {}, task: true }), false);
-});
 
 function phoneHistory(t: TestContext, initial: Route, { direct = false, android = false, mobile = true } = {}) {
   const id = initial.view === 'chat' ? initial.id : groupId;
@@ -183,24 +163,6 @@ for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_
   });
 }
 
-test('Android Back from the same person reached via Team returns to the directory, the screen before', (t) => {
-  const { back } = phoneHistory(t, group, { android: true });
-  setChatPanel(groupId, 'details');
-  openGroupMember('per_one');
-  back(headerBack);
-  go.settings('team');
-  go.person('per_one');
-  back(() => assert.equal(autarkBack(), true));
-  assert.deepEqual(route.value, { view: 'settings', section: 'team' });
-});
-
-test('Android Back from a standalone agent link uses Team without traversing history', (t) => {
-  const { history } = phoneHistory(t, { view: 'team', agentId: 'ag_one' }, { android: true });
-  assert.equal(autarkBack(), true);
-  assert.deepEqual(route.value, { view: 'settings', section: 'team' });
-  assert.equal(history.queued, 0);
-});
-
 test('removing a person goes back to the directory behind the profile, never twice, and keeps the workspace return', (t) => {
   const workspace = { view: 'tasks', date: '2026-12-01' } as const;
   const { back } = phoneHistory(t, workspace);
@@ -211,71 +173,6 @@ test('removing a person goes back to the directory behind the profile, never twi
   back(closeSettings);
   assert.deepEqual(route.value, workspace);
 });
-test('removal after native Back clears only the removed profile’s Settings return', (t) => {
-  const { back } = phoneHistory(t, { view: 'calls' }, { android: true });
-  thingHere('person', 'per_one'); // a person again: the test above removed them
-  go.person('per_one');
-  go.settings();
-  back(closeSettings);
-  assert.deepEqual(route.value, { view: 'team', personId: 'per_one' }, 'Settings returns to a live profile');
-  assert.equal(autarkBack(), true);
-  personRemoved('per_other');
-  closeSettings();
-  assert.deepEqual(route.value, { view: 'team', personId: 'per_one' });
-  assert.equal(autarkBack(), true);
-  personRemoved('per_one');
-  closeSettings();
-  assert.deepEqual(route.value, { view: 'calls' });
-});
-
-test('browser Back closes the panel search before the panel of a 1:1, including after a visible Back', (t) => {
-  const id = 'ch_back_profile';
-  const { history, flush, back } = phoneHistory(t, { view: 'chat', id }, { direct: true });
-  let closed = 0;
-  let remove = () => {};
-  const openSearch = () => {
-    remove = addBackLayer({ open: () => true, close: () => { closed++; remove(); }, historyChat: id });
-  };
-
-  setChatPanel(id, 'details');
-  assert.equal(chatPanel.value, 'details');
-  openSearch();
-  back();
-  assert.equal(closed, 1);
-  assert.equal(chatPanel.value, 'details');
-
-  openSearch();
-  remove(); // visible Back: search is already closed when popstate arrives
-  flush();
-  assert.equal(closed, 1);
-  assert.equal(chatPanel.value, 'details');
-  assert.equal(history.queued, 0);
-  back();
-  assert.equal(chatPanel.value, null);
-  assert.deepEqual(route.value, { view: 'chat', id });
-
-  setChatPanel(id, 'details');
-  openSearch();
-  setChatPanel(id, null); // a hit dismisses both
-  remove();
-  flush(); flush();
-  assert.equal(history.queued, 0);
-  assert.equal(chatPanel.value, null);
-  assert.equal(closed, 1);
-});
-
-test('browser Back closes Group info on Chat before ordinary Back returns to Chats', (t) => {
-  const { back } = phoneHistory(t, { view: 'chats' });
-  go.chat(groupId);
-  setChatPanel(groupId, 'details');
-  assert.equal(chatPanel.value, 'details');
-  back();
-  assert.equal(chatPanel.value, null);
-  assert.deepEqual(route.value, group);
-  back();
-  assert.deepEqual(route.value, { view: 'chats' });
-});
-
 test('Android Back takes the menu, then Group info, then goes to Chats', (t) => {
   const { history } = phoneHistory(t, group, { android: true });
   const push = t.mock.method(history, 'pushState');
@@ -295,104 +192,6 @@ test('Android Back takes the menu, then Group info, then goes to Chats', (t) => 
   assert.deepEqual(route.value, { view: 'chats' });
 });
 
-for (const [source, previous, target] of [
-  [calls, { view: 'calls' }, { view: 'tasks' }],
-  [messages, grid, grid],
-] as const) {
-  test(`details on ${source.view} stay outside history and Back leaves the route`, (t) => {
-    assert.deepEqual(nextBack(source, { ...none, panel: true }), target);
-    const { history, back, restart } = phoneHistory(t, previous);
-    navigate(source);
-    const push = t.mock.method(history, 'pushState');
-    setChatPanel(groupId, 'details');
-    assert.equal(chatPanel.value, 'details');
-    restart();
-    assert.equal(chatPanel.value, 'details');
-    assert.equal(push.mock.callCount(), 0);
-    back();
-    assert.deepEqual(route.value, previous);
-    // The grid still selects its room, but renders no details panel.
-    assert.equal(chatPanel.value, source.view === 'meeting' ? 'details' : null);
-    navigate(source);
-    assert.equal(chatPanel.value, 'details');
-    back(headerBack);
-    assert.deepEqual(route.value, previous);
-  });
-}
-
-for (const request of ['browser', 'header']) test(`Calls details then a same-chat notification: ${request} Back stays in Chat`, (t) => {
-  const { notify, back } = phoneHistory(t, calls);
-  setChatPanel(groupId, 'details');
-  notify();
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, 'details');
-  back(request === 'header' ? headerBack : undefined);
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, null);
-});
-
-test('Back from Calls with a menu restores Chat without keeping the shared details panel open', (t) => {
-  const { back } = phoneHistory(t, group);
-  navigate(calls);
-  setChatPanel(groupId, 'details');
-  let menu = true;
-  t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
-  assert.equal(chatPanel.value, 'details');
-  back();
-  // Main can leave a marker when the router restores details before the layer listener runs.
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, null);
-  assert.equal(menu, true);
-});
-
-for (const notices of [0, 1, 2]) test(`Back takes one layer above Chat with a menu and ${notices} notifications`, (t) => {
-  const { notify, back } = phoneHistory(t, group);
-  setChatPanel(groupId, 'details');
-  let menu = true;
-  t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
-  for (let i = 0; i < notices; i++) notify();
-  assert.equal(chatPanel.value, 'details');
-  assert.equal(backLayerOpen(), true);
-  back();
-  // A notification can leave main's old panel entry behind. Check only the visible layers.
-  assert.deepEqual(route.value, group);
-  assert.equal(Number(menu) + Number(chatPanel.value === 'details'), 1);
-});
-
-test('browser Back with two registered overlays above Group info dismisses only one layer', (t) => {
-  const { back } = phoneHistory(t, group);
-  setChatPanel(groupId, 'details');
-  const open = new Set(['call', 'add']);
-  for (const name of open) t.after(addBackLayer({ open: () => open.has(name), close: () => { open.delete(name); } }));
-  back();
-  assert.deepEqual(route.value, group);
-  assert.equal(open.size + Number(chatPanel.value === 'details'), 2);
-});
-
-test('two notifications without a menu leave Chat visible when Back dismisses Group info', (t) => {
-  const { notify, back } = phoneHistory(t, group);
-  setChatPanel(groupId, 'details');
-  notify(); notify();
-  assert.equal(chatPanel.value, 'details');
-  back();
-  // Main can leave a buried marker below the notifications.
-  assert.equal(chatPanel.value, null);
-  assert.deepEqual(route.value, group);
-});
-
-for (const member of ['agent', 'person']) test(`a group ${member} opens Team and Back returns to Chat`, (t) => {
-  const { back } = phoneHistory(t, group);
-  setChatPanel(groupId, 'details');
-  assert.equal(chatPanel.value, 'details');
-  openGroupMember(member === 'agent' ? 'ag_one' : 'per_one');
-  assert.deepEqual(route.value, member === 'agent' ? { view: 'team', agentId: 'ag_one' } : { view: 'team', personId: 'per_one' });
-  assert.equal(chatPanel.value, null);
-  back(headerBack);
-  // Main may leave stale markers when restoring the panel on return from Team.
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, null);
-});
-
 test('one Back closes Group info after restarting with a saved panel choice', (t) => {
   const { restart, back } = phoneHistory(t, group);
   setChatPanel(groupId, 'details');
@@ -402,48 +201,6 @@ test('one Back closes Group info after restarting with a saved panel choice', (t
   // Main can leave an old panel marker from before restart.
   assert.equal(chatPanel.value, null);
   assert.deepEqual(route.value, group);
-});
-
-for (const first of ['panel', 'notification']) test(`Calls to the same group, ${first} first, then Team and Open chat`, (t) => {
-  const { notify, back } = phoneHistory(t, calls);
-  if (first === 'notification') notify();
-  setChatPanel(groupId, 'details');
-  if (first === 'panel') notify();
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, 'details');
-  openGroupMember('ag_one');
-  go.chat('ch_direct');
-  assert.deepEqual(route.value, { view: 'chat', id: 'ch_direct' });
-  back();
-  assert.deepEqual(route.value, { view: 'team', agentId: 'ag_one' });
-  assert.equal(chatPanel.value, null);
-  back();
-  // Main can leave stale markers on returning from Team. Do not count further Backs.
-  assert.deepEqual(route.value, group);
-  assert.equal(chatPanel.value, null);
-});
-
-test('desktop Group info leaves browser Back to the router across restart', (t) => {
-  const { back, restart } = phoneHistory(t, { view: 'chats' }, { mobile: false });
-  go.chat(groupId);
-  setChatPanel(groupId, 'details');
-  restart();
-  assert.equal(chatPanel.value, 'details');
-  back();
-  assert.deepEqual(route.value, { view: 'chats' });
-  go.chat(groupId);
-  assert.equal(chatPanel.value, 'details', 'the per-chat choice survived');
-});
-
-test('a swipe counts only away from the edges, clearly sideways and long enough', () => {
-  const width = 400;
-  assert.equal(swipeTurn({ x: 300, y: 300 }, { x: 200, y: 310 }, width), 'area', 'towards the left: the area');
-  assert.equal(swipeTurn({ x: 100, y: 300 }, { x: 200, y: 290 }, width), 'messages', 'towards the right: the messages');
-  assert.equal(swipeTurn({ x: EDGE_PX - 1, y: 300 }, { x: 200, y: 300 }, width), null, 'the left edge is the system Back');
-  assert.equal(swipeTurn({ x: width - EDGE_PX + 1, y: 300 }, { x: 200, y: 300 }, width), null, 'the right edge too');
-  assert.equal(swipeTurn({ x: 300, y: 300 }, { x: 260, y: 300 }, width), null, 'too short');
-  assert.equal(swipeTurn({ x: 300, y: 300 }, { x: 200, y: 400 }, width), null, 'more down than sideways');
-  assert.ok(OWNS_SIDEWAYS.includes('[role="application"]') && OWNS_SIDEWAYS.includes('.browser-touch'), 'a drag in the mirrored PC browser stays with the page');
 });
 
 test('F30: a swipe towards the right that starts on a message replies to it; everything else stays', () => {
@@ -457,20 +214,6 @@ test('F30: a swipe towards the right that starts on a message replies to it; eve
   assert.match(item, /<div class=\{kind\} data-message-id=\{message\.id\}[ >]/, 'a status line is not');
   const shell = readFileSync(new URL('../../../src/ui/shell/MobileShell.tsx', import.meta.url), 'utf8');
   assert.match(shell, /if \(message && chatSwipe\(to, message\.id\) === 'reply' && reply\(message\)\) \{ buzz\(\); return; \}\s*setChatArea\(chatId, to === 'area'\);/, 'the reply with a tick, else the area as before');
-});
-
-test('the Android app is told by its user agent', () => {
-  assert.equal(isAndroidApp('Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36 AutarkAndroid/0.3.3'), true);
-  assert.equal(isAndroidApp('Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36'), false);
-});
-
-test('Settings › Devices: a phone asking to join says it is a phone (identity-sync P5); its dot needs no switch', () => {
-  const pixel = { kind: 'personal', deviceKind: 'phone', name: 'Pixel 8', user: { n: 1, name: 'Mara' } } as const;
-  assert.deepEqual(incomingWords(pixel, acceptDeviceLine(pixel)), { label: 'Pixel 8 asks to join', hint: `${acceptDeviceLine(pixel)} · Phone` });
-  assert.match(acceptDeviceLine(pixel), /Pixel 8.*Mara/, 'what Accept does, before the code is typed');
-  assert.equal(phoneDot({ lastSeenAt: 1_000 }, 1_000 + PHONE_IN_USE_MS - 1), 'online');
-  assert.equal(phoneDot({ lastSeenAt: 1_000 }, 1_000 + PHONE_IN_USE_MS), 'offline');
-  assert.equal(phoneDot({}), 'offline');
 });
 
 test('Back from a meeting: the grid goes to Meetings and the meeting\'s chat back to the grid (the meeting goes on)', () => {

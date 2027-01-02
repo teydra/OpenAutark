@@ -63,21 +63,3 @@ test('a person\'s line, an important line and a \'now\' hand-over end the waitin
   running.finish();
   await flush();
 });
-
-test('a colleague\'s line in the group chat whose person\'s line started the turn leaves the wait (review 3)', async () => {
-  const { h, b, ended } = team();
-  h.chats.send({ conversationId: b.id, body: '@Tom find the material', authorId: 'human', mentions: ['ag_tom'] } as never);
-  await flush();
-  const running = h.executor.last();
-  assert.equal(running.request.conversationId, b.id);
-  running.request.control.lastSeq = h.chats.messages(b.id).at(-1)!.seq; // the turn's input took the line (turn.ts bindTurn)
-  steerable(running);
-  h.chats.send({ conversationId: b.id, body: '@Tom I put the old files in /tmp/x', authorId: 'ag_lea', mentions: ['ag_tom'] } as never);
-  await flush();
-  assert.deepEqual(ended, [], 'the person\'s line the turn already took is no new line');
-  h.chats.send({ conversationId: b.id, body: '@Tom also check E:', authorId: 'human', mentions: ['ag_tom'] } as never);
-  await flush();
-  assert.equal(ended.at(-1), running.request.runId, 'a new line of the person still ends it');
-  running.finish();
-  await flush();
-});

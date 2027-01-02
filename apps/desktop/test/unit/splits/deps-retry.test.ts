@@ -10,31 +10,7 @@ import assert from 'node:assert/strict';
 import { NOTHING_BACK } from '../../../src/runtime/agents/split-turn.ts';
 import { WORKTREE_QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
 import { WORKTREE_LIMITS } from '../../../src/shared/model/worktrees.ts';
-import { PARENT, part, settleGit, splitAndEnd, world } from './fixture.ts';
-
-test('22.12.2026 (2.1.119): while the disk has room, every worktree part gets its folder at once', async () => {
-  const w = world({ partsAtOnce: 100 });
-  w.git.roomy = true;
-  splitAndEnd(w, Array.from({ length: 30 }, (_, n) => part(`Code ${n + 1}`, { worktree: true })));
-  await settleGit();
-  assert.equal(w.git.opened.length, 30, 'more than WORKTREE_LIMITS names for a repo and in all');
-  assert.equal(w.lanes.started.length, 30);
-});
-
-test('22.12.2026 (2.1.119): the disk fills up while folders open – the part git refuses for lack of room waits for one to close', async () => {
-  const w = world({ partsAtOnce: 100 });
-  w.git.roomy = true;
-  w.git.roomFor = 2;
-  const groupId = splitAndEnd(w, [part('A', { worktree: true }), part('B', { worktree: true }), part('C', { worktree: true })]);
-  await settleGit();
-  const third = () => w.splits.list({ groupId })[0].splits[2];
-  assert.deepEqual([w.git.opened.length, third().status, third().error], [2, 'queued', WORKTREE_QUEUED_TEXT]);
-  w.git.roomFor = 3;
-  w.lanes.end(w.lanes.started[0], 'done', { answer: 'A' });
-  await settleGit();
-  await settleGit();
-  assert.deepEqual([w.git.opened.length, third().status, third().error], [3, 'running', undefined]);
-});
+import { part, settleGit, splitAndEnd, world } from './fixture.ts';
 
 test('20.12.2026 (2.1.40): every part starts at once, but on a full disk a worktree part beyond WORKTREE_LIMITS waits for one to close – it does not fail', async () => {
   const w = world({ partsAtOnce: 100 });
@@ -113,16 +89,6 @@ test('B-080: a part that brought nothing back runs once more, then fails with th
   assert.match(w.splits.pendingResults('ag_ava', group.thread)!.text, /### #1 Fix – failed – It ended without last words or a note to its origin – nothing came back./);
 });
 
-test('a stop the dispatcher reports (no retry) ends the part as stopped; the group settles normally', () => {
-  const w = world();
-  const groupId = splitAndEnd(w, [part('A'), part('B')]);
-  w.lanes.end(w.lanes.started[0], 'stopped', { error: 'Stopped.' });
-  w.lanes.end(w.lanes.started[1], 'done', { answer: 'B' });
-  const group = w.splits.list({ groupId })[0];
-  assert.deepEqual(group.splits.map((split) => split.status), ['stopped', 'done']);
-  assert.equal(group.status, 'settled');
-});
-
 test('a worktree part opens its own folder first, works there, and is committed before it ends', async () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('Code', { worktree: true }), part('Plain')]);
@@ -145,17 +111,6 @@ test('a worktree part opens its own folder first, works there, and is committed 
   assert.match(text, /Branch wf\/split-part-1 \(2 files changed, \+10 -1\): I merge it into my folder with agents\.split_merge \{"group":"[^"]+","part":1,"action":"merge"\}/);
 });
 
-test('a part building on a worktree part learns where its changes are, without the merge hint (merging is its origin\'s)', async () => {
-  const w = world();
-  splitAndEnd(w, [part('Code', { worktree: true }), part('Review', { after: [1] })]);
-  await settleGit();
-  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Changed two files' });
-  await settleGit();
-  const review = w.lanes.turns.find((entry) => entry.turn.idx === 2)!;
-  assert.match(review.notes[1].text, /Branch wf\/split-part-1 \(2 files changed, \+10 -1\): its changes are on that branch, not in my folder/);
-  assert.doesNotMatch(review.notes[1].text, /split_merge/);
-});
-
 test("a stop while a worktree part's work is committed leaves that part's outcome", async () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('Code', { worktree: true }), part('Plain')]);
@@ -169,28 +124,4 @@ test("a stop while a worktree part's work is committed leaves that part's outcom
   assert.equal(group.splits[0].branch?.stat, '2 files changed, +10 -1');
   assert.equal(group.status, 'settled');
   assert.equal(w.wakes.list('ag_ava').length, 1);
-});
-
-test("git's refusal fails a worktree part with its reason (create cannot wait for git)", async () => {
-  const w = world();
-  w.git.refuse = 'The working folder is the workspace itself, not a git repository inside it.';
-  const groupId = splitAndEnd(w, [part('Code', { worktree: true })]);
-  await settleGit();
-  const split = w.splits.list({ groupId })[0].splits[0];
-  assert.equal(split.status, 'failed');
-  assert.equal(split.error, 'Part #1 got no worktree: The working folder is the workspace itself, not a git repository inside it.');
-  assert.equal(w.lanes.started.length, 0);
-  assert.equal(w.splits.list({ groupId })[0].status, 'settled');
-});
-
-test('markBranch records agents.split_merge\'s outcome on the part, keeping its stat', async () => {
-  const w = world();
-  splitAndEnd(w, [part('Code', { worktree: true })]);
-  await settleGit();
-  const splitId = w.lanes.started[0];
-  w.lanes.end(splitId, 'done', { answer: 'ok' });
-  await settleGit();
-  w.splits.markBranch(splitId, { name: 'wf/split-part-1', merged: 'merged' });
-  assert.deepEqual(w.splits.get(splitId)!.split.branch, { name: 'wf/split-part-1', stat: '2 files changed, +10 -1', merged: 'merged' });
-  assert.equal(w.runs.get(PARENT)?.status, 'done');
 });

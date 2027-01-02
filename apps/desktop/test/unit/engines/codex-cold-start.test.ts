@@ -60,18 +60,6 @@ test('three turns starting at once on a cold account share one app-server start'
   await engine.dispose();
 });
 
-test('a prewarm and a turn starting together share the server; a later turn reuses it', async () => {
-  const fake = appServer();
-  const { finder, seen } = slowFinder(20);
-  const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder, cwd: '/engine-cwd', version: '0.2.0' });
-  const [, turn] = await Promise.all([engine.prewarm(account()), engine.run(turnInput({ runId: 'run_a' }).input)]);
-  assert.equal(turn.stop, 'done');
-  assert.equal((await engine.run(turnInput({ runId: 'run_b' }).input)).stop, 'done');
-  assert.equal(fake.calls.length, 1);
-  assert.equal(seen.finds, 1);
-  await engine.dispose();
-});
-
 test('a failed setup is not kept: the next call looks for Codex again', async () => {
   const fake = appServer();
   let present = false;

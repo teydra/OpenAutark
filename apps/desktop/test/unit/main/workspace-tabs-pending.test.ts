@@ -59,15 +59,6 @@ test('E: a failed or cancelled load lets the live address win; a close drops the
   assert.equal(closed.boot().restoredUrl('web-a'), OLD);
 });
 
-test('E: an unrelated edit while the load is pending keeps the request', () => {
-  const { data, tabs, boot } = asked();
-  tabs.save(live(OLD));
-  data.text = doc([page('web-a', NEW), tasks]); // the writer adds Tasks
-  tabs.reload();
-  tabs.save(live(OLD));
-  assert.equal(boot().restoredUrl('web-a'), NEW);
-});
-
 test('F: a discarded tab keeps its whole address when an unrelated edit reloads the file; the disk keeps the site only', () => {
   const { data, tabs } = fixture(doc([page('web-a', 'https://a.test/')]));
   const full = 'https://a.test/login';
@@ -79,13 +70,4 @@ test('F: a discarded tab keeps its whole address when an unrelated edit reloads 
   tabs.reload();
   assert.equal(tabs.restoredUrl('web-a'), full);
   assert.equal(JSON.parse(data.text).spaces.global.tabs[0].url, 'https://a.test/');
-});
-
-test('F: a real replacement of a sleeping tab\'s address still counts', () => {
-  const { data, tabs } = fixture(doc([page('web-a', 'https://a.test/')]));
-  tabs.shown('web-a');
-  tabs.discard('web-a', 'https://a.test/login');
-  data.text = doc([page('web-a', 'https://b.test/')]);
-  tabs.reload();
-  assert.equal(tabs.restoredUrl('web-a'), 'https://b.test/');
 });

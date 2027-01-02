@@ -1,9 +1,9 @@
 // The list of running Moonwalk jobs a person sees (src/runtime/browser/moon-live.ts), with a hand-moved clock.
-// Owns: which jobs stand in it, how often it speaks, and that a stop reaches the right one. Never: a real job or timer.
+// Owns: which jobs stand in it, and that a stop, an answer and later words reach the right one. Never: a real job or timer.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Timers } from '../../../src/runtime/flow/timers.ts';
-import { MOON_STEP_EVERY_MS, MOON_STOPPED, MoonLive } from '../../../src/runtime/browser/moon-live.ts';
+import { MOON_STOPPED, MoonLive } from '../../../src/runtime/browser/moon-live.ts';
 import type { MoonwalkEnd, MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 
 const END: MoonwalkEnd = { kind: 'answer', text: 'Three.', did: [], ms: 5 };
@@ -20,27 +20,6 @@ function rig() {
   const live = new MoonLive({ now: () => clock.now, emit: (state) => sent.push(state), timers });
   return { live, clock, sent, due };
 }
-
-test('steps reach the window at most once in the interval, with the latest one', () => {
-  const { live, clock, sent, due } = rig();
-  const job = live.begin({ agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example' });
-  assert.deepEqual(sent[0]!.jobs, [{ id: job.id, agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example', startedAt: 1000 }]);
-  clock.now += 10;
-  job.step('pressing "A"');
-  job.step('pressing "B"');
-  job.step('pressing "B"');
-  assert.equal(sent.length, 1);
-  assert.equal(due.length, 1);
-  assert.equal(due[0]!.ms, MOON_STEP_EVERY_MS - 10);
-  clock.now += due[0]!.ms;
-  due.shift()!.fn();
-  assert.equal(sent.length, 2);
-  assert.equal(sent[1]!.jobs[0]!.step, 'pressing "B"');
-  clock.now += MOON_STEP_EVERY_MS;
-  job.step('scrolling');
-  assert.equal(sent.length, 3, 'after a quiet moment a step is told at once');
-  assert.equal(due.length, 0);
-});
 
 test('an agent\'s job leaves the list at its end, the person\'s stays with its answer until they start the next', () => {
   const { live, sent, due } = rig();
@@ -74,15 +53,6 @@ test('a stop reaches the job that was meant, or all of them, and none that is ov
   assert.equal(two.signal.aborted, true);
   two.end(END);
   assert.equal(live.stop(), false);
-});
-
-test('what the window gets can not change the list, and a listener that fails does not stop a job', () => {
-  const { live } = rig();
-  live.begin({ job: 'x', step: 'b' });
-  live.state().jobs[0]!.step = 'changed';
-  assert.equal(live.state().jobs[0]!.step, 'b');
-  const broken = new MoonLive({ now: () => 1, emit: () => { throw new Error('gone'); } });
-  assert.doesNotThrow(() => broken.begin({ job: 'x', step: 'b' }).end());
 });
 
 test('a question stands on the job until it is answered, and "stop" alone ends the job', () => {

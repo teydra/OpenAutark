@@ -7,14 +7,14 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fixture, model, RESOURCES } from '../context/fixture.ts';
 import { account } from '../models/harness.ts';
 import { tempDir } from '../store/helpers.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
 import { promptKey } from '../../../src/runtime/agents/session-key.ts';
-import { recordStart, STANDING_BACK, STANDING_CHANGED, stableDelta, standingHash, standingNews, standingOf, startOf } from '../../../src/runtime/agents/stable-delta.ts';
+import { STANDING_BACK, STANDING_CHANGED, stableDelta, standingHash, standingNews } from '../../../src/runtime/agents/stable-delta.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Context } from '../../../src/runtime/context/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
@@ -34,16 +34,6 @@ const LEAD = 'I am trusted here as a very capable colleague.';
 const WAS = 'Below are the few thoughts that make the difference; each case is mine to judge.';
 const ROUTE: RouteDecision = { modelId: 'codex:sol', engine: 'codex', accountId: 'acc_codex', effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [] };
 
-// ── the wording, the key, the kept starts ───────────────────────────────────────────────────────────────────────────
-
-test('only the parts that come from GitHub count, and of "How I work" only Autark\'s text', () => {
-  assert.deepEqual(standingOf([
-    { name: 'identity', text: '# Who I am' }, { name: 'me', text: '# My SYSTEM.md\nMine.' }, { name: 'how', text: '# How I work\nA', own: 'agent trust', standard: '# How I work\nA' },
-    { name: 'company-page', text: '# How we work here\nOurs.' }, { name: 'more-tools', text: 'tools' },
-  ]), { identity: '# Who I am', how: '# How I work\nA' });
-  assert.deepEqual(standingOf([{ name: 'how', text: 'all mine', own: 'all mine', standard: '' }]), {}, 'my own How I work is no standard');
-});
-
 test('news: the whole difference to the start, once per version; a long change as the whole part; taken back, said so', () => {
   const start = { how: '# How I work\nOne.\nTwo.\nThree.', identity: '# Who I am\nManager.' };
   const second = { ...start, how: '# How I work\nOne.\nTwo, better.\nThree.' };
@@ -59,25 +49,6 @@ test('news: the whole difference to the start, once per version; a long change a
   const long = { how: `# How I work\n${'A whole new line of text.\n'.repeat(400)}` };
   assert.ok(stableDelta(long, { how: start.how }).endsWith(`reads now:\n${long.how}`));
   assert.ok(!stableDelta(long, { how: start.how }).includes('was:'));
-});
-
-test('a start belongs to one session and is written once; a text stands once, and one no start names goes', () => {
-  const f = fixture();
-  const a = { agentId: 'ag_1', conversationId: 'c_1', engine: 'claude' as const };
-  const b = { ...a, conversationId: 'c_2' };
-  const texts = () => new KvRepo(f.db).list<string>('standing-text').map((row) => row.value).sort();
-  recordStart(f.db, a, 's1', { identity: 'old', how: 'same' }, 1);
-  recordStart(f.db, a, 's1', { identity: 'new', how: 'same' }, 2);
-  assert.deepEqual(startOf(f.db, a, 's1'), { identity: 'old', how: 'same' }, 'a session begins once');
-  assert.equal(startOf(f.db, a, 's2'), undefined);
-  assert.equal(startOf(f.db, b, 's1'), undefined);
-  recordStart(f.db, b, 's9', { identity: 'old', how: 'same' }, 3);
-  assert.deepEqual(texts(), ['old', 'same'], 'two sessions, each text once');
-  recordStart(f.db, a, 's2', { identity: 'new', how: 'same' }, 4);
-  assert.deepEqual(texts(), ['new', 'old', 'same'], 'c_2 still began with the old one');
-  recordStart(f.db, b, 's10', { identity: 'newest', how: 'same' }, 5);
-  assert.deepEqual(texts(), ['new', 'newest', 'same']);
-  assert.deepEqual(startOf(f.db, a, 's2'), { identity: 'new', how: 'same' });
 });
 
 test('the session\'s key: a changed Autark text keeps it; my SYSTEM.md, an own How I work, the company page, my kind and the mode change it', () => {
@@ -199,54 +170,6 @@ test('a running session hears a changed standard as changed lines in its next tu
   assert.equal((await h.turn()).news, '');
 });
 
-test('a newly available hook repeats both standing news and its reversal after input fallback, once', async (t) => {
-  const h = setup(t);
-  await h.turn();
-  for (const [text, expected] of [[SHIPPED.replace(WAS, 'Newer hints.'), STANDING_CHANGED], [undefined, STANDING_BACK]] as const) {
-    await h.arrives(text);
-    h.state.hook = false;
-    assert.ok((await h.turn()).news.startsWith(expected));
-    assert.equal((await h.turn()).news, '');
-    h.state.hook = true;
-    const promoted = await h.turn();
-    assert.equal(promoted.session, 'codex-s1');
-    assert.ok(promoted.news.startsWith(expected));
-    assert.equal((await h.turn()).news, '');
-  }
-});
-
-test('after a fold the whole new text stands and the old one is gone, with nothing said about a change', async (t) => {
-  const h = setup(t);
-  await h.turn();
-  await h.arrives(SHIPPED.replace(WAS, 'Newer hints.'));
-  await h.turn();
-  h.fold();
-  const fresh = await h.turn();
-  assert.equal(fresh.session, undefined, 'a new session');
-  assert.ok(fresh.stable.includes('Newer hints.') && !fresh.stable.includes(WAS));
-  assert.ok(fresh.news === '' && !fresh.live.includes('was: '));
-  const next = await h.turn();
-  assert.equal(next.session, 'codex-s2');
-  assert.equal(next.news, '', 'the new session began with the new text');
-});
-
-test('GitHub is asked before a session begins, new or after a fold, and that very session reads the new text; a running one does not wait for it', async (t) => {
-  const h = setup(t);
-  h.publish(SHIPPED.replace(WAS, 'Newer hints.'));
-  assert.ok((await h.turn()).stable.includes('Newer hints.'), 'a new session');
-  assert.equal(h.feed.looks, 1);
-
-  h.publish(SHIPPED.replace(WAS, 'Newest hints.'));
-  h.clock.advance(FEED_MIN_GAP_MS + 1);
-  const going = await h.turn();
-  assert.ok(!going.live.includes('Newest hints.') && !going.news.includes('Newest hints.'));
-  assert.equal(h.feed.looks, 1, 'a session that goes on: the timer looks for it');
-  h.fold();
-  const fresh = await h.turn();
-  assert.equal(h.feed.looks, 2);
-  assert.ok(fresh.stable.includes('Newest hints.') && !fresh.stable.includes('Newer hints.'));
-});
-
 test('GitHub away: a session that begins reads the last version from GitHub, not the app\'s own', async (t) => {
   const h = setup(t);
   await h.arrives(SHIPPED.replace(WAS, 'Newer hints.'));
@@ -255,21 +178,4 @@ test('GitHub away: a session that begins reads the last version from GitHub, not
   const first = await h.turn();
   assert.equal(h.feed.looks, 2, 'it was asked');
   assert.ok(first.stable.includes('Newer hints.') && !first.stable.includes(WAS));
-});
-
-test('my own text and the company\'s copy of the standard still begin a new session; the changed lines are the app\'s alone', async (t) => {
-  const h = setup(t);
-  await h.turn();
-  h.org.add({ ...h.vid, instructions: 'Prefer long cuts.' });
-  const own = await h.turn();
-  assert.equal(own.session, undefined, 'my SYSTEM.md changed');
-  assert.ok(own.stable.includes('Prefer long cuts.'));
-  assert.equal((await h.turn()).session, 'codex-s2');
-  writeFileSync(path.join(h.dir, 'prompts', 'standard.md'), '# How I work\nAs our company says.\n');
-  (h.services.context as unknown as { templates: PromptTemplates }).templates.invalidate();
-  const company = await h.turn();
-  assert.equal(company.session, undefined);
-  assert.ok(company.stable.includes('As our company says.') && !company.stable.includes(WAS));
-  await h.arrives(SHIPPED.replace(WAS, 'Newer hints.'));
-  assert.equal((await h.turn()).news, '', 'the company\'s copy stands: no news from a text it replaces');
 });

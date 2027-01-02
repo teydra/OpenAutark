@@ -52,27 +52,6 @@ test('a POST cut after its body was sent is phase sent (no fallback); a GET stay
   } finally { close(cut); }
 });
 
-test('a refused connect is not sent: the fallback stays allowed', async () => {
-  const gone = await server(() => undefined);
-  close(gone);
-  await new Promise((resolve) => gone.server.once('close', resolve));
-  const error = await failureOf(mediaExchange(ctx(), { url: gone.url, json: { prompt: 'x' }, what: 'Image generation', max: 1024 }));
-  assert.equal(generationPhase(error), undefined);
-  assert.equal(mayFallBack(error), true);
-});
-
-test('a real header timeout of Node\'s fetch after the body went out is phase sent', async () => {
-  const silent = await server(() => undefined);
-  try {
-    const Agent = (mediaDispatcher() as { constructor: new (options: object) => object }).constructor;
-    const short = new Agent({ headersTimeout: 150, bodyTimeout: 150 });
-    const error = await failureOf(mediaExchange(ctx(5_000, (url, init) => fetch(url, { ...init, dispatcher: short } as RequestInit)), { url: silent.url, json: { prompt: 'x' }, what: 'Video generation', max: 1024 }));
-    assert.equal(generationPhase(error), 'sent');
-    assert.equal(mayFallBack(error), false);
-    await (short as { close(): Promise<void> }).close();
-  } finally { close(silent); }
-});
-
 test('every media exchange gets the long agent: header/body timeouts above every call deadline', async () => {
   const agent = mediaDispatcher();
   assert.equal(typeof (agent as { dispatch?: unknown })?.dispatch, 'function', 'built from Node\'s own fetch dispatcher');

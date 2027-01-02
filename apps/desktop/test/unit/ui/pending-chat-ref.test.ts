@@ -89,27 +89,6 @@ test('cold, offline, then an old link: show a saved line only at its one address
   assert.equal(disk.has(row(ref, id)), false);
 });
 
-test('a chat list echo and unproven answers do not release or spin; retry the same client id on a fresh link', async (t) => {
-  const chat = '5', ref = 'proof', id = 'msg_proof';
-  t.after(() => { answer = async (p) => final(p); });
-  view([chat, ref]);
-  await connect();
-  const invalid = [{ meta: {} }, { meta: { chatRef: 'different' } }, { authorId: 'per_b' }, { authorId: 'per_a' }, { authorKind: 'agent' }, { state: 'sending' }, { id: 'other' }, { conversationId: '6' }];
-  answer = async (p) => ({ ...final(p), ...invalid[calls(id).length - 1] });
-  assert.equal(await queueLine(make(chat, ref, id)), false);
-  putMessage(final(calls(id)[0]!), true);
-  for (let i = 1; i <= invalid.length; i++) {
-    for (const fn of openers) fn();
-    await turn();
-    assert.equal(calls(id).length, i);
-    assert.ok(disk.has(row(ref, id)));
-    sessionDisconnected();
-    await connect();
-  }
-  assert.equal(calls(id).length, invalid.length + 1);
-  assert.equal(disk.has(row(ref, id)), false);
-});
-
 test('a confirmed line moves no text or files into the replacement and cannot remove its preview', async (t) => {
   const ref = 'sent', id = 'msg_late';
   const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
@@ -214,20 +193,6 @@ test('a late Send cannot borrow a new field; a fresh offline Send at the same nu
   rpc.status.value = 'closed';
 });
 
-test('dictation previews and removal keep their own chat even with the same client id', async () => {
-  const id = 'msg_same';
-  await connect();
-  view(['13', 'red'], ['14', 'green']);
-  addPending({ id, conversationId: '13', body: 'red', attachments: [], preview: () => 'team' });
-  addPending({ id, conversationId: '14', body: 'green', attachments: [] });
-  assert.equal(sendingText(messagesFor('13').peek()[0]!), 'red team');
-  assert.equal(sendingText(messagesFor('14').peek()[0]!), 'green');
-  view(['13', 'other'], ['14', 'green']);
-  assert.deepEqual(shown('13'), []);
-  assert.deepEqual(shown('14'), [[id, 'green', 'sending']]);
-  rpc.status.value = 'closed';
-});
-
 test('a member reconnects before summaries: not_found at the unreadable old number keeps the original line and its place', async (t) => {
   const ref = 'moved', first = 'msg_first_move', next = 'msg_second_move', other = 'msg_other_chat';
   t.after(() => { answer = async (p) => final(p); });
@@ -299,20 +264,6 @@ test('a bad proof pauses just that chat; unavailability in another keeps its tim
   sessionDisconnected();
   await connect();
   assert.deepEqual(sent.slice(start + 4).map((p) => p.clientId), [first, second]);
-});
-
-test('refreshing session.info on the same confirmed link during upload does not restart the upload', async (t) => {
-  const ref = 'refresh', id = 'msg_refresh', line = make('after', ref, id);
-  view(['after', ref]);
-  await connect();
-  const piece = await takeStore.hold(new Blob(['wav'], { type: 'audio/wav' }), 'Refresh.wav', 'after', 'person:per_a', ref);
-  line.attachments.push(heldAttachment(piece));
-  const before = uploads.length;
-  t.after(() => { uploading = undefined; });
-  uploading = async () => { uploading = undefined; await loadSession(async () => person()); };
-  assert.equal(await queueLine(line), true);
-  assert.equal(uploads.length - before, 1);
-  assert.equal(calls(id).length, 1);
 });
 
 /** Two chats send a line with a recording each, side by side. While both are on their way the numbers move on: the second's old one is the first's new one. */

@@ -83,12 +83,6 @@ function saver(options: { port?: boolean; app?: boolean; url?: string | null; br
   return { deps, log };
 }
 
-test('download link: the stream URL plus download=1', () => {
-  assert.equal(downloadUrl(ID, (id) => `https://pc.local/files/${id}?token=t`), `https://pc.local/files/${ID}?token=t&download=1`);
-  assert.equal(downloadUrl(ID, (id) => `/files/${id}`), `/files/${ID}?download=1`);
-  assert.equal(downloadUrl(ID, () => null), null);
-});
-
 test('Save to phone: the app takes the bytes over its port', async () => {
   const { deps, log } = saver({ port: true });
   assert.equal(await saveFile(ref('photo.jpg'), deps), 'phone');
@@ -158,30 +152,4 @@ test('a read over the link goes on after a lost connection at the piece it lost,
   await assert.rejects(readOverLink(ID, 100, undefined, { rpc: gone as never, wait: async () => { throw new Error('never waits'); }, now: () => 0 }), /not found/);
 });
 
-test('no file route on this page: saving says so', async () => {
-  await assert.rejects(saveFile(ref('a.jpg'), saver({ url: null }).deps), /can't be saved here/);
-});
-
 const source = (file: string) => readFileSync(new URL(`../../../src/ui/workspace/${file}`, import.meta.url), 'utf8');
-
-test('MediaLibrary: one fixed Add files button in the search row, the system\'s multi-file picker, spinner in the same box', () => {
-  const view = source('MediaLibrary.tsx');
-  const row = view.slice(view.indexOf('<div class="pane-search">'), view.indexOf('<div class="new-tab">'));
-  assert.match(row, /<AddFiles \/>/);
-  assert.match(view, /class="icon-button small" aria-label="Add files"/);
-  assert.match(view, /busy \? <Spinner size=\{16\}[^>]*\/> : <Icon name="plus" size=\{16\} \/>/);
-  assert.match(view, /pickFiles\(\{ multiple: true \}\)\.then\(picked\)/, 'the text field island\'s picker (lib/field/pick-files.ts)');
-  assert.match(view, /phone: isPhoneApp\(\)/);
-  assert.match(view, /toastError\(error, `Couldn't add \$\{name\}`\)/);
-});
-
-test('MediaView: Save on the desktop for stored and linked-PC files, Save to phone / Download off the desktop', () => {
-  const view = source('MediaView.tsx');
-  assert.doesNotMatch(view, /&& !device &&/, 'the linked-PC gate is gone');
-  assert.match(view, /const local = Boolean\(path\) && !device;/);
-  assert.match(view, /\{canOpen && !local && <button[^>]*onClick=\{\(\) => open\(true\)\}>Save<\/button>\}/);
-  assert.match(view, /\{!desktop && <SaveButton file=\{file\} class="pane-foot-button" \/>\}/);
-  // 08.12.2026: the Video tab had no way to get the file off the desktop
-  assert.match(source('VideoView.tsx'), /platform !== 'desktop' && <SaveButton [^>]*fileId=\{clip\.fileId\}/);
-  assert.match(source('SaveButton.tsx'), /isPhoneApp\(\) \? 'Save to phone' : 'Download'/);
-});

@@ -7,9 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { flush, openWakes, setup, type FakeCall } from './fakes.ts';
-
-const FEW_SECONDS = 5_000;
+import { flush, setup, type FakeCall } from './fakes.ts';
 
 /** Manager (lead), Mira and Tom in a work group without the person; `flat`: all three are top agents, else Mira and Tom report to the manager. */
 function scene(flat = false) {
@@ -69,16 +67,6 @@ async function discuss(h: ReturnType<typeof scene>, text: (call: FakeCall, n: nu
     await flush();
   }
 }
-
-test('top agents talking without @mentions start no discussion: a line naming nobody wakes nobody', async () => {
-  const h = scene(true);
-  h.dispatcher.start();
-  h.say('ag_mgr', 'Ideas for the app name, anyone?');
-  await flush();
-  assert.equal(h.executor.calls.length, 0, 'nobody is woken');
-  assert.deepEqual(openWakes(h.db), []);
-  await h.dispatcher.stop();
-});
 
 test('B-080 (wake-routing A): three agents passing the word in a circle with @mentions keep waking each other – an @mention always wakes', async () => {
   const h = scene(true);

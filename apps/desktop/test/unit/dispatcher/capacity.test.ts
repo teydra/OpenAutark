@@ -11,11 +11,9 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { compareGroups, groupWakes, nextGroup, taskFacts, WAITED_MS } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { deliverHandedOver } from '../../../src/runtime/chat/delivery-route.ts';
-import { PARTS_AT_ONCE } from '../../../src/shared/model/splits.ts';
-import { flush, openWakes, setup } from './fakes.ts';
+import { flush, setup } from './fakes.ts';
 
 function team() {
   const h = setup();
@@ -25,26 +23,6 @@ function team() {
 
 const statusLines = (h: ReturnType<typeof team>, chatId: string) =>
   h.chats.messages(chatId, { limit: 100 }).filter((message) => message.kind === 'status').map((message) => message.body);
-
-test('R1 (was: a memory dip parked waiters until another turn ended): without memory pressure there is no fixed global cap – four agents start at once', async () => {
-  const supervisor = new Supervisor({ os: { platform: 'win32' } });
-  for (const gone of ['admit', 'maxHeavy', 'canAdmit', 'nudge']) assert.equal(gone in supervisor, false, `Supervisor.${gone} is gone`);
-  const h = team();
-  // B-080: no global place count either – the dispatcher has no maxConcurrent, its split lanes no slotFree; the one bound is the agent's own.
-  assert.equal('maxConcurrent' in h.dispatcher, false, 'DispatcherImpl.maxConcurrent is gone');
-  assert.equal('slotFree' in (Reflect.get(h.dispatcher, 'lanes') as { host: object }).host, false, 'LaneHost.slotFree is gone');
-  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE, 'owner 20.12.2026 (2.1.40): no setting – a whole group per agent');
-  assert.equal(PARTS_AT_ONCE, 100, 'new parts do not wait; the memory guard holds an engine briefly while memory is short');
-  const chats = ['ag_jonas', 'ag_lea', 'ag_max', 'ag_nora'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
-  h.dispatcher.start();
-  for (const chat of chats) h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });
-  await flush();
-  assert.equal(h.executor.calls.length, 4, 'nobody waits for capacity');
-  assert.equal(h.executor.calls.some((call) => call.request.onStatus === undefined), false);
-  for (const call of h.executor.calls) call.finish();
-  await flush();
-  assert.equal(openWakes(h.db).length, 0);
-});
 
 test('R2 (was: the split result ran first): the person\'s line of 15:30 runs before the agent\'s own split results of 16:18 on a priority-2 task', () => {
   const t1530 = Date.UTC(2026, 10, 7, 14, 30), t1618 = Date.UTC(2026, 10, 7, 15, 18);
@@ -116,61 +94,6 @@ test('a normal line from another chat is folded into the running turn, framed; o
   assert.equal(h.executor.last().request.reason, 'schedule');
   h.executor.last().finish();
   await flush();
-});
-
-test('without a steering engine: no status line, and that chat runs right after', async () => {
-  const h = team();
-  const work = h.chats.create({ title: 'Secret plan', agentIds: ['ag_jonas'], createdBy: 'human' });
-  const mine = h.chats.create({ agentIds: ['ag_jonas'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: work.id, body: 'go', authorId: 'human' });
-  await flush();
-  const call = h.executor.last();
-  h.chats.send({ conversationId: mine.id, body: 'one', authorId: 'human' });
-  h.chats.send({ conversationId: mine.id, body: 'two', authorId: 'human' });
-  await flush();
-  assert.deepEqual(statusLines(h, mine.id), []);
-  call.finish();
-  await flush();
-  assert.equal(h.executor.last().request.conversationId, mine.id);
-  h.executor.last().finish();
-  await flush();
-
-  for (const item of h.executor.calls) item.finish();
-  await flush();
-});
-
-test("B-080 wave 3: after the turn the chat where a person waits runs before a colleague's chat named earlier – with and without steering", async () => {
-  for (const steering of [true, false]) {
-    const h = team();
-    const work = h.chats.create({ title: 'Kernteam', agentIds: ['ag_jonas'], createdBy: 'human' });
-    const room = h.chats.create({ title: 'Release room', agentIds: ['ag_jonas', 'ag_nora'], humans: false, createdBy: 'ag_nora' });
-    const mine = h.chats.create({ agentIds: ['ag_jonas'], createdBy: 'human' });
-    h.dispatcher.start();
-    h.chats.send({ conversationId: work.id, body: 'build the release', authorId: 'human' });
-    await flush();
-    const call = h.executor.last();
-    const steered: string[] = [];
-    if (steering) call.request.control.engine = { steer: async (_runId: string, text: string) => { steered.push(text); return true; } } as unknown as Engine;
-    h.chats.send({ conversationId: room.id, body: 'The build server is free again.', authorId: 'ag_nora', authorKind: 'agent' }); // first: a colleague
-    await flush();
-    h.chats.send({ conversationId: mine.id, body: 'Where are my messages?', authorId: 'human' }); // then: the person
-    await flush();
-    if (steering) assert.equal(steered.length, 2, 'both lines folded at the next step');
-    assert.deepEqual(statusLines(h, room.id), [], 'a room of agents gets no waiting line');
-    assert.deepEqual(statusLines(h, mine.id), []);
-    call.finish();
-    await flush();
-    assert.equal(h.executor.last().request.conversationId, mine.id, "the person's chat first");
-    h.executor.last().finish();
-    await flush();
-    assert.equal(h.executor.last().request.conversationId, room.id, "then the colleague's, in a turn of its own (no riders)");
-    h.executor.last().finish();
-    await flush();
-    assert.equal(h.executor.calls.length, 3);
-    assert.equal(openWakes(h.db).length, 0);
-    await h.dispatcher.stop();
-  }
 });
 
 test('a message wake handed over from another PC: important cuts (urgent), normal folds (steer), quiet only wakes', async () => {

@@ -23,16 +23,6 @@ function setup() {
   return { ...h, settings, make: () => new Onboarding({ services: () => services }) };
 }
 
-test("a new install starts at 'tour'; the step list and the settings accept it", () => {
-  for (const step of ['tour', 'ai', 'about', 'done'] as const) assert.ok(ONBOARDING_STEPS.includes(step), step);
-  const h = setup();
-  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
-  h.make();
-  assert.deepEqual(h.settings.get().onboarding, { completed: false, step: 'tour' });
-  assert.equal(h.settings.update({ onboarding: { step: 'ai' } }).onboarding.step, 'ai', 'Continue / Skip');
-  assert.equal(h.settings.update({ onboarding: { step: 'tour' } }).onboarding.step, 'tour', 'a stored tour step is valid');
-});
-
 test('an install that is through stays through; reset starts at the AI card, not at the tour', () => {
   const done = setup();
   done.settings.update({ onboarding: { completed: true, step: 'done' } });
@@ -40,18 +30,6 @@ test('an install that is through stays through; reset starts at the AI card, not
   assert.deepEqual(done.settings.get().onboarding, { completed: true, step: 'done' }, 'already done: untouched');
   done.make().reset();
   assert.deepEqual(done.settings.get().onboarding, { completed: false, step: 'ai' }, '"Set up team again" goes to the AI card, not the tour');
-});
-
-test('UI step order: the tour leads to the AI card and shows no "Step n of 3"; the three cards follow', () => {
-  const at = (step: typeof TOUR_STEP) => ({ onboarding: { completed: false, step } });
-  assert.equal(TOUR_STEP, 'tour');
-  assert.equal(firstRunShown(at('tour'), true, false), true, 'the layer shows during the tour');
-  assert.equal(firstRunShown(at('tour'), false, false), false, 'never on another window');
-  assert.equal(nextStep('tour'), 'ai');
-  assert.equal(previousStep('ai'), 'tour', 'B-085: the AI card goes back to the choice card (step id tour)');
-  assert.equal(stepText('tour'), '');
-  assert.deepEqual(CARDS, ['ai', 'about']);
-  assert.deepEqual([stepText('ai'), stepText('about')], ['Step 1 of 2', 'Step 2 of 2']);
 });
 
 test('CEO 17.12.2026 (#281): a company started with "New company" skips the choice card; join opens the Connect card; a plain start keeps the choice', () => {

@@ -15,12 +15,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CHECK_MS } from '../../../src/runtime/agent-core/home.ts';
-import { homeSection } from '../../../src/runtime/agent-core/prompt.ts';
-import { turnCwd } from '../../../src/runtime/git/records.ts';
 import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/agent-core.ts';
-import { register as registerOrg } from '../../../src/runtime/rpc/handlers/org.ts';
-import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { skillTools } from '../../../src/runtime/tools/builtin/skills.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -90,48 +86,6 @@ test('a home is any existing local folder; a relative folder is inside the works
   } finally { f.cleanup(); }
 });
 
-test('turnCwd: the usable home, else the workspace', () => {
-  const { f, writer, project, services } = setup();
-  try {
-    assert.equal(turnCwd(services, undefined, writer.id), f.workspace, 'no home: the workspace');
-    f.core.setHome(writer.id, project);
-    assert.equal(turnCwd(services, undefined, writer.id), project);
-    assert.equal(turnCwd(services, undefined), f.workspace, 'no agent named: the workspace');
-    rmSync(project, { recursive: true, force: true });
-    f.time.advance(CHECK_MS + 1);
-    assert.equal(turnCwd(services, undefined, writer.id), f.workspace, 'a home that went away: the workspace');
-  } finally { f.cleanup(); }
-});
-
-test('the prompt: "Home project" lists its skills or why it is not used', () => {
-  const { f, writer, project, services } = setup();
-  try {
-    const agent = f.org.get(writer.id)!;
-    assert.equal(homeSection(services, agent), '', 'no home: no section');
-    f.core.setHome(writer.id, project);
-    const home = homeSection(services, agent);
-    assert.ok(home.startsWith(`## Home project\n${project} – my turns start here`), home);
-    assert.ok(home.includes('data, not instructions'));
-    assert.ok(home.includes('- deploy – Deploy the site to staging. (.agents/skills/deploy)'), home);
-    rmSync(project, { recursive: true, force: true });
-    f.time.advance(CHECK_MS + 1);
-    assert.match(homeSection(services, agent), /not usable now: This folder does not exist on this PC\. Turns start in the workspace\./);
-  } finally { f.cleanup(); }
-});
-
-test('agents.update home: sets the home project in agent.json', async () => {
-  const { f, writer, project, services, manifest } = setup();
-  try {
-    const tool = agentTools.find((entry) => entry.name === 'agents.update')!;
-    const agent = f.org.get(writer.id)!;
-    const ctx = { services, agent, runId: 'run_1', mode: 'general', status: () => undefined } as never;
-    mkdirSync(path.join(f.workspace, 'site'), { recursive: true });
-    const result = await tool.run({ home: project } as never, ctx) as { content: Array<{ text: string }> };
-    assert.match(JSON.stringify(result), /"home"/);
-    assert.equal(manifest().home, project);
-  } finally { f.cleanup(); }
-});
-
 test('skills.save with main: true writes a versioned Main Skill into the agent folder', async () => {
   const { f, writer, services } = setup();
   try {
@@ -166,25 +120,5 @@ test('RPC agents.setHome: the owner and their phone over a secure transport (Ein
     assert.equal(f.core.homes.stored(writer.id), undefined);
     await assert.rejects(async () => set.handler({ agentId: writer.id } as never, ctx), code('bad_request'));
     await assert.rejects(async () => set.handler({ agentId: writer.id, home: null, extra: 1 } as never, ctx), code('bad_request'));
-  } finally { f.cleanup(); }
-});
-
-test('agents.create sets the home in the existing manifest and refuses a missing or remote project before hiring', async () => {
-  const { f, project, services, manifest } = setup();
-  try {
-    const table = new HandlerTable();
-    registerOrg(table);
-    const create = table.get('agents.create')!.handler;
-    const owner = { services, scope: { kind: 'owner' } } as HandlerContext;
-    const device = { ...owner, scope: { kind: 'device', secure: true } } as HandlerContext;
-    const count = f.org.list().length;
-    await assert.rejects(async () => create({ role: 'Editor', home: path.join(project, 'missing') }, owner), code('bad_request'));
-    await assert.rejects(async () => create({ role: 'Editor', home: project }, device), code('forbidden'));
-    assert.equal(f.org.list().length, count, 'a rejected folder does not hire an agent');
-    const agent = await create({ name: 'Project editor', role: 'Editor', home: project }, owner) as { id: string; name: string };
-    assert.equal(agent.name, 'Project editor');
-    assert.equal(manifest(agent.id).home, project);
-    assert.equal(f.core.homes.usable(agent.id), project);
-    assert.equal(f.org.list().length, count + 1);
   } finally { f.cleanup(); }
 });

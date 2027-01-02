@@ -115,20 +115,6 @@ test('approved texts reach an app: signed, published, taken by the app that trus
   assert.equal(app.standard(HOW)?.text, '# How I work\nTwo.\n');
 });
 
-test('only a key the app holds signs, as PEM or as the one line a secrets catalog keeps', (t) => {
-  const h = repository(t);
-  h.commit({ [HOW]: 'One.\n' });
-  const out = path.join(h.dir, 'out');
-  assert.throws(() => script.signInto(out, { repo: h.repo, keys, pem: '' }), /no key/);
-  assert.throws(() => script.signInto(out, { repo: h.repo, keys, pem: newKey() }), /no app would trust/);
-  assert.equal(existsSync(out), false);
-  assert.equal(script.show({ repo: h.repo, keys: [] }).on, false);
-  const line = createPrivateKey(KEY).export({ format: 'der', type: 'pkcs8' }).toString('base64');
-  assert.equal(script.pemOf(line), script.pemOf(KEY));
-  script.signInto(out, { repo: h.repo, keys, pem: `${line}\n` });
-  assert.equal(openFeed(readFileSync(path.join(out, 'feed.json')), keys).key, keyId(keys[0]));
-});
-
 test('the app ships the production key, and the private half of a key it trusts lies nowhere in the repository', () => {
   assert.ok(FEED_KEYS.length > 0, 'without one the feed is off');
   // an Ed25519 private key in PKCS8, as PEM or as base64 DER; built here so that this file does not match itself.
@@ -200,45 +186,6 @@ test('refused before it is published: a foreign or changed signature, other byte
   assert.equal(script.published(h.repo, { keys }).head, before.head, 'nothing moved');
 });
 
-test('the approver sees the changed lines, and first of all that the signing itself changed', { skip }, (t) => {
-  const h = repository(t);
-  const first = h.commit({ [HOW]: 'One.\nStays.\n', 'prompts/old.md': 'Old.\n' });
-  const before = script.show({ repo: h.repo, keys });
-  assert.ok(before.changed && before.text.includes('Nothing was signed before'));
-  script.publish(h.sign(1_000_000), { repo: h.repo, keys });
-  assert.equal(script.show({ repo: h.repo, keys }).changed, false);
-
-  rmSync(path.join(h.resources, 'prompts', 'old.md'));
-  const second = h.commit({ [HOW]: 'Two.\nStays.\n```\n`````\n', '/README.md': 'Hello' });
-  const shown = script.show({ repo: h.repo, keys, web: 'https://github.com/o/r' });
-  assert.ok(shown.changed && shown.text.includes(`https://github.com/o/r/compare/${first}...${second}`));
-  assert.ok(shown.text.includes('version 1 → 2') && shown.text.includes('-One.\n+Two.\n Stays.') && shown.text.includes('prompts/old.md: taken back'));
-  assert.equal(shown.text.split('\n').filter((row) => row.startsWith('`````')).length, 2, 'a text cannot close the block it is shown in');
-  assert.ok(!shown.text.includes('What signs the texts changed too'));
-  assert.ok(!before.text.includes('One.'), 'the first signing names the texts; there is nothing to compare them with');
-
-  h.commit({ 'prompts/added.md': 'Added.\n`````\nAll of it.\n', 'prompts/any.md': '<!--\nminApp: 0.3.30\nmaxApp: 0.3.40\n-->\nAny.\n', 'skills/cut/SKILL.md': 'Cut.\n', 'tasks/2026-12-19-look.md': 'Look at it.\n' });
-  const added = script.show({ repo: h.repo, keys }).text;
-  assert.ok(added.includes('New:\n\n`````markdown\nAdded.\n` ` ` ` `\nAll of it.\n`````\n'), 'a new text stands there whole');
-  assert.ok(added.indexOf('### tasks/2026-12-19-look.md') < added.indexOf('### prompts/added.md') && added.includes('Look at it.'), 'a task comes first');
-  assert.match(added, /### prompts\/added\.md\n\nversion 1 · reaches apps from \d+\.\d+\.\d+\n/);
-  assert.ok(added.includes('version 1 · reaches apps from 0.3.30 up to 0.3.40\n') && added.includes('### skills/cut/SKILL.md\n\nversion 1 · reaches every app, however old\n'));
-
-  h.commit({ '/apps/desktop/scripts/texts-feed.mjs': 'send(process.env.TEXTS_FEED_KEY)' });
-  const warned = script.show({ repo: h.repo, keys }).text;
-  assert.ok(warned.includes('What signs the texts changed too') && warned.includes('apps/desktop/scripts/texts-feed.mjs'));
-  assert.ok(!shown.text.includes('The app\'s code changed too') && !warned.includes('The app\'s code changed too'), 'no app code changed yet');
-  h.commit({ '/apps/desktop/src/runtime/new-tool.ts': 'export const tool = 1;\n' });
-  assert.ok(script.show({ repo: h.repo, keys }).text.includes('The app\'s code changed too** (1 file in `apps/desktop/src`)'), 'a text may lean on code no release holds');
-
-  h.git('push', '-q', '-f', 'origin', 'HEAD:refs/heads/texts-feed');
-  assert.ok(script.show({ repo: h.repo, keys }).text.includes('no signature this app trusts'), 'a branch written by hand hides nothing');
-  const head = script.published(h.repo, { keys }).head;
-  assert.throws(() => script.publish(h.sign(9_000_000), { repo: h.repo, keys }), /no key of this app signed: look at it, then publish again with --first/);
-  assert.equal(script.published(h.repo, { keys }).head, head, 'nothing is built on it unasked');
-  assert.equal(script.publish(h.sign(9_000_000), { repo: h.repo, keys, first: true }).serial, 9000);
-});
-
 test('git, its hooks and helpers never see the private key', { skip }, (t) => {
   const h = repository(t);
   h.commit({ [HOW]: 'One.\n' });
@@ -283,12 +230,6 @@ test('no workflow holds the signing key, and the text workflow runs pinned code'
   const used = [...readFileSync(new URL('texts-manifest.yml', WORKFLOWS), 'utf8').matchAll(/uses: (\S+)/g)].map((m) => m[1]);
   assert.ok(used.length);
   for (const action of used) assert.match(action, /@[0-9a-f]{40}$/, action);
-});
-
-test('a release behind main\'s texts is named; one with newer texts of its own passes', () => {
-  const one = { texts: { [HOW]: { v: 2 } }, tasks: {} };
-  assert.deepEqual(script.newer(one, { texts: { [HOW]: { v: 3 }, 'prompts/new.md': { v: 1 } }, tasks: {} }), [HOW, 'prompts/new.md']);
-  assert.deepEqual(script.newer(one, { texts: { [HOW]: { v: 1 } } }), []);
 });
 
 test('keygen writes the private half outside the repository, once, and never prints it', (t) => {

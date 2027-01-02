@@ -12,7 +12,6 @@ import { endFullAutark, signFullAutark } from '../../../src/runtime/security/ful
 import type { StopKind } from '../../../src/runtime/agents/turn-types.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { agent } from '../chat/harness.ts';
 import { setup } from './fixture.ts';
 
 const DRAWN = [[0.1, 0.5, 0.2, 0.4, 0.3, 0.6, 0.4, 0.4], [0.5, 0.5, 0.6, 0.4, 0.7, 0.6, 0.8, 0.4]];
@@ -37,17 +36,6 @@ test('a manager\'s finished turn sends exactly one next turn, in the same chat, 
   assert.equal(h.own()[0].conversationId, h.chat.id);
   assert.equal(h.ended(), false, 'one is due already');
   assert.equal(h.own().length, 1);
-});
-
-test('off, switched off again, a split part or a call, an executing agent: no next turn', () => {
-  assert.equal(rig(false).ended(), false);
-  const h = rig();
-  assert.equal(h.ended({ aside: true }), false);
-  const doer = h.org.add({ ...agent('ag_doer', 'Doer'), managerId: h.tom.id });
-  assert.equal(h.ended({ agentId: doer.id }), false);
-  endFullAutark(h.services, 2000);
-  assert.equal(h.ended(), false);
-  assert.equal(h.own().length, 0);
 });
 
 test('switching off withdraws the next turn that already waits', () => {

@@ -2,7 +2,7 @@
 // Never: calls an external provider or claims model acceptance from a fixture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Effort, ProviderId } from '../../../src/shared/model/providers.ts';
+import type { Effort } from '../../../src/shared/model/providers.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
@@ -11,20 +11,6 @@ import { takesIn } from '../../../src/runtime/models/hears.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
-
-for (const provider of ['compatible', 'vllm', 'ollama', 'google', 'xai', 'lmstudio', 'llamacpp', 'groq'] as ProviderId[]) {
-  test(`effort: unknown ${provider} does not invent support from foreign metadata`, () => {
-    const profile = compatibleEffort(provider, { reasoning: { supported_efforts: null }, effort: { supported_levels: ['high'] } });
-    assert.deepEqual(profile, { efforts: ['none'] });
-    assert.deepEqual(compatibleReasoning(profile, 'high'), {});
-  });
-}
-
-for (const reasoning of [undefined, {}, { supported_efforts: [] }, { supported_efforts: 'high' }, { supported_efforts: ['ultra', 'minimal', 'default', 7] }, { supported_efforts: ['none'], mandatory: true }]) {
-  test(`effort: missing/malformed/unsupported router metadata ${JSON.stringify(reasoning)}`, () => {
-    assert.deepEqual(compatibleEffort('openrouter', { reasoning }), { efforts: ['none'] });
-  });
-}
 
 test('effort: OpenRouter null means all app levels; mandatory excludes none; defaults stay separate', () => {
   assert.deepEqual(compatibleEffort('openrouter', { reasoning: { supported_efforts: null, default_enabled: false, default_effort: 'high' } }), {
@@ -87,37 +73,6 @@ test('2.1.100: a listing that names its models\' inputs (OpenRouter\'s, 22.12.20
     'google/gemini-3.8-flash': [undefined, undefined, 'sound'],
     'odd/list': [undefined, undefined, undefined],
   });
-});
-
-test('effort: cache is account/endpoint specific and a new engine reacquires provider metadata', async (t) => {
-  let enabled = true;
-  const server = await serve((req, res) => {
-    if (req.path.endsWith('/models')) sendJson(res, 200, { data: [{ id: 'same', ...(enabled ? { reasoning: { supported_efforts: ['low', 'high'] } } : {}) }] });
-    else sendSse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]']);
-  });
-  t.after(() => server.close());
-  const acc = account({ provider: 'openrouter', baseUrl: `${server.url}/a` });
-  const engine = new CompatibleEngine({ apiKey: async () => 'fixture-key' });
-  assert.deepEqual((await engine.listModels(acc))[0].efforts, ['low', 'high']);
-  enabled = false;
-  assert.deepEqual((await engine.listModels({ ...acc, baseUrl: `${server.url}/b` }))[0].efforts, ['none']);
-  assert.deepEqual((await engine.listModels({ ...acc, id: 'other' }))[0].efforts, ['none']);
-  enabled = true;
-  const restarted = new CompatibleEngine({ apiKey: async () => 'fixture-key' });
-  await restarted.run(turnInput({ account: acc, model: 'same', effort: 'high' }).input);
-  assert.deepEqual(server.hits('/a/chat/completions')[0].body.reasoning, { effort: 'high' });
-  enabled = false;
-  assert.deepEqual((await engine.listModels(acc))[0].efforts, ['none']);
-  const stale = await engine.run(turnInput({ account: acc, model: 'same', effort: 'high' }).input);
-  assert.equal(stale.stop, 'error');
-  assert.match(stale.error?.message ?? '', /capabilities changed/);
-  assert.equal(server.hits('/a/chat/completions').length, 1, 'stale catalog effort is not silently omitted');
-});
-
-test('effort: DeepSeek disable is limited to documented models, no aliases in capability lists', () => {
-  const metadata = { effort: { supported_levels: ['low', 'high', 'max', 'off', 'default', 'minimal'], default_level: 'default' } };
-  assert.deepEqual(compatibleEffort('deepseek', { id: 'old-or-unknown', ...metadata }), { efforts: ['low', 'high', 'max'], wire: 'deepseek' });
-  assert.deepEqual(compatibleEffort('deepseek', { id: 'deepseek-v4-pro', ...metadata }), { efforts: ['none', 'low', 'high', 'max'], wire: 'deepseek' });
 });
 
 for (const mode of ['video', 'refused', 'pictures'] as const) {

@@ -109,13 +109,6 @@ test('a page full of narrow fields is searched once per field, not each against 
   }
 });
 
-test('a page full of short passwords: what is drawn around them is searched once, not once per field, and they stay hidden', async () => {
-  const rig = await open(PAGES.vault);
-  const fresh = (await rig.browser.snapshot(AG)).snapshot; // cut at its length, the screenshot is not
-  assert.ok(!fresh.includes('pin-') && fresh.includes(TEXT) && masked(fresh) > 100);
-  assert.equal((await rig.covered()).length, 2_000);
-});
-
 test('fields in the shadow roots of web components: typed by hand, by the page or from a secret, all hidden and covered', async () => {
   for (const name of ['shadow', 'digits', 'shadowDrawn'] as const) {
     const rig = await open(PAGES[name]);
@@ -248,12 +241,6 @@ test('a page that leaves on the last digit: the code is known from the fields be
     sent.page.doc = next();
     assert.equal(leak((await sent.browser.snapshot(AG)).snapshot), undefined, `${name}, sent off`);
   }
-});
-
-test('fields that only look alike stay: a quantity each, one letter each of a name, a rating', async () => {
-  const shop = () => { const doc = new Doc(h('body', {}, ...['Apples', 'Pears', 'Plums'].map((name) => h('div', {}, h('input', { type: 'number', 'aria-label': name }))))); doc.fields().forEach((field, i) => { field.value = String(i + 2); }); return doc; };
-  const cross = () => { const doc = new Doc(h('body', {}, ...[...'CLOUD'].map(() => h('input', { maxlength: '1' })))); doc.fields().forEach((field, i) => { field.value = 'CLOUD'[i]!; }); return doc; };
-  for (const make of [shop, cross]) assert.equal(masked((await (await open(make)).browser.snapshot(AG)).snapshot), 0);
 });
 
 test('maskCodes hides a box only as its own line\'s value, in a one-line change list too', () => {

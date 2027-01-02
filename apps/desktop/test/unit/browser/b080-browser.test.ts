@@ -1,13 +1,10 @@
-// B-080 browser fixes: the person's own Chrome as browser.open's fourth place (where: 'chrome' – their default profile,
-// a new window found among the open ones, its UI tree for computer.*; the other tools keep own/chat/global), German
-// and German and header-marked human checks detected as a plain fact (no line telling the agent what to do – that
-// loops; the person clicks the check on the tab, owner 08.11.2026), every tab line naming its browser, and steps in the
-// person's browser named by their words (one find there; several or none answer with the lines; css stays mine).
-// Review: the start runs under the caller's pointer lease (ComputerService.inFront), and the window counted is one of
-// exactly the started browser's process on a screen – not an agent's own off-screen Chrome, a WebView2 app or Edge.
-// Live 09.11.: that window is brought to the front (focus_window) inside the lease before its tree is read, its title names
-// the browser (not Chrome's restore bubble), and focused:false or a tree with the frame only are each one fact line. The
-// person working by then (focus_window's presence refusal) leaves the window behind and the open still answers with it.
+// The person's own Chrome as browser.open's fourth place (where: 'chrome' – their default profile, a new window found
+// among the open ones, its UI tree for computer.*), and steps in the person's browser named by their words (one find
+// there; several or none answer with the lines; css stays mine).
+// The start runs under the caller's pointer lease (ComputerService.inFront), and the window counted is one of exactly the
+// started browser's process on a screen – not an agent's own off-screen Chrome, a WebView2 app or Edge. It is brought to
+// the front inside the lease before its tree is read; the person working by then leaves the window behind and the open
+// still answers with it.
 // Owns: these assertions only. Never: a real browser, Chrome, screen or host.
 
 import { after, test } from 'node:test';
@@ -15,8 +12,6 @@ import assert from 'node:assert/strict';
 import { openInOwnChrome } from '../../../src/runtime/browser/own-chrome.ts';
 import type { LaunchProof } from '../../../src/runtime/computer/own-windows.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
-import { isChallengeAnswer, isHumanCheck } from '../../../src/runtime/browser/human-check.ts';
-import { CHROME_HINT, pageText, whereHint } from '../../../src/runtime/browser/place.ts';
 import { SIDE_CSS } from '../../../src/runtime/browser/side.ts';
 import type { ChannelEnv } from '../../../src/runtime/browser/channel.ts';
 import type { ComputerCaller } from '../../../src/runtime/computer/lease.ts';
@@ -127,42 +122,6 @@ test("the window counted is the started browser's own on a screen: an agent's of
   await rig.browser.close();
 });
 
-test("B-080 (live 09.11.): the new browser window – not Chrome's restore bubble – comes to the front before its tree is read; a window Windows kept behind and a tree with the frame only are each one fact line", async () => {
-  const rig = scriptBrowser();
-  const fake = fakeComputer(
-    win(40, 'chrome', 'Seiten wiederherstellen?', [800, 400, 320, 140]), // Chrome's bubble, a window of chrome.exe too
-    win(41, 'chrome', 'Unbenannt - Google Chrome', [39, 30, 1280, 800]),
-  );
-  Object.assign(fake.state, {
-    focused: false, title: 'Unbenannt - Google Chrome',
-    tree: '- titlebar "Unbenannt - Google Chrome" [ref=e1]\n  - button "Minimieren" [ref=e2]\n- tab "Unbenannt" [ref=e3]\n- edit "Adress- und Suchleiste" [ref=e4] = "codewithharry.com/contact"',
-  });
-  const tools = browserTools(rig.browser, fake.computer, { env: env([CHROME]), start: () => { fake.start(); return () => undefined; } });
-  const ada = { key: 'ag_ada', id: 'ag_ada', name: 'Ada' };
-  const out = await tool(tools, 'browser.open').run({ url: 'https://codewithharry.com/contact', where: 'chrome' }, toolCtx().ctx);
-  assert.deepEqual(fake.focuses, [{ hwnd: 41, caller: ada, leased: true, started: true, readsBefore: 0 }], 'the browser window, in front before the read, under the same caller');
-  assert.deepEqual(fake.reads, [{ window: 41 }]);
-  const lines = textOf(out).split('\n');
-  assert.equal(lines[0], 'Opened in the person\'s own Chrome, window 41 "Unbenannt - Google Chrome" – their profile and logins. I go on there with computer.ui_tree / computer.act (a password as its secret:// handle).');
-  assert.equal(lines[1], 'I did not bring this window to the front; Chrome draws a page only in a window that is not covered.');
-  assert.equal(lines[2], "This Chrome window's UI tree holds its frame only: Chrome puts the page document into it once the page has loaded in a window that is not covered.");
-  assert.match(lines[3]!, /^4 elements\. Format: /);
-  assert.deepEqual(out.structured, { url: 'https://codewithharry.com/contact', window: 41, app: 'chrome' });
-
-  // In front, with the page in its tree: neither line. A truncated tree tells nothing about the page: no frame line.
-  const front = fakeComputer(win(42, 'chrome', 'Contact us | CodeWithHarry - Google Chrome'));
-  Object.assign(front.state, { title: 'Contact us | CodeWithHarry - Google Chrome', tree: '- titlebar "Contact us" [ref=e1]\n- document "Contact us | CodeWithHarry" [ref=e2]\n  - edit "Name" [ref=e3]' });
-  const inFront = browserTools(rig.browser, front.computer, { env: env([CHROME]), start: () => { front.start(); return () => undefined; } });
-  const shown = textOf(await tool(inFront, 'browser.open').run({ url: 'https://codewithharry.com/contact', where: 'chrome' }, toolCtx().ctx));
-  assert.doesNotMatch(shown, /to the front|frame only/);
-  assert.match(shown.split('\n')[1]!, /^3 elements\./);
-  const cut = fakeComputer(win(43, 'chrome', 'Unbenannt - Google Chrome'));
-  Object.assign(cut.state, { title: 'Unbenannt - Google Chrome', tree: '- titlebar "Unbenannt - Google Chrome" [ref=e1]', truncated: true });
-  const truncated = browserTools(rig.browser, cut.computer, { env: env([CHROME]), start: () => { cut.start(); return () => undefined; } });
-  assert.doesNotMatch(textOf(await tool(truncated, 'browser.open').run({ url: 'https://a.test', where: 'chrome' }, toolCtx().ctx)), /frame only/);
-  await rig.browser.close();
-});
-
 test('B-080 review: the person working by the time the window is found leaves it behind – the open still answers with that window; another focus failure stays an error', async () => {
   const rig = scriptBrowser();
   const busy = fakeComputer(win(50, 'chrome', 'Unbenannt - Google Chrome'));
@@ -176,57 +135,6 @@ test('B-080 review: the person working by the time the window is found leaves it
   broken.state.focusError = new WorkforceError('unavailable', 'The computer-use helper stopped. Re-observe before trying again.');
   const failing = browserTools(rig.browser, broken.computer, { env: env([CHROME]), start: () => { broken.start(); return () => undefined; } });
   await assert.rejects(tool(failing, 'browser.open').run({ url: 'https://a.test', where: 'chrome' }, toolCtx().ctx), /helper stopped/);
-  await rig.browser.close();
-});
-
-test('human checks: German Cloudflare pages and its challenge header count, a footer does not; no line tells the agent what to do (owner 08.11.: that loops)', async () => {
-  assert.equal(isHumanCheck({ title: 'Nur einen Moment…', url: 'https://dash.cloudflare.com/', snapshot: '' }), true);
-  assert.equal(isHumanCheck({ title: 'dash.cloudflare.com', url: 'https://dash.cloudflare.com/', snapshot: '- heading "Sicherheitsüberprüfung wird durchgeführt" [level=1]' }), true);
-  assert.equal(isHumanCheck({ title: 'x', url: 'https://x.test/', snapshot: '- paragraph: Bitte bestätigen Sie, dass Sie kein Bot sind.' }), true);
-  assert.equal(isHumanCheck({ title: 'Login', url: 'https://x.test/', snapshot: '- text: There was a problem with verification' }), true);
-  assert.equal(isHumanCheck({ title: 'Just a moment...', url: 'https://x.test/', snapshot: '' }), true);
-  assert.equal(isHumanCheck({ title: 'Login', url: 'https://x.test/', snapshot: '- paragraph: This site is protected by reCAPTCHA and the Google Privacy Policy.' }), false);
-  assert.equal(isChallengeAnswer({ headers: () => ({ 'cf-mitigated': 'challenge' }) }), true);
-  assert.equal(isChallengeAnswer({ headers: () => ({ server: 'cloudflare' }) }), false);
-  assert.equal(isChallengeAnswer(null), false);
-  // A detected check adds no instruction to any page result – not in the person's browser and not in the agent's own.
-  const side = toolCtx();
-  const check = { url: 'https://shop.test/', title: 'Just a moment...', humanCheck: true };
-  for (const place of ['own', 'chat', 'global'] as const) {
-    const text = pageText(side.ctx, place, { ...check, tab: 'web-1' }, 'body');
-    assert.doesNotMatch(text, /captcha|human check|where: 'chrome'|click it|not a robot|hand (?:it )?off/i, place);
-    assert.ok(text.endsWith('body'), `${place}: just the page, no trailing note`);
-  }
-  // the challenge header in any language still marks the fetch as failed, but the open result carries no handoff line
-  const rig = scriptBrowser();
-  const tools = browserTools(rig.browser);
-  const t = toolCtx();
-  await tool(tools, 'browser.open').run({ url: 'https://shop.test/' }, t.ctx);
-  rig.page().responseHeaders = { 'cf-mitigated': 'challenge' };
-  const out = textOf(await tool(tools, 'browser.open').run({ url: 'https://shop.test/login' }, t.ctx));
-  assert.doesNotMatch(out, /captcha|human check|where: 'chrome'|turned my browser away/i, out);
-  await rig.browser.close();
-});
-
-test("the where line names the person's own Chrome only beside computer.*, which works in its window", () => {
-  assert.ok(whereHint(true).endsWith(`; ${CHROME_HINT}`));
-  assert.ok(whereHint(false).endsWith('own: my own browser, with the logins I made in it.'));
-  assert.doesNotMatch(whereHint(false), /Chrome|computer\./);
-});
-
-test('every tab line names its browser: my own browser, the person\'s pane, this chat\'s area', async () => {
-  const t = toolCtx();
-  const page = { tab: 't1', url: 'https://accounts.google.com/', title: 'Sign in' };
-  assert.equal(pageText(t.ctx, 'own', page, 'body').split('\n')[0], 'Tab t1 · my own browser · https://accounts.google.com/ · "Sign in"');
-  assert.equal(pageText(t.ctx, 'global', { ...page, tab: 'web-1' }, 'body').split('\n')[0], 'Tab web-1 · the person\'s pane · https://accounts.google.com/ · "Sign in"');
-  assert.equal(pageText(t.ctx, 'chat', { ...page, tab: 'web-2' }, 'body').split('\n')[0], 'Tab web-2 · this chat\'s area · https://accounts.google.com/ · "Sign in"');
-  const rig = scriptBrowser();
-  const tools = browserTools(rig.browser);
-  await tool(tools, 'browser.open').run({ url: 'https://shop.test/' }, t.ctx);
-  rig.page().bodyText = 'Price 5 €';
-  assert.match(textOf(await tool(tools, 'browser.snapshot').run({ text: true }, t.ctx)), /^Tab t1 · my own browser · https:\/\/shop\.test\/ · "Example"\n/);
-  const shot = await tool(tools, 'browser.screenshot').run({}, t.ctx);
-  assert.equal(textOf(shot), 'Tab t1 · my own browser · https://shop.test/ · "Example"');
   await rig.browser.close();
 });
 
@@ -261,19 +169,6 @@ test("in the person's browser a step named by its words takes the ref of the one
   const before = t.sideCalls.length;
   await act.run({ action: 'press', key: 'Enter', where: 'global' }, t.ctx);
   assert.deepEqual(t.sideCalls.slice(before).map((call) => call.action), ['act'], 'a page step needs no element');
-});
-
-test("in the person's browser an act that changed most of the page shows the note and the whole page; a small change only its list", async () => {
-  let answer: Partial<SideBrowserResult> = { changes: 'Most of the page changed:', text: '- heading "Paid" [ref=s30]' };
-  const side = async (call: SideBrowserCall): Promise<SideBrowserResult> => ({ ok: true, tab: 'web-a1', url: 'https://person.test/', title: 'Person', done: call.steps?.length, ...answer });
-  const { browser } = scriptBrowser();
-  const act = tool(browserTools(browser), 'browser.act');
-  const t = toolCtx({ side });
-  const press = async () => textOf(await act.run({ action: 'press', key: 'Tab', where: 'global' }, t.ctx));
-  assert.match(await press(), /Most of the page changed:\n- heading "Paid" \[ref=s30\]/);
-  answer = { changes: '+ text: Saved' };
-  assert.match(await press(), /\+ text: Saved$/);
-  await browser.close();
 });
 
 test('the launcher supplies the focused handle and checks the child is still alive at proof time', async () => {

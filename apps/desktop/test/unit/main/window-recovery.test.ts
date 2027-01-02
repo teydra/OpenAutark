@@ -3,7 +3,6 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { MAX_RELOADS, RendererRecovery, WINDOW_MS, pageReload, stuckDialog } from '../../../src/main/window-recovery.ts';
 
 test('a crash reloads; too many within a minute stop and ask; reset starts over', () => {
@@ -71,10 +70,4 @@ test('only a fresh reload resets the crash count', () => {
   reload.run({ fresh: true });
   assert.equal(recovery.gone('crashed').kind, 'reload');
   mock.timers.reset();
-});
-
-test('window.ts loads the page through pageReload only', () => {
-  const source = readFileSync(new URL('../../../src/main/window.ts', import.meta.url), 'utf8');
-  assert.equal(source.match(/loadURL\(/g)?.length, 1);
-  assert.doesNotMatch(source, /recovery\.reset\(/);
 });

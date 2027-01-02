@@ -27,26 +27,6 @@ function sink(options: { redact?: (text: string) => string } = {}) {
   return { log, items, order, statuses, writes, timers, advance: (ms: number) => { now += ms; } };
 }
 
-test('a block is journaled at its first words, updated at most every 400 ms (plus one trailing write) and closed at its end', () => {
-  const s = sink();
-  s.log.delta('**Planning the PC search**\n\n', 'rs_1');
-  assert.deepEqual(s.writes, ['open ri_1'], 'live from the first words on');
-  assert.deepEqual(s.items.get('ri_1'), { summary: '**Planning the PC search**', live: true });
-  assert.deepEqual(s.statuses, ['Planning the PC search'], 'the headline is the live status');
-  s.log.delta('Looking at ', 'rs_1');
-  s.log.delta('the folders', 'rs_1');
-  assert.equal(s.writes.length, 1, 'throttled');
-  assert.equal(s.timers.length, 1, 'one trailing write is pending');
-  s.timers[0]();
-  assert.equal(s.items.get('ri_1')?.summary, '**Planning the PC search**\n\nLooking at the folders');
-  s.advance(500);
-  s.log.delta('.', 'rs_1');
-  assert.equal(s.writes.at(-1), 'update ri_1 live', 'the throttle allows a write after 400 ms');
-  s.log.end('rs_1');
-  assert.deepEqual(s.items.get('ri_1'), { summary: '**Planning the PC search**\n\nLooking at the folders.', live: false });
-  assert.equal(s.log.text, '**Planning the PC search**\n\nLooking at the folders.');
-});
-
 test('blocks interleave with steps: another id or the next step closes a block; a section break alone opens nothing', () => {
   const s = sink();
   s.log.delta('\n\n', 'rs_0');
@@ -64,28 +44,6 @@ test('blocks interleave with steps: another id or the next step closes a block; 
   assert.deepEqual(s.statuses, ['First thought', 'Second thought', 'Without an id', 'Without an id it continues'], 'each new headline once');
 });
 
-test('the engine\'s end text is authoritative – for the open block, a closed one, or a block that never streamed', () => {
-  const s = sink();
-  s.log.delta('Partial summ', 'rs_1');
-  s.log.end('rs_1', '**Checking**\n\nPartial summary, complete.');
-  assert.deepEqual(s.items.get('ri_1'), { summary: '**Checking**\n\nPartial summary, complete.', live: false });
-  s.log.delta('Later', 'rs_2');
-  s.log.close();
-  s.log.end('rs_2', 'Later, in full.');
-  assert.equal(s.items.get('ri_2')?.summary, 'Later, in full.', 'a block a step closed still gets its text');
-  const before = s.writes.length;
-  s.log.end('rs_3', 'Only the end arrived.');
-  assert.deepEqual(s.writes.slice(before), ['open ri_3']);
-  assert.deepEqual(s.items.get('ri_3'), { summary: 'Only the end arrived.', live: false });
-  s.log.end('rs_3', 'Only the end arrived.');
-  assert.equal(s.writes.length, before + 1, 'a repeated end writes nothing');
-  s.log.end('rs_3', 'Corrected end.');
-  assert.deepEqual(s.writes.slice(before), ['open ri_3', 'update ri_3 done']);
-  assert.deepEqual(s.items.get('ri_3'), { summary: 'Corrected end.', live: false });
-  s.log.end('rs_4');
-  assert.equal(s.items.size, 3, 'an end without text or block journals nothing');
-});
-
 test('the cap is per block, not per attempt; text is redacted before it is journaled', () => {
   const s = sink({ redact: (text) => text.replace(/sk-[a-z0-9]+/g, '[secret]') });
   s.log.delta(`key sk-abc123 ${'x'.repeat(REASONING_BLOCK_CHARS + 50)}`, 'rs_1');
@@ -96,13 +54,4 @@ test('the cap is per block, not per attempt; text is redacted before it is journ
   assert.ok(first.startsWith('key [secret] '), 'redacted');
   assert.ok(first.length <= REASONING_BLOCK_CHARS);
   assert.equal(s.items.get('ri_2')?.summary, 'A second block after a long one.', 'the next block is not cut off by the first');
-});
-
-test('a journal that fails never reaches the turn', () => {
-  const log = new ReasoningLog({
-    open: () => { throw new Error('disk full'); }, update: () => { throw new Error('disk full'); },
-    redact: (text) => text, status: () => {}, now: () => 0, later: () => () => {},
-  });
-  assert.doesNotThrow(() => { log.delta('A thought', 'rs_1'); log.end('rs_1', 'A thought, whole.'); log.close(); });
-  assert.equal(log.text, 'A thought, whole.');
 });

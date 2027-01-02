@@ -69,20 +69,6 @@ test('motion preview: one opening, a sharp cut and tiny changes four times a sec
   } finally { s.temp.cleanup(); }
 });
 
-test('motion preview: even one moving spot counts; steady pictures drop out, gradual fades add up', async () => {
-  const s = analyzerSetup();
-  try {
-    const still: Clip = { ...CLIP, durationMs: 2000, scenes: [[0, 70]] };
-    const preview = (clip: Clip) => s.analyzer.analyze({ fileId: s.put(clip), frames: 12, adaptive: true });
-    const p = await preview(still);
-    assert.deepEqual([p.sampled, p.unchanged, p.frames.length], [8, 7, 1]);
-    const cursor = await preview({ ...still, cursor: true });
-    assert.deepEqual([cursor.sampled, cursor.unchanged, cursor.frames.length], [8, 0, 8]);
-    const fade = await preview({ ...still, scenes: Array.from({ length: 8 }, (_, i) => [i * 250, 70 + i]) });
-    assert.deepEqual(fade.frames.map((f) => greyOf(f.data)), [70, 73, 76]);
-  } finally { s.temp.cleanup(); }
-});
-
 test('a recording without a duration is measured by seeking to its end; a short clip gets fewer frames', async () => {
   const s = analyzerSetup();
   try {

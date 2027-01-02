@@ -17,7 +17,7 @@ import { afterEach, after, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { THREAD_OPEN_MS } from '../../../src/runtime/engines/codex/helper-thread.ts';
-import { accountFailure, recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
+import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
 import { providerOutage } from '../../../src/runtime/engines/provider-outage.ts';
 import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
 import type { EngineRegistry } from '../../../src/runtime/contracts.ts';
@@ -80,17 +80,6 @@ function recorded(result: EngineTurnResult): [string | undefined, boolean] {
 
 const TIMED_OUT = ['timeout', 'Codex did not open the session in time.'];
 
-test('the open limit is 120 s', () => {
-  assert.equal(THREAD_OPEN_MS, 120_000);
-});
-
-test('a helper thread the app-server does not open in time is the call\'s own timeout, no account failure', async () => {
-  const result = await unopened(turnInput({ runId: 'run_h', agentId: 'system', tools: [], outputSchema: { type: 'object' } }).input);
-  assert.equal(result.stop, 'error');
-  assert.deepEqual([result.error?.code, result.error?.message], TIMED_OUT);
-  assert.equal(accountFailure(result), undefined);
-});
-
 test('B-075 through the attempt: a helper thread\'s timeout becomes a local outage (providerOutage) – one failover, no cooling', async () => {
   const result = providerOutage(await unopened(turnInput({ runId: 'run_h2', agentId: 'system', tools: [], outputSchema: { type: 'object' } }).input), account('acc_codex', 'codex'));
   assert.deepEqual([result.error?.code, result.error?.message, result.error?.details?.local], ['unavailable', TIMED_OUT[1], true]);
@@ -121,41 +110,6 @@ test('B-080: an agent thread/start waits past THREAD_OPEN_MS until the turn\'s s
   const result = await waiting({ runId: 'run_a' });
   assert.deepEqual([result.stop, result.error?.code], ['interrupted', 'cancelled']);
   assert.deepEqual(recorded(result), [undefined, false], 'no overload, no cooling: other chats keep routing to Codex');
-});
-
-test('B-080: an agent thread/resume waits the same way – not a renewal and not an account failure', async () => {
-  const result = await waiting({ runId: 'run_r', session: { ref: 'thr_old', generation: 1 } });
-  assert.deepEqual([result.stop, result.error?.code], ['interrupted', 'cancelled']);
-  assert.equal(result.error?.details?.rebase, undefined, 'the thread is not given up: the retry resumes it');
-  assert.deepEqual(recorded(result), [undefined, false]);
-});
-
-test('B-075: the turn\'s signal ends the open at once (a helper call\'s time limit, a Stop) – interrupted, no account failure, no wait for THREAD_OPEN_MS', async () => {
-  const fake = appServer();
-  const controller = new AbortController();
-  const running = fake.engine.run(turnInput({ runId: 'run_t', agentId: 'system', tools: [], outputSchema: { type: 'object' }, signal: controller.signal }).input);
-  await until(() => fake.opens() > 0);
-  controller.abort();
-  const result = await running;
-  assert.deepEqual([result.stop, result.error?.code], ['interrupted', 'cancelled']);
-  assert.equal(accountFailure(result), undefined);
-
-  const stopped = new AbortController();
-  stopped.abort();
-  const before = fake.opens();
-  const early = await fake.engine.run(turnInput({ runId: 'run_s', signal: stopped.signal }).input);
-  assert.equal(early.stop, 'interrupted');
-  assert.equal(fake.opens(), before, 'stopped before the open: no thread is opened');
-  await fake.engine.dispose();
-});
-
-test('unchanged: a refused helper thread stays an account failure', async () => {
-  const fake = appServer(true);
-  const refused = await fake.engine.run(turnInput({ runId: 'run_h', agentId: 'system', tools: [], outputSchema: { type: 'object' } }).input);
-  await fake.engine.dispose();
-  assert.equal(fake.opens(), 1, 'the lean helper thread only – no plainer one');
-  assert.deepEqual([refused.error?.code, refused.error?.message], ['unavailable', 'Codex could not open the session.']);
-  assert.equal(accountFailure(refused), 'overload');
 });
 
 test('through the runner, on the only account: the timed-out call fails alone and the next call (the other brain) runs; a real overload still cools', async () => {

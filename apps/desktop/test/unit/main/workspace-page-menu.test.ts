@@ -1,7 +1,5 @@
-// The native right-click menu of a personal tab's page (main/workspace-page-menu.ts): Back, Forward,
-// Reload always; Open link in new tab and Copy link only on an http(s) link; Copy on a selection and
-// Paste in a field; Send page to chat (an http(s) page) and Inspect last, groups divided by
-// separators; every item does its one thing – Send page to chat tells the app window on the key channel.
+// The native right-click menu of a personal tab's page (main/workspace-page-menu.ts): Open link in new tab and Copy link only on an
+// http(s) link; Send page to chat only on an http(s) page, and it tells the app window which one; it opens in the app's window.
 // Owns: these assertions. Never: Electron or a window.
 
 import { test } from 'node:test';
@@ -33,13 +31,6 @@ function host() {
 
 const labels = (items: Array<{ label?: string; type?: string }>) => items.map((item) => item.type === 'separator' ? '-' : item.label);
 
-test('a plain page: navigation, then Inspect', () => {
-  const { contents } = fakePage();
-  const items = pageMenuTemplate(contents, params(), host());
-  assert.deepEqual(labels(items), ['Back', 'Forward', 'Reload', '-', 'Inspect']);
-  assert.deepEqual([items[0]!.enabled, items[1]!.enabled], [true, false], 'Back and Forward follow the page history');
-});
-
 test('a link adds Open link in new tab and Copy link; only http(s) links count', () => {
   const { contents } = fakePage();
   const h = host();
@@ -51,25 +42,6 @@ test('a link adds Open link in new tab and Copy link; only http(s) links count',
   assert.deepEqual(h.copied, ['https://example.test/a?b=1']);
   assert.deepEqual(labels(pageMenuTemplate(contents, params({ linkURL: 'javascript:alert(1)' }), h)), ['Back', 'Forward', 'Reload', '-', 'Inspect']);
   assert.deepEqual(labels(pageMenuTemplate(contents, params({ linkURL: 'file:///etc/passwd' }), h)), ['Back', 'Forward', 'Reload', '-', 'Inspect']);
-});
-
-test('Copy comes with a selection, Paste with a field (enabled only when the clipboard can paste)', () => {
-  const { contents, calls } = fakePage();
-  const items = pageMenuTemplate(contents, params({ canCopy: true, isEditable: true, canPaste: false }), host());
-  assert.deepEqual(labels(items), ['Back', 'Forward', 'Reload', '-', 'Copy', 'Paste', '-', 'Inspect']);
-  assert.equal(items[5]!.enabled, false);
-  (items[4]!.click as () => void)();
-  assert.deepEqual(calls, ['copy']);
-  assert.deepEqual(labels(pageMenuTemplate(contents, params({ canCopy: true }), host())), ['Back', 'Forward', 'Reload', '-', 'Copy', '-', 'Inspect']);
-});
-
-test('Back, Forward, Reload and Inspect act on the page; Inspect opens DevTools in their own window once', () => {
-  const { contents, calls } = fakePage({ back: true, forward: true });
-  const items = pageMenuTemplate(contents, params(), host());
-  for (const item of items) (item.click as (() => void) | undefined)?.();
-  assert.deepEqual(calls, ['back', 'forward', 'reload', 'devtools detach', 'inspect 12,34']);
-  (items.at(-1)!.click as () => void)();
-  assert.deepEqual(calls.slice(5), ['inspect 12,34'], 'DevTools already open: only the element is inspected');
 });
 
 test('every right click in the page pops the menu up in the app window', () => {

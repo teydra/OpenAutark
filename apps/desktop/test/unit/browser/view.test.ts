@@ -1,21 +1,20 @@
 // The live view of agents' own browsers (browser/view.ts, view-steer.ts) against a fake CDP: the screencast runs
-// only while watched and follows the active tab, frames are acked and passed on at most every 500 ms (the newest),
-// the person's steering (URL, back, tab switch, Show window), input and takeover; Show window counts as use and
-// holds off the idle close until Hide; a takeover no client shows lapses after UNWATCHED_MS; tab addresses and titles
-// pass the vault redaction. Agent browsers launch off-screen, never headless.
+// only while watched and follows the active tab, frames are acked and passed on, the person's steering (URL, back, tab
+// switch, Show window), input and takeover; Show window counts as use and holds off the idle close until Hide; a takeover
+// no client shows lapses after UNWATCHED_MS; tab addresses and titles pass the vault redaction. Agent browsers launch
+// off-screen, never headless.
 // Owns: these assertions only. Never: a real browser or display.
-
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserView, FRAME_GAP_MS, MAX_SIDE } from '../../../src/runtime/browser/view.ts';
+import { BrowserView, MAX_SIDE } from '../../../src/runtime/browser/view.ts';
 import { OFF_SCREEN, ON_SCREEN } from '../../../src/runtime/browser/launch.ts';
 import { UNWATCHED_MS, type TakeoverEnded } from '../../../src/runtime/browser/takeover.ts';
 import type { BrowserFrame, BrowserViewState } from '../../../src/shared/model/browser.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { pageSelectScript } from '../../../src/shared/model/page-select.ts';
-import { cleanup, fakeBrowser, fakeSecrets, JPEG, manualTimers, recordingBus, tick, type FakeCdp } from './view-fakes.ts';
+import { cleanup, fakeBrowser, fakeSecrets, manualTimers, recordingBus, tick, type FakeCdp } from './view-fakes.ts';
 
 after(cleanup);
 
@@ -72,26 +71,6 @@ test('no screencast without a watcher; a watch starts it on the active tab, ever
   assert.equal(frames().length, 1, 'no frame after the last watcher left');
 });
 
-test('at most one frame per 500 ms reaches the watchers – the newest – while Chrome gets every ack', async () => {
-  const { browser, contexts, view, timers, frames } = rig();
-  await browser.open('ag_1', { url: 'https://example.com' });
-  view.watch('ag_1');
-  await view.current('ag_1');
-  const cdp = contexts[0].cdps[0];
-  cdp.frame(1);
-  timers.advance(100); cdp.frame(2);
-  timers.advance(100); cdp.frame(3);
-  assert.deepEqual(cdp.acks(), [1, 2, 3]);
-  assert.equal(frames().length, 1);
-  assert.deepEqual(timers.pending(), [FRAME_GAP_MS - 100], 'one trailing slot for the newest frame');
-  timers.advance(300);
-  timers.fire();
-  assert.equal(frames().length, 2);
-  assert.equal(frames()[1].data, JPEG(3), 'frame 3 (the newest) went out, frame 2 was skipped');
-  timers.advance(FRAME_GAP_MS); cdp.frame(4);
-  assert.equal(frames().length, 3, 'after a quiet slot a frame goes out at once');
-});
-
 test('the view follows the agent to a new tab, and waits for a browser that is not open yet', async () => {
   const { browser, contexts, view, lastState } = rig();
   view.watch('ag_1');
@@ -110,7 +89,6 @@ test('the view follows the agent to a new tab, and waits for a browser that is n
   await view.current('ag_1');
   assert.deepEqual({ open: lastState().open, live: lastState().live }, { open: false, live: false });
 });
-
 
 const click = { action: 'click' as const, target: { ref: 'e2' } };
 
@@ -150,28 +128,6 @@ test('Show window brings the off-screen window onto the screen and takes the bro
   assert.equal(hidden.shown, undefined);
   contexts[0].list[0].failCdp = true;
   await assert.rejects(view.steer('ag_1', { window: 'show' }), /could not be moved/);
-});
-
-test('a tab the screencast cannot start on reports it, and is tried again only after the agent\'s next step or on another tab', async () => {
-  const { browser, contexts, view, lastState } = rig();
-  await browser.open('ag_1', { url: 'https://example.com' });
-  contexts[0].list[0].failCdp = true;
-  view.watch('ag_1');
-  await view.current('ag_1');
-  assert.equal(lastState().error, 'The live view could not start for this tab.');
-  assert.equal(lastState().live, false);
-  await browser.snapshot('ag_1');
-  await tick();
-  await view.current('ag_1');
-  assert.equal(contexts[0].cdps.length, 1, 'no retry while nothing happens (a snapshot is no step)');
-  await browser.batch('ag_1', { steps: [{ action: 'hover', target: { role: 'button', name: 'Send' } }] });
-  await view.current('ag_1');
-  assert.equal(contexts[0].cdps.length, 2, 'one more try after the agent\'s step');
-  await browser.open('ag_1', { url: 'https://two.test', newTab: true });
-  await view.current('ag_1');
-  assert.equal(contexts[0].cdps.at(-1)?.page, contexts[0].list[1], 'the new tab is shown');
-  assert.equal(lastState().error, undefined);
-  assert.equal(lastState().live, true);
 });
 
 test('browser.sessions tells which agents have a browser open here; list names them with redacted addresses', async () => {

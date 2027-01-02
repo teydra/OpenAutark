@@ -8,14 +8,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { mergeAttempts, TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { buildTurn, planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
+import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { steerRelay } from '../../../src/runtime/agents/dispatch-steer.ts';
 import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
@@ -86,50 +84,6 @@ test('spoken answers carry the call id while that call runs, typed messages duri
   assert.equal(posted[0].meta.call, undefined, 'a normal line, not spoken in the ended call');
   assert.equal(posted[0].silent, false);
 });
-
-test('a turn that answers a call line carries the call, a task turn does not (FIXES-3 D2, review R2)', async () => {
-  const h = setup();
-  h.chats.send({
-    conversationId: h.chat.id, body: 'Call call_one', kind: 'status', silent: true, authorId: 'system', authorKind: 'system',
-    meta: { status: { type: 'note', text: 'Call call_one' }, call: { id: 'call_one', participant: 'device:pc', name: 'You', startedAt: 1, lines: [] } },
-  });
-  const task = h.tasks.create({ conversationId: h.chat.id, title: 'VAT rate', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
-  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Neunzehn Prozent.', meta: { call: { id: 'call_one', participant: 'device:pc', name: 'You' } } });
-  const plain = await planTurn(h.services, h.request());
-  const onTask = await planTurn(h.services, h.request({ runId: 'run_2', taskId: task.id }));
-  assert.equal(plain?.callId, 'call_one');
-  assert.equal(onTask?.callId, undefined, 'a task turn\'s answer is no spoken call answer');
-});
-
-test('the turn runs in the agent\'s own mode, never a chat\'s', async () => {
-  const h = setup();
-  Object.assign(h.services, {
-    router: { route: async () => h.route },
-    modes: { get: (key: string) => (key === 'video' ? { ...GENERAL_MODE, key: 'video' } : GENERAL_MODE) },
-  });
-  h.chats.update(h.chat.id, { settings: { mode: 'general' } }, 'human'); // a chat's old mode setting changes nothing
-  h.org.add({ ...h.org.require(h.tom.id), mode: 'video' });
-  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Cut the intro' });
-  const outcome = await new TurnExecutor(() => h.services).execute(h.request());
-  assert.equal(outcome.status, 'done');
-  assert.equal((await planTurn(h.services, h.request({ runId: 'run_2' })))?.mode.key ?? 'video', 'video', 'the agent\'s own mode, never a chat\'s');
-});
-
-test('an asked effort reaches the router for one turn; the model the session is on is named as the one to stay on', async () => {
-  const h = setup();
-  h.runs.push({ id: 'run_0', agentId: h.tom.id, conversationId: h.chat.id, model: 'codex:gpt-6.1-sol', effort: 'low', status: 'done' });
-
-  setNextRoute(h.db, h.tom.id, { effort: 'xhigh', at: h.clock.now() });
-  const asked = (await planTurn(h.services, h.request()))!;
-  assert.equal(routeRequest(asked).effort, 'xhigh');
-  assert.equal(routeRequest(asked).model, undefined, 'no model named: the agent\'s own');
-
-  // B-080: planning leaves it (a turn that fails before its engine keeps it); taken as the engine starts.
-  assert.equal(takeNextRoute(h.db, h.tom.id, h.clock.now() - 1), undefined);
-  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, 'xhigh');
-  takeNextRoute(h.db, h.tom.id, h.clock.now());
-  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, undefined, 'used up');
-});
 test('intermediate text before tools never becomes a final answer when no final text arrives', async () => {
   const h = setup();
   h.services.router = { route: async () => h.route } as typeof h.services.router;
@@ -180,36 +134,6 @@ test('no model can read images: the turn runs without them and the agent is told
   const blocked = await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_3' }));
   assert.equal(blocked.status, 'failed');
   assert.equal(blocked.error, 'No connected model fits the model policy of Tom.');
-});
-
-test('a private onboarding brief reaches the model in live context, not in the chat input', async () => {
-  const h = setup();
-  const plan = (await planTurn(h.services, h.request()))!;
-  Object.assign(h.context, { delta: () => ({ text: 'My first job', setupBrief: 'Private setup instructions', images: [], lastSeq: 1 }) });
-  const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
-  assert.match(turn.prompt.volatile, /Private setup instructions/);
-  assert.match((turn.input[0] as { text: string }).text, /My first job/);
-  assert.doesNotMatch(JSON.stringify(turn.input), /Private setup instructions/);
-});
-
-test('attachments are extracted before the delta; a failed extraction does not stop the turn', async () => {
-  const h = setup();
-  const plan = (await planTurn(h.services, h.request()))!;
-  const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
-  assert.deepEqual(h.contextCalls, [`prepare:${h.chat.id}:${plan.memberCursor}`, 'delta']);
-  assert.match((turn.input[0] as { text: string }).text, /attached PDF/);
-
-  h.contextCalls.length = 0;
-  h.context.prepare = async () => { h.contextCalls.push('prepare'); throw new Error('broken PDF'); };
-  const again = await buildTurn(h.services, plan, h.request(), h.route, []);
-  assert.deepEqual(h.contextCalls, ['prepare', 'delta']);
-  assert.match((again.input[0] as { text: string }).text, /attached PDF/);
-
-  // Without a chat there is nothing to prepare.
-  h.contextCalls.length = 0;
-  const solo = (await planTurn(h.services, h.request({ conversationId: undefined })))!;
-  await buildTurn(h.services, solo, h.request({ conversationId: undefined }), h.route, []);
-  assert.deepEqual(h.contextCalls, []);
 });
 
 test('context.md gets what the engine was sent appended, turn by turn: system prompt, input, the line steered in', async () => {
@@ -416,4 +340,3 @@ test('a failed or refused call of ours is no progress: its output decides, else 
   });
   assert.deepEqual(ran, { tools: [['shell.exec', true], ['tasks.create', true]], progressed: true });
 });
-

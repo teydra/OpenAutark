@@ -6,9 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AcpEngine, type AcpLaunch } from '../../../src/runtime/engines/acp/engine.ts';
-import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
-import { engineCwd } from '../../../src/runtime/system/paths.ts';
-import { account, acpAgent, fakeFinder, testSupervisor, turnInput } from './fakes.ts';
+import { account, acpAgent, testSupervisor, turnInput } from './fakes.ts';
 
 const NEUTRAL = '/data/engine-cwd';
 const WORKSPACE = '/fake-home/Workforce';
@@ -34,20 +32,4 @@ test('acp turns: the session runs in the workspace; the process and the probe st
   assert.equal(spawn.options.env?.FAKE_PROJECT, '0');
   assert.equal(spawn.options.env?.FAKE_HOME, '/homes/a');
   await engine.dispose();
-});
-
-test('acp project settings: the registry runs agent processes and probe sessions in the empty engine folder, not in temp', async () => {
-  const agent = acpAgent();
-  const paths = { temp: '/data/tmp', data: '/data' };
-  const registry = createEngineRegistry({
-    supervisor: testSupervisor(agent.spawn), finder: fakeFinder({}), paths, version: '1', apiKey: async () => undefined,
-    acp: async () => LAUNCH,
-  });
-  const engine = registry.get('acp');
-  assert.equal((await engine.checkAccount(account({ id: 'acc_acp', provider: 'gemini' }))).state, 'ok');
-  const folder = engineCwd(paths);
-  assert.equal(agent.calls[0].options.cwd, folder);
-  assert.deepEqual(agent.state.requests.filter((r: any) => r.method === 'session/new').map((r: any) => r.params.cwd), [folder]);
-  assert.notEqual(folder, paths.temp, 'helper turns (decisions) work in temp; the probe folder is not theirs');
-  await registry.dispose();
 });

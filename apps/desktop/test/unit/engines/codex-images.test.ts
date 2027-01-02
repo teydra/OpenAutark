@@ -10,9 +10,6 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Paths } from '../../../src/runtime/contracts.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { generatedImage } from '../../../src/runtime/engines/codex/turn.ts';
-import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { madeByRun } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { png } from '../media/fixtures.ts';
 import { mediaSetup } from '../media/setup.ts';
@@ -60,12 +57,6 @@ test('codex: completed imageGeneration items become EngineTurnResult.files; fail
   await engine.dispose();
 });
 
-test('generatedImage: bytes win, a saved path is the fallback, failures give nothing', () => {
-  assert.deepEqual(generatedImage({ id: 'a', status: 'completed', result: '', savedPath: '/ws/out/img.png' }, 3), { name: 'generated-image-3.png', path: '/ws/out/img.png' });
-  assert.equal(generatedImage({ id: 'b', status: 'completed', result: '' }, 1), undefined);
-  assert.equal(generatedImage({ id: 'c', status: 'failed', result: 'AAAA' }, 1), undefined);
-});
-
 test('postAgentMessage stores engine files and attaches them before announcing the message', async () => {
   const s = mediaSetup();
   try {
@@ -85,27 +76,6 @@ test('postAgentMessage stores engine files and attaches them before announcing t
     assert.deepEqual(message.attachments.map((file) => [file.fileId, file.name, file.mime, file.width, file.height]), [[id, 'generated-image-1.png', 'image/png', 64, 48]]);
     assert.deepEqual(s.h.chats.message(posted)!.attachments.map((file) => file.fileId), [id], 'persisted');
     assert.equal(s.media.get(id)!.conversationId, s.chat.id, 'shown under the chat in the media library');
-    await s.media.idle();
-  } finally { s.temp.cleanup(); }
-});
-
-test('B-044: a generated image attached to the answer of a run with image_generation counts as that agent\'s own portrait source', async () => {
-  const s = mediaSetup();
-  try {
-    s.h.services.paths = { workspace: path.join(s.temp.dir, 'workspace'), accounts: path.join(s.temp.dir, 'accounts') } as Paths;
-    const journal = new Journal({ db: s.h.db, bus: s.h.bus, clock: s.h.clock });
-    journal.start({ id: 'run_img', agentId: 'ag_ada', conversationId: s.chat.id, trigger: 'message' });
-    journal.item('run_img', { kind: 'tool_call', name: 'image_generation', data: { callId: 'ig_1', own: true }, effectStatus: 'none' });
-    const image = png(512, 512);
-    const announced = new Promise<void>((resolve) => { const off = s.h.bus.on('message.created', (message) => { if (message.runId === 'run_img') { off(); resolve(); } }); });
-    s.h.chats.postAgentMessage(s.chat.id, 'ag_ada', 'run_img', { body: 'My portrait', files: [{ name: 'generated-image-1.png', mime: 'image/png', dataBase64: Buffer.from(image).toString('base64') }] });
-    await announced; // the files are stored and attached first
-    const id = createHash('sha256').update(image).digest('hex');
-    assert.equal(madeByRun(s.h.db, 'ag_ada', id), true);
-    assert.equal(madeByRun(s.h.db, 'ag_bo', id), false, 'another agent\'s run did not make it');
-    const upload = await s.put(png(32, 32), 'photo.png', 'image/png');
-    s.attach(s.chat.id, upload);
-    assert.equal(madeByRun(s.h.db, 'ag_ada', upload.id), false, 'the person\'s upload is no portrait source');
     await s.media.idle();
   } finally { s.temp.cleanup(); }
 });

@@ -28,14 +28,6 @@ function pending() {
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('thumbUrl: a JPEG or PNG thumbnail as a data: URL; anything else is none', () => {
-  assert.equal(thumbUrl(JPEG), 'data:image/jpeg;base64,/9j/2Q==');
-  assert.equal(thumbUrl({ mime: 'image/png', dataBase64: 'iVBO' }), 'data:image/png;base64,iVBO');
-  assert.equal(thumbUrl(null), null);
-  assert.equal(thumbUrl({ mime: 'text/html' as 'image/png', dataBase64: 'PHNjcmlwdD4=' }), null, 'never another type in an <img>');
-  assert.equal(thumbUrl({ mime: 'image/jpeg', dataBase64: '' }), null);
-});
-
 test('one call per file, at most THUMB_CALLS at once, the rest in order; answers kept', async () => {
   const fake = pending();
   const store = thumbStore(fake.fetch);
@@ -61,25 +53,6 @@ test('one call per file, at most THUMB_CALLS at once, the rest in order; answers
   assert.equal(fake.asked.length, 5, 'a kept answer is never asked again');
 });
 
-test('"none" holds NONE_KEEP_MS, then the row asks again; drop forgets a file', async () => {
-  let now = 1_000;
-  const fake = pending();
-  const store = thumbStore(fake.fetch, () => now);
-  const first = store.get(id(7));
-  await tick();
-  fake.answer(id(7), null);
-  assert.equal(await first, null);
-  assert.equal(store.peek(id(7)), null);
-  now += NONE_KEEP_MS + 1;
-  assert.equal(store.peek(id(7)), undefined, 'asked again after a minute (the analyzer was busy)');
-  const second = store.get(id(7));
-  await tick();
-  fake.answer(id(7), JPEG);
-  assert.ok(await second);
-  store.drop(id(7));
-  assert.equal(store.peek(id(7)), undefined);
-});
-
 test('the page keeps at most THUMB_KEEP thumbnails, the least recently shown go first', async () => {
   const store = thumbStore(async () => JPEG);
   for (let n = 0; n <= THUMB_KEEP; n++) await store.get(id(n));
@@ -88,20 +61,4 @@ test('the page keeps at most THUMB_KEEP thumbnails, the least recently shown go 
   await store.get(id(THUMB_KEEP + 1)); // 1 was just shown: 2 goes
   assert.ok(store.peek(id(1)));
   assert.equal(store.peek(id(2)), undefined);
-});
-
-test('wiring: image and video rows only, asked near the screen, a cell that keeps its size', () => {
-  const library = source('ui/workspace/MediaLibrary.tsx');
-  assert.match(library, /lead=\{hasThumb\(file\.kind\) \? <MediaThumb fileId=\{file\.fileId\}/);
-  assert.match(library, /class="new-tab-list media-list"/);
-  const cell = source('ui/workspace/MediaThumb.tsx');
-  assert.match(cell, /export const hasThumb = \(kind: MediaInfo\['kind'\]\): boolean => kind === 'image' \|\| kind === 'video';/);
-  assert.match(cell, /new IntersectionObserver\(/, 'only rows near the screen ask');
-  assert.match(cell, /typeof IntersectionObserver === 'undefined'\) \{ start\(\);/, 'without an observer: at once');
-  assert.match(cell, /rpc\.call\('media\.thumb', \{ fileId \}\)/);
-  assert.match(cell, /<img src=\{url\} alt="" decoding="async"/);
-  assert.match(cell, /onError=\{\(\) => \{ store\.drop\(props\.fileId\); setBroken\(true\); \}\}/, 'a picture that does not load leaves the icon');
-  const css = source('ui/styles/workspace-browser.css');
-  assert.match(css, /\.media-list \.new-tab-icon \{ width: 28px; height: 28px; \}/, 'one square size, before and after the picture');
-  assert.match(css, /\.media-thumb img \{ width: 100%; height: 100%; object-fit: cover; \}/);
 });

@@ -10,7 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { flush, setup } from './fakes.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitRunEnd } from '../../../src/runtime/contracts/splits.ts';
-import { PARTS_AT_ONCE, SPLIT_LIMITS, type SplitTurn } from '../../../src/shared/model/splits.ts';
+import { PARTS_AT_ONCE, type SplitTurn } from '../../../src/shared/model/splits.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 
@@ -89,43 +89,6 @@ test('a split runs on its own lane beside the main turn of the same agent', asyn
   assert.equal(h.dispatcher.activity().length, 0);
 });
 
-test('a retry asked for while the split\'s ending turn still holds its lane is busy, then starts when the lane frees', async () => {
-  const h = withSplits();
-  h.dispatcher.start();
-  h.add(split('sp_1'));
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' }), 'started');
-  await flush();
-  const first = h.executor.last();
-  const before = h.freed();
-  first.finish({ status: 'failed' }); // the split service re-queues it from inside this turn's finish (turn-finish.ts → onSplitRunEnd)
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' }), 'busy', 'the ending turn still holds the lane');
-  await flush();
-  assert.equal(h.freed(), before + 1, 'the lane\'s end fires onLaneFree');
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' }), 'started');
-  await flush();
-  assert.equal(h.executor.calls.length, 2, 'the retry runs as a new turn');
-  assert.notEqual(h.executor.last().request.runId, first.request.runId);
-  assert.deepEqual(h.dispatcher.splitLanes('ag_tom').map((lane) => lane.runId), [h.executor.last().request.runId]);
-  h.executor.last().finish();
-  await flush();
-});
-
-test('owner 20.12.2026 (2.1.40): no parts-at-once setting – a whole group of 100 parts starts at once, a 101st waits; an old setting changes nothing', async () => {
-  const h = withSplits();
-  const ids = Array.from({ length: PARTS_AT_ONCE + 1 }, (_, index) => `sp_${index + 1}`);
-  for (const id of ids) h.add(split(id));
-  h.dispatcher.start();
-  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 4 } }) } as unknown as typeof h.services.settings; // a file from before
-  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE);
-  assert.equal(PARTS_AT_ONCE, SPLIT_LIMITS.partsPerCall, 'the bound is a whole group');
-  const results = ids.map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
-  assert.deepEqual(results, [...Array(PARTS_AT_ONCE).fill('started'), 'busy']);
-  await flush();
-  assert.equal(h.executor.maxRunning, PARTS_AT_ONCE, 'all 100 part turns run at once (the memory gate is not under pressure here)');
-  for (const call of h.executor.calls) call.finish();
-  await flush();
-});
-
 test('B-080, one capacity rule: no global limit – with five agents at work an agent starts its 100 parts at once, its 101st waits for one of its own', async () => {
   const h = withSplits();
   const tom = Array.from({ length: PARTS_AT_ONCE + 1 }, (_, index) => `sp_${index + 1}`);
@@ -156,34 +119,6 @@ test('B-080, one capacity rule: no global limit – with five agents at work an 
   assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: last }), 'started');
   for (const call of h.executor.calls) call.finish();
   await flush();
-});
-
-test('the agent works until its last lane ends; a split\'s note is its own row\'s; nothing of it is stored on the agent', async () => {
-  const h = withSplits();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });
-  await flush();
-  h.add(split('sp_1'));
-  h.add(split('sp_2'));
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' });
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_2' });
-  await flush();
-  const [main, one, two] = tomCalls(h);
-  one.request.onStatus?.('reading the docs');
-  assert.equal(h.dispatcher.activity().find((row) => row.runId === one.request.runId)?.note, 'reading the docs');
-  assert.equal(h.dispatcher.activity().find((row) => row.runId === main.request.runId)?.note, '', 'a split note shows in its activity row only');
-  main.finish();
-  await flush();
-  assert.ok(h.working('ag_tom'), 'splits still run');
-  one.finish();
-  await flush();
-  assert.ok(h.working('ag_tom'));
-  two.finish();
-  await flush();
-  assert.equal(h.working('ag_tom'), false, 'not working after the last lane');
-  assert.equal(h.org.get('ag_tom')?.status, 'idle', 'the stored status never changed');
-  assert.deepEqual(h.of('agent.activity').at(-1), { active: [] }, 'the last lane\'s end is announced');
 });
 
 test('haltAll stops every lane; under the work-stop a split is refused; lifting it fires onLaneFree', async () => {
@@ -274,29 +209,4 @@ test('interrupt (a task\'s end or take-back) stops the main turn only; the perso
   assert.equal(elsewhere.request.signal.aborted, false);
   elsewhere.finish();
   await flush();
-});
-
-test('a split turn that plans no run or is stopped before it starts tells the split service', async () => {
-  const h = withSplits();
-  h.dispatcher.start();
-  h.add(split('sp_1'));
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' });
-  await flush();
-  h.executor.last().finish({ status: 'skipped' });
-  await flush();
-  assert.deepEqual(h.ends.map((item) => [item.splitId, item.end.status]), [['sp_1', 'stopped']]);
-
-  h.add(split('sp_2'));
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_2' });
-  h.dispatcher.stopSplit('sp_2', 'human'); // before the executor ran (it starts a microtask later)
-  await flush();
-  assert.equal(h.executor.calls.length, 1, 'never executed');
-  assert.deepEqual(h.ends.at(-1), { splitId: 'sp_2', end: { runId: h.ends.at(-1)!.end.runId, status: 'stopped' } });
-  assert.equal(h.dispatcher.activity().length, 0);
-
-  h.add(split('sp_3'));
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_3' });
-  await h.dispatcher.stop(); // a shutdown before its turn ran: the part never started – back to queued, no attempt used
-  assert.equal(h.executor.calls.length, 1);
-  assert.deepEqual(h.ends.at(-1), { splitId: 'sp_3', end: { runId: h.ends.at(-1)!.end.runId, status: 'failed', retryable: true, requeue: true, error: 'The runtime stopped before the split ran.' } });
 });

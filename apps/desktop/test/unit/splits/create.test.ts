@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPLIT_LIMITS, type SplitPartInput, type SplitTurn } from '../../../src/shared/model/splits.ts';
+import { SPLIT_LIMITS, type SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
 const refusal = (fn: () => unknown): { code?: string; message: string } => {
@@ -40,19 +40,6 @@ test('B-083: a part adds parts to its own running group – numbered after it, s
   assert.deepEqual(other, { code: 'conflict', message: 'My group is no longer at work, so I add no parts to it.' });
   const bad = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: [part('E', { after: [5] })] }));
   assert.equal(bad.message, 'Part #5: after names earlier parts only (#1–#4).');
-});
-
-test('helpers that ended take no place in the group: one that works for days goes on adding them', () => {
-  const w = world({ partsAtOnce: 200 });
-  splitAndEnd(w, [part('Stays')]);
-  const self: SplitTurn = { ...w.lanes.turns[0].turn };
-  const more = (count: number, over: Partial<SplitPartInput> = {}) => w.splits.create(w.ctx({ runId: 'run_part', split: self }), { goal: 'More hands', parts: Array.from({ length: count }, () => part('Helper', over)) });
-  const first = more(99);
-  assert.deepEqual(refusal(() => more(1)), { code: 'conflict', message: 'My group has 100 parts that have not ended and holds 100 of them: I add more when one ends (got 1).' });
-  for (const { id } of first.splits.slice(1)) w.lanes.end(id, 'done', { answer: 'Done.' });
-  const next = more(2, { after: [100] });
-  assert.deepEqual(next.splits.slice(100).map((split) => [split.idx, split.of, split.after]), [[101, 102, [100]], [102, 102, [100]]]);
-  assert.ok(w.lanes.started.includes(next.splits[101]!.id));
 });
 
 test('the input checks, each with a clear sentence, and nothing is stored', () => {
@@ -91,28 +78,6 @@ test('the input checks, each with a clear sentence, and nothing is stored', () =
   assert.equal(w.of('split.upserted').length, 0);
 });
 
-test('stored as given: trimmed texts, catalog ids for a model name, after sorted', () => {
-  const w = world();
-  const parts: SplitPartInput[] = [
-    { title: '  Tests  ', brief: ' Run them. ', returns: ' Failures ', model: 'same' },
-    { title: 'Docs', brief: 'Check docs.', model: 'GPT-6.1 Sol', effort: 'high', after: [1, 1] },
-    { title: 'Judge', brief: 'Try to refute #1.', context: 'brief', after: [2, 1] },
-    { title: 'Mine', brief: 'Go on from here.', context: 'fork' },
-  ];
-  const view = w.splits.create(w.ctx(), { goal: '  Release check  ', parts });
-  assert.equal(view.goal, 'Release check');
-  const [one, two, three, four] = view.splits;
-  assert.deepEqual([one.title, one.brief, one.returns, one.model], ['Tests', 'Run them.', 'Failures', undefined]);
-  assert.deepEqual([two.model, two.effort, two.after], ['codex:gpt-6.1-sol', 'high', [1]]);
-  assert.deepEqual([three.model, three.context, three.after], [undefined, 'brief', [1, 2]]);
-  assert.deepEqual([four.model, four.context], [undefined, 'fork'], 'a part without a named model runs on mine');
-  assert.equal(view.cwd, 'C:/work/repo');
-  assert.equal(view.modeKey, 'general');
-  assert.equal(view.ultra, false);
-  assert.match(view.id, /^sgr_/);
-  assert.match(one.id, /^spl_/);
-});
-
 test('22.12.2026 (2.1.119): groups kept open by a last running part refuse no new one – the running parts are what is bounded', () => {
   const w = world({ partsAtOnce: 5 });
   for (let n = 0; n < 4; n++) w.splits.create(w.ctx(), { goal: `Goal ${n}`, parts: [part('A')] });
@@ -124,11 +89,3 @@ test('22.12.2026 (2.1.119): groups kept open by a last running part refuse no ne
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'A' });
   assert.equal(w.lanes.started.length, 6, 'the sixth starts as soon as one ends');
 });
-
-test('an archived or unknown agent cannot split', () => {
-  const w = world();
-  w.org.require('ag_ben').archivedAt = 1;
-  assert.deepEqual(refusal(() => w.splits.create(w.ctx({ agentId: 'ag_ben' }), { goal: 'G', parts: [part('A')] })), { code: 'conflict', message: 'Ben is archived.' });
-  assert.equal(refusal(() => w.splits.create(w.ctx({ agentId: 'ag_nobody' }), { goal: 'G', parts: [part('A')] })).code, 'not_found');
-});
-

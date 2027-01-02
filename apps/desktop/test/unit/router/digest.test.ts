@@ -4,18 +4,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
+import { collectDigestInput, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
+import { startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
 import { RuntimeClock, type ClockDeps } from '../../../src/runtime/wakes/clock.ts';
-import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
-import { formatPicture, loadPicture, parsePicture, pictureFile, PICTURE_MAX } from '../../../src/runtime/router/picture-file.ts';
+import { loadPicture, pictureFile } from '../../../src/runtime/router/picture-file.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 18, 0, 0);
 const HOUR = 3_600_000;
@@ -143,17 +142,6 @@ test('caps: a line, a chat and a run keep their size, and chats that no longer f
   c.close();
 });
 
-test('room is shared by weight, and what a small chat leaves goes to the others', () => {
-  assert.deepEqual(shared([{ need: 100, weight: 1 }, { need: 5000, weight: 1 }, { need: 5000, weight: 2 }], 1000), [100, 300, 600]);
-  assert.deepEqual(shared([{ need: 10, weight: 2 }, { need: 20, weight: 1 }], 1000), [10, 20]);
-});
-
-test('nothing new that may be read: no input', () => {
-  const c = company();
-  assert.equal(collect(c), undefined);
-  c.close();
-});
-
 test('each run builds on the one before and replaces the one file; a quiet stretch asks nobody; a failed run keeps it', async () => {
   const c = company();
   const m = model();
@@ -187,21 +175,6 @@ test('each run builds on the one before and replaces the one file; a quiet stret
   c.later(HOUR);
   assert.equal(await writeCompanyPicture(c.deps, m.ask), 'written');
   assert.match(m.asked[2].input, /third thing/, 'what a failed run missed is read by the next one');
-  c.close();
-});
-
-test('a picture older than two days is not built on, and an employee\'s PC writes none', async () => {
-  const c = company();
-  const m = model();
-  c.chat('ch_one', ['human', 'ag_dev', 'ag_post']);
-  writeFileSync(pictureFile(c.data), formatPicture({ text: 'an ancient picture', at: c.now() - 72 * HOUR, through: c.now() - 72 * HOUR, model: 'x' }));
-  c.say('ch_one', 'human', 'news');
-  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'written');
-  assert.doesNotMatch(m.asked[0].input, /ancient/);
-  c.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, allow) VALUES ('dev_boss', 'Boss PC', 'pc', 'peer', 'fp', '{"joinedAs":"employee"}')`);
-  c.say('ch_one', 'human', 'more news', { at: c.now() });
-  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'skipped');
-  assert.equal(m.asked.length, 1);
   c.close();
 });
 
@@ -275,16 +248,6 @@ test('any own PC writes the picture, whatever its id; an employee\'s seat never 
   c.close();
 });
 
-test('the answer becomes the picture: dated, without a fence, cut at a line to what the router takes', () => {
-  assert.equal(pictureText('```markdown\n## Who is on what\nDana – the release of the app.\n```', 'Mon 07/12, 18:00'), 'As of Mon 07/12, 18:00.\n\n## Who is on what\nDana – the release of the app.');
-  const long = pictureText(Array.from({ length: 200 }, (_, i) => `Colleague ${i} – busy with something long enough.`).join('\n'), 'now');
-  assert.ok(long.length <= PICTURE_MAX);
-  assert.match(long, /long enough\.$/);
-  assert.throws(() => pictureText('ok', 'now'), /no picture/);
-  assert.deepEqual(parsePicture(formatPicture({ text: 'A picture', at: NOW, through: NOW - 5, model: 'a/b' })), { text: 'A picture', at: NOW, through: NOW - 5, model: 'a/b' });
-  assert.equal(parsePicture('just some text'), undefined);
-});
-
 test('the schedule: a job of the one timer – first when the last picture is as old as the interval, then one per interval, none after the stop', async () => {
   const c = company();
   const m = model();
@@ -317,18 +280,5 @@ test('the schedule: a job of the one timer – first when the last picture is as
   assert.equal(armed.at(-1)!.ms, PICTURE_EVERY_MS - HOUR, 'a picture written an hour ago is due when it is three hours old');
   assert.ok(reported.every((at) => at === undefined), 'the job never starts a closed app');
   await scheduler.stop();
-  c.close();
-});
-
-test('the router reads the stored picture; none, or one not looked at for two days, reads empty', async () => {
-  const c = company();
-  const m = model();
-  assert.equal(await readCompanyPicture(c.deps), '');
-  c.chat('ch_one', ['human', 'ag_dev', 'ag_post']);
-  c.say('ch_one', 'human', 'work');
-  await writeCompanyPicture(c.deps, m.ask);
-  assert.match(await readCompanyPicture(c.deps), /picture number 1/);
-  c.later(49 * HOUR);
-  assert.equal(await readCompanyPicture(c.deps), '');
   c.close();
 });

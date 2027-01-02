@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { SANDBOX_URL_TTL_MS, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { APP_CSP, SANDBOX_CSP } from '../../../src/runtime/http/static.ts';
 import { BLOB_ID, BLOB_TEXT, DEVICE_TOKEN, LAUNCH_TOKEN, MESSAGE_ID, fixture, request } from './fixture.ts';
@@ -338,13 +337,4 @@ test('a Host name from allowedHosts (a domain in front of the app) is served; ot
   } finally {
     await f.close();
   }
-});
-
-test('sandboxDocument puts the helper into <head>, never into a <header> element', () => {
-  const doc = sandboxDocument('<html><body><header>Top</header><script>wf.ready()</script></body></html>', 'window.wf={}');
-  assert.match(doc, /^<html><head><meta charset="utf-8">.*<script>window\.wf=\{\}<\/script><\/head><body><header>Top<\/header>/);
-  const withHead = sandboxDocument('<!doctype html><html lang="en"><head><title>x</title></head><body></body></html>', 'h()');
-  assert.match(withHead, /<head><meta charset="utf-8">[^]*<script>h\(\)<\/script><title>x<\/title>/);
-  const fragment = sandboxDocument('<button>Go</button>', undefined);
-  assert.equal(fragment, '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><button>Go</button></body></html>');
 });

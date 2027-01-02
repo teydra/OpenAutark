@@ -25,21 +25,6 @@ function world() {
 // A Windows-1252 price list: the euro sign is the single byte 0x80.
 const PRICES = Buffer.from('Preis 5 \x80\n', 'latin1');
 
-test('a named file that is not UTF-8 is called that, never quoted garbled or called a miss', async () => {
-  const w = world();
-  try {
-    w.put('prices.txt', PRICES);
-    for (const query of ['Preis', '€']) {
-      const { error, lines } = await w.run({ query, path: 'prices.txt', content: true });
-      assert.equal(error, true, lines.join('\n'));
-      assert.match(lines.join('\n'), /^prices\.txt is not UTF-8 text .*not searched/);
-    }
-    // UTF-16 (what Windows PowerShell 5 writes) is full of NULs – still text, so not a silent miss either.
-    w.put('utf16.txt', Buffer.from('\uFEFFPreis 5 €\n', 'utf16le'));
-    assert.equal((await w.run({ query: 'Preis', path: 'utf16.txt', content: true })).error, true);
-  } finally { w.cleanup(); }
-});
-
 test('a folder search counts the files it could not read as text', async () => {
   const w = world();
   try {

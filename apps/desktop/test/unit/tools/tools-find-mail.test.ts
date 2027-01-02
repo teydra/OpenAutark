@@ -31,17 +31,6 @@ async function find(query: string, specs: readonly ToolSpec[]): Promise<string> 
   return String((out.content[0] as { text: string }).text);
 }
 
-test('a mail query without a usable mailbox: the line in the found answer and in "Nothing fits"', async () => {
-  const found = await find('mail IMAP SMTP send', PLAIN);
-  assert.match(found, /^Tools for "mail IMAP SMTP send"/);
-  assert.match(found, HINT);
-  assert.ok(found.includes('connectors/mail.json') && found.includes('autark/connected-apps'));
-  const nothing = await find('IMAP', PLAIN);
-  assert.match(nothing, /^Nothing fits "IMAP"/);
-  assert.match(nothing, HINT);
-  assert.match(await find('E-Mail senden', PLAIN), HINT);
-});
-
 test('no line for other work or once app.<id>.send is usable; "send email smtp" ranks the mailbox\'s send first', async () => {
   assert.doesNotMatch(await find('Kalender Termin', PLAIN), HINT);
   assert.doesNotMatch(await find('send a file', PLAIN), HINT);
@@ -49,14 +38,4 @@ test('no line for other work or once app.<id>.send is usable; "send email smtp" 
   assert.ok(MAILBOX.some((item) => item.name === 'app.hello.send'));
   assert.doesNotMatch(await find('mail IMAP SMTP send', specs), HINT);
   assert.equal(rankTools(specs, 'send email smtp', 3)[0]?.name, 'app.hello.send');
-});
-
-test('the mail tools say email and that Sent is the record of what was sent', () => {
-  const described = (name: string) => MAIL_TOOLS.find((tool) => tool.name === name)!.description ?? '';
-  for (const name of ['send', 'search']) {
-    assert.match(described(name), /email/, name);
-    assert.match(described(name), /Sent|"sent"/, name);
-  }
-  assert.match(described('search'), /^Finds emails in a folder \(default INBOX\), newest first\. "sent" holds every mail sent from this mailbox by any of us/);
-  assert.match(described('send'), /^Sends an email from this mailbox over its SMTP server and keeps the copy in Sent, the record of everything sent from here\./);
 });

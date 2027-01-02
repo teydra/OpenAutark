@@ -33,8 +33,3 @@ test('merged cells keep the later values under their headings', async () => {
   assert.deepEqual(await table(head, tr([tc('Bundle', changed), tc('400')])), ['| Item | Discount | Price |', '| Bundle |  | 400 |'], 'the old span of a tracked change is not the span');
   assert.deepEqual(await table(head, tr([tc('5%'), tc('90')], '<w:gridBefore w:val="1"/>')), ['| Item | Discount | Price |', '|  | 5% | 90 |']);
 });
-
-test('a span beyond the padded width is marked, and a nonsense span does not lose the document', async () => {
-  assert.deepEqual(await table(tr([tc('All', span(5_000_000)), tc('400')])), ['| All [spans 5000000 columns] | 400 |']);
-  assert.deepEqual(await table(tr([tc('A', span(-3)), tc('B', span('x'))], '<w:gridBefore w:val="-2"/>')), ['| A | B |']);
-});

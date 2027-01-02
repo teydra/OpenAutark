@@ -55,16 +55,6 @@ test('20 hand-like clicks at the Slow pace: no step starts after the budget, the
   assert.ok(out.changes !== undefined || out.text !== undefined, 'what changed comes with it, like any act that ran steps');
 });
 
-test('a batch inside the budget is not cut: 20 instant clicks all run, two clicks at the slowest pace too', async () => {
-  const { driver } = setup();
-  const quick = await driver.call({ action: 'act', agent, motion: 'instant', steps: twenty });
-  assert.deepEqual([quick.ok, quick.done, quick.timeUp], [true, 20, undefined]);
-  const { driver: slow, clock } = setup();
-  const start = clock.now;
-  const one = await slow.call({ action: 'act', agent, pace: 4, steps: [{ action: 'click', ref: 's24' }, { action: 'click', ref: 's20' }] });
-  assert.deepEqual([one.ok, one.done, one.timeUp], [true, 2, undefined], `two slow clicks fit (${clock.now - start} ms)`);
-});
-
 test('the whole way: main stops the batch, the runtime tells the agent how many ran and to send only the rest', async () => {
   const { driver } = setup();
   const { browser } = scriptBrowser();

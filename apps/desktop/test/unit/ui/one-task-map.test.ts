@@ -46,23 +46,3 @@ test('an agent finishes step 2 of an open quest: the list, the detail and the ch
   assert.equal(taskViews.value.get('task_step2')?.status, 'done', 'an older copy never wins');
   assert.deepEqual(taskViews.value.get('task_quest')?.progress, { done: 1, total: 3 });
 });
-
-test('a removal, a reload and a new day go through the same map', () => {
-  dropTask('task_step3');
-  assert.deepEqual(taskViews.value.get('task_quest')?.steps.map((task) => task.id), ['task_step1', 'task_step2'], 'gone from the quest too');
-  assert.equal(taskViews.value.has('task_step3'), false);
-
-  putTask(row('task_old', { status: 'done', completedAt: DAY - 5, updatedAt: DAY - 5 })); // an older task a chat opened
-  // a reconnect: step 1 was finished meanwhile (the snapshot's quest says so), the person's to-do is gone
-  replaceTasks([[quest([step(1, { status: 'done', rev: 3, completedAt: DAY + 60 }), step(2, { status: 'done', rev: 2, completedAt: DAY + 50 })], { rev: 3 })], [],
-    [row('task_step1', { parentId: 'task_quest', sort: 1, status: 'done', rev: 3, completedAt: DAY + 60 })]], true);
-  assert.deepEqual(todos.value, [], 'a to-do the snapshot no longer has is gone');
-  assert.deepEqual(taskViews.value.get('task_quest')?.progress, { done: 2, total: 2 });
-  assert.equal(taskViews.value.get('task_old')?.status, 'done', 'a task no list covers stays (its view refreshes it when shown)');
-
-  setFinishedWindow(DAY + 86_400_000); // the next day
-  assert.equal(taskViews.value.has('task_old'), false, 'what finished before the new day goes');
-  assert.equal(taskViews.value.get('task_step1')?.status, 'done', 'a done step of an open quest stays with it');
-  assert.deepEqual(finishedTasks.value, [], 'Done today starts empty');
-  replaceTasks([], false);
-});

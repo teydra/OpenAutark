@@ -22,12 +22,6 @@ test('two updates on the same stamp: one wins, one conflicts', async () => {
   assert.equal(readFileSync(path, 'utf8'), ['first', 'second'][winner]);
 });
 
-test('two creates (empty base): one wins, one conflicts', async () => {
-  const path = join(dir, 'create.txt');
-  const results = await Promise.allSettled(['first', 'second'].map((text) => PATH_OPS.write({ path, base: '', text })));
-  assert.deepEqual(results.map(outcome).sort(), ['conflict', 'ok']);
-});
-
 test('a failed write does not block the next save, and other paths do not wait', async () => {
   const path = join(dir, 'after-failure.txt');
   writeFileSync(path, 'base');

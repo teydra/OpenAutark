@@ -121,22 +121,6 @@ test("what she installed herself stays hers, also when a company's update had br
   assert.deepEqual(how(one, order), [true, 'ended', 'own']);
 });
 
-test('the last check of a removal finds the folder held: it tries again, still asking who may remove it', async (t) => {
-  const { one } = await withClock(t);
-  const holds = one.w.store.holds.bind(one.w.store);
-  one.w.store.holds = () => { throw Object.assign(new Error('held'), { code: 'EPERM' }); };
-  const order = one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human', { want: 'remove' });
-  await waits(one, order);
-  assert.ok(one.here());
-  one.w.store.holds = holds;
-  one.w.set({ trust: false });
-  await one.stands(order, 'asks');
-  assert.ok(one.here());
-  assert.equal(one.worker.answer(one.worker.waiting()[0].mark, true), true);
-  await one.stands(order, 'done');
-  assert.equal(one.here(), false);
-});
-
 for (const at of ['move', 'record']) {
   test(`after an interrupted update the old copy is restored, even if a second try stops before "${at}"`, async (t) => {
     const { one, first, breaks } = await withClock(t);

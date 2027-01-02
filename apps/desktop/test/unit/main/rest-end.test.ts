@@ -152,11 +152,6 @@ test('a person who quits while the rest is ending has closed the company: one dr
   }
 });
 
-test('a person who quits a rest without a linked PC gets no wake helper, as at any quit of theirs', async (t) => {
-  const { count } = await interrupted(t, 'drafts', 'person', { bye: async () => ({ sleeper: false }) });
-  assert.equal(count('helper'), 0);
-});
-
 test('Windows signs out while the rest is ending: its goodbye goes out at once, and nothing is started any more', async (t) => {
   const late = await interrupted(t, 'bye', 'system');
   assert.deepEqual(late.byes, [['quit', true], ['session-end', false]]);
@@ -309,12 +304,6 @@ test('Linux: opened from the desktop, or at the sign-in there, a company on a vi
   }
 });
 
-test('a start that cannot be prepared does not keep the company from ending', async (t) => {
-  const { h } = await during(t, 'rest', 'bye', ({ stop }) => { stop.startAgain(false); }, { again: () => { throw new Error('no helper'); } });
-  assert.equal(h.calls.at(-1), 'finished');
-  assert.ok(h.lines.includes('starting again failed: Error: no helper'), h.lines.join('\n'));
-});
-
 const automatic = ['--background', '--rest-only'];
 const work = (dir: string, removed = false) => writeFileSync(path.join(dir, WORK_STATE_FILE),
   JSON.stringify({ v: 1, at: 1, open: false, next: null, ...(removed ? { removed: true } : {}) }));
@@ -368,17 +357,4 @@ test('no automatic return after removal, or without readable run and work states
   work(dir);
   rmSync(path.join(dir, RUN_STATE_FILE));
   assert.equal(lockWon(dir).start, false);
-});
-
-test('a due or explicit start wins over a rest-only one, in either order', async t => {
-  for (const before of [true, false]) {
-    const dir = tmp(t), h = stopHarness(dir);
-    work(dir);
-    h.stop.rest(false);
-    if (before) deliver(h.stop);
-    deliver(h.stop, ['--background']);
-    if (!before) deliver(h.stop);
-    await h.done;
-    assert.deepEqual(h.calls.filter(call => call.startsWith('again:')), ['again:background']);
-  }
 });

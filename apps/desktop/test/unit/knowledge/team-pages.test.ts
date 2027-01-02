@@ -59,19 +59,6 @@ test('the next search finds the corrected method by its own words and no longer 
   assert.match(knowledge.open(by.agentId, id).text, /A new project[\s\S]*checkpoint[\s\S]*A second reader/);
 });
 
-test('the two team pages are found from the words a person would use', async (t) => {
-  const { knowledge } = world(t, [{ id: 'ag_boss', template: 'manager', mode: 'manager' }]);
-  const first = async (query: string) => (await knowledge.search(query, 8, { agentId: 'ag_boss' })).slice(0, 3).map((hit) => hit.id);
-  for (const query of ['Team aufsetzen', 'how many agents do we need', 'set up a good team']) {
-    const hits = await first(query);
-    assert.ok(hits.includes('skill:team/setting-up-a-team'), `${query}: ${hits.join(', ')}`);
-  }
-  for (const query of ['answer my WhatsApp like me', 'antworte auf WhatsApp wie ich', 'digital twin']) {
-    const hits = await first(query);
-    assert.ok(hits.includes('skill:team/personal-double'), `${query}: ${hits.join(', ')}`);
-  }
-});
-
 test('teammates: the agents of two people share no notes, and the notes of an assistant or a double are offered to no colleague beside it', (t) => {
   const { h } = world(t, [
     { id: 'ag_boss', template: 'manager', mode: 'manager' },

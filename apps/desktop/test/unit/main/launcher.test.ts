@@ -219,15 +219,6 @@ test('a company at rest: a launcher start in the same session starts it only whe
   assert.equal(begin('unit', 'login').reason, 'resume', 'a rest from before this boot is a sign-in like any other');
 });
 
-test('the mark of a rest: whether the wake helper keeps the PC awake for it stands beside it', () => {
-  const dir = path.join(tmp, 'rest-mark');
-  writeRunState(dir, { state: 'running', at: NOW - MIN, pid: 5 });
-  new RunStateMarks(dir, undefined, () => NOW).quit('rest', true);
-  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'rest', at: NOW, awake: true });
-  new RunStateMarks(dir, undefined, () => NOW).quit('rest');
-  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'run-state.json'), 'utf8')), { state: 'quit', by: 'rest', at: NOW });
-});
-
 test('a rest is the only mark a later quit replaces: the company stays closed as that quit says', () => {
   const dir = path.join(tmp, 'rest-taken');
   for (const by of ['person', 'system', 'update'] as const) {

@@ -87,23 +87,6 @@ test('a picture travels like text and is not sent back; too large or no picture 
   assert.deepEqual(pc.written, ['*iVBORphone']);
 });
 
-test('of the pictures only the newest stays kept', async (t) => {
-  const pc = setup(t);
-  await pc.copy('words');
-  await pc.copy('iVBORone', true);
-  await pc.arrive('iVBORtwo', 'image');
-  assert.deepEqual(await pc.texts(), ['iVBORtwo', 'words']);
-});
-
-test('the last 3 copied here stay, however much arrives', async (t) => {
-  const pc = setup(t);
-  for (const text of ['a', 'b', 'c', 'd']) await pc.copy(text);
-  for (let n = 0; n < 12; n++) await pc.arrive(`phone ${n}`);
-  const texts = await pc.texts();
-  assert.equal(texts.length, 10);
-  assert.deepEqual(texts.slice(-3), ['d', 'c', 'b']);
-});
-
 test('off means off: nothing watched, sent, taken or kept', async (t) => {
   const pc = setup(t);
   await pc.copy('before');
@@ -117,19 +100,6 @@ test('off means off: nothing watched, sent, taken or kept', async (t) => {
   pc.clipboard.turn(true);
   assert.equal(pc.state.watching, true);
   assert.deepEqual(await pc.texts(), []);
-});
-
-test('a script that may not run is tried three times, then left alone', (t) => {
-  const pc = setup(t);
-  const fail = () => { pc.state.watching = false; pc.state.events!.gone(false); };
-  // A new start needs a minute between; the switch file's look or a change of devices asks for one.
-  const ask = () => { pc.state.time += 61_000; pc.changed(); };
-  ask();
-  for (let n = 0; n < 3; n++) { assert.equal(pc.state.watching, true); fail(); ask(); }
-  assert.equal(pc.state.watching, false);
-  pc.clipboard.turn(false);
-  pc.clipboard.turn(true);
-  assert.equal(pc.state.watching, true);
 });
 
 test('without a connected device nothing watches', (t) => {

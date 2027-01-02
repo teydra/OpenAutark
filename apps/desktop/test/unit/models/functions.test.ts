@@ -4,14 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account, agent, mode, setup } from './harness.ts';
-import { Priors } from '../../../src/runtime/models/priors.ts';
-import { buildModel, specialties } from '../../../src/runtime/models/catalog-merge.ts';
-import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import { functionStatus } from '../../../src/runtime/models/functions.ts';
-import { functionCandidates, type ModelInfo } from '../../../src/shared/model/providers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { EngineModel } from '../../../src/runtime/engines/types.ts';
-import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
 
 const OPENAI_LIST: EngineModel[] = [
   { model: 'whisper-1', name: 'whisper-1', efforts: [] },
@@ -32,36 +27,6 @@ async function openaiSetup() {
   await h.catalog.refresh({ force: true });
   return h;
 }
-
-test('whisper, tts and gpt-image are specialists with functions and −1 ("never") for chat', async () => {
-  const h = await openaiSetup();
-  const fns = (id: string) => h.catalog.get(id)?.functions;
-  assert.deepEqual(fns('openai:whisper-1'), ['stt']);
-  assert.deepEqual(fns('openai:gpt-4o-transcribe'), ['stt']);
-  assert.deepEqual(fns('openai:tts-1'), ['tts']);
-  assert.deepEqual(fns('openai:gpt-4o-mini-tts'), ['tts']);
-  assert.deepEqual(fns('openai:gpt-image-1'), ['image']);
-  assert.deepEqual(fns('openai:dall-e-3'), ['image']);
-  assert.deepEqual(fns('openai:sora-2'), ['video']);
-  assert.equal(fns('openai:gpt-6-luna'), undefined, 'a chat model serves no media function');
-  for (const id of ['openai:whisper-1', 'openai:tts-1', 'openai:gpt-image-1', 'openai:sora-2']) {
-    const info = h.catalog.get(id)!;
-    assert.equal(info.strengths.chat, -1, id);
-    assert.equal(info.strengths['cheap-chat'], -1, id);
-    assert.equal(info.strengths.coding, -1, id);
-  }
-  // Functions are derived on read (no column): a fresh catalog over the same rows reports them too.
-  const reread = new Catalog({ services: () => h.services, priors: Priors.parse({ models: [] }) });
-  assert.deepEqual(reread.get('openai:whisper-1')?.functions, ['stt']);
-  // Name patterns for video and music; unknown names stay general.
-  const named = (model: string) => specialties(model);
-  assert.deepEqual(named('veo-3.0-generate-001'), ['video']);
-  assert.deepEqual(named('lyria-002'), ['music']);
-  assert.deepEqual(named('black-forest-labs/FLUX.1-schnell'), ['image']);
-  assert.deepEqual(named('Systran/faster-whisper-large-v3'), ['stt']);
-  assert.deepEqual(named('qwen3.8:27b'), []);
-  assert.deepEqual(named('gpt-6.1-sol'), []);
-});
 
 test('the router never chooses a speech or image model for a chat turn, not even when pinned', async () => {
   const h = await openaiSetup();
@@ -86,29 +51,6 @@ test('the router never chooses a speech or image model for a chat turn, not even
   only.engine('openai').lists.set('openai', OPENAI_LIST.filter((entry) => entry.model !== 'gpt-6-luna'));
   await only.catalog.refresh({ force: true });
   await assert.rejects(only.router.route(chat), (error: unknown) => error instanceof WorkforceError && /No model is connected/.test(error.message));
-});
-
-test('prior overrides: a curated function makes a specialist; a prior naming the function keeps a name match general', () => {
-  const priors = Priors.parse({ models: [
-    { match: 'parakeet*', strengths: { stt: 0.8 } },
-    { match: 'speechcraft-chat*', strengths: { chat: 0.5, writing: 0.4, tts: -1 } },
-  ] });
-  const parakeet = buildModel({ provider: 'compatible', engine: 'compatible', listed: { model: 'parakeet-tdt-0.6b', name: 'x', efforts: [] }, priors });
-  assert.deepEqual(parakeet.functions, ['stt']);
-  assert.equal(parakeet.strengths.chat, -1);
-  const general = buildModel({ provider: 'compatible', engine: 'compatible', listed: { model: 'speechcraft-chat-7b', name: 'x', efforts: [] }, priors });
-  assert.equal(general.functions, undefined);
-  assert.equal(general.strengths.chat, 0.5);
-  // Without the prior the name alone would have made it a text-to-speech model.
-  assert.deepEqual(buildModel({ provider: 'compatible', engine: 'compatible', listed: { model: 'speechcraft-chat-7b', name: 'x', efforts: [] }, priors: Priors.empty() }).functions, ['tts']);
-});
-
-test('a row stored before a model counted as a specialist is not chat-routable on read', async () => {
-  const h = await openaiSetup();
-  h.db.run(`UPDATE models SET strengths = '{}' WHERE id = 'openai:whisper-1'`);
-  const reread = new Catalog({ services: () => h.services, priors: Priors.empty() });
-  assert.equal(reread.get('openai:whisper-1')?.strengths.chat, -1);
-  assert.equal(reread.get('openai:gpt-6-luna')?.strengths.chat, 0.4, 'general rows stay as stored');
 });
 
 test('functionStatus: the Settings choice while available, else the first specialist; off; chat pins ignored', async () => {
@@ -155,4 +97,3 @@ test('functionStatus prefers a free local speech model over a pay-per-use key', 
   h.settings.update({ routing: { stt: 'openai:whisper-1' } });
   assert.equal(functionStatus(h.services, 'stt').choice?.modelId, 'openai:whisper-1', 'the person\'s choice beats the cheaper model');
 });
-

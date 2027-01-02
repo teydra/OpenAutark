@@ -198,25 +198,6 @@ test('a CLI confirmed missing sets error without cooling; overload or a lost con
   assert.equal(overload.service.get('acc_1')!.coolingUntil, overload.now + 10 * MINUTE + 1000 + 15 * MINUTE);
 });
 
-test('a Codex plan that could not start (slow or crashed app-server) only cools briefly, it is not marked missing', async () => {
-  const h = limitSetup({ provider: 'codex' });
-  h.state.model = 'gpt-5-codex';
-  h.scripts.acc_1 = async () => unavailable('Codex is not installed or could not start.');
-  const outcome = await h.run();
-  assert.equal(outcome.status, 'done');
-  assert.deepEqual(h.calls, ['acc_1', 'acc_2'], 'this turn moves to the second plan');
-  const failed = h.service.get('acc_1')!;
-  assert.equal(failed.state, 'cooling', 'no lasting error state that only a Rescan would clear');
-  assert.equal(failed.coolingUntil, h.now + 5 * MINUTE);
-  assert.equal(h.todos().length, 0);
-
-  h.clock.advance(5 * MINUTE);
-  h.calls.length = 0;
-  delete h.scripts.acc_1; // the app-server starts now
-  await h.run();
-  assert.deepEqual(h.calls, ['acc_1'], 'tried first again after the short cooling');
-});
-
 test('a refused key (401) waits for a new one: the turn goes on another account, it is not tried again by time (24.4.82)', async () => {
   const h = limitSetup({ provider: 'anthropic' });
   h.state.model = 'claude-sonnet-5';

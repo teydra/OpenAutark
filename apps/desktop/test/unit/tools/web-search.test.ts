@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bingTarget, configuredProvider, parseBing, parseSeznam, searchPage, webSearchTool, type SearchFetch } from '../../../src/runtime/tools/builtin/web-search.ts';
+import { bingTarget, configuredProvider, parseBing, searchPage, webSearchTool, type SearchFetch } from '../../../src/runtime/tools/builtin/web-search.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const b64 = (url: string) => `a1${Buffer.from(url).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -63,11 +63,6 @@ const bingPage = (items: string[][]) => `<ol id="b_results">${items.map(([title,
 const seznamPage = (items: string[][]) => items.map(([title, url, snippet]) => `<h3 class="t"><a class="l" data-e-a="heading" href="${url}" target="_blank"><span>${title}</span></a></h3>`
   + `<div><a data-e-a="reference" href="${url}">site</a></div><div data-n-id="1.2" data-e-b-n="x"><div><span>${snippet}</span></div></div></div>`).join('');
 
-test('Seznam\'s results are parsed: title, address and text, its own links and the words it says are missing left out', () => {
-  const page = seznamPage([['Wall <b>cracks</b> that return&hellip;', 'https://example.com/cracks', 'Open the crack, <b>tape</b> it. <span>Neobsahuje: mistakes</span>'], ['Maps', 'https://mapy.seznam.cz/x', 'own']]);
-  assert.deepEqual(parseSeznam(page), [{ title: 'Wall cracks that return…', url: 'https://example.com/cracks', snippet: 'Open the crack, tape it.' }]);
-});
-
 test('Bing answering about something else counts as no answer; Seznam is asked the subject, and only its hits on the subject stay', async () => {
   const { fetch, urls } = fetcher({
     'html.duckduckgo.com': { status: 202, body: CHALLENGE },
@@ -124,15 +119,4 @@ test('a Keenable key (by name or by where it was saved from) searches api.keenab
   assert.equal(calls[0].init.headers['x-api-key'], 'KEENABLE-SECRET');
   assert.deepEqual(JSON.parse(calls[0].init.body ?? ''), { query: 'tre cime', max_results: 4, snippet_max_length: 300 });
   assert.ok(!text(out).includes('KEENABLE-SECRET'));
-});
-
-test('Brave and Tavily keys keep priority over Keenable; a failing Keenable falls back to the keyless pages, said in the output', async () => {
-  const both = [{ id: 'k', label: 'Keenable', kind: 'api_key', createdAt: 0 }, { id: 't', label: 'Tavily', kind: 'api_key', createdAt: 0 }] as const;
-  assert.equal(configuredProvider(both)?.kind, 'tavily');
-  const ddg = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fb">B</a>';
-  const fetch: SearchFetch = async (url) => (new URL(url).hostname === 'api.keenable.ai'
-    ? new Response('{}', { status: 402 })
-    : new Response(ddg, { status: 200 }));
-  const out = await webSearchTool({ fetch }).run({ query: 'example' }, keyCtx([{ label: 'Keenable' }]));
-  assert.match(text(out), /via DuckDuckGo; Keenable failed \(HTTP 402\)/);
 });

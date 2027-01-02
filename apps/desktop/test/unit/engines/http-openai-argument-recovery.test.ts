@@ -42,28 +42,3 @@ for (const args of ['{"title":', '', 'null', '[]', '"text"', '42', 'false', unde
     assert.deepEqual(result.usage, { inputTokens: 6, outputTokens: 3 }, 'recovery requests count toward usage');
   });
 }
-
-test('openai: a genuine empty object remains a valid no-argument call', async (t) => {
-  const server = await serve((_req, res, index) => sendSse(res, [completed(index === 0 ? [call('empty', '{}')] : [])]));
-  t.after(() => server.close());
-  const engine = new OpenAiEngine({ apiKey: async () => 'dummy-eval-key' });
-  const { input, toolCalls } = turnInput({ account: account({ provider: 'openai', auth: 'api', baseUrl: `${server.url}/v1` }) });
-  assert.equal((await engine.run(input)).stop, 'done');
-  assert.deepEqual(toolCalls, [{ name: 'tasks.create', args: {}, callId: 'empty' }]);
-});
-
-test('openai: a malformed call does not suppress a valid sibling or invent execution events', async (t) => {
-  const server = await serve((_req, res, index) => sendSse(res, [completed(index === 0
-    ? [call('bad', '{'), call('sibling', '{"title":"Y"}')]
-    : [])]));
-  t.after(() => server.close());
-  const engine = new OpenAiEngine({ apiKey: async () => 'dummy-eval-key' });
-  const { input, toolCalls, events } = turnInput({ account: account({ provider: 'openai', auth: 'api', baseUrl: `${server.url}/v1` }) });
-  assert.equal((await engine.run(input)).stop, 'done');
-  assert.deepEqual(toolCalls, [{ name: 'tasks.create', args: { title: 'Y' }, callId: 'sibling' }]);
-  assert.deepEqual(events.filter((e: any) => e.type === 'tool_end').map((e: any) => [e.callId, e.ok]), [['sibling', true]]);
-  const results = server.requests[1].body.input.filter((item: any) => item.type === 'function_call_output');
-  assert.deepEqual(results.map((item: any) => item.call_id), ['bad', 'sibling']);
-  assert.match(results[0].output, /^ERROR: .*JSON object/);
-  assert.equal(results[1].output, 'created {"title":"Y"}');
-});

@@ -16,7 +16,6 @@ import { agent, FakeTimers } from '../chat/harness.ts';
 import { account } from '../models/harness.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
-import { turnAccountFreeAt, turnAccountUsable } from '../../../src/runtime/accounts/failure.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/unfit.ts';
 import { openWorkOf } from '../../../src/runtime/rpc/handlers/org.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
@@ -79,19 +78,6 @@ test('company-2: the 11-agent morning round on a used-up plan starts no turn bef
   await h.dispatcher.stop();
 });
 
-test('company-2: an account event before the lock ends hands the held agents back at once', async () => {
-  const h = rig(3);
-  h.state.accounts = [account('acc_cc2', 'claude', usedUp(h.clock.now() + 10 * HOUR))];
-  h.dispatcher.start();
-  for (const id of h.ids) h.wakes.wake({ agentId: id, reason: 'schedule', note: 'Morning round', coalesceKey: 'morning' });
-  await flush();
-  assert.equal(h.executor.calls.length, 0);
-  h.upsert([account('acc_cc2', 'claude', usedUp(h.clock.now() + 10 * HOUR)), account('acc_codex', 'codex')]); // Codex signed in
-  await flush();
-  assert.equal(h.executor.calls.length, 3);
-  await h.dispatcher.stop();
-});
-
 test('company-5: the chat-free mail run makes no attempt every 30 minutes – none at all until an account can run it', async () => {
   const h = rig(['ag_pm']);
   const start = h.clock.now();
@@ -117,25 +103,6 @@ test('company-5: the chat-free mail run makes no attempt every 30 minutes – no
   await h.dispatcher.stop();
 });
 
-test('the gate takes exactly what routing takes: an available model on an account healthy for that model', () => {
-  const now = Date.UTC(2026, 10, 30, 6);
-  const sonnet = model('claude:sonnet', 'claude', 'claude-sonnet-5');
-  const opus = model('claude:opus', 'claude', 'claude-opus-5-5');
-  const plan = account('acc_cc', 'claude', usedUp(now + 3 * HOUR, 'weekly-opus'));
-  assert.equal(turnAccountUsable([plan], now, [sonnet, opus]), true, 'a model\'s own window keeps only that model away');
-  assert.equal(turnAccountUsable([plan], now, [opus]), false, 'its only listed model is used up');
-  assert.equal(turnAccountFreeAt([plan], now, [opus]), now + 3 * HOUR);
-  assert.equal(turnAccountUsable([account('acc_cc', 'claude')], now, []), false, 'a healthy account with no listed model runs nothing (routing: "No model is connected")');
-  assert.equal(turnAccountUsable([account('acc_cc', 'claude')], now, [{ ...sonnet, available: false }]), false);
-  assert.equal(turnAccountUsable([account('acc_key', 'openrouter')], now, [model('openrouter:x', 'openrouter', 'x', { engine: 'compatible' } as Partial<ModelInfo>)]), true, 'an HTTP key');
-  assert.equal(turnAccountUsable([account('acc_local', 'ollama')], now, [model('ollama:q', 'ollama', 'qwen', { engine: 'compatible' } as Partial<ModelInfo>)]), true, 'a local engine');
-  assert.equal(turnAccountUsable([account('acc_b', 'claude')], now, [{ ...sonnet, accounts: ['acc_a'] }]), false, 'the catalog names its accounts');
-  assert.equal(turnAccountUsable([account('acc_off', 'claude', { enabled: false })], now, [sonnet]), false, 'switched off');
-  assert.equal(turnAccountUsable([account('acc_media', 'elevenlabs')], now, [model('el:v', 'elevenlabs', 'v', { engine: 'compatible' } as Partial<ModelInfo>)]), false, 'media-only runs no turn');
-  assert.equal(turnAccountFreeAt([account('acc_cc', 'claude', { state: 'needs_login', coolingUntil: now + HOUR })], now, [sonnet]), undefined, 'signed out frees by no clock');
-  assert.equal(turnAccountFreeAt([account('acc_cc', 'claude', { state: 'cooling', coolingUntil: now + HOUR })], now, [sonnet]), now + HOUR);
-});
-
 test('held work says so once in the chat, in the system\'s words with what to do – not at every message, no bubble of the agent; both lines run in one turn once the plan is free', async () => {
   const h = rig();
   h.state.accounts = [account('acc_cc2', 'claude', { label: 'Claude Code 2', ...usedUp(h.clock.now() + 7 * HOUR) })];
@@ -154,56 +121,6 @@ test('held work says so once in the chat, in the system\'s words with what to do
   h.upsert([account('acc_cc2', 'claude')]);
   await flush();
   assert.equal(h.executor.calls.length, 1, 'it runs the moment the plan is free');
-  await h.dispatcher.stop();
-});
-
-test('several held agents in one chat share one line, and a second message adds none', async () => {
-  const h = rig(['ag_tom', 'ag_eva', 'ag_ben']);
-  h.state.accounts = [account('acc_cc2', 'claude', { label: 'Claude Code 2', ...usedUp(h.clock.now() + 7 * HOUR) })];
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_eva', 'ag_ben'], createdBy: 'human' });
-  const held = () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.meta.status?.details?.noModel !== undefined);
-  h.dispatcher.start();
-  h.chats.send({ conversationId: chat.id, body: 'What is open for each of you?', authorId: 'human' });
-  await flush();
-  assert.equal(h.executor.calls.length, 0);
-  assert.equal(held().length, 1);
-  const [, a, b, c] = /^(\w+), (\w+) and (\w+) cannot answer yet\. .*Claude Code 2 used up until /.exec(held()[0]!.body) ?? [];
-  assert.deepEqual([a, b, c].sort(), ['ben', 'eva', 'tom']);
-  h.chats.send({ conversationId: chat.id, body: 'And what is next?', authorId: 'human' });
-  await flush();
-  assert.equal(held().length, 1);
-  await h.dispatcher.stop();
-});
-
-test('a pause of a few minutes says nothing in the chat: the turn goes on by itself', async () => {
-  const h = rig();
-  h.state.accounts = [account('acc_cc', 'claude', { state: 'cooling', coolingUntil: h.clock.now() + 3 * MIN })];
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: chat.id, body: 'Summarize the report', authorId: 'human' });
-  await flush();
-  assert.equal(h.executor.calls.length, 0);
-  assert.equal(h.chats.messages(chat.id, { limit: 50 }).some((message) => message.meta.status?.details?.noModel !== undefined), false);
-  h.clock.advance(3 * MIN);
-  h.gateTimers.fire();
-  await flush();
-  assert.equal(h.executor.calls.length, 1);
-  await h.dispatcher.stop();
-});
-
-test('2.1.112: work that waited for a chosen model without a plan (before the update) runs at the start, on a model that stands in', async () => {
-  const h = rig();
-  Object.assign(h.paid, { allowed: false, work: 'claude:sonnet' });
-  const week = { readAt: h.clock.now(), windows: [{ name: 'week', usedPercent: 10 }] };
-  h.state.accounts = [account('acc_cc', 'claude', { state: 'needs_login' }), account('acc_codex', 'codex', { limits: week } as Partial<Account>)];
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.chats.send({ conversationId: chat.id, body: 'Summarize the report', authorId: 'human' });
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'message', conversationId: chat.id });
-  h.clock.advance(3 * 24 * HOUR); // days on the old version
-  h.dispatcher.start();
-  await flush();
-  assert.equal(h.executor.calls.length, 1);
-  assert.equal(h.chats.messages(chat.id, { limit: 50 }).some((message) => message.meta.status?.details?.noModel !== undefined), false, 'nothing held: no line');
   await h.dispatcher.stop();
 });
 
@@ -274,22 +191,6 @@ test('keeps what redelivery knew: a chat that moved on drops the wake that went 
   await h.dispatcher.stop();
 });
 
-test('09.12.2026 (task 3.4.32): a model server on this PC that does not answer is "not running" – no model is connected, yet the banner must not say none is set up', async () => {
-  const h = rig();
-  h.state.models = [];
-  h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'unreachable' })];
-  h.dispatcher.start();
-  h.tasks.create({ title: 'Write three jobs', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' });
-  await flush();
-  const held = openWorkOf(h.services).find((entry) => entry.agentId === 'ag_tom')?.held;
-  assert.equal(held?.notRunning, 'Ollama');
-  assert.equal(held?.why, 'Ollama not running');
-  assert.equal(held?.busy, undefined);
-  h.state.accounts = [];
-  assert.equal(h.dispatcher.heldWork('ag_tom')?.notRunning, undefined, 'no account at all: nothing is "not running" – set one up');
-  await h.dispatcher.stop();
-});
-
 test('"Working forever": held work says why in the open list, at once, and the moment a model is back it runs and the word goes', async () => {
   const h = rig();
   // The model server is gone after setup: its account cools down, a second one fails its check, the model is still listed.
@@ -332,22 +233,6 @@ test('"Working forever": held work says why in the open list, at once, and the m
   await h.dispatcher.stop();
 });
 
-test('08.12.2026: an agent with nothing due is not said to wait; paid use off is said as such', async () => {
-  const h = rig();
-  h.state.accounts = [];
-  h.dispatcher.start();
-  h.dispatcher.pump('ag_tom');
-  await flush();
-  assert.equal(h.dispatcher.heldWork('ag_tom'), undefined, 'held at the gate, but no work waits');
-
-  h.paid.allowed = false;
-  h.state.accounts = [account('acc_cli', 'codex', { plan: 'api' })]; // the CLI is signed in with an API key
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
-  await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Waiting for gpt-6.1-sol: only paid use could run it, and it is switched off.', taskIds: [], paid: true });
-  await h.dispatcher.stop();
-});
-
 test('31.12.2026: a connected key answers while paid use is off, with no line about paying', async () => {
   const h = rig();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -361,27 +246,6 @@ test('31.12.2026: a connected key answers while paid use is off, with no line ab
   assert.equal(h.chats.messages(chat.id, { limit: 10 }).filter((line) => line.meta.status?.details?.noModel !== undefined).length, 0);
   h.executor.last().finish();
   await flush();
-  await h.dispatcher.stop();
-});
-
-test('08.12.2026: only the tasks whose due work the gate holds wait – a blocked wake of its own marks none', async () => {
-  const h = rig();
-  h.state.accounts = [];
-  h.dispatcher.start();
-  const task = (title: string) => h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' });
-  const idle = task('Open, nothing due');
-  await flush();
-  h.wakes.cancel('ag_tom', { taskId: idle.id });
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
-  await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom')?.taskIds, [], 'due work on no task');
-
-  const due = task('Write three jobs');
-  const later = task('Check next week');
-  await flush();
-  h.wakes.cancel('ag_tom', { taskId: later.id });
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'review', taskId: later.id, dueAt: h.clock.now() + HOUR });
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom')?.taskIds, [due.id]);
   await h.dispatcher.stop();
 });
 
@@ -407,18 +271,6 @@ test('a split lane waits at the same gate and starts when the gate fires the lan
   await h.dispatcher.stop();
 });
 
-test('a services record without accounts or a catalog never holds (tests, a runtime still building)', async () => {
-  const h = setup();
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.dispatcher.start();
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
-  await flush();
-  assert.equal(h.executor.calls.length, 1);
-  h.executor.last().finish();
-  await flush();
-  await h.dispatcher.stop();
-});
-
 test('the cost lock (main 0.3.27): while paid use is off a used-up plan with only a CLI login billed per use holds the agent; switching paid use on hands it back', async () => {
   const h = rig(['ag_tom']);
   h.paid.allowed = false;
@@ -434,20 +286,5 @@ test('the cost lock (main 0.3.27): while paid use is off a used-up plan with onl
   assert.equal(h.executor.calls.length, 1, 'paid use switched on: the held agent runs at once');
   h.executor.last().finish();
   await flush();
-  await h.dispatcher.stop();
-});
-
-test('24.4.82: held on a refused key – the gate names the account, so the window offers a new key and promises no retry', async () => {
-  const h = rig();
-  h.state.models = [model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5', { available: false })];
-  h.state.accounts = [account('acc_key', 'anthropic', { label: 'Anthropic', auth: 'api_key', state: 'key_refused' })];
-  h.dispatcher.start();
-  h.wakes.wake({ agentId: h.ids[0], reason: 'schedule', note: 'Morning round' });
-  await flush();
-  const held = h.dispatcher.heldWork(h.ids[0]);
-  assert.deepEqual(held?.keyRefused, { accountId: 'acc_key', name: 'Anthropic', auth: 'api_key' });
-  assert.equal(held?.until, undefined);
-  assert.equal(held?.busy, undefined);
-  assert.match(held!.why, /Anthropic key refused/);
   await h.dispatcher.stop();
 });

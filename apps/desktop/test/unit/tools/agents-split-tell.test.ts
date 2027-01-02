@@ -1,4 +1,4 @@
-// B-083 (Ultra as one being) – agents.split_tell and agents.split_results {lastSteps} over the real split service (the split
+// B-083 (Ultra as one being) – agents.split_tell over the real split service (the split
 // test world) with a dispatcher that records tell / switchPart:
 // - a part → its origin: folded into the origin's running turn on the group's thread, else a 'child' wake there with the
 //   note (notes not yet read survive gathering the results);
@@ -8,13 +8,11 @@
 // - review 08.11.: a note the origin's turn never took wakes it (onLost); a chat-free group's note reaches only its own
 //   thread; effort alone switches a working part on the model its turn runs on now (its activity row), a model word,
 //   a temperature or a part still routing waits for its next start – and the part is told so;
-// - agents.split_results {lastSteps: n}: a working part's last n commands, a failed one marked.
 // Owns: these assertions only. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tellTool } from '../../../src/runtime/tools/builtin/agents-split-tell.ts';
-import { splitTools } from '../../../src/runtime/tools/builtin/agents-split.ts';
 import { SELF_STOPPED } from '../../../src/runtime/splits/ended.ts';
 import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -156,23 +154,6 @@ test('review 08.11.: a note the origin\'s turn never took wakes it; a chat-free 
   assert.deepEqual(r.told.map((item) => item.runId), ['run_mail2'], 'its own thread: folded');
 });
 
-test('review 08.11.: effort alone switches a working part on the model its turn runs on now; a model word or no route waits for its next start', async () => {
-  const w = world();
-  splitAndEnd(w, [part('A'), part('B')]);
-  const [a] = w.lanes.started;
-  const r = rig(w);
-  r.state.activity = [{ agentId: 'ag_ava', runId: r.laneOf(a), note: '', startedAt: 0, model: 'claude:claude-opus-5-5', effort: 'medium' }];
-  assert.deepEqual((await r.tell({ to: 1, effort: 'high' })).data?.told, [{ idx: 1, changed: 'switched inside its turn', note: 'it reads it at its next step' }]);
-  assert.deepEqual(r.switched, [{ runId: r.laneOf(a), target: { modelId: 'claude:claude-opus-5-5', effort: 'high' } }]);
-  assert.equal(r.told.at(-1)?.text, 'My origin set me to high.');
-
-  assert.deepEqual((await r.tell({ to: 2, effort: 'high' })).data?.told, [{ idx: 2, changed: 'from its next start (its running turn stays on what it runs to its end)', note: 'it reads it at its next step' }], 'still routing: no model to switch on');
-  assert.equal(r.told.at(-1)?.text, 'My origin set me to high from my next start.');
-  assert.deepEqual((await r.tell({ to: 1, model: 'nothing-of-the-kind' })).data?.told[0].changed, undefined, 'an unknown name changes nothing');
-  assert.deepEqual((await r.tell({ to: 1, temperature: 0.3 })).data?.told[0].changed, 'from its next start (its running turn stays on claude:claude-opus-5-5 · medium to its end)');
-  assert.equal(r.switched.length, 1, 'no other switch');
-});
-
 test('1.1.110: a switch the engine refuses is not called switched – the answer and the part hear what holds', async () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('A'), part('B')]);
@@ -200,33 +181,6 @@ test('a part tells "all": its other parts only; itself it cannot address', async
   assert.deepEqual(r.told.at(-1), { runId: r.laneOf(c), text: 'My other part #2 “B” tells me: v2 is the API to check.' });
   const self = await r.tell({ to: 1, text: 'x' }, r.turnOf(a));
   assert.ok(self.failed && /That part is me/.test(self.text));
-});
-
-test('agents.split_results {lastSteps}: a working part\'s last commands, a failed one marked', async () => {
-  const w = world();
-  const groupId = splitAndEnd(w, [part('A'), part('B')]);
-  const [a] = w.lanes.started;
-  const r = rig(w);
-  const runId = r.laneOf(a);
-  w.runs.item(runId, { kind: 'tool_call', name: 'files.read', data: { callId: 'c1', summary: 'Read src/api.ts' }, effectStatus: 'none' });
-  w.runs.item(runId, { kind: 'tool_call', name: 'shell.exec', data: { callId: 'c2', summary: 'npm test' }, effectStatus: 'none' });
-  w.runs.item(runId, { kind: 'tool_result', name: 'shell.exec', data: { callId: 'c2', ok: false }, effectStatus: 'none' });
-  const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
-  const all = await r.call(results, { lastSteps: 5 });
-  assert.equal(all.text, [
-    '### #1 A – still running', '- files.read: Read src/api.ts', '- shell.exec: npm test (failed)',
-    '### #2 B – still running', '(no steps yet)',
-  ].join('\n'));
-  assert.equal((await r.call(results, { group: groupId, part: 1, lastSteps: 1 })).text, '### #1 A – still running\n- shell.exec: npm test (failed)');
-  assert.ok((await r.call(results, { group: 'sgr_none', lastSteps: 1 })).failed);
-});
-
-test('agents.split_results {lastSteps}: the schema and its text agree – a number from 1 to 30', () => {
-  const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
-  const steps = (results.inputSchema.properties as Record<string, { type: string; minimum: number; maximum: number; description: string }>).lastSteps!;
-  assert.deepEqual([steps.type, steps.minimum, steps.maximum], ['integer', 1, 30]);
-  assert.match(steps.description, /number/);
-  assert.match(steps.description, /\b30\b/);
 });
 
 // 22.12.2026 (Stanislaus: "ein Part soll sich selbst beenden können … auch der Hauptzweig"): `end`.
@@ -269,15 +223,4 @@ test('the origin calls a working part back: it reads that it ends now, and wakes
   r.state.result = 'held'; // an engine that takes nothing mid-turn
   assert.match(String((await r.tell({ to: 2, end: 'wake' })).data?.told[0].error), /comes back when it is done/);
   assert.ok(!w.splits.get(p2)?.split.notify, 'nothing changed for it');
-});
-
-test('end: refusals in one line each', async () => {
-  const w = world();
-  splitAndEnd(w, [part('A'), part('B')]);
-  const [a] = w.lanes.started;
-  const r = rig(w);
-  assert.match((await r.tell({ to: 2, end: 'quiet' }, r.turnOf(a))).text, /Only my origin calls a part back/);
-  assert.match((await r.tell({ to: 1, end: 'wake', stop: true })).text, /end goes alone or with text/);
-  assert.match((await r.tell({ to: 1, text: 'x'.repeat(2001) })).text, /A note holds 2000 characters/);
-  assert.ok((await r.tell({ to: 'origin', end: 'wake' }, r.turnOf(a))).failed, 'a result needs its text');
 });

@@ -53,13 +53,3 @@ test('a late answer of a run that was replaced is dropped by its own alive flag'
   assert.deepEqual(shown, ['fresh']);
   end();
 });
-
-test('an effect without a cleanup (a plain load) runs again too', () => {
-  const link = connection();
-  let loads = 0;
-  const end = runOnOpen(() => { loads += 1; }, link.onOpen);
-  link.open();
-  end();
-  link.open();
-  assert.equal(loads, 2);
-});

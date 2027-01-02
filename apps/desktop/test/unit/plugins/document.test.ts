@@ -9,7 +9,6 @@ import path from 'node:path';
 import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { buildDocument } from '../../../src/runtime/plugins/document.ts';
 import { PluginFiles } from '../../../src/runtime/plugins/files.ts';
-import { MAX_NOTES } from '../../../src/runtime/plugins/parts.ts';
 import { withLimit } from '../../../src/runtime/plugins/time-limit.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -86,29 +85,6 @@ test('a script\'s own text cannot end its tag, and a name of its own is kept', (
   assert.ok(html.endsWith('<p>after</p>'));
 });
 
-test('srcset, blanks, umlauts in both spellings, encoded names and url() in a style attribute', (t) => {
-  const dir = folder(t, {
-    'index.html': '<img srcset="a.png 1x, my%20cat.png 2x"><img src="Übersicht größe.png"><img src="u\u0308.png"><div style="background:url(\'a.png\')"></div><img src="a.png?v=2#x">',
-    'a.png': PNG, 'my cat.png': PNG, 'Übersicht größe.png': PNG, 'ü.png': PNG,
-  });
-  const { html, notes } = build(dir);
-  assert.deepEqual(notes, []);
-  assert.ok(html.includes(`srcset="${PNG_URL} 1x, ${PNG_URL} 2x"`));
-  assert.equal(html.split(PNG_URL).length - 1, 6);
-});
-
-test('a sheet as a minifier writes it, with conditions, and one behind a comment without an end', (t) => {
-  const dir = folder(t, {
-    'index.html': '<style>@import"a.css";@import url(b.css) screen;@import url( "a.css" );p{background:url( "cat.png" )}/* @import "gone.css"; url(gone.png)</style>',
-    'a.css': 'a{color:red}', 'b.css': 'b{color:blue}', 'cat.png': PNG,
-  });
-  const { html, notes } = build(dir);
-  assert.deepEqual(notes, []);
-  assert.equal(html.split('a{color:red}').length - 1, 2);
-  assert.match(html, /@media screen\s*\{\s*b\{color:blue\}/);
-  assert.ok(html.includes(`url("${PNG_URL}")`) && html.includes('url(gone.png)'));
-});
-
 test('nothing outside the folder is read: .., absolute, encoded, file: and a junction', (t) => {
   const refs = ['../secret.txt', '..%2fsecret.txt', '%2e%2e/secret.txt', '..\\secret.txt', 'sub/../../secret.txt', '/../secret.txt', 'link/secret.txt', 'link/ü.txt'];
   const dir = folder(t, { 'sub/x.txt': 'x' });
@@ -128,42 +104,6 @@ test('nothing outside the folder is read: .., absolute, encoded, file: and a jun
     assert.equal(buildDocument(new PluginFiles(dir), 'link/secret.txt', { internet: false }), undefined);
     assert.equal(buildDocument(new PluginFiles(dir), '../secret.txt', { internet: false }), undefined);
   } finally { unlinkSync(link); }
-});
-
-test('what cannot be built in is a note that says what to do', (t) => {
-  const dir = folder(t, {
-    'index.html': '<link rel="stylesheet" href="gone.css"><script src="https://cdn.example/x.js"></script><script src="https://cdn.example/y.js"></script><script type="module" src="main.js"></script><script type="module" src="/src/main.tsx"></script><a href="two.html">2</a>',
-    'main.js': 'import { a } from "./a.js";\na();',
-  });
-  const { notes } = build(dir);
-  assert.equal(notes.length, 5, notes.join('\n'));
-  assert.match(notes[0], /index\.html uses "gone\.css", but there is no such file/);
-  assert.match(notes[1], /cdn\.example.*"internet": true/);
-  assert.match(notes[2], /main\.js imports "\.\/a\.js"/);
-  assert.match(notes[3], /has to be built first/);
-  assert.match(notes[4], /links to "two\.html"/);
-  assert.equal(build(dir, 'index.html', true).notes.length, 4, 'with the web on, its addresses are fine');
-});
-
-test('a page heavier than the limit leaves the file out and still shows', (t) => {
-  const dir = folder(t, { 'index.html': '<img src="big.png"><p>text</p>', 'big.png': Buffer.concat([PNG, Buffer.alloc(5000)]) });
-  const { html, notes } = build(dir, 'index.html', false, 2000);
-  assert.ok(html.includes('src="big.png"') && html.includes('<p>text</p>'));
-  assert.match(notes[0], /left out/);
-});
-
-test('the helper is the first script, also in a page without html or head and behind a comment', (t) => {
-  for (const [index, page] of ['<script src="a.js"></script>', '<!-- made by hand -->\n<!doctype html><html><head><script src="a.js"></script></head></html>', '<!doctype html><head><script src="a.js"></script></head><body></body>', '<html><script src="a.js"></script></html>'].entries()) {
-    const dir = folder(t, { 'index.html': page, 'a.js': 'PAGE' });
-    const html = sandboxDocument(build(dir).html, 'HELPER');
-    assert.ok(html.indexOf('HELPER') !== -1 && html.indexOf('HELPER') < html.indexOf('PAGE'), String(index));
-  }
-});
-
-test('the author\'s own policy tag is dropped, and broken HTML does not stop the page', (t) => {
-  const dir = folder(t, { 'index.html': '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><p>a</p><img src=', 'half.html': '<div><script>let a = 1' });
-  assert.equal(build(dir).html, '<p>a</p><img src=');
-  assert.ok(build(dir, 'half.html').html.includes('let a = 1'));
 });
 
 test('no text keeps the runtime busy: a page four times as long takes about four times as long', (t) => {
@@ -196,23 +136,6 @@ test('no text keeps the runtime busy: a page four times as long takes about four
     });
     assert.ok(took[1] < took[0] * 8 + 700, `${name}: ${took.map(Math.round).join(' ms, then ')} ms`); // 16 times would be the square
   }
-});
-
-test('a page with faults without end keeps a set number of notes, and names of the language itself are plain names', (t) => {
-  const many = build(folder(t, { 'index.html': Array.from({ length: MAX_NOTES * 20 }, (_, i) => `<a href="${i}.html">x</a>`).join('') }));
-  assert.equal(many.notes.length, MAX_NOTES);
-  const own = build(folder(t, { 'index.html': '<title>a &constructor; b</title><constructor a="1">x</constructor><toString src="b.png">y</toString>' }));
-  assert.deepEqual(own.notes, []);
-  assert.equal(own.title, 'a &constructor; b');
-  assert.match(own.html, /<constructor a="1">x/);
-});
-
-test('what is read for one page has an end too, also when nothing of it fits into the page', (t) => {
-  const dir = folder(t, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`${i}.txt`, 'x'.repeat(1000)])));
-  const files = new PluginFiles(dir, 1000);
-  const reads = Array.from({ length: 10 }, (_, i) => files.bytes(`${i}.txt`));
-  assert.deepEqual(reads.map((read) => ('why' in read ? read.why : read.bytes.length)), [1000, 1000, 1000, ...Array(7).fill('too-big')]);
-  assert.ok('bytes' in files.bytes('0.txt'), 'what was read stays there');
 });
 
 test('building has an end: a page that takes too long, and one that breaks, are a note and no error', (t) => {

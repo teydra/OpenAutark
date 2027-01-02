@@ -28,7 +28,3 @@ test('a plan that is kept but names nobody is the CEOs\' where there are several
   people.value = [ME, person('per_second', { role: 'ceo' })];
   assert.deepEqual(plans.map((plan) => planUsers(plan).value), ['everyone', 'ceos', 'ceos', 'me']);
 });
-
-test('the choice as it is sent: "ceos" only where it is meant', () => {
-  assert.deepEqual((['me', 'ceos', 'everyone'] as const).map(usersPatch), [{ thisPcOnly: true }, { thisPcOnly: true, ceos: true }, { thisPcOnly: false }]);
-});

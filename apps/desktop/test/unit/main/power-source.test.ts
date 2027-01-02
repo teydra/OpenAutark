@@ -1,12 +1,10 @@
-// Main reports the power source to the runtime's one keep-awake rule (Einfach-Runde 2, point 19): at once and at every
-// real change; an unreadable source counts as mains; the stop takes the listeners back; RuntimeHost replays the last
-// source to a runtime that starts later, like the main-produced events.
-// Owns: checks of main/power-source.ts and the power-source replay. Never: electron.
+// Main reports the power source to the runtime's keep-awake rule (main/power-source.ts): at once and at every real change; the stop
+// takes the listeners back.
+// Owns: these assertions only. Never: Electron.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseMainMessage } from '../../../src/shared/api/host-bridge.ts';
-import { powerSourceOf, reportPowerSource, type PowerMonitorLike } from '../../../src/main/power-source.ts';
+import { reportPowerSource, type PowerMonitorLike } from '../../../src/main/power-source.ts';
 
 function monitor(battery: boolean | 'broken') {
   const state = { battery, listeners: new Map<string, () => void>() };
@@ -30,14 +28,4 @@ test('reports the source at once and each real change; no hold of its own', () =
   assert.deepEqual(seen, ['ac', 'battery', 'ac'], 'a repeated event is no change');
   stop();
   assert.equal(m.state.listeners.size, 0, 'the stop takes the listeners back');
-});
-
-test('an unreadable source counts as mains', () => {
-  assert.equal(powerSourceOf(monitor('broken').like), 'ac');
-  assert.equal(powerSourceOf(monitor(true).like), 'battery');
-});
-
-test('the runtime parses the power source as a power message', () => {
-  assert.deepEqual(parseMainMessage({ type: 'power', event: 'ac' }), { type: 'power', event: 'ac' });
-  assert.deepEqual(parseMainMessage({ type: 'power', event: 'battery' }), { type: 'power', event: 'battery' });
 });

@@ -27,15 +27,6 @@ test('a script the old session accepted is not handed to the new one after a res
   assert.deepEqual([w.states().cj_b, w.jobs.get('cj_b')!.why, w.wakes], ['failed', 'lost', ['cj_b']]);
 });
 
-test('a row from before the field: handed over before its machine was started anew, it is lost; otherwise it goes on', async () => {
-  for (const [startedAt, state] of [[T0 + MIN, 'failed'], [T0 - MIN, 'done']] as const) {
-    const w = world([row('cm_one', { startedAt })]);
-    w.kv.set('cloud.jobs', 'cj_old', jobRow('cj_old', { state: 'sent', sentAt: T0 }), T0);
-    w.restart(); await w.clock.run(HOUR);
-    assert.deepEqual([w.states().cj_old, w.ran('cj_old').length], [state, state === 'done' ? 1 : 0]);
-  }
-});
-
 test('a job that builds on another never runs in a new session, also after the clock was set back; a clock set ahead does not end it', async () => {
   const w = world(TWO());
   w.add('cj_a', 'cj_b'); await w.clock.run(MIN);

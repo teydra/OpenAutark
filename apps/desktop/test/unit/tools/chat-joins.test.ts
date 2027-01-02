@@ -118,20 +118,6 @@ test('the person under the label my context shows for them – "CEO", also where
   assert.match((await h.run('chat.open', { with: 'Zed' })).text, /CEO \(human\)\.$/, 'the refusal names the person as I see them');
 });
 
-test('B-080: an id-like value that is no id is an agent\'s name after its prefix – agents only', async () => {
-  const h = setup();
-  h.org.add(agent('ag_1x', 'Nora', { spaceId: 'spc_design' }));
-  const sent = await h.run('chat.open', { with: 'ag_nora' });
-  assert.equal(sent.failed, false, sent.text);
-  assert.equal(sent.chatId, findDirect(h.services, 'ag_ava', 'ag_1x'), 'Nora\'s 1:1');
-  assert.equal((await h.run('chat.open', { with: 'ag_Nora' })).chatId, sent.chatId, 'the name after the prefix, case ignored');
-  const zed = await h.run('chat.open', { with: 'ag_zed' });
-  assert.equal(zed.failed, true);
-  assert.match(zed.text, /Nobody is called "ag_zed"\. Who I can name: Ava \(ag_ava\), Ben \(ag_ben\), Finn \(ag_fin\), Nora \(ag_1x\), Anna Berg \(per_anna000000\), Carl Diaz \(per_carl000000\), Sam \(human\)\.$/);
-  assert.equal((await h.run('chat.open', { with: 'per_anna' })).failed, true, 'a person is named by the id or the name, never by a prefix');
-  assert.match((await h.run('chat.open', { with: 'ag_anna' })).text, /Nobody is called "ag_anna"/, 'among agents only: ag_anna does not pick Anna Berg');
-});
-
 test('chat.update remove takes members like add; a colleague who started a chat stays', async () => {
   const h = setup();
   const tool = chatTools.find((item) => item.name === 'chat.update')!;

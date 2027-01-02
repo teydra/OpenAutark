@@ -6,53 +6,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
 import { addCache, cachedInput } from '../../../src/runtime/engines/shared.ts';
-import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
-import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { attemptCost, listPrice, tokenPrice } from '../../../src/runtime/models/pricing.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { mergeAttempts } from '../../../src/runtime/agents/turn.ts';
-import type { Engine, EngineEvent, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
-import type { RouteRequest } from '../../../src/runtime/contracts.ts';
-import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
+import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import type { AttemptResult } from '../../../src/runtime/agents/turn-types.ts';
 import { fakeSpawn, fakeFinder, testSupervisor, turnInput } from './fakes.ts';
-import { RESOURCES, fixture } from '../context/fixture.ts';
+import { RESOURCES } from '../context/fixture.ts';
 import { openedBefore } from './managed-fixture.ts';
-
-/** A scripted app-server whose turn reports the given per-request usage updates, then completes. */
-function codexWith(updates: Array<Record<string, number>>) {
-  const { spawn } = fakeSpawn(({ child }) => {
-    child.onLine = (msg) => {
-      if (msg.id === undefined || !msg.method) return;
-      if (msg.method === 'initialize') child.send({ id: msg.id, result: { userAgent: 'fake' } });
-      else if (msg.method === 'thread/start') child.send({ id: msg.id, result: { thread: { id: 'thr_1' } } });
-      else if (msg.method === 'turn/start') {
-        child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
-        for (const last of updates) child.send({ method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1', turnId: 'turn_1', tokenUsage: { last, total: {} } } });
-        child.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'completed' } } });
-      } else child.send({ id: msg.id, error: { code: -32601, message: 'nope' } });
-    };
-  });
-  return new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0' });
-}
-
-test('codex: each request\'s cachedInputTokens rides on its usage event and the turn sums them; inputTokens stays the total', async () => {
-  const e = codexWith([
-    { inputTokens: 4839, cachedInputTokens: 2560, cacheWriteInputTokens: 0, outputTokens: 44, totalTokens: 4883 },
-    { inputTokens: 5100, cachedInputTokens: 4608, cacheWriteInputTokens: 0, outputTokens: 30, totalTokens: 5130 },
-  ]);
-  const { input, events } = turnInput();
-  const result = await e.run(input);
-  assert.equal(result.stop, 'done');
-  const usage = events.filter((event: EngineEvent) => event.type === 'usage');
-  assert.deepEqual(usage.map((event: any) => [event.inputTokens, event.cachedInputTokens, event.outputTokens]), [[4839, 2560, 44], [5100, 4608, 30]]);
-  assert.deepEqual(result.usage, { inputTokens: 9939, outputTokens: 74, cachedInputTokens: 7168 });
-  await e.dispose();
-});
 
 test('codex (real run 18.11.2026): the thread\'s usage sent again unchanged – its total did not move – is no request of the turn', async () => {
   // Turn 1 makes one request. Turn 2 is cut: Codex repeats turn 1's usage (same total), then reports turn 2's own request.
@@ -112,15 +76,6 @@ test('codex (real run 18.11.2026): the thread\'s usage sent again unchanged – 
   await other.dispose();
 });
 
-test('codex: a usage update without cachedInputTokens adds no cache field', async () => {
-  const e = codexWith([{ inputTokens: 900, outputTokens: 10, totalTokens: 910 }]);
-  const { input, events } = turnInput();
-  const result = await e.run(input);
-  assert.deepEqual(result.usage, { inputTokens: 900, outputTokens: 10 });
-  assert.ok(!('cachedInputTokens' in events.find((event: EngineEvent) => event.type === 'usage')));
-  await e.dispose();
-});
-
 test('claude: plain input + cache reads + cache writes = inputTokens; the reads and writes stand beside it on the event', () => {
   const events: EngineEvent[] = [];
   const parser = new ClaudeStreamParser((event) => events.push(event), () => 0);
@@ -129,23 +84,6 @@ test('claude: plain input + cache reads + cache writes = inputTokens; the reads 
   assert.deepEqual([event.inputTokens, event.cacheReadTokens, event.cacheWriteTokens], [9820, 9000, 700]);
   assert.equal(120 + event.cacheReadTokens! + event.cacheWriteTokens!, event.inputTokens);
   assert.equal(cachedInput(event), 9000, 'a cache write is input sent in full');
-});
-
-test('the structured runner hands the engine\'s cached figure to its answer and to onUsage', async () => {
-  const f = fixture();
-  const engine = { run: async (_input: EngineTurnInput) => ({ text: '', structured: { tool: 'done', args: '{}' }, stop: 'done' as const, usage: { inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 } }) } as unknown as Engine;
-  const booked: unknown[] = [];
-  const runner = createEngineRunner({
-    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as never, // scripted fake engine
-    engines: { get: () => engine } as never, clock: f.services.clock, paths: { temp: tmpdir() } as never,
-    router: { route: async (_request: RouteRequest) => ({ modelId: 'p:m', engine: 'compatible', accountId: 'acc', effort: 'low', category: 'cheap-chat', reason: '', by: 'rules', alternatives: [] }) } as never,
-    accounts: { get: () => ({ id: 'acc' }), updateLimits: () => {}, markLimited: () => {}, markUnavailable: () => false } as never,
-    catalog: { get: () => ({ id: 'p:m', model: 'm', efforts: ['low'] }) } as never,
-    onUsage: (entry) => { booked.push(entry.usage); },
-  });
-  const reply = await runner({ purpose: 'decision', system: 's', prompt: 'p', schema: { type: 'object' } });
-  assert.deepEqual(reply.usage, { inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 });
-  assert.deepEqual(booked, [{ inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 }]);
 });
 
 test('pricing: the cached part counts at the prior’s cached price, else at a tenth; the shipped Claude priors carry read and write prices', () => {

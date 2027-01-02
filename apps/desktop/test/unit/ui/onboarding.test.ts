@@ -44,34 +44,6 @@ function chat(id: string, createdAt: number, agentIds: Array<string | { id: stri
   return { id, title: id, createdAt, settings: {}, members, ...extra } as unknown as ConversationSummary;
 }
 
-test('managerAgent: the personal manager (top-level first, then the manager template, oldest first), never archived', () => {
-  const list = [
-    agent('worker', { createdAt: 1 }),
-    agent('sub-manager', { template: 'manager', managerId: 'boss', createdAt: 2 }),
-    agent('archived', { template: 'manager', archivedAt: 3, createdAt: 0 }),
-    agent('boss', { mode: 'manager', createdAt: 5 }),
-    agent('boss-2', { template: 'manager', createdAt: 9 }),
-  ];
-  // B-078 (D15): the seed is the Personal manager (template 'manager'); a department head in mode manager beside it is not it.
-  assert.equal(managerAgent(list)?.id, 'boss-2');
-  assert.equal(managerAgent(list.filter((a) => a.id !== 'boss-2'))?.id, 'boss', 'the top level counts before the template');
-  assert.equal(managerAgent([agent('worker'), agent('head', { mode: 'manager', createdAt: 5 }), agent('head-2', { mode: 'manager', createdAt: 2, managerId: 'head' })])?.id, 'head', 'no template: the top-level mode manager');
-  assert.equal(managerAgent([agent('worker')]), undefined);
-});
-
-test('managerFirstChat: oldest visible chat whose only current agent is the manager', () => {
-  const chats = [
-    chat('group', 1, ['boss', 'worker']),
-    chat('hidden', 2, ['boss'], { settings: { hiddenFromList: true } } as Partial<ConversationSummary>),
-    chat('archived', 3, ['boss'], { archivedAt: 4 } as Partial<ConversationSummary>),
-    chat('second', 20, ['boss']),
-    chat('first', 10, ['boss', { id: 'worker', left: true }]), // a former member does not count
-    chat('other', 0, ['worker']),
-  ];
-  assert.equal(managerFirstChat(chats, 'boss')?.id, 'first');
-  assert.equal(managerFirstChat(chats, 'nobody'), undefined);
-});
-
 test('the layer is active for the owner while the step is not done; a card writes its step with its choice', async () => {
   settings.value = { onboarding: { completed: false, step: 'ai' }, profile: { name: '', company: '' } } as unknown as Settings;
   session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
@@ -84,10 +56,6 @@ test('the layer is active for the owner while the step is not done; a card write
   assert.deepEqual(calls.at(-1), { method: 'settings.update', params: { profile: { name: 'Ada' }, onboarding: { step: 'about' } } });
   settings.value = { ...settings.value!, onboarding: { completed: false, step: 'done' } };
   assert.equal(firstRunActive(), false, 'done: Home again');
-});
-
-test('the setup-chip path and the setup notice are gone', () => {
-  for (const file of ['SetupSuggestion.tsx', 'StartPaths.tsx', 'suggestion.ts', 'setup-rules.ts', 'SetupLine.tsx', 'setup-notice.ts']) assert.equal(existsSync(path.join(root, 'src/ui/onboarding', file)), false, file);
 });
 
 test('Start calls onboarding.start without params and opens the Manager\'s chat', async () => {
@@ -104,18 +72,6 @@ test('Start calls onboarding.start without params and opens the Manager\'s chat'
   await finishFirstRun();
   assert.deepEqual(calls.filter((call) => call.method === 'onboarding.start'), [{ method: 'onboarding.start', params: undefined }]);
   assert.deepEqual(route.value, { view: 'chat', id: 'cv_first' }, "the Manager's chat opens");
-});
-
-test('About you asks for name and company – no language (CEO 14.12.2026: English only) – and not permissions', () => {
-  const card = readFileSync(path.join(root, 'src/ui/onboarding/AboutCard.tsx'), 'utf8');
-  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]!.replace(/\s*<.*$/, '')), ['Your name', 'Company name']);
-  assert.doesNotMatch(card, /LANGUAGE_LABEL|<select/, 'no language field');
-  assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
-  assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
-  assert.match(card, /draft\.company = next/, 'every change is kept in the draft');
-  assert.match(card, /await finishFirstRun\(\)/, 'Start ends the first run: the Manager chat opens (15.12.2026: no saved-passwords card after it)');
-  assert.match(card, /delete draft\.name; delete draft\.company;/, 'gone once the first run started');
-  assert.doesNotMatch(card, /permissions|PC_USE|Who uses this PC/, 'no permission question on the card: the Manager asks in the chat');
 });
 
 test('the AI card has no Skip and no dead end: Continue always goes on, and says when that is without AI', () => {

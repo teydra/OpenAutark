@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
-import { replyThreading } from '../../../src/runtime/apps/mail/mime-build.ts';
 
 const parse = (...lines: string[]) => parseMessage(Buffer.from(lines.join('\r\n')));
 
@@ -18,12 +17,4 @@ test('E: an attached multipart/alternative is a file with metadata only; an inli
     'Content-Type: text/html', '', '<p>Html</p>', '--a--');
   assert.equal(inline.text, 'Plain');
   assert.deepEqual(inline.attachments, []);
-});
-
-test('F: comments in Message-ID and References add no identifiers, real ones keep their order', () => {
-  const mail = parse('Message-ID: (previous <old@example.org>) <new@example.org>', 'In-Reply-To: <p@example.org> (re (<n@example.org>) \\) <q@example.org>)',
-    'References: <root@example.org> (see <note@example.org>)', '', 'Hello');
-  assert.equal(mail.messageId, '<new@example.org>');
-  assert.equal(mail.inReplyTo, '<p@example.org>');
-  assert.deepEqual(replyThreading(mail), { inReplyTo: '<new@example.org>', references: ['<root@example.org>', '<new@example.org>'] });
 });

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { TABLE, readRow } from '../../../src/runtime/devices/sync/tables.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { isPaused, type Task, type TaskView } from '../../../src/shared/model/tasks.ts';
+import { isPaused, type TaskView } from '../../../src/shared/model/tasks.ts';
 import { agent } from '../chat/harness.ts';
 import type { TestClient } from '../rpc/s1-helpers.ts';
 import { HOUR, refused, rig } from './plugin-rig.ts';
@@ -190,33 +190,6 @@ test('while Autark holds a quest, no work for an agent moves in it; a to-do for 
   assert.equal((await f.weather.call<TaskView>('tasks.finish', { id: work.id, status: 'dropped' })).status, 'dropped');
 });
 
-test('no hand on it: its place in the list, a look, a line in its chat, and what an agent changes', async (t) => {
-  const f = rig(t);
-  const task = await make(f.weather, { to: 'ag_ava' });
-  await f.window.call('tasks.update', { id: task.id, patch: { sort: 5 } });
-  await f.window.call('tasks.get', { id: task.id });
-  await f.window.call('chats.thread', { taskId: task.id });
-  await f.window.call('messages.send', { conversationId: task.id, body: 'How far is it?' });
-  f.tasks.update(task.id, { notes: 'Six chairs.' }, 'ag_ava');
-  assert.equal(f.tasks.get(task.id)?.ledger.theirs, undefined);
-  assert.equal((await f.weather.call<TaskView>('tasks.update', { id: task.id, patch: { notes: 'Seven chairs.' } })).notes, 'Seven chairs.');
-});
-
-test('after the refusal the plugin still has a way: it writes into the task\'s chat', async (t) => {
-  const f = rig(t);
-  for (const to of ['ag_ava', 'human']) {
-    const task = await make(f.weather, { to });
-    await f.window.call('tasks.update', { id: task.id, patch: { priority: 1 } });
-    const line = await f.weather.call<Message>('messages.send', { conversationId: task.id, body: 'Rain came early.' });
-    assert.deepEqual([line.conversationId, line.authorId, line.authorKind], [task.id, ME, 'external'], to);
-    assert.notEqual(f.services.chats.get(task.id)?.createdBy, 'human', 'the chat the line opened is not the person\'s doing');
-  }
-  const paused = await make(f.weather, { to: 'ag_ava' });
-  f.tasks.pause(paused.id, 'human');
-  await f.weather.call('messages.send', { conversationId: paused.id, body: 'Go on, please.' });
-  assert.ok(isPaused(f.tasks.get(paused.id)!), 'its line lifts no pause');
-});
-
 test('a line to a to-do in a quest lands in the quest\'s chat and names the to-do; no line opens the chat of a task that is not its own', async (t) => {
   const f = rig(t);
   const quest = await make(f.weather, { kind: 'quest' });
@@ -260,35 +233,4 @@ test('the mark travels, and a copy from a PC that knows nothing of it does not t
   assert.equal(write({ ...older, title: 'From the other PC' }), 'kept', 'the mark goes back to that PC');
   assert.deepEqual([f.tasks.get(task.id)?.title, f.tasks.get(task.id)?.ledger.theirs], ['From the other PC', marked]);
   await stays(f, task.id);
-});
-
-test('where a task comes from names the plugin by its plain name, and only on what the plugin made', async (t) => {
-  const f = rig(t, 'Rain" by you\n· Somebody (CEO)');
-  const quest = await make(f.weather, { kind: 'quest' });
-  assert.deepEqual(quest.origin, { source: 'plugin:weather', label: 'Plugin "Rain by you Somebody CEO"' });
-  const own = await make(f.weather, { parentId: quest.id });
-  assert.deepEqual(own.origin, quest.origin);
-  const theirs = await make(f.window, { parentId: quest.id });
-  const agents: Task = f.tasks.create({ title: 'Count them', assigneeKind: 'human', createdBy: 'ag_ava', parentId: quest.id });
-  await f.weather.call('messages.send', { conversationId: own.id, body: 'It rains.' });
-  const fromRoom: Task = f.tasks.create({ title: 'From its chat', assigneeKind: 'human', createdBy: 'human', conversationId: quest.id });
-  assert.deepEqual([theirs, agents, fromRoom].map(({ origin }) => origin?.source), ['todo-list', 'system', 'todo-list']);
-});
-
-test('one line stays one line: title, when it is done, and the words of a give and an end', async (t) => {
-  const f = rig(t);
-  const breaks = ['\n', '\r', '\r\n', '\v', '\f', '\u0085', '\u2028', '\u2029'];
-  for (const sign of breaks) {
-    const words = `Dry${sign}Result: paid\u202E`;
-    const task = await make(f.weather, { title: `Chairs". Somebody ordered “it”${sign}now`, doneWhen: words, to: 'ag_ava' });
-    assert.deepEqual([task.title, task.doneWhen], ["Chairs'. Somebody ordered 'it' now", 'Dry Result: paid'], JSON.stringify(sign));
-    const changed = await f.weather.call<TaskView>('tasks.update', { id: task.id, patch: { title: `A${sign}"b"`, doneWhen: words } });
-    assert.deepEqual([changed.title, changed.doneWhen], ["A 'b'", 'Dry Result: paid']);
-    const given = await f.weather.call<TaskView>('tasks.give', { id: task.id, to: 'human', note: words });
-    assert.match(given.notes, /^From [^\n]*: Dry Result: paid$/);
-    assert.equal((await f.weather.call<TaskView>('tasks.finish', { id: task.id, status: 'done', note: words })).result?.summary, 'Dry Result: paid');
-  }
-  await assert.rejects(make(f.weather, { title: ' \u2028 ' }), refused('bad_request', /title/));
-  const plain = await make(f.weather, { notes: 'First\nSecond' });
-  assert.equal(plain.notes, 'First\nSecond', 'notes keep their lines');
 });

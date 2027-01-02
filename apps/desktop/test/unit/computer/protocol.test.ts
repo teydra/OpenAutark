@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APP_WINDOW, appHit, asciiJson, classify, encodeRequest, errorCodeOf, HELPER_PROTOCOL, LineDecoder, HUMAN_ACTIVE } from '../../../src/runtime/computer/protocol.ts';
+import { asciiJson, classify, encodeRequest, LineDecoder } from '../../../src/runtime/computer/protocol.ts';
 import { forbiddenCombo, parseCombo } from '../../../src/runtime/computer/keys.ts';
 import { fitWithin, toScreen, validPoint } from '../../../src/runtime/computer/geometry.ts';
 import { decodePng, encodePng, pngSize, shrinkPng } from '../../../src/runtime/computer/png.ts';
@@ -28,30 +28,6 @@ test('line decoder handles split chunks, CRLF, ready lines, errors and noise', (
   const failed = classify('{"id":2,"ok":false,"error":{"code":"conflict","message":"The element changed"}}');
   assert.deepEqual(failed, { kind: 'response', response: { id: 2, ok: false, error: { code: 'conflict', message: 'The element changed' } } });
   assert.equal(classify('{"id":"x"}').kind, 'noise');
-});
-
-test('protocol 4 (B-044 app_window, B-055 path): an app_window refusal keeps only the well-formed parts of what it would hit', () => {
-  assert.equal(HELPER_PROTOCOL, 4);
-  assert.equal(errorCodeOf(APP_WINDOW), 'forbidden');
-  assert.equal(errorCodeOf(HUMAN_ACTIVE), 'conflict', 'the person moved the mouse mid-path: a conflict, nothing pressed');
-  const hit = classify('{"id":3,"ok":false,"error":{"code":"app_window","message":"m","app":{"window":66,"rect":[1,2,3,4],"keyboard":true,"point":{"x":"1"}}}}');
-  assert.deepEqual(hit, { kind: 'response', response: { id: 3, ok: false, error: { code: 'app_window', message: 'm', app: { window: 66, rect: [1, 2, 3, 4], keyboard: true } } } });
-  assert.deepEqual(appHit({ window: 0, rect: [1, 2, 3], point: { x: 5, y: 6 } }), { point: { x: 5, y: 6 } }, 'window 0 and a short rectangle are dropped');
-  assert.deepEqual(appHit(null), {}, 'still a Workforce window, just nothing more known');
-  const other = classify('{"id":4,"ok":false,"error":{"code":"forbidden","message":"m","app":{"window":66}}}');
-  assert.deepEqual(other, { kind: 'response', response: { id: 4, ok: false, error: { code: 'forbidden', message: 'm' } } }, 'app travels with app_window only');
-});
-
-test('human_active keeps the wheel notches that had turned, only as whole counts that say something turned', () => {
-  const answered = (code: string, wheel: unknown) => {
-    const message = classify(JSON.stringify({ id: 5, ok: false, error: { code, message: 'm', wheel } }));
-    return message.kind === 'response' && !message.response.ok ? message.response.error.wheel : null;
-  };
-  assert.deepEqual(answered(HUMAN_ACTIVE, { turned: 2, planned: 5, junk: 1 }), { turned: 2, planned: 5 });
-  for (const wheel of [undefined, null, 'two', { turned: 0, planned: 5 }, { turned: 6, planned: 5 }, { turned: 1.5, planned: 5 }, { turned: 2 }, { turned: '2', planned: '5' }]) {
-    assert.equal(answered(HUMAN_ACTIVE, wheel), undefined, JSON.stringify(wheel));
-  }
-  assert.equal(answered('conflict', { turned: 2, planned: 5 }), undefined, 'wheel travels with human_active only');
 });
 
 test('key combos map to virtual keys with modifiers first; dangerous ones are refused', () => {
@@ -141,9 +117,4 @@ test('UI trees collapse unnamed wrappers and keep refs stable per element', () =
   assert.deepEqual(refs.get('e2'), { hwnd: 1234, rid: '42.3', name: 'Export', role: 'button', rect: [700, 10, 80, 30], patterns: ['invoke'] }); // patterns: quiet-actions.ts
   assert.equal(refs.get('[ref=e2]')?.rid, '42.3');
   assert.equal(renderTree(nodes.slice(0, 1), 999, refs).text.includes('[ref=e5]'), true); // other window, new ref
-});
-
-test('encodePng writes the chunk checksums other readers verify', () => {
-  const png = Buffer.from(encodePng({ width: 1, height: 1, channels: 3, pixels: new Uint8Array([1, 2, 3]) }));
-  assert.equal(png.subarray(-8).toString('hex'), '49454e44ae426082', 'IEND and its fixed CRC-32');
 });

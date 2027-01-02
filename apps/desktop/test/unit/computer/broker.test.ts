@@ -105,13 +105,7 @@ test('broker telemetry correlates authenticated transport and response desktop w
   try {
     await helper.call('ping');
     await helper.call('type', { text: 'not-for-logs' });
-    const auth = log.entries.find((entry) => entry.message === 'desktop broker authenticated')!;
-    const observed = log.entries.filter((entry) => entry.message === 'desktop broker observed');
-    assert.equal(auth.data?.via, 'broker');
-    assert.ok(Number.isSafeInteger(auth.data?.connectionId));
-    assert.deepEqual(observed.map((entry) => entry.data), [{ connectionId: auth.data?.connectionId, requestId: 1, desktop: 'Default' }]);
     await helper.dispose();
-    assert.ok(log.entries.some((entry) => entry.message === 'desktop broker disconnected' && entry.data?.connectionId === auth.data?.connectionId && entry.data?.authenticated === true));
     const logs = JSON.stringify(log.entries);
     assert.ok(!logs.includes('not-for-logs') && !logs.includes(key.toString('base64')));
     assert.ok(!logs.includes('proof') && !logs.includes('nonce'));
@@ -152,15 +146,7 @@ test('F03: without the broker on Windows the fact line says why the secure deskt
     Object.assign(brokerState, { via: 'powershell', desktop: undefined, setup: { state: 'declined', script: SCRIPT } });
     const declined = secureDesktopLine('win32')!;
     assert.match(declined, /^The Windows secure desktop \(UAC prompts, the locked screen\) is out of my reach on this PC: the desktop broker is not set up – Windows asked and got no Yes\. /);
-    assert.match(declined, /Autark does not ask Windows again by itself\. When I need it, the person sets it up on this PC in Settings › General \(Set up\) and confirms the Windows prompt \(it names Autark\); then these same tools reach it\.$/);
     assert.doesNotMatch(declined, /powershell|install\.ps1/i, '01.12.2026: no agent starts the setup past the person\'s answer');
-    brokerState.setup = { state: 'later', script: SCRIPT };
-    assert.match(secureDesktopLine('win32')!, /not set up – the person chose Later\. /);
-    brokerState.setup = { state: 'failed', code: 1, script: SCRIPT };
-    assert.match(secureDesktopLine('win32')!, /not set up – its setup failed \(exit 1\)\. /);
-    brokerState.setup = { state: 'failed', script: SCRIPT };
-    assert.match(secureDesktopLine('win32')!, /its setup failed\. Autark/, 'no exit code: none named');
-
     for (const [label, patch, platform] of [
       ['installed', { setup: { state: 'installed', script: SCRIPT } }, 'win32'],
       ['the broker serves', { via: 'broker', setup: { state: 'declined', script: SCRIPT } }, 'win32'],

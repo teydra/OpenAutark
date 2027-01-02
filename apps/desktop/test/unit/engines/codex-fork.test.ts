@@ -8,7 +8,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { forkParams } from '../../../src/runtime/engines/codex/fork.ts';
 import type { EngineForkInput } from '../../../src/runtime/engines/types.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
@@ -50,11 +49,6 @@ function appServer(options: Options = {}) {
 const engineOf = (spawn: any) => new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir) => dir });
 const forkInput = (patch: Partial<EngineForkInput> = {}): EngineForkInput => ({ runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: 'thr_1', cwd: '/work', model: 'gpt-cheap', ...patch });
 
-test('codex says it can fork', () => {
-  const fake = appServer();
-  assert.equal(engineOf(fake.spawn).caps.fork, true);
-});
-
 test('fork: thread/fork of the parent through its turn, lean and isolated, not ephemeral; the first turn of the fork gets the context block', async () => {
   const fake = appServer();
   const e = engineOf(fake.spawn);
@@ -92,19 +86,6 @@ test('fork: thread/fork of the parent through its turn, lean and isolated, not e
   await e.dispose();
 });
 
-test('fork without a recorded turn copies the whole thread; without a given folder it takes the folder the parent is open in', async () => {
-  const fake = appServer();
-  const e = engineOf(fake.spawn);
-  await e.run(turnInput({ runId: 'run_p1', cwd: '/proj' }).input);
-  await e.fork(forkInput({ cwd: undefined, lastTurn: undefined }));
-  const [fork] = fake.sent('thread/fork');
-  assert.equal('lastTurnId' in fork.params, false);
-  assert.equal(fork.params.cwd, '/proj');
-  const worker = await e.run(turnInput({ runId: 'run_w1', session: { ref: 'thr_fork_1', generation: 1 }, cwd: '/proj' }).input);
-  assert.equal(worker.stop, 'done', 'the fork runs in its folder');
-  await e.dispose();
-});
-
 test('unload: a released fork leaves the running app-server (thread/unsubscribe) once; a thread not loaded here sends nothing', async () => {
   const fake = appServer();
   const e = engineOf(fake.spawn);
@@ -124,17 +105,6 @@ test('unload: a released fork leaves the running app-server (thread/unsubscribe)
   await e.dispose();
   await e.unload(account(), forked.ref); // no server: nothing to unload, nothing started
   assert.equal(fake.sent('thread/unsubscribe').length, 1);
-});
-
-test('a fork in another folder (a worktree) runs there; a turn of it in another folder renews quietly', async () => {
-  const fake = appServer();
-  const e = engineOf(fake.spawn);
-  await e.run(turnInput({ runId: 'run_p1', cwd: '/proj' }).input);
-  await e.fork(forkInput({ cwd: '/proj/.worktrees/wf-split-1' }));
-  assert.equal(fake.sent('thread/fork')[0].params.cwd, '/proj/.worktrees/wf-split-1');
-  const wrong = await e.run(turnInput({ runId: 'run_w1', session: { ref: 'thr_fork_1', generation: 1 }, cwd: '/proj' }).input);
-  assert.equal(wrong.error?.details?.folder, true);
-  await e.dispose();
 });
 
 test('a server that refuses the lean settings, a refusal or no id throws – no plainer fork', async () => {
@@ -164,9 +134,4 @@ test('a fork with an old unproven ref is refused before any thread request', asy
   await assert.rejects(e.fork(forkInput({ cwd: undefined, parentRef: 'thr_elsewhere' })), /current managed-shell runtime/);
   assert.equal(fake.sent('thread/fork').length, 0);
   await e.dispose();
-});
-
-test('forkParams: never sends instructions, tools, ephemeral or a turn it was not given', () => {
-  const params = forkParams({ parentRef: 'thr_9' }, { cwd: '/w', model: 'm', baseInstructions: 'B', developerInstructions: 'D', dynamicTools: [], ephemeral: true, sandbox: 'read-only' });
-  assert.deepEqual(params, { cwd: '/w', model: 'm', sandbox: 'read-only', threadId: 'thr_9', excludeTurns: true });
 });

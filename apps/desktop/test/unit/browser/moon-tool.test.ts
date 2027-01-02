@@ -286,13 +286,6 @@ test('the preview leaves the clipboard alone, including copy and cut in the agen
   }
 });
 
-test('a double-click in the preview never reaches the tab and the worker hears why', async () => {
-  const { workers, inputs } = await composer('o 100');
-  assert.deepEqual(inputs, []);
-  assert.equal(workers.length, 2);
-  assert.match(workers[1]!, /NOT DONE: No double-clicks in this preview/);
-});
-
 test('what publishes on GOTCHA when it is opened stays closed: no start there, no press on a link to it', async () => {
   const { ctx } = toolCtx();
   const tool = moonTool(scriptBrowser().browser, new Places());

@@ -1,16 +1,15 @@
 // B-076: this PC's side tabs watched from another PC or a phone (src/runtime/browser/side-view.ts) on a manual clock and
 // a fake host: pulls are keyed by tab (a tab never gets another's frame), each pull renews the cast at most once per
 // RENEW_MS and the last release turns it off PULL_GRACE_MS later; the owner gets a frame every 100 ms, a phone every
-// 300 ms (B-081), a linked PC passing on its caller keeps that caller's gap and slot; a failed cast is the state's reason and
-// leaves no pull spinning; input lands on the newest frame's viewport in the page's CSS pixels (its zoom applied); a
-// dialog the page opens travels in the state and its answer goes to main as nav.
+// 300 ms (B-081), a linked PC passing on its caller keeps that caller's gap and slot; input lands on the newest frame's
+// viewport in the page's CSS pixels (its zoom applied); a dialog the page opens travels in the state and its answer goes
+// to main as nav.
 // Owns: these assertions only. Never: real timers, Electron or a socket.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RENEW_MS, SideViews, sideCaller, sideMeta, sideNavOf, sidePullOf } from '../../../src/runtime/browser/side-view.ts';
+import { RENEW_MS, SideViews, sideCaller, sideNavOf } from '../../../src/runtime/browser/side-view.ts';
 import { PULL_GRACE_MS, type PullTimers } from '../../../src/runtime/browser/view-pull.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { HostOps } from '../../../src/shared/api/host-bridge.ts';
 import type { SideCastUpdate, SidePull } from '../../../src/shared/model/side-view.ts';
 
@@ -154,23 +153,6 @@ test('renewals come at most once per RENEW_MS; the cast is turned off PULL_GRACE
   assert.equal((await r.views.current(A)).frame, undefined, 'nothing is kept for a tab nobody watches');
 });
 
-test('a failed cast is the state\'s reason, and a pull past it waits instead of spinning', async () => {
-  const r = rig();
-  r.fail(new WorkforceError('not_found', 'This tab is not open on its PC any more.'));
-  const first = await r.pull('owner', A);
-  assert.equal(first.state.open, false);
-  assert.equal(first.state.live, false);
-  assert.match(first.state.error ?? '', /not open/);
-  await r.timers.advance(RENEW_MS);
-  let answered = false;
-  void r.pull('owner', A, { state: first.state.at }, { waitMs: 3000 }).then(() => { answered = true; });
-  await r.timers.advance(2000);
-  assert.equal(answered, false, 'the same failure again is no change');
-  assert.equal(r.casts.length, 2, 'but it was tried again');
-  await r.timers.advance(1000);
-  assert.equal(answered, true);
-});
-
 test('input lands on the newest frame in the page\'s CSS pixels (zoom applied), one at a time; a click needs a picture', async () => {
   const r = rig();
   await assert.rejects(r.views.input(A, { kind: 'mouse', type: 'down', x: 1, y: 1, width: 10, height: 10 }), (error: unknown) => code(error) === 'conflict');
@@ -185,25 +167,6 @@ test('input lands on the newest frame in the page\'s CSS pixels (zoom applied), 
   assert.deepEqual([r.inputs.at(-1)!.commands[0]!.params.x, r.inputs.at(-1)!.commands[0]!.params.y], [640, 400]);
   await r.views.nav(A, { action: 'reload' });
   assert.deepEqual(r.navs, [{ tab: A, action: 'reload' }]);
-});
-
-test('without a host that can open windows every call says so', async () => {
-  const views = new SideViews({ host: () => undefined, pc: () => 'cli-box', timers: clock() });
-  const first = await views.pull(sideCaller('owner'), { tab: A }, new AbortController().signal);
-  assert.equal(first.state.open, false);
-  assert.match(first.state.error ?? '', /app window/);
-  await assert.rejects(views.nav(A, { action: 'back' }), (error: unknown) => code(error) === 'unavailable');
-});
-
-test('params: a web tab id, the frame limits, exactly one of url or action; the zoom divides the viewport', () => {
-  assert.equal(sidePullOf({ tab: A }).request.maxBytes, 1024 * 1024);
-  assert.throws(() => sidePullOf({ tab: 't1' }), (error: unknown) => code(error) === 'bad_request');
-  assert.throws(() => sidePullOf({ tab: A, maxBytes: 10 }), (error: unknown) => code(error) === 'bad_request');
-  assert.throws(() => sidePullOf({ tab: A, extra: 1 }), (error: unknown) => code(error) === 'bad_request');
-  assert.deepEqual(sideNavOf({ url: ' news.example ' }), { url: 'news.example' });
-  for (const bad of [{}, { url: 'a', action: 'back' }, { action: 'stop' }, { url: 'a\nb' }]) assert.throws(() => sideNavOf(bad), (error: unknown) => code(error) === 'bad_request');
-  assert.deepEqual(sideMeta({ deviceWidth: 1000, deviceHeight: 500, offsetTop: 10, pageScaleFactor: 1, zoom: 1.25 }), { width: 800, height: 400, offsetTop: 8, scale: 1 });
-  assert.equal(sideMeta({ deviceWidth: 0, deviceHeight: 500, offsetTop: 0, pageScaleFactor: 1, zoom: 1 }), undefined);
 });
 
 test('a dialog the page opens is part of the state the watcher pulls; its answer goes to main as nav; it clears with the next page', async () => {

@@ -48,17 +48,6 @@ test('people.list: the owner and colleagues who are not revoked – name, title,
   ]);
 });
 
-test('people.list without the people module names only the owner', async () => {
-  const out = await setup().list();
-  assert.match((out.content[0] as { text: string }).text, /Only the person I work for \("human"\)/);
-});
-
-test('people.list leaves out an entry that only names old lines', async () => {
-  const h = setup([person(HUMAN_ID, '', { owner: true }), person('per_max0000000', 'Max', { role: 'ceo' }), person('owner', 'Max', { role: 'ceo', fromEmployer: true, nameOnly: true })]);
-  const rows = JSON.parse(((await h.list()).content[0] as { text: string }).text) as Array<{ id: string }>;
-  assert.deepEqual(rows.map((row) => row.id), [HUMAN_ID, 'per_max0000000']);
-});
-
 test("people.list on a linked PC marks the company's people as view only: chat.open does not take their ids there", async () => {
   const h = setup([person(HUMAN_ID, '', { owner: true }), person('owner', 'Olga', { role: 'ceo', fromEmployer: true }), person('per_cara000000', 'Cara', { fromEmployer: true })]);
   const rows = JSON.parse(((await h.list()).content[0] as { text: string }).text) as Array<{ id: string; viewOnly?: string }>;

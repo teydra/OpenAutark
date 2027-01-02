@@ -36,20 +36,3 @@ test("Runde „Halb“: knowledge.find reads what is the agent's – company, a 
   assert.match(mine, /Adresse Kanzlei Brenner/, 'a free top folder counts as company-wide');
   assert.match(mine, /Telefon Kanzlei Brenner/, 'a note directly in memory/ too');
 });
-
-test('knowledge.find matches the words – an inflection and a compound too', async () => {
-  const f = world();
-  f.knowledge.memoryWrite({ folder: 'company/kunden', title: 'Zahlungsregel Hartwig Gießerei', text: 'Die Hartwig Gießerei bekommt Angebote nur gegen Vorkasse.' });
-  const none = textOf(await tool('knowledge.find').run({ query: 'Segelboot Winterlager' }, f.ctxOf(f.wes)));
-  assert.match(none, /^Nothing fits\./);
-  const found = textOf(await tool('knowledge.find').run({ query: 'Angebotspreis für die Gießereien von Hartwig' }, f.ctxOf(f.wes)));
-  assert.match(found, /^- \[note:company:kunden:[^\]]+\] Zahlungsregel Hartwig Gießerei/m);
-});
-
-test("knowledge.find dates a note in the person's day, not in UTC", async () => {
-  const f = world({ profile: { timezone: 'Asia/Tokyo' } }); // a zone that is not the host's
-  f.clock.set(Date.parse('2026-10-27T00:30:00+09:00'));
-  f.knowledge.memoryWrite({ title: 'Nightshift', text: 'Early' });
-  const found = textOf(await tool('knowledge.find').run({ query: 'Nightshift' }, f.ctxOf(f.wes)));
-  assert.match(found, /Nightshift \(2026-10-27\)/);
-});

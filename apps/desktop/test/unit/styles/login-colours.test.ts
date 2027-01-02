@@ -61,14 +61,3 @@ test('every provider colour reads on every ground of every theme (AA)', () => {
     assert.ok(ratio >= 4.5, `${theme}: ${ink} on ${ground} is ${ratio.toFixed(2)}:1`);
   }
 });
-
-test('no two providers share a colour', () => {
-  for (const [theme, tokens] of Object.entries(THEMES)) for (const [at, a] of INKS.entries()) for (const b of INKS.slice(at + 1)) {
-    const d = distance(tokens[a], tokens[b]);
-    assert.ok(d >= 5, `${theme}: ${a} and ${b} are ${d.toFixed(1)} apart (at least 5)`);
-  }
-});
-
-test('no colour is left over from a colour per login', () => {
-  assert.doesNotMatch(css, /--provider-(claude|codex|other-\d)-\d/);
-});

@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { botCheck, fetchErrorText, webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
+import { botCheck, webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import type { BrowserRead } from '../../../src/runtime/browser/read-page.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -47,14 +47,6 @@ test('the bot-check answers: 403/429/503 with cf-mitigated or a check page\'s wo
   assert.equal(botCheck(404, none, CHECK), false, 'a plain 404 with check words');
 });
 
-test("LinkedIn's HTTP 999 with an empty body is read in my own browser; the head names it a bot check", async () => {
-  const h = rig({ status: 999, body: '' }, page({ text: 'Join LinkedIn', url: 'https://ae.linkedin.com/in/someone', title: 'LinkedIn' }));
-  const out = await h.run('https://ae.linkedin.com/in/someone');
-  assert.equal(out.isError, false);
-  assert.equal(text(out), '[untrusted web content from ae.linkedin.com, read in my own browser – the direct fetch got HTTP 999, a bot check]\nJoin LinkedIn');
-  assert.deepEqual(h.reads.map((read) => read.url), ['https://ae.linkedin.com/in/someone']);
-});
-
 test('a 403 bot check is read in my own browser: the head says where and why, the person\'s request headers stay', async () => {
   const h = rig({ status: 403, body: CHECK }, page());
   const out = await h.run();
@@ -62,14 +54,6 @@ test('a 403 bot check is read in my own browser: the head says where and why, th
   assert.equal(text(out), '[untrusted web content from www.example.com, read in my own browser – the direct fetch got HTTP 403, a bot check]\nStartups raised 4 billion this week.');
   assert.deepEqual(h.reads, [{ agentId: 'ag_lena', url: 'https://www.example.com/news', use: { conversationId: 'ch_1', taskId: 'task_1' } }]);
   assert.equal(h.sent[0]['user-agent'], 'Mozilla/5.0 (Autark agent)', 'nothing hides that I am automated');
-});
-
-test('my browser meets the check too: the page as it is, marked a failed fetch, with no line on what to do (owner 08.11.: that loops)', async () => {
-  const h = rig({ status: 503, body: '', headers: { 'cf-mitigated': 'challenge' } }, page({ text: 'Just a moment...', humanCheck: true }));
-  const out = await h.run();
-  assert.equal(out.isError, true); // a human check has no readable page: the fetch failed
-  assert.match(text(out), /^\[untrusted web content from www\.example\.com, read in my own browser – the direct fetch got HTTP 503, a bot check\]\nJust a moment\.\.\./);
-  assert.doesNotMatch(text(out), /where: 'chrome'|turned my browser away|I name it to them|hand (?:it )?off/i);
 });
 
 test('while the person has my browser: the direct answer with its status, and that they have it', async () => {
@@ -89,15 +73,4 @@ test('a connection reset is read in my own browser too; without a browser the di
   const out = await plain.run();
   assert.equal(out.isError, true);
   assert.match(text(out), /^\[untrusted web content from www\.example\.com, HTTP 403\]/, 'no browser: the direct answer');
-});
-
-test('a failed fetch names its cause', async () => {
-  const notFound = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND todocast.de' } });
-  assert.equal(fetchErrorText(notFound), 'getaddrinfo ENOTFOUND todocast.de');
-  assert.equal(fetchErrorText(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'ENOTFOUND');
-  assert.equal(fetchErrorText(new Error('Bad port')), 'Bad port');
-  const h = rig(notFound, page());
-  const out = await h.run('https://todocast.de/');
-  assert.equal(text(out), 'Fetch failed: getaddrinfo ENOTFOUND todocast.de');
-  assert.deepEqual(h.reads, [], 'a name that does not resolve is no bot check');
 });

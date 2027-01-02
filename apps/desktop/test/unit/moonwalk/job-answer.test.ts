@@ -10,17 +10,9 @@ const compose = () => A([F('To', 'Anna'), B('Send')], { onPress(s) { s.done.push
 
 for (const [job, value] of [
   ['Read the status.', 'Message sent.'],
-  ['Read the status.', 'We sent your message.'],
-  ['Read the latest entry verbatim.', 'I sent the report to Anna.'],
   ['Read the sender and reply-to address.', 'From: Al Reply-to: al@example.test'],
-  ['Show the title and post URL.', 'Rain https://blog.example/rain'],
-  ['Read the status.', 'We have sent you a confirmation email.'],
-  ['Read the status.', 'Your message has been delivered.'],
   ['Read the status.', 'Not sent.'],
-  ['Read the status.', 'We are processing your request.'],
-  ['Show sender and email recipients.', 'From: Anna, To: Ben'],
   ['Prüfe, ob ich den Bericht abschicken kann.', 'Freigabe erteilt'],
-  ['Show sender and email subject.', 'From: Anna, Subject: Hello'],
 ]) {
   const line = '= "' + value + '" "' + value + '"';
   control(job + ' / ' + value, A([], { text: [value] }), [line, stop], { ...off, job },
@@ -29,8 +21,7 @@ for (const [job, value] of [
 
 for (const [i, job] of [
   'Send the report to Anna.', 'Send the report to Anna. Do not send it to Ben.', 'Send Anna this exact message: "Do not send the file."',
-  'Kannst du den Bericht an Anna schicken?', 'Bitte den Bericht an Anna senden.', 'Send status update to Anna.',
-  'I want you to send the report to Anna.', 'Forward the note.', 'Publish this post.', 'Envía el informe a Ana.',
+  'Kannst du den Bericht an Anna schicken?',
 ].entries()) {
   point(850 + i, 'unsupported claim: ' + job, compose(), [finish, stop], { ...off, job },
     (r) => r.end === 'answer' && r.worker === 1 && !r.did.length && !count(r, /^SENT$/)

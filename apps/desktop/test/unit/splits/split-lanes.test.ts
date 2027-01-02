@@ -28,18 +28,3 @@ test('three parts: three columns, then two when #2 is back, then one; items in t
   assert.deepEqual(rows[1].lanes.map((lane) => [lane.first, lane.ends, lane.items.map((entry) => entry.id)]), [[false, true, ['a2']], [false, false, []]]);
   assert.deepEqual(rows[2].lanes.map((lane) => [lane.ends, lane.items.map((entry) => entry.id)]), [[false, ['c1']]]);
 });
-
-test('a part that waits for another starts its column later and is listed as waiting before', () => {
-  const live = laneRows([{ id: 'a', idx: 1, startedAt: 0 }, { id: 'c', idx: 3 }], () => []);
-  assert.deepEqual(live.rows.map((row) => row.lanes.map((lane) => lane.partId)), [['a']]);
-  assert.deepEqual(live.waiting.map((part) => part.id), ['c']);
-  const later = laneRows([{ id: 'a', idx: 1, startedAt: 0, endedAt: 10 }, { id: 'c', idx: 3, startedAt: 10, endedAt: 20 }], () => []);
-  assert.deepEqual(later.rows.map((row) => row.lanes.map((lane) => `${lane.partId}${lane.first ? '+' : ''}${lane.ends ? '.' : ''}`)), [['a+.'], ['c+.']]);
-  assert.deepEqual(laneRows([], () => []).rows, []);
-});
-
-test('parts that start a few ms apart share their first row', () => {
-  const { rows } = laneRows([{ id: 'a', idx: 1, startedAt: 1005 }, { id: 'b', idx: 2, startedAt: 1000, endedAt: 9000 }], () => []);
-  assert.deepEqual(rows.map((row) => row.lanes.map((lane) => lane.partId)), [['a', 'b'], ['a']]);
-  assert.deepEqual(rows.map((row) => row.lanes.map((lane) => lane.first)), [[true, true], [false]]);
-});

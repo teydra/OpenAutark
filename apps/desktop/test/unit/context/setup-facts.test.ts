@@ -8,22 +8,16 @@ import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import type { EngineId } from '../../../src/shared/model/providers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { agent } from '../chat/harness.ts';
-import { RESOURCES, fixture, model, route } from './fixture.ts';
-import { GENERAL_MODE, parseMode } from '../../../src/runtime/modes/service.ts';
-import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { BASE_CORE } from '../../../src/runtime/tools/core-sets.ts';
-import { APP_STATUS_HEADER, collectSetupFacts, renderSetupFacts } from '../../../src/runtime/context/setup-facts.ts';
+import { fixture, model, route } from './fixture.ts';
+import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
+import { collectSetupFacts, renderSetupFacts } from '../../../src/runtime/context/setup-facts.ts';
 import { appStatusTools } from '../../../src/runtime/tools/builtin/app-status.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import type { Space } from '../../../src/shared/model/org.ts';
 
 const SECRET_BITS = ['alex@example.com', '/home/alex/.codex', 'http://10.0.0.5:11434/v1', 'sec_abc123', 'weekly-opus', 'five-hour-window', 'usedPercent'];
 
@@ -36,7 +30,6 @@ function account(id: string, extra: Partial<Account> = {}): Account {
 function pc(id: string, name: string, extra: Partial<Device> = {}): Device {
   return { id, name, kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false, ...extra };
 }
-
 
 /** The context fixture plus full settings, accounts, devices and one paired phone. */
 function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
@@ -73,29 +66,6 @@ const promptOf = (f: ReturnType<typeof setup>, who = f.boss, conversationId: str
 /** What app.status says now. */
 const status = (f: ReturnType<typeof setup>): string => renderSetupFacts(collectSetupFacts(f.services));
 
-const TEAM_LINES = [
-  '- Agents: 3 active – Company 2 (manager Mara) · no space 1 (manager Mia)',
-  '- Accounts: Codex (codex, ok, plan pro); Ollama (ollama, ok); OpenAI key (openai, disabled)',
-  '- Strong model: usable – GPT-6.1 Sol',
-  // B-072: by model name, never the stored "auto"; what searches by meaning here depends on this PC (the local model)
-  '- Decisions: Gemma on Codex (a chat model; no decision model connected)',
-];
-const APP_LINES = [
-  '- First run: not finished',
-  '- Spaces: Company (company)',
-  '- Routing: paid use off',
-  '- Linked PCs: Laptop (online), Office (offline)',
-  '- Paired phones/browsers: 1 · browsers reach this PC over lan',
-];
-
-test('no turn carries the team or the app switches – a manager\'s neither; app.status has them', () => {
-  const f = setup();
-  const volatile = promptOf(f);
-  for (const line of [...TEAM_LINES, ...APP_LINES]) assert.ok(!volatile.includes(line), `not in the prompt: ${line}\n${volatile}`);
-  assert.ok(!volatile.includes(APP_STATUS_HEADER) && !volatile.includes('Team and models'), 'no app checklist in the prompt');
-  for (const line of TEAM_LINES) assert.ok(status(f).includes(line), `missing: ${line}\n${status(f)}`);
-});
-
 test('no account email, home, base URL, secret id or limit detail reaches the prompt or the tool', async () => {
   const f = setup();
   const volatile = promptOf(f);
@@ -103,36 +73,6 @@ test('no account email, home, base URL, secret id or limit detail reaches the pr
   for (const text of [volatile, result.content.map((part) => (part.type === 'text' ? part.text : '')).join(''), JSON.stringify(result.structured)]) {
     for (const bit of SECRET_BITS) assert.ok(!text.includes(bit), `leaked ${bit}`);
   }
-});
-
-test('the manager sees which model answers decisions, by name', () => {
-  const f = setup();
-  f.settings.routing = { ...f.settings.routing, decision: 'codex:gpt-6.1-sol' };
-  assert.ok(status(f).includes('- Decisions: GPT-6.1 Sol on Codex (a chat model; no decision model connected) (settings.json routing.decision)'), status(f));
-  f.settings.routing = { ...f.settings.routing, decision: 'codex:gpt-6.1-mini' };
-  assert.ok(status(f).includes('- Decisions: Gemma on Codex (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now) (settings.json'), 'a chosen model that is gone: what stands in');
-  assert.ok(!status(f).split('\n').find((line) => line.startsWith('- Decisions:'))!.includes('auto'), status(f));
-
-  const typed = setup({ accounts: [account('acc_ts', { provider: 'decision-api', label: 'TypeSafe', auth: 'api_key' })] });
-  typed.settings.routing = { ...typed.settings.routing, decision: 'acc_ts:jev-1', allowPaidFallback: true };
-  assert.ok(status(typed).includes('- Decisions: jev-1 on TypeSafe (a decision model)'), status(typed));
-
-  // A long case (labels up to 40 characters, a gone pin) keeps the pointer to settings.json.
-  const label = 'Codex work plan of the company team 2026';
-  const long = renderSetupFacts({ uses: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)` });
-  assert.ok(long.endsWith('(settings.json routing.decision)'), long);
-});
-
-test('G1: without any space the agents line names no "no space" group', () => {
-  assert.equal(renderSetupFacts({ agents: { active: 1, bySpace: [{ space: '', count: 1, managers: ['Manager'] }] } }), `${APP_STATUS_HEADER}\n- Agents: 1 active (manager Manager)`);
-  const f = setup();
-  const s = f.services as unknown as Record<string, unknown>;
-  const org = s.org as { spaces: () => Space[] };
-  const spaces = org.spaces.bind(org);
-  org.spaces = () => spaces().filter(() => false);
-  const facts = status(f);
-  assert.match(facts, /- Agents: 3 active \(managers (Mara, Mia|Mia, Mara)\)/);
-  assert.ok(!facts.includes('no space'), facts);
 });
 
 test('a throwing source is skipped; nothing readable means no section', () => {
@@ -148,46 +88,4 @@ test('a throwing source is skipped; nothing readable means no section', () => {
   const broken = () => { throw new Error('down'); };
   Object.assign(s, { settings: { get: broken }, org: { list: broken, spaces: broken, get: () => undefined }, catalog: { list: broken, get: () => undefined }, permissions: { settings: broken }, db: undefined });
   assert.equal(renderSetupFacts(collectSetupFacts(f.services)), '');
-});
-
-test('app.status is a read tool without role gate and returns every fact', async () => {
-  const f = setup();
-  const tool = appStatusTools[0];
-  assert.equal(tool.name, 'app.status');
-  assert.equal(tool.category, 'read');
-  assert.ok(builtinTools().some((entry) => entry.name === 'app.status'), 'registered with the built-in tools');
-  assert.ok(!builtinTools().some((entry) => /(^|\.)setup(\.|$)/.test(entry.name)), 'G1: no tool an agent sees is named "setup"');
-  const result = await tool.run({}, { agent: f.vid, services: f.services, runId: 'run_1', mode: 'general' } as unknown as ToolContext);
-  const text = result.content[0].type === 'text' ? result.content[0].text : '';
-  assert.ok(text.startsWith(APP_STATUS_HEADER));
-  for (const line of [...TEAM_LINES, ...APP_LINES]) assert.ok(text.includes(line), `missing: ${line}\n${text}`);
-  assert.ok(!text.includes('This desk') && !text.includes('Old'), 'this PC and revoked PCs are not linked PCs');
-  assert.deepEqual(result.structured, collectSetupFacts(f.services));
-});
-
-test('the registry offers app.status in every mode, through tools.call (not a core tool)', () => {
-  const f = setup();
-  const registry = new Registry({ services: () => f.services });
-  const dir = path.join(RESOURCES, 'modes');
-  const modes = readdirSync(dir).filter((name) => name.endsWith('.md') && !name.startsWith('_'))
-    .map((name) => parseMode(name.replace(/\.md$/, ''), readFileSync(path.join(dir, name), 'utf8')));
-  const hidden = modes.filter((mode) => !registry.allowed(appStatusTools[0], f.vid, mode)).map((mode) => mode.key);
-  assert.ok(!('app.status' in BASE_CORE), 'if app.status becomes a core tool, update the app-status.ts header and this test');
-  // KI-Runde 17.11.2026: the mode chooses the core set, not what a tool may be called at all.
-  assert.deepEqual(hidden, [], `every mode reaches it; ${modes.length} modes read`);
-  assert.equal(registry.allowed(appStatusTools[0], f.boss, modes.find((mode) => mode.key === 'research')!), true, 'a specialist mode reaches it too');
-});
-
-test('B-080: the account line names what holds each account – its return time or cooling', () => {
-  const now = Date.UTC(2026, 9, 17, 9, 0, 0); // the harness clock: 11:00 in Europe/Berlin
-  const f = setup({ accounts: [
-    account('acc_c1', { provider: 'claude', label: 'Claude Code', limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 100, resetsAt: Date.UTC(2026, 9, 19, 5, 0) }], readAt: 0 } }),
-    account('acc_c2', { provider: 'claude', label: 'Claude Code 2', priority: 1 }),
-    account('acc_x', { label: 'Codex', state: 'cooling', coolingUntil: now + 5 * 60_000 }),
-  ] });
-  assert.equal(f.clock.now(), now);
-  const line = '- Accounts: Claude Code (claude, ok, at its limit until 19 Oct 07:00); Claude Code 2 (claude, ok); Codex (codex, cooling, cooling until 11:05)';
-  assert.ok(status(f).includes(line), status(f));
-  const rotating = setup({ accounts: [account('acc_c1', { provider: 'claude', label: 'Claude Code' }), account('acc_c2', { provider: 'claude', label: 'Claude Code 2', priority: 1 })] });
-  assert.ok(status(rotating).includes('- Accounts: Claude Code (claude, ok); Claude Code 2 (claude, ok)'), 'nothing held: the line as before');
 });

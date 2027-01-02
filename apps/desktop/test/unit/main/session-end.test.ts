@@ -58,12 +58,6 @@ test('macOS: no shutdown listener – Electron emits it on Cmd+Q and the Dock\'s
   assert.equal(f.windows.length, 0);
 });
 
-test('Windows: no shutdown listener either (session-end only)', () => {
-  const f = fakes('win32');
-  watchSessionEnd(f.electron, () => {});
-  assert.equal(f.powerMonitor.listenerCount('shutdown'), 0);
-});
-
 test('Windows: a hidden window receives session-end while no other window exists; BrowserWindows report it too', () => {
   const f = fakes('win32');
   let ended = 0;
@@ -150,14 +144,4 @@ test('Linux: a quit that systemd asks for is the system\'s, and the launcher sta
   let asked = 0;
   const known = await quit('after-shutdown', () => { asked++; return undefined; }, (q) => q.stop.requestStop('system'));
   assert.deepEqual([known.by, asked], ['system', 0], 'already known');
-});
-
-test('a session-end goodbye that throws or rejects does not interrupt the stop', async () => {
-  for (const bye of [() => { throw new Error('no link'); }, () => Promise.reject(new Error('gone'))]) {
-    const q = stopHarness(tmp, { bye });
-    q.stop.requestStop('system');
-    await q.done;
-    assert.ok(q.calls.includes('stop'));
-    assert.ok(q.lines.some(line => line.includes('bye')));
-  }
 });

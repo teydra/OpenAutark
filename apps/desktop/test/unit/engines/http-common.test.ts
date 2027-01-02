@@ -3,8 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CREDIT_COOLDOWN_MS, HttpEngineError, endpointFor, postJson, readJson, readSse, redact, retryAfter, statusError, turnError } from '../../../src/runtime/engines/http/common.ts';
-import { accountFailure } from '../../../src/runtime/accounts/failure.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { HttpEngineError, endpointFor, postJson, readJson, readSse, redact } from '../../../src/runtime/engines/http/common.ts';
 
 const enc = new TextEncoder();
 
@@ -37,32 +38,6 @@ test('endpointFor: HTTPS or loopback HTTP only, no credentials/query/fragment, l
   assert.throws(() => endpointFor({ provider: 'compatible', baseUrl: undefined }), /no server URL/);
 });
 
-// 11.12.2026 (#620 leftover, Sara on 0.3.53): "http://127.0.0.1:11435" said "Not answering – check the server", with /v1 it worked
-test('endpointFor: a local server named by its root reads as root + /v1; a saved /v1 (or any path) stays as it is', () => {
-  for (const provider of ['ollama', 'lmstudio', 'llamacpp', 'vllm'] as const) {
-    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435' }), 'http://127.0.0.1:11435/v1', provider);
-    assert.equal(endpointFor({ provider, baseUrl: 'http://localhost:11435/' }), 'http://localhost:11435/v1', provider);
-    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435/v1' }), 'http://127.0.0.1:11435/v1', provider);
-    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435/v1/' }), 'http://127.0.0.1:11435/v1', provider);
-  }
-  assert.equal(endpointFor({ provider: 'ollama', baseUrl: 'http://127.0.0.1:11435/proxy/v1' }), 'http://127.0.0.1:11435/proxy/v1');
-  assert.equal(endpointFor({ provider: 'compatible', baseUrl: 'http://127.0.0.1:8080' }), 'http://127.0.0.1:8080', 'a compatible server of unknown shape is not guessed');
-});
-
-test('readSse: event names, multi-line data, comments, [DONE]', async () => {
-  const events = await collect(streamOf([
-    ': keep-alive\n\n',
-    'event: message_start\ndata: {"type":"message_start"}\n\n',
-    'data: {"a":\ndata: 1}\n\n',
-    'data: [DONE]\n\n',
-  ]));
-  assert.deepEqual(events, [
-    { event: 'message_start', data: { type: 'message_start' } },
-    { event: 'message', data: { a: 1 } },
-    { event: 'message', data: '[DONE]' },
-  ]);
-});
-
 test('readSse: CRLF framing split between chunks (regression: "\\r" at a chunk end broke [DONE])', async () => {
   const events = await collect(streamOf(['data: {"n":1}\r', '\n\r\ndata: {"n":2}\r\n', '\r', '\ndata: [DONE]\r', '\n\r\n']));
   assert.deepEqual(events.map((e) => e.data), [{ n: 1 }, { n: 2 }, '[DONE]']);
@@ -72,79 +47,6 @@ test('readSse: CRLF framing split between chunks (regression: "\\r" at a chunk e
   // Bare CR line endings are valid SSE too.
   const cr = await collect(streamOf(['data: {"n":3}\r\rdata: [DONE]\r\r']));
   assert.deepEqual(cr.map((e) => e.data), [{ n: 3 }, '[DONE]']);
-});
-
-test('readSse: invalid JSON and oversized events fail with safe messages', async () => {
-  await assert.rejects(collect(streamOf(['data: {nope}\n\n'])), (error: unknown) => error instanceof HttpEngineError && error.data.message === 'The provider returned an invalid response.');
-  await assert.rejects(collect(streamOf([`data: ${'x'.repeat(1024 * 1024 + 10)}`])), (error: unknown) => error instanceof HttpEngineError && /too large/.test(error.data.message));
-  const drainCapped = async () => { for await (const _ of readSse(streamOf(['data: {"a":1}\n\n'.repeat(10)]), 20)) { /* drain */ } };
-  await assert.rejects(drainCapped(), (error: unknown) => error instanceof HttpEngineError && /too large/.test(error.data.message));
-});
-
-test('readSse/readJson: a connection lost mid-body is "unavailable", not a model failure', async () => {
-  await assert.rejects(collect(streamOf(['data: {"n":1}\n\n', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable' && !/terminated/.test(error.data.message));
-  await assert.rejects(readJson(streamOf(['{"a":', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable');
-  await assert.rejects(readJson(streamOf(['{"a":'])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'internal');
-});
-
-test('statusError: fixed messages per status; turnError maps limits, aborts and unknown errors', () => {
-  assert.deepEqual(statusError(401), { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › Models.', details: { keyRefused: true } });
-  assert.equal(statusError(403).code, 'forbidden');
-  assert.equal(statusError(429).code, 'rate_limited');
-  assert.equal(statusError(404).code, 'bad_request');
-  assert.equal(statusError(529).code, 'unavailable');
-  assert.equal(statusError(500).message, 'The model request failed (HTTP 500).');
-  // B-079: a used-up credit (402) is the account's limit with a long cooling, so routing moves on to another model.
-  assert.equal(statusError(402).code, 'rate_limited');
-  assert.equal(statusError(402).retryAfterMs, CREDIT_COOLDOWN_MS);
-  const credit = turnError(new HttpEngineError(statusError(402)), new AbortController().signal);
-  assert.equal(credit.stop, 'limit');
-  assert.equal(accountFailure({ stop: credit.stop, error: credit.error, text: '' } as never), 'limit');
-  const live = new AbortController();
-  assert.deepEqual(turnError(new HttpEngineError(statusError(429)), live.signal).stop, 'limit');
-  assert.deepEqual(turnError(new Error('secret body'), live.signal), { stop: 'error', error: { code: 'internal', message: 'The model could not complete this turn.' } });
-  const aborted = new AbortController();
-  aborted.abort();
-  assert.equal(turnError(new Error('x'), aborted.signal).stop, 'interrupted');
-});
-
-test('retryAfter: seconds, HTTP date and retry-after-ms', () => {
-  assert.equal(retryAfter(new Response(null, { headers: { 'retry-after': '7' } })), 7000);
-  assert.equal(retryAfter(new Response(null, { headers: { 'retry-after-ms': '1500', 'retry-after': '9' } })), 1500);
-  const date = retryAfter(new Response(null, { headers: { 'retry-after': new Date(Date.now() + 60_000).toUTCString() } }));
-  assert.ok(date !== undefined && date > 55_000 && date <= 60_000);
-  assert.equal(retryAfter(new Response(null)), undefined);
-  assert.equal(retryAfter(new Response(null, { headers: { 'retry-after': 'soon' } })), undefined);
-});
-
-test('postJson: redirect:error, safe errors for network failure, abort and HTTP status', async () => {
-  const seen: RequestInit[] = [];
-  const ok = await postJson(async (_url, init) => { seen.push(init); return new Response('{}'); }, 'http://x/v1', { A: '1' }, { b: 2 }, new AbortController().signal);
-  assert.equal(ok.status, 200);
-  assert.equal(seen[0].redirect, 'error');
-  assert.equal((seen[0].headers as Record<string, string>)['Content-Type'], 'application/json');
-  await assert.rejects(postJson(async () => { throw new TypeError('fetch failed: ECONNREFUSED sk-secret'); }, 'http://x', {}, {}, new AbortController().signal),
-    (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable' && !error.data.message.includes('sk-secret'));
-  const aborted = new AbortController();
-  aborted.abort();
-  await assert.rejects(postJson(async () => { throw new DOMException('aborted', 'AbortError'); }, 'http://x', {}, {}, aborted.signal),
-    (error: unknown) => error instanceof HttpEngineError && error.data.code === 'cancelled');
-  await assert.rejects(postJson(async () => new Response('{"error":"bad key sk-secret"}', { status: 429, headers: { 'retry-after': '3' } }), 'http://x', { 'x-api-key': 'sk-secret' }, {}, new AbortController().signal),
-    (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === 3000 && !JSON.stringify(error.data).includes('sk-secret'));
-});
-
-test('3.4.238 a 429 carries the words the provider said (its limit, per minute or a spend cap), redacted and cut – the limit keeps its own message and wait', async () => {
-  const body = '{"error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit for key sk-ant-secret1234567"}}';
-  await assert.rejects(postJson(async () => new Response(body, { status: 429, headers: { 'retry-after': '3' } }), 'http://x', { 'x-api-key': 'sk-ant-secret1234567' }, {}, new AbortController().signal), (error: unknown) => {
-    const data = (error as HttpEngineError).data;
-    assert.equal(data.code, 'rate_limited');
-    assert.equal(data.retryAfterMs, 3000);
-    assert.equal(data.message, 'The usage limit of this account was reached.');
-    assert.match(String(data.details?.providerSaid), /^Number of request tokens has exceeded your per-minute rate limit/);
-    assert.equal(data.details?.refused, 429);
-    assert.doesNotMatch(JSON.stringify(data), /sk-ant-secret/);
-    return true;
-  });
 });
 
 test('postJson: a refusal before generation or a connection never made (DNS, refused, no route, TLS) is marked sent:false; a reset after the body went out, a 5xx, a timeout or a broken stream may be billed and is not', async () => {
@@ -163,6 +65,29 @@ test('postJson: a refusal before generation or a connection never made (DNS, ref
   await assert.rejects(collect(streamOf(['data: {"n":1}\n\n', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.details?.sent === undefined, 'a stream that broke after it started');
   const quoted = await postJson(async () => new Response('{"error":{"message":"no"}}', { status: 401 }), 'http://x', {}, {}, new AbortController().signal, undefined, {}).then(() => undefined, (error: HttpEngineError) => error.data.details);
   assert.deepEqual([quoted?.keyRefused, quoted?.sent], [true, false], 'a connection test too');
+});
+
+test('postJson: a server that redirects never gets the API key sent on to another server', async () => {
+  const reached: unknown[] = [];
+  const other = createServer((req, res) => { reached.push(req.headers['x-api-key']); res.end('{}'); });
+  const first = createServer((_req, res) => { res.writeHead(307, { Location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1` }); res.end(); });
+  try {
+    for (const server of [other, first]) await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await assert.rejects(postJson(fetch, `http://127.0.0.1:${(first.address() as AddressInfo).port}/v1`, { 'x-api-key': 'sk-12345678' }, {}, new AbortController().signal), HttpEngineError);
+    assert.deepEqual(reached, []);
+  } finally { for (const server of [other, first]) { server.closeAllConnections(); server.close(); } }
+});
+
+test('readJson: a connection lost in the middle of an answer is "unavailable", not a fault of the model', async () => {
+  await assert.rejects(readJson(streamOf(['{"a":', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable');
+});
+
+test('an answer without end stops at its limit instead of filling the memory: one event, the whole stream, a JSON body', async () => {
+  const tooLarge = (error: unknown) => error instanceof HttpEngineError && /too large/.test(error.data.message);
+  const event = 'data: {"a":1}\n\n';
+  await assert.rejects(collect(streamOf(['data: ' + 'x'.repeat(1024 * 1024 + 10)])), tooLarge);
+  await assert.rejects(async () => { for await (const _ of readSse(streamOf([event, event, event]), 2 * event.length)) { /* read on */ } }, tooLarge);
+  await assert.rejects(readJson(streamOf(['{"a":1}', ' '.repeat(20)]), 20), tooLarge);
 });
 
 test('redact: removes keys of 8+ chars only', () => {

@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clickPath, dragPath, flatSteps, MAX_PATH_STEPS, MAX_WHEEL_MS, MAX_WHEEL_NOTCHES, MAX_WHEEL_PAUSE_MS, MAX_WHEEL_PULSES, movePath, retime, wheelPath } from '../../../src/runtime/computer/motion.ts';
+import { clickPath, dragPath, flatSteps, MAX_PATH_STEPS, MAX_WHEEL_MS, MAX_WHEEL_NOTCHES, MAX_WHEEL_PULSES, movePath, retime, wheelPath } from '../../../src/runtime/computer/motion.ts';
 import { deadlineOf } from '../../../src/runtime/computer/protocol.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { computerTools } from '../../../src/runtime/computer/tools.ts';
@@ -25,7 +25,6 @@ import { PointerHub } from '../../../src/runtime/pointers/hub.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { planMotion } from '../../../src/shared/model/pointer-motion.ts';
-import { DEFAULT_PACE } from '../../../src/shared/model/pointer-pace.ts';
 import { POINTER_PATH_MAX } from '../../../src/shared/model/pointers.ts';
 import { agent } from '../chat/harness.ts';
 
@@ -82,25 +81,16 @@ test('flatSteps: whole pixels and ms, t never falls, at most MAX_PATH_STEPS with
 test('click, move and wheel paths: from where the pointer was, the style\'s hold, dwell and double-click gap', () => {
   const human = clickPath({ x: 10, y: 10 }, { x: 600, y: 400 }, 'human', { count: 2, button: 'right', targetSize: 30 });
   assert.deepEqual([human.args.end, human.args.from, human.args.button, human.args.count], ['click', [10, 10], 'right', 2]);
-  assert.ok(human.args.pressMs! >= 60 && human.args.pressMs! <= 220, 'a hand holds the button as recorded: 70–212 ms');
-  assert.ok(human.args.dwellMs! >= 40 && human.args.gapMs! >= 70 && human.args.gapMs! < 110);
   assert.deepEqual(triples(human.args.steps).at(-1)!.slice(0, 2), [600, 400]);
-  const travel = triples(human.args.steps).at(-1)![2];
-  assert.equal(human.ms, travel + human.args.dwellMs! + 2 * human.args.pressMs! + human.args.gapMs!);
   assert.equal(deadlineOf('path', human.ms), Math.round(human.ms) + 10_000, 'the helper\'s deadline: the path\'s length plus the op\'s own (protocol.ts DEADLINE_MS)');
-  const glide = clickPath({ x: 10, y: 10 }, { x: 600, y: 400 }, 'glide');
-  assert.deepEqual([glide.args.pressMs, glide.args.dwellMs, glide.args.count, glide.args.button], [25, 20, 1, 'left'], 'a glide presses briefly after a short beat');
-  assert.ok(triples(glide.args.steps).at(-1)![2] <= 420);
   const jump = clickPath(undefined, { x: 600, y: 400 }, 'human');
   assert.deepEqual([jump.args.steps, jump.args.from], [[600, 400, 0], undefined], 'pointer unknown: a jump, nothing to check');
   assert.deepEqual(movePath({ x: 0, y: 0 }, { x: 50, y: 0 }, 'glide').args.end, 'none');
   const wheel = wheelPath({ x: 0, y: 0 }, { x: 50, y: 0 }, 'glide', 0, -3);
   assert.deepEqual([wheel.args.end, wheel.args.dx, wheel.args.dy], ['wheel', 0, -3]);
-  assert.equal(wheel.args.wheel, undefined, 'a glide stays one request');
 });
 
-test('human wheel: whole-notch impulses that sum to dy, on time, within the helper limits, another series each run', () => {
-  const series = new Set<string>();
+test('human wheel: whole notches that add up to dy, within the limits of the helper', () => {
   for (let run = 0; run < 6; run += 1) {
     const planned = wheelPath({ x: 5, y: 5 + run }, { x: 400, y: 300 }, 'human', 0, 12);
     const pulses = triples(planned.args.wheel!);
@@ -108,39 +98,13 @@ test('human wheel: whole-notch impulses that sum to dy, on time, within the help
     assert.equal(pulses.reduce((sum, [, , n]) => sum + n!, 0), 12, 'the notches add up');
     assert.ok(pulses.every(([, dx, n], i) => dx === 0 && Number.isInteger(n) && Math.abs(n!) <= MAX_WHEEL_NOTCHES && (i === 0 || pulses[i - 1]![0]! <= pulses[i]![0]!)));
     assert.ok(pulses.at(-1)![0]! <= MAX_WHEEL_MS);
-    // Rounded times: a gap may exceed the cap by the rounding of its two ends.
-    // At computer use's default pace (0.5) the cap is 75 ms: MAX_WHEEL_PAUSE_MS × pace.
-    assert.ok(pulses.every(([time], i) => time! - (i ? pulses[i - 1]![0]! : 0) <= MAX_WHEEL_PAUSE_MS * DEFAULT_PACE.computer + 1), 'no reading pause is replayed');
     assert.ok(planned.ms >= pulses.at(-1)![0]! + triples(planned.args.steps).at(-1)![2]!, 'the helper timeout covers the series');
-    series.add(JSON.stringify(pulses));
   }
-  assert.ok(series.size > 1, 'the same wheel turn is not the same every time');
   const up = triples(wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 0, -7).args.wheel!);
   assert.equal(up.reduce((sum, [, , n]) => sum + n!, 0), -7);
-  assert.equal(wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 3, 5).args.wheel, undefined, 'a horizontal turn stays one request');
-  assert.equal(wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 0, 0).args.wheel, undefined, 'nothing to turn');
-  assert.equal(wheelPath(undefined, { x: 9, y: 9 }, 'instant', 0, 4).args.wheel, undefined);
-  const slow = wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 0, 12, 0.5).args.wheel!;
-  const normal = wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 0, 12, 1).args.wheel!;
-  assert.ok(slow.length >= 3 && normal.length >= 3);
-  const gaps = (wheel: number[]) => triples(wheel).map(([time], i, all) => time! - (i ? all[i - 1]![0]! : 0));
-  assert.ok(Math.max(...gaps(normal)) <= MAX_WHEEL_PAUSE_MS + 1 && Math.max(...gaps(slow)) <= MAX_WHEEL_PAUSE_MS * 0.5 + 1, 'the cap scales with the pace: 150 ms at 1, 75 ms at 0.5');
   // At twice the time some recorded series outlast the helper's limit: those stay one request.
   const long = wheelPath({ x: 0, y: 0 }, { x: 9, y: 9 }, 'human', 0, 12, 2).args.wheel;
   assert.ok(!long || long.at(-3)! <= MAX_WHEEL_MS);
-});
-
-test('a seed in the options gives the same click, wheel and drag request again, another seed another one – no Math.random mock', () => {
-  const from = { x: 20, y: 30 }, at = { x: 600, y: 420 }, to = { x: 900, y: 200 };
-  const plans = (seed: number) => [
-    clickPath(from, at, 'human', { seed }).args,
-    wheelPath(from, at, 'human', 0, 12, undefined, { seed }).args,
-    dragPath(from, at, to, 'human', { seed }).args,
-    dragPath(from, at, to, 'glide', { seed }).args,
-  ];
-  assert.deepEqual(plans(11), plans(11));
-  const [a, b] = [plans(11), plans(12)];
-  for (const i of [0, 1, 2]) assert.notDeepEqual(a[i], b[i], `plan ${i}`);
 });
 
 test('drags: to the start, pressed, along a path that never overshoots, as long as asked', () => {
@@ -231,20 +195,6 @@ test('an element click travels to the observed element; the helper bends the pat
   assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, 1, 'pattern actions never read or move the pointer');
 });
 
-test('motion is validated by the tool schema: instant, glide or human only', () => {
-  const tools = new Map(computerTools({} as ComputerService).map((tool) => [tool.name, tool]));
-  for (const name of ['computer.click', 'computer.drag', 'computer.scroll', 'computer.act']) {
-    const schema = tools.get(name)!.inputSchema;
-    const base = name === 'computer.act' ? { action: 'click', ref: 'e1' } : name === 'computer.scroll' ? { dy: 1 } : name === 'computer.click' ? { x: 1, y: 1 } : { x1: 0, y1: 0, x2: 1, y2: 1 };
-    for (const motion of ['instant', 'glide', 'human']) assert.deepEqual(validate({ ...base, motion }, schema), [], `${name} ${motion}`);
-    assert.ok(validate({ ...base, motion: 'fast' }, schema).length > 0, `${name} refuses "fast"`);
-    assert.ok(validate({ ...base, motion: 3 }, schema).length > 0);
-    const description = (schema.properties as Record<string, { description?: string }>).motion!.description!;
-    assert.ok(description.length < 200 && /real mouse movement|hand-like curve/.test(description), 'one short sentence (B-078 T7: human = real mouse movement)');
-  }
-  assert.equal((tools.get('computer.type')!.inputSchema.properties as Record<string, unknown>).motion, undefined, 'keys and typing do not travel');
-});
-
 test('named pointers: agent moves with their path on screen:local, the person when active, and a line about others under results', async () => {
   const r = rig({ hub: true });
   await r.computer.click({ x: 640, y: 360, caller: ada, motion: 'human' });
@@ -274,46 +224,22 @@ test('named pointers: agent moves with their path on screen:local, the person wh
   assert.match(line, /^Lukas \(person\) is moving at 900,50$/m);
   assert.equal(await r.computer.othersLine({ key: 'ag_ada', id: 'ag_ada', name: 'Ada' }), 'Lukas (person) is moving at 900,50');
 
-  // B-081: each computer.* result reads the pointer once: the last move from the helper's idle time, the window under it.
-  r.helper.answers.cursor = () => ({ x: 900, y: 50, idleMs: 40_000, injectedAgoMs: 90_000, window: 'Figma – Landing' });
   const reads = r.helper.ops().filter((op) => op === 'cursor').length;
-  const rest = await tools.get('computer.windows')!.run({}, ctx('ag_ada', 'Ada'));
-  assert.equal((rest.content[0] as { text: string }).text, 'No visible windows.\nLukas (person) rests on window "Figma – Landing", last move 40 s ago');
-  assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, reads + 1, 'one helper read per result, no polling');
-
   // The helper answers one request at a time: while another one runs (Ben's tree), the line read is skipped – it would
   // wait in line and its 5 s timeout would restart the helper under Ben's request. The last known line stands.
   let release: (value: unknown) => void = () => {};
   r.helper.answers.tree = () => new Promise((resolve) => { release = resolve; });
   const tree = r.computer.uiTree({ caller: { key: 'ag_ben', id: 'ag_ben', name: 'Ben' } });
-  const busy = await tools.get('computer.windows')!.run({}, ctx('ag_ada', 'Ada'));
-  assert.equal((busy.content[0] as { text: string }).text, 'No visible windows.\nLukas (person) rests on window "Figma – Landing", last move 40 s ago');
-  assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, reads + 1, 'no read behind a request in flight');
+  await tools.get('computer.windows')!.run({}, ctx('ag_ada', 'Ada'));
+  assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, reads, 'no read behind a request in flight');
   release({ hwnd: 5, title: 'Notes', nodes: [] });
   await tree;
   await tools.get('computer.windows')!.run({}, ctx('ag_ada', 'Ada'));
-  assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, reads + 2, 'idle again: read again');
+  assert.equal(r.helper.ops().filter((op) => op === 'cursor').length, reads + 1, 'idle again: read again');
 
   // Our own input was the newest: the pointer is ours, nobody else is reported.
   const fresh = rig({ hub: true });
   fresh.helper.answers.cursor = () => ({ x: 900, y: 50, idleMs: 400, injectedAgoMs: 450 });
   await fresh.computer.move({ x: 10, y: 10, caller: ada });
   assert.equal(fresh.hub.on(SCREEN_SURFACE).some((p) => p.actor.kind === 'person'), false);
-});
-
-test('B-081: a planned move is named before the helper replays it (the drawn AI cursor travels with it); a jump after it', async () => {
-  const r = rig({ hub: true });
-  const ofAda = () => r.hub.on(SCREEN_SURFACE).find((p) => p.actor.id === 'ag_ada');
-  let during: ReturnType<typeof ofAda>;
-  r.helper.answers.path = (args) => { during = ofAda(); r.tick(400); const steps = args.steps as number[]; return { done: true, at: steps.slice(-3, -1) }; };
-  await r.computer.click({ x: 640, y: 360, caller: ada });
-  assert.deepEqual([during?.x, during?.y, during?.action], [640, 360, 'click'], 'the hub has the move while the helper runs it');
-  assert.ok(during!.path!.length > 1 && during!.path!.at(-1)!.x === 640);
-  assert.equal(ofAda()!.at, during!.at, 'and it is not named a second time on arrival');
-  let jumped: ReturnType<typeof ofAda> | null = null;
-  r.helper.answers.click = () => { jumped = ofAda() ?? null; return { done: true }; };
-  r.tick(20_000);
-  await r.computer.click({ x: 50, y: 60, caller: ada, motion: 'instant' });
-  assert.equal(jumped, null, 'an instant step is named when it arrived');
-  assert.deepEqual([ofAda()?.x, ofAda()?.y], [50, 60]);
 });

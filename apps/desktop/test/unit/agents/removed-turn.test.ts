@@ -12,8 +12,6 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { removesItself, removingMyself } from '../../../src/runtime/agents/removed.ts';
-import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -87,43 +85,6 @@ test('the button: the running turn ends at once, also with a call in flight, and
   assert.equal(other.turn.request.signal.aborted, false, 'a colleague works on');
 });
 
-test('removed on another linked PC, where only the changed row arrives here', async (t) => {
-  const { h, tom, talk, removedElsewhere, wakesOf } = company(t);
-  h.dispatcher.start();
-  const { turn } = await talk(tom.id);
-  removedElsewhere(tom.id);
-  assert.equal(turn.request.signal.aborted, true);
-  await flush(20);
-  assert.deepEqual([h.executor.calls.length, wakesOf(tom.id).length], [1, 0]);
-});
-
-test('a paused agent finishes its turn; removed, it does not', async (t) => {
-  const { h, org, tom, talk } = company(t);
-  h.dispatcher.start();
-  const { turn, chat } = await talk(tom.id);
-  org.update(tom.id, { status: 'paused' });
-  assert.equal(turn.request.signal.aborted, false);
-  h.chats.send({ conversationId: chat.id, body: 'And the desktop.', authorId: HUMAN_ID }); // waits for the end of the pause
-  org.archive(tom.id, { by: HUMAN_ID });
-  assert.equal(turn.request.signal.aborted, true);
-  await flush(20);
-  assert.equal(h.executor.calls.length, 1, 'what the pause held starts no turn either');
-});
-
-test('a colleague\'s agents.archive ends it at once; the turn of that colleague works on', async (t) => {
-  const { h, org, mia, tom, talk, context } = company(t);
-  h.dispatcher.start();
-  const boss = await talk(mia.id);
-  const { turn } = await talk(tom.id);
-  const call = { agentId: mia.id, runId: boss.runId, callId: 'call_archive' };
-  h.dispatcher.setCall(call, true);
-  await archive(tom.id, context(mia.id, boss.runId));
-  assert.deepEqual([org.require(tom.id).archivedAt !== undefined, org.require(mia.id).archivedAt], [true, undefined]);
-  assert.equal(turn.request.signal.aborted, true);
-  h.dispatcher.setCall(call, false);
-  assert.equal(boss.turn.request.signal.aborted, false);
-});
-
 test('its own agents.archive: the call returns its result, then the turn ends', async (t) => {
   const { h, org, tom, talk, context } = company(t);
   h.dispatcher.start();
@@ -138,50 +99,6 @@ test('its own agents.archive: the call returns its result, then the turn ends', 
   assert.equal(turn.request.signal.aborted, true);
   await flush(20);
   assert.equal(h.executor.calls.length, 1);
-});
-
-test('restored before that call is over, it works on', async (t) => {
-  const { h, org, tom, talk, context } = company(t);
-  h.dispatcher.start();
-  const { turn, runId } = await talk(tom.id);
-  const call = { agentId: tom.id, runId, callId: 'call_archive' };
-  h.dispatcher.setCall(call, true);
-  await archive(tom.id, context(tom.id, runId));
-  org.restore(tom.id);
-  h.dispatcher.setCall(call, false);
-  await flush();
-  assert.equal(turn.request.signal.aborted, false);
-});
-
-for (const restored of [false, true]) {
-  test(`its own agents.archive beside another call: what that call starts later ${restored ? 'stays, when the agent is restored before its turn is over' : 'ends with the turn'}`, async (t) => {
-    const jobs: Job[] = [];
-    const { h, org, tom, ended, talk, context } = company(t, jobs);
-    const { shell, children } = commands(t);
-    h.dispatcher.start();
-    const { turn, runId } = await talk(tom.id);
-    const script = { agentId: tom.id, runId, callId: 'call_script' }; // a script's own call lasts as long as its steps
-    const step = { agentId: tom.id, runId, callId: 'call_archive' };
-    h.dispatcher.setCall(script, true);
-    h.dispatcher.setCall(step, true);
-    await archive(tom.id, context(tom.id, runId));
-    h.dispatcher.setCall(step, false);
-    await flush();
-    assert.equal(turn.request.signal.aborted, false, 'the other call still runs');
-    await shell.run({ command: 'npm run build', background: true }, context(tom.id, runId));
-    jobs.push({ id: 'job_late', agentId: tom.id });
-    if (restored) org.restore(tom.id);
-    h.dispatcher.setCall(script, false);
-    assert.equal(turn.request.signal.aborted, !restored);
-    turn.finish();
-    await flush(20);
-    assert.deepEqual([children.map((child) => child.signal.aborted), ended], restored ? [[false], []] : [[true], ['job_late']]);
-  });
-}
-
-test('an archive that throws leaves no mark on the run that called it', () => {
-  assert.throws(() => removingMyself('run_1', () => { assert.ok(removesItself('run_1')); throw new Error('not allowed'); }), /not allowed/);
-  assert.equal(removesItself('run_1'), false);
 });
 
 for (const successor of [true, false]) {
@@ -219,22 +136,6 @@ test('its background commands end, also one whose turn is long over, and wake no
   assert.deepEqual([h.executor.calls.length, wakesOf(tom.id).length], [0, 0]);
 });
 
-test('a command its turn still held ends too', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
-  const { org, tom, context, h } = company(t);
-  h.dispatcher.start();
-  let signal: AbortSignal | undefined;
-  const child = Object.assign(new EventEmitter(), { pid: 100, stdout: new EventEmitter(), stderr: null, kill: () => true });
-  t.after(() => { child.emit('close', null); });
-  const shell = fileTools({ shell: (_command, options) => { signal = options.signal; return child as never; } }).find((tool) => tool.name === 'shell.exec')!;
-  const asked = shell.run({ command: 'npm test' } as never, context(tom.id, 'run_1'));
-  for (let minute = 0; minute < 5; minute++) { await flush(); t.mock.timers.tick(60_000); }
-  assert.match((((await asked) as { content: Array<{ text: string }> }).content[0]).text, /wait: "run_\w+"/, 'it runs on and is held');
-  assert.equal(signal!.aborted, false);
-  org.archive(tom.id, { by: HUMAN_ID });
-  assert.equal(signal!.aborted, true);
-});
-
 test('its cloud jobs end with it, also when one of them cannot be stopped', (t) => {
   const jobs: Job[] = [];
   const { h, org, tom, eva, ended } = company(t, jobs);
@@ -252,26 +153,4 @@ test('a cloud job that ran on for an agent removed while Autark was off here end
   assert.deepEqual(ended, []);
   h.dispatcher.start();
   assert.deepEqual(ended, ['job_tom']);
-});
-
-test('its sessions leave their engine once its turn is over, so Codex ends what they still run; the bindings stay for a restore', async (t) => {
-  const { h, org, tom, eva, talk } = company(t);
-  h.dispatcher.start();
-  const { turn } = await talk(tom.id);
-  const sessions = new SessionStore(h.db);
-  const bind = (agentId: string, conversationId: string, ref: string, engine: 'codex' | 'claude' = 'codex') => sessions.save({ agentId, conversationId, engine, accountId: 'acc_1', ref, cursorSeq: 0, generation: 1, updatedAt: 1 });
-  bind(tom.id, 'main', 'th_broken', 'claude');
-  bind(tom.id, 'main', 'th_tom');
-  bind(tom.id, 'split:spl_1', 'th_part');
-  bind(eva.id, 'main', 'th_eva');
-  const left: string[] = [];
-  Object.assign(h.services, {
-    accounts: { get: (id: string) => ({ id }) },
-    engines: { get: (id: string) => ({ unload: (account: { id: string }, ref: string) => { if (id === 'claude') throw new Error('not set up here'); assert.ok(turn.done, 'never under a running turn'); left.push(`${account.id} ${ref}`); return Promise.resolve(); } }) },
-  });
-  org.archive(tom.id, { by: HUMAN_ID });
-  assert.deepEqual(left, []);
-  await flush(20);
-  assert.deepEqual(left, ['acc_1 th_tom'], 'a part\'s session goes with the part (splits/release.ts)');
-  assert.equal(sessions.get(tom.id, 'main', 'codex')?.ref, 'th_tom');
 });

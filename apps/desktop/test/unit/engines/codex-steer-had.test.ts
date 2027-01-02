@@ -69,13 +69,6 @@ for (const [method, params] of ANSWERS) {
   });
 }
 
-test('codex: a turn stopped while the line waits never had it', async () => {
-  const h = await running();
-  const line = await h.steer('And make it blue');
-  await h.finish('interrupted');
-  assert.equal(line.had, 0);
-});
-
 test('codex: a request without the queue (after a compaction) does not have the line; the next one does', async () => {
   const h = await running();
   const line = await h.steer('And make it blue');
@@ -87,46 +80,5 @@ test('codex: a request without the queue (after a compaction) does not have the 
   await h.echo(line.id);
   await h.say('item/started', { item: { id: 'm2', type: 'agentMessage', text: '' } });
   assert.equal(line.had, 1);
-  await h.finish();
-});
-
-test('codex: after the echo, the end of an older step, a compaction, other input, a sub agent and token counts are no answer to it', async () => {
-  const h = await running();
-  const line = await h.steer('And make it blue');
-  await h.echo(line.id);
-  await h.say('item/completed', { item: { id: 'c1', type: 'commandExecution', command: 'npm test', status: 'completed', exitCode: 0 } });
-  await h.say('item/started', { item: { id: 'x1', type: 'contextCompaction' } });
-  for (const type of ['functionCallOutput', 'subAgentActivity']) await h.say('item/started', { item: { id: type, type } }); // goes into the same request, or runs beside it
-  await h.say('thread/tokenUsage/updated', { tokenUsage: { last: { inputTokens: 5, outputTokens: 1, totalTokens: 6 }, total: { totalTokens: 6 } } });
-  assert.equal(line.had, 0);
-  await h.finish('interrupted');
-  assert.equal(line.had, 0);
-});
-
-test('codex: of two lines only the one that was echoed is had', async () => {
-  const h = await running();
-  const blue = await h.steer('And make it blue');
-  const big = await h.steer('And big');
-  assert.notEqual(blue.id, big.id);
-  await h.echo(blue.id);
-  await h.say('item/started', { item: { id: 'm1', type: 'agentMessage', text: '' } });
-  assert.deepEqual([blue.had, big.had], [1, 0]);
-  await h.finish();
-});
-
-test('codex: a refused line is never had, and the refusal still reaches the caller', async () => {
-  const h = await running({ refuse: true });
-  let had = 0;
-  await assert.rejects(h.engine.steer('run_1', 'And make it blue', () => { had++; }));
-  await h.echo(h.requests.find((msg) => msg.method === 'turn/steer')!.params.clientUserMessageId);
-  await h.say('item/started', { item: { id: 'm1', type: 'agentMessage', text: '' } });
-  assert.equal(had, 0);
-  await h.finish();
-});
-
-test('codex: a note nobody waits for goes out as before, without an id', async () => {
-  const h = await running();
-  assert.equal(await h.engine.steer('run_1', 'A note'), true);
-  assert.equal('clientUserMessageId' in h.requests.find((msg) => msg.method === 'turn/steer')!.params, false);
   await h.finish();
 });

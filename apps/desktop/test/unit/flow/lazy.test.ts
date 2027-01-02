@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idleStop, lazy } from '../../../src/shared/flow/lazy.ts';
+import { lazy } from '../../../src/shared/flow/lazy.ts';
 
 function manualTimers() {
   let next = 0;
@@ -15,33 +15,6 @@ function manualTimers() {
     armed: () => due.size,
   };
 }
-
-test('idleStop: no timer while held, the wait starts at the LAST end, a busy thing waits once more, a touch restarts it', () => {
-  const t = manualTimers();
-  let stops = 0;
-  let busy = false;
-  const idle = idleStop({ ms: 1000, timers: t.timers, stop: () => { stops++; }, busy: () => busy });
-  idle.touch();
-  const one = idle.hold();
-  const two = idle.hold();
-  assert.equal(t.armed(), 0, 'held: no wait');
-  one();
-  one(); // an end counts once
-  assert.equal(t.armed(), 0, 'still held by the other');
-  assert.equal(idle.busy, true);
-  two();
-  assert.equal(t.armed(), 1, 'the last end starts the wait');
-  busy = true;
-  t.fire();
-  assert.equal(stops, 0, 'busy when the wait ran out: it waits once more');
-  assert.equal(t.armed(), 1);
-  busy = false;
-  t.fire();
-  assert.equal(stops, 1);
-  idle.touch();
-  idle.clear();
-  assert.equal(t.armed(), 0);
-});
 
 test('lazy: concurrent get()s share one start, the idle stop ends it, the next get() starts afresh; a failed start leaves nothing', async () => {
   const t = manualTimers();

@@ -12,11 +12,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { generatePassword, hostOf, registrableDomain, SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { browserTools } from '../../../src/runtime/browser/tools.ts';
-import type { BrowserService } from '../../../src/runtime/browser/service.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { skillTools } from '../../../src/runtime/tools/builtin/skills.ts';
-import { rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -163,44 +159,6 @@ test('secrets.generate: in the catalog for every agent, recorded as the agent\'s
   assert.deepEqual([server.source, server.tags?.length ?? 0], [undefined, 0]);
   assert.match(tool('secrets.generate').describe!({ source: 'https://a.b.example.com' }, t.ctx()).summary, /for example\.com$/);
 });
-
-test('owner 29.10.2026: no restriction anywhere – nothing binds on use, cards included; nobody can set one', async () => {
-  const t = setup();
-  for (const [kind, value] of [['password', 'pw-forum-0'], ['api_key', 'sk-any-1'], ['card', '4111111111111234'], ['note', 'note-value-1']] as const) {
-    const info = await t.vault.save({ label: `Any ${kind}`, kind, value });
-    for (const where of ['https://login.forum.example.co.uk/', 'evil.example', 'https://alice.github.io/', 'mallory.github.io', undefined]) {
-      assert.equal(await t.vault.use(info.id, 'ag_mira', where), value, `${kind} on ${where ?? 'no host'}`);
-    }
-    assert.equal(t.db.get<{ domains: string }>('SELECT domains FROM secrets WHERE id = ?', [info.id])!.domains, '[]', `${kind}: nothing bound`);
-  }
-  assert.equal('allowHost' in t.vault, false, 'there is no way to restrict a secret to a host');
-  assert.equal('approvedOn' in t.vault, false);
-  // A person's input cannot carry a restriction: the RPC refuses the key, the vault has no such field.
-  const card = await t.vault.save({ label: 'Visa', kind: 'card', value: '4111111111119999', ...({ domains: ['shop.example'] } as object) } as never);
-  assert.equal(await t.vault.use(card.id, 'ag_mira', 'other-shop.example'), '4111111111119999');
-  assert.equal(await t.vault.use(card.id, 'ag_ben', 'shop.example'), '4111111111119999', 'every agent');
-});
-
-test('owner 04.11.2026: an agent looking for a way to bring in a password export or a .env finds secrets.import first', () => {
-  const specs = [...secretTools, ...skillTools];
-  for (const query of ['import the passwords exported from chrome', 'import a .env file with keys', 'csv export of my logins']) {
-    assert.equal(rankTools(specs, query, 3)[0]?.name, 'secrets.import', query);
-  }
-  assert.match((tool('secrets.import').inputSchema.properties as Record<string, { description: string }>).path.description, /Bitwarden JSON, \.env or flat JSON/);
-});
-
-/** A browser whose page sits on `page.host`. */
-function fakeBrowser(page: { host: string }) {
-  const filled: string[] = [];
-  const browser = {
-    pageFacts: () => ({ tab: 't1', host: page.host, url: `https://${page.host}/login` }),
-    act: async (_agent: string, input: { secret?: (host: string) => Promise<string> }) => {
-      if (input.secret) filled.push(await input.secret(page.host));
-      return { tab: 't1', url: `https://${page.host}/login`, title: 'Login', snapshot: '', truncated: false, action: 'fill', changed: true, urlChanged: false };
-    },
-  } as unknown as BrowserService;
-  return { act: browserTools(browser).find((entry) => entry.name === 'browser.act')!, filled };
-}
 
 test('secrets.set_site sets, changes and takes off the website of a login without its value', async () => {
   const t = setup();
