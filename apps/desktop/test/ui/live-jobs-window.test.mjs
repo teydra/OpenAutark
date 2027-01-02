@@ -227,7 +227,7 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
   await shot('07-answered');
 
   // ---- the one Stop (ui/chat/ChatStop.tsx), in another chat of hers: that chat says nothing of the work, one press ends all of it
-  const quiet = await rpc.call('chats.create', { title: 'Weekly video', agentIds: [lena.id] });
+  const quiet = await rpc.call('chats.create', { title: 'Weekly video', agentIds: [manager.id, lena.id] }); // two agents: a 1:1 shows her name instead
   const go = async (id, title) => {
     await page.evaluate((to) => { location.hash = `#/chat/${to}`; }, id);
     await page.waitForFunction((want) => document.querySelector('.chat-header .chat-title')?.textContent?.trim() === want, title, { timeout: 10_000 });
