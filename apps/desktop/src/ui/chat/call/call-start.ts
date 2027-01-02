@@ -264,6 +264,34 @@ function goOn(conversationId: string, deps: TalkDeps, own: Still): true {
   return true;
 }
 
+/**
+ * The call goes on in a live voice, in place of the chat's voice conversation. A meeting opens without an agent, so nobody is there
+ * a live voice could speak as; once one came in, it can. `handOver` ends the conversation here and names its call – nothing when a
+ * line is under way. The engine is asked before that, so the person is without a voice only while the live one connects; Mute stays
+ * as it is. When no live voice comes, the conversation takes the call back (talk). False: not now, ask again.
+ */
+export async function goLive(conversationId: string, handOver: () => string | undefined, deps: TalkDeps = browserTalk(callTarget(conversationId))): Promise<boolean> {
+  if (startingChat.peek() !== null) return false;
+  let live: Awaited<ReturnType<TalkDeps['engine']>>;
+  try { live = await deps.engine(conversationId); } catch { return false; } // the link is away
+  if (live && 'miss' in live) { deps.miss(conversationId, live.miss); return true; }
+  if (!live && !deps.realtimeOn()) return true;
+  const known: TalkDeps = { ...deps, engine: async () => live }; // one answer for the whole switch
+  if (startingChat.peek() !== null) return false;
+  const output = deps.prepare(); // while the microphone is open: a phone's browser lets sound start then, without a tap
+  let callId: string | undefined;
+  try {
+    await inTurn(conversationId, async (still) => {
+      callId = handOver();
+      if (callId) await talk(conversationId, callId, known, output, still, false, callId); else deps.discard(output);
+    }, DROP_GRACE_MS, true);
+  } catch (error) {
+    if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, false, deps.chatRef);
+    deps.error(startError(error), 'Conversation could not start');
+  } finally { unmuteUnheld(); }
+  return callId !== undefined;
+}
+
 /** Owner 19.11.2026 / 3.1.182: this device joins the running call, then talks in it – with the call's voice when it holds it now. */
 export async function joinCall(conversationId: string, callId: string, deps: TalkDeps = browserTalk(callTarget(conversationId))): Promise<void> {
   clearCallEnded();

@@ -292,6 +292,19 @@ export class PageConversation {
     this.rest();
   }
 
+  /** Whether handOver gives the chat's call now: this device holds it, no other chat talks over this microphone, no line is said, sent or read. */
+  canHandOver(conversationId: string, patient: boolean): boolean {
+    return !this.starts.size && this.chats().length === 1 && !this.capture?.busy && this.sessions.canHandOver(conversationId, patient);
+  }
+
+  /** The chat's call goes on here in a live voice (call/live-comes.ts): the conversation ends and its microphone closes, the call stays. */
+  handOver(conversationId: string, patient: boolean): string | undefined {
+    if (!this.canHandOver(conversationId, patient)) return undefined;
+    const callId = this.sessions.handOver(conversationId, patient);
+    this.rest();
+    return callId;
+  }
+
   /** Ends every conversation without a hang-up (a dictation takes the microphone, the page hid, the microphone failed; `lost`: the PC stays away). */
   stopAll(error?: string, why: Start['over'] = 'dropped'): void {
     this.overtake(undefined, why);

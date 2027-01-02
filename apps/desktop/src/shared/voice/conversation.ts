@@ -119,6 +119,30 @@ export class VoiceSessions {
     if (chat) this.end(chat, error);
   }
 
+  /**
+   * The chat's call goes on here in a live voice: this conversation ends, the call does not. Returns the call – undefined when this
+   * device does not hold it, and while a line is heard, sent or read, which would be lost. `patient`: a reply it waits for counts too.
+   */
+  handOver(conversationId: string, patient: boolean): string | undefined {
+    const chat = this.handsOver(conversationId, patient);
+    if (!chat) return undefined;
+    const { callId } = chat;
+    chat.callId = undefined; // end() leaves no call then
+    this.end(chat);
+    return callId;
+  }
+
+  /** Whether handOver would give the chat's call now. */
+  canHandOver(conversationId: string, patient: boolean): boolean { return this.handsOver(conversationId, patient) !== undefined; }
+
+  private handsOver(conversationId: string, patient: boolean): Chat | undefined {
+    const chat = this.chats.find((one) => one.conversationId === conversationId);
+    if (!chat?.callId || !chat.holder || chat.joined || chat.starting || chat.sending || !noLineOut(chat) || (patient && chat.awaiting)) return undefined;
+    const busy = this.reading?.chat === chat || this.queue.some((one) => one.chat === chat)
+      || this.held.some((one) => one.chat === chat) || (this.transcribing && chat === this.hearing);
+    return busy ? undefined : chat;
+  }
+
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
     const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.hearing) && !this.held.some((take) => take.chat === chat);

@@ -94,6 +94,7 @@ export class ConversationCapture {
   private models: TurnModels | null = null; // loaded, waiting for the gap between two lines
   private readonly barge = new BargeInDetector();
   private handing: Promise<void> = Promise.resolve(); // the takes go to the sink one after another, in the order said
+  private onTheWay = 0; // takes said and not with the sink yet
   private closed = false;
   private quietUntil = 0;
   private aec = false; // the browser cancels this device's echo on the microphone
@@ -106,6 +107,9 @@ export class ConversationCapture {
   }
 
   get sessionId(): string | null { return this.micId; }
+
+  /** A line is said right now, or one said is on its way to the loop. */
+  get busy(): boolean { return this.take !== null || this.onTheWay > 0; }
 
   /** Opens the microphone (blocks before the first `follow` are dropped). */
   async open(): Promise<void> {
@@ -237,6 +241,7 @@ export class ConversationCapture {
     const session = this.sink.listening?.();
     const upload = this.deps.upload(blob, 'Utterance.wav');
     upload.catch(() => undefined); // its failure is reported in its turn below
+    this.onTheWay++;
     this.handing = this.handing.then(async () => {
       try {
         const ref = await upload;
@@ -246,7 +251,7 @@ export class ConversationCapture {
         }
       } catch (error) {
         if (!this.closed) this.onFailure(error, session);
-      }
+      } finally { this.onTheWay--; }
     });
   }
 }

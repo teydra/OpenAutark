@@ -109,6 +109,12 @@ export async function stopVoice(conversationId = voiceSession.peek()?.conversati
   page?.stop(conversationId, entry?.chatRef);
 }
 
+/** Whether the voice conversation in `conversationId` could give its call to a live voice on this device now (`patient`: not while it waits for a reply). */
+export const canHandOverVoice = (conversationId: string, patient: boolean): boolean => page?.canHandOver(conversationId, patient) ?? false;
+
+/** Ends the voice conversation in `conversationId` without leaving its call, and returns that call for the live voice that goes on with it. */
+export const handOverVoice = (conversationId: string, patient: boolean): string | undefined => page?.handOver(conversationId, patient);
+
 // ------------------------------------------------------------------ dictation
 
 /** D13: where the caret goes after a take was inserted (the composer applies it, `seq` makes each one new). */

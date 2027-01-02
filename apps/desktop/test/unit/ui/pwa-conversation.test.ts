@@ -37,7 +37,7 @@ const silent = new Float32Array(512);
 const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { guestReading?: PageConversationDeps['guestReading']; bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[]; words?: string[] } = {}) {
+function setup(options: { guestReading?: PageConversationDeps['guestReading']; bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[]; words?: string[]; holder?: boolean } = {}) {
   const targets: Array<Parameters<PageConversationDeps['capture']['upload']>[2]> = [];
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -81,7 +81,7 @@ function setup(options: { guestReading?: PageConversationDeps['guestReading']; b
           await new Promise<void>((resolve) => { heldStarts.push(resolve); });
           breaks('late answer');
         }
-        if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
+        if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}`, ...(options.holder ? { holder: 'device:here' } : {}) };
         if (method === 'messages.send' && options.lineCall) await options.lineCall;
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
         if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: options.lineCall ? { call: { id: `call_${String(params?.conversationId)}` } } : {} };
@@ -1204,4 +1204,44 @@ test('while the person shares, the PC hears so every second, and at once for a s
   await tick();
   assert.deepEqual(await beat(), [], 'a stop in the meantime: the sentence it was told of goes nowhere');
   assert.deepEqual([ticket(), over], [undefined, 2]);
+});
+
+// ---- a live voice takes the call over (3.1.146)
+test('3.1.146: handing the call over closes the microphone and leaves no call', async (t) => {
+  const f = setup({ holder: true });
+  t.after(() => f.conversation.stopAll());
+  await f.conversation.start('ch_1');
+  await tick();
+  assert.equal(f.conversation.canHandOver('ch_2', false), false, 'no conversation there');
+  assert.equal(f.conversation.handOver('ch_1', true), 'call_ch_1');
+  await tick();
+  assert.deepEqual(ends(f), []);
+  assert.ok(f.log.includes('microphone closed'));
+  assert.equal(f.chats.at(-1)?.length, 0);
+  assert.equal(f.conversation.handOver('ch_1', true), undefined, 'once');
+});
+
+test('3.1.146: no hand-over in the middle of a line, and none while another chat talks over the same microphone', async (t) => {
+  const f = setup({ holder: true });
+  t.after(() => f.conversation.stopAll());
+  await f.conversation.start('ch_1');
+  await tick();
+  f.samples(silent, f.now() + 1_000);
+  assert.equal(f.conversation.canHandOver('ch_1', true), true);
+  f.samples(loud, f.now() + 1_000);
+  assert.equal(f.conversation.canHandOver('ch_1', false), false, 'the person speaks');
+  f.samples(silent, f.now() + 3_000);
+  assert.equal(f.conversation.canHandOver('ch_1', false), false, 'the line is on its way');
+  await tick(20);
+  assert.equal(f.sends().length, 1);
+  assert.equal(f.conversation.canHandOver('ch_1', true), false, 'its reply is waited for');
+  assert.equal(f.conversation.canHandOver('ch_1', false), true, 'but not for ever');
+  f.reply('ch_1', 'Yes.');
+  await tick();
+  assert.equal(f.conversation.canHandOver('ch_1', false), false, 'the reply is read');
+  f.speaking[0].done();
+  await tick();
+  assert.equal(f.conversation.canHandOver('ch_1', true), true);
+  await f.conversation.start('ch_2');
+  assert.equal(f.conversation.canHandOver('ch_1', false), false);
 });

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { CALL_ENDED, TAKEN_OVER } from '../../../src/shared/model/call.ts';
 import { VOICE_LEFT } from '../../../src/shared/model/call-voice-keys.ts';
 import { CALL_LOST, ON_OTHER_DEVICE } from '../../../src/shared/voice/conversation-parts.ts';
-import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { goLive, joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
 
 function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { engine: string; transport: string; offer: { id: string } } } = {}) {
@@ -180,4 +180,42 @@ test('join in a group: a live leg that cannot connect says why and falls to the 
   const miss = deps({ live: noMic }, { voice: CODEX_LIVE });
   await joinCall('ch_group_of_five', 'call_x', miss.all);
   assert.deepEqual(miss.done, ['output', 'calls.start', 'miss Permission denied call_x', 'voice call_x']);
+});
+
+// ---- the live voice takes over from the voice conversation (3.1.146)
+const gives = (done: string[], callId: string | undefined = 'call_x') => () => { done.push('handed over'); return callId; };
+
+test('3.1.146: the live voice takes the running call – the engine is asked first, no new call starts', async () => {
+  const { done, all } = deps({ engine: async () => { done.push('engine'); return { engine: 'codex-live' }; } } as Partial<TalkDeps>);
+  assert.equal(await goLive('ch_a', gives(done), all), true);
+  assert.deepEqual(done, ['engine', 'output', 'handed over', 'live call_x']);
+  const realtime = deps({ engine: async () => null });
+  assert.equal(await goLive('ch_a', gives(realtime.done), realtime.all), true);
+  assert.deepEqual(realtime.done, ['output', 'handed over', 'realtime call_x']);
+});
+
+test('3.1.146: with no live voice to be had the conversation is not touched; an engine nobody can ask is asked again later', async () => {
+  const none = deps({ engine: async () => null, realtimeOn: () => false });
+  assert.equal(await goLive('ch_a', gives(none.done), none.all), true);
+  assert.deepEqual(none.done, []);
+  const away = deps({ engine: async () => { throw new Error('The connection was lost.'); } });
+  assert.equal(await goLive('ch_a', gives(away.done), away.all), false);
+  assert.deepEqual(away.done, []);
+});
+
+test('3.1.146: a line under way keeps its voice – the sound that was made ready is given back', async () => {
+  const { done, all } = deps({ discard: () => { done.push('no output'); } } as Partial<TalkDeps>);
+  assert.equal(await goLive('ch_a', () => undefined, all), false);
+  assert.deepEqual(done, ['output', 'no output']);
+});
+
+test('3.1.146: a live voice that does not start gives the call back to the voice conversation; when that fails too, this device leaves', async () => {
+  const back = deps({ live: noMic });
+  assert.equal(await goLive('ch_a', gives(back.done), back.all), true);
+  assert.deepEqual(back.done.slice(0, 2), ['output', 'handed over']);
+  assert.ok(back.done.some((line) => line.startsWith('voice call_x')), back.done.join(', '));
+  assert.ok(!back.done.includes('calls.end'));
+  const silent = deps({ live: noMic, voice: async () => false });
+  assert.equal(await goLive('ch_a', gives(silent.done), silent.all), true);
+  assert.equal(silent.done.at(-1), 'calls.end');
 });
