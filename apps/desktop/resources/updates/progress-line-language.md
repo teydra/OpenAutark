@@ -1,0 +1,1 @@
+- **The progress line stays in your language.** The small line that says how far the work is could show up in Chinese or Japanese letters, in a chat where nobody writes in them. Such words are now left out, and the line goes by the language you write in.
