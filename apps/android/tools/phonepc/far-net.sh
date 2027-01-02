@@ -42,22 +42,36 @@ emulator() {
   phone 'settings put global private_dns_mode off'
 }
 
-# The HTTP answer the phone gets, 000 for none.
-code() { phone "curl -s -k -o /dev/null -w '%{http_code}' --max-time $1 $2; true" | tail -n 1; }
+# The HTTP answer the phone gets from ADDRESS at PORT when it asks for NAME, 000 for none. Its Android has no curl, so nc asks.
+code() {
+  local said
+  said=$(phone "(printf 'GET ${5:-/} HTTP/1.0\\r\\nHost: $4\\r\\n\\r\\n'; sleep 3) | timeout $1 nc -w $1 $2 $3 2>/dev/null | head -n 1; true")
+  if [[ $said =~ ^HTTP/1\.[01]\ ([0-9]{3}) ]]; then echo "${BASH_REMATCH[1]}"; else echo 000; fi
+}
 
 check() {
-  local got before address whose listener
+  local got before address whose listener meeting
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    got=$(code 15 https://api.github.com/zen)
-    [[ $got != 200 ]] || break
+    got=$(code 10 connectivitycheck.gstatic.com 80 connectivitycheck.gstatic.com /generate_204)
+    [[ $got != 204 ]] || break
     sleep 5
   done
   echo "phone: the internet answers: HTTP $got"
-  [[ $got == 200 ]] || fail "the phone has no way out, so the block shows nothing"
+  [[ $got == 204 ]] || fail "the phone has no way out, so the block shows nothing"
   before=$(net refused)
-  got=$(code 15 "https://$MEETING/")
-  echo "phone: the meeting server answers: $([[ $got == 000 ]] && echo no || echo "yes ($got)"); packets refused on the way: $(($(net refused) - before))"
+  got=$(code 10 "$MEETING" 443 "$MEETING")
+  echo "phone: the meeting server answers by its name: $([[ $got == 000 ]] && echo no || echo "yes ($got)"); packets refused on the way: $(($(net refused) - before))"
   [[ $got == 000 ]] || fail "the meeting server answers the phone"
+  (($(net refused) > before)) || fail "nothing was refused, so something else kept it from answering"
+  # Who knows its address already: the same door opens for another name (so the phone gets there) and not for this one.
+  meeting=$(getent ahostsv4 "$MEETING" | awk 'NR == 1 { print $1 }')
+  got=$(code 10 "$meeting" 443 example.com)
+  echo "phone: the meeting server's address, asked for another name: HTTP $got"
+  [[ $got != 000 ]] || fail "that address answers nothing at all, so a no for the name means nothing"
+  before=$(net refused)
+  got=$(code 10 "$meeting" 443 "$MEETING")
+  echo "phone: the meeting server answers by its address: $([[ $got == 000 ]] && echo no || echo "yes ($got)"); packets refused on the way: $(($(net refused) - before))"
+  [[ $got == 000 ]] || fail "the meeting server answers the phone by its address"
   (($(net refused) > before)) || fail "nothing was refused, so something else kept it from answering"
 
   in_pc python3 -I -m http.server "$PORT" --directory "$(mktemp -d)" > /dev/null 2>&1 &
@@ -65,13 +79,13 @@ check() {
   sleep 2
   # The same question with the two networks joined: it must be able to say yes.
   net together
-  got=$(code 10 "http://$PC:$PORT/")
+  got=$(code 10 "$PC" "$PORT" pc)
   net apart
   echo "phone: a door of the PC's side, the two networks joined for this question: HTTP $got"
   [[ $got == 200 ]] || fail "the phone does not reach a door that is open to it, so a no means nothing"
   for address in "$PC" 10.0.2.2 10.213.7.1; do
     case $address in "$PC") whose="the PC's own address" ;; 10.0.2.2) whose="the emulator's own machine" ;; *) whose="the machine between them" ;; esac
-    got=$(code 6 "http://$address:$PORT/")
+    got=$(code 6 "$address" "$PORT" pc)
     echo "phone: the same door, apart, by $whose: $([[ $got == 000 ]] && echo no || echo "yes ($got)")"
     [[ $got == 000 ]] || fail "the phone reaches its PC on this machine"
   done

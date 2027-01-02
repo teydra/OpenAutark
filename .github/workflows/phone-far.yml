@@ -92,13 +92,36 @@ jobs:
           npm run package:dir
           tar -cf ../../far-pc.tar -C dist linux-unpacked
 
-  rig:
+  proof:
+    needs: [phone-app, pc-app]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-apk
+          key: ${{ needs.phone-app.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-pc.tar
+          key: ${{ needs.pc-app.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: What the PC's side needs
+        run: |
+          mkdir "$RUNNER_TEMP/pc" && tar -xf far-pc.tar -C "$RUNNER_TEMP/pc"
+          sudo chown root:root "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox" && sudo chmod 4755 "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb gnome-keyring libsecret-tools >/dev/null
+          cd apps/desktop && npm ci --ignore-scripts --no-fund --no-audit
       - name: Two networks, our meeting server refused in both
         run: bash apps/android/tools/phonepc/far-net.sh up
       - name: Android 16 in one of them
@@ -120,3 +143,19 @@ jobs:
         run: bash apps/android/tools/phonepc/far-net.sh check
       - name: Whether the network passes a packet between phone and PC
         run: bash apps/android/tools/phonepc/far-net.sh udp
+      - name: Phone and PC
+        run: |
+          before=$(bash apps/desktop/test/proof-pairing/net.sh refused)
+          code=0
+          bash apps/android/tools/phonepc/far-net.sh in node apps/android/tools/phonepc/far.mjs --apk far-apk/phone.apk --pc "$RUNNER_TEMP/pc/linux-unpacked/autark" --out far-out || code=$?
+          bash apps/desktop/test/proof-pairing/net.sh check apart
+          refused=$(($(bash apps/desktop/test/proof-pairing/net.sh refused) - before))
+          { echo '## Phone far from its PC'; sed 's/^/- /' far-out/summary.txt; echo "- packets to our meeting server refused meanwhile: $refused"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phone-far
+          path: far-out
+          if-no-files-found: ignore
+          retention-days: 7
