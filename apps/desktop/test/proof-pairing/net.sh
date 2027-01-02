@@ -99,27 +99,44 @@ wall() {
 
 walled() { sudo iptables -L FORWARD -v -n -x | awk '/pp-wall/ { sum += $1 } END { print sum + 0 }'; }
 
-# Does a UDP packet from ppb to this port of ppa come back? Prints yes or no.
-udp_answers() {
-  sudo ip netns exec ppa timeout 8 python3 -I -c '
+# Does ppa answer ppb at this port?  answers udp|tcp PORT   prints yes or no. Plain sockets: Python's http.server looks up the
+# name of its address before it listens, which can take longer than anybody waits here.
+answers() {
+  local ready
+  ready=$(mktemp -u)
+  sudo ip netns exec ppa timeout 20 python3 -I -c '
 import socket, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((sys.argv[1], int(sys.argv[2])))
+kind, host, port, ready = sys.argv[1:]
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM if kind == "udp" else socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((host, int(port)))
+if kind == "tcp": s.listen()
+open(ready, "w").close()
 while True:
-    data, back = s.recvfrom(99); s.sendto(data, back)' "$PUBLIC" "$1" > /dev/null 2>&1 &
-  sleep 1
+    if kind == "udp":
+        data, back = s.recvfrom(99); s.sendto(data, back)
+    else:
+        line, _ = s.accept(); line.sendall(line.recv(99)); line.close()' "$1" "$PUBLIC" "$2" "$ready" > /dev/null 2>&1 &
+  for _ in {1..50}; do [[ -e $ready ]] && break; sleep 0.2; done
+  [[ -e $ready ]] || fail "nothing could listen at port $2 of ppa"
   sudo ip netns exec ppb python3 -I -c '
 import socket, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1); heard = False
+kind, host, port = sys.argv[1:]
+heard = False
 for _ in range(4):
-    try: s.sendto(b"proof", (sys.argv[1], int(sys.argv[2]))); heard = s.recvfrom(99)[0] == b"proof" or heard
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM if kind == "udp" else socket.SOCK_STREAM)
+    s.settimeout(1.5)
+    try: s.connect((host, int(port))); s.send(b"proof"); heard = s.recv(99) == b"proof"
     except OSError: pass
-print("yes" if heard else "no")' "$PUBLIC" "$1"
+    s.close()
+    if heard: break
+print("yes" if heard else "no")' "$1" "$PUBLIC" "$2"
   sudo ip netns pids ppa | xargs -r sudo kill -9 || true
   wait || true
 }
 
 direct() {
-  local exit_address folder server code udp
+  local exit_address port want tcp udp
   unrule pp-direct
   sudo ip route del "$PUBLIC/32" 2> /dev/null || true
   sudo ip -n ppa addr del "$PUBLIC/32" dev eth0 2> /dev/null || true
@@ -135,7 +152,7 @@ direct() {
     rule pp-direct-other filter FORWARD -s "$SUBNET.3" -d "$PUBLIC" -j ACCEPT
     rule pp-direct-pass filter FORWARD -s "$SUBNET.3" -d "$PUBLIC" -p udp --dport "$PASS_PORT" -j ACCEPT
     rule pp-direct-pass filter FORWARD -s "$SUBNET.3" -d "$PUBLIC" -p tcp --dport "$PASS_PORT" -j ACCEPT
-    udp=$(udp_answers $((PASS_PORT - 1)))
+    udp=$(answers udp $((PASS_PORT - 1)))
     echo "ppb reaches ppa at any port, UDP: $udp"
     [[ $udp == yes ]] || fail "there is no direct way"
     sudo iptables -Z FORWARD
@@ -149,17 +166,13 @@ direct() {
   exit_address=$(sudo ip netns exec ppa curl -s --max-time 15 https://api.ipify.org || true)
   [[ $exit_address =~ ^[0-9.]+$ ]] || fail "the address both sides leave by is not known, so that way cannot be closed"
   rule pp-direct filter FORWARD -s "$SUBNET.0/24" -d "$exit_address" -j DROP
-  # The same little server on two ports: one answers the other side, one does not.
-  folder=$(mktemp -d)
-  for server in "$PASS_PORT" $((PASS_PORT - 1)); do
-    sudo ip netns exec ppa python3 -I -m http.server "$server" --bind "$PUBLIC" --directory "$folder" > /dev/null 2>&1 &
-    sleep 2
-    code=$(sudo ip netns exec ppb curl -s -o /dev/null -w '%{http_code}' --max-time 6 "http://$PUBLIC:$server/" || true)
-    sudo ip netns pids ppa | xargs -r sudo kill -9 || true
-    wait || true
-    udp=$(udp_answers "$server")
-    echo "ppb reaches ppa at port $server: TCP $([[ $code == 200 ]] && echo yes || echo no), UDP $udp"
-    if [[ $server == "$PASS_PORT" ]]; then [[ $code == 200 && $udp == yes ]] || fail "the port to pass on at is closed"; else [[ $code == 000 && $udp == no ]] || fail "another port is open"; fi
+  # One port answers the other side, its neighbour does not.
+  for port in "$PASS_PORT" $((PASS_PORT - 1)); do
+    tcp=$(answers tcp "$port")
+    udp=$(answers udp "$port")
+    echo "ppb reaches ppa at port $port: TCP $tcp, UDP $udp"
+    want=$([[ $port == "$PASS_PORT" ]] && echo yes || echo no)
+    [[ $tcp == "$want" && $udp == "$want" ]] || fail "port $port is not as meant: it should answer $want"
   done
   sudo iptables -Z FORWARD # the checks above are not the guest's
 }
