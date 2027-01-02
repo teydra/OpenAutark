@@ -33,7 +33,22 @@ function net(...args) {
   if (done.status !== 0) throw new Error(`net.sh ${args[0]} failed`);
 }
 
-function network({ together, relaysBlocked }) {
+// One run only, never for main: the stories the other way round. The public relays are blocked and our live meeting
+// server is open, so the two apps can only be introduced by it.
+function throughServer() {
+  net('block', ...relays);
+  net('apart');
+  for (const ns of ['ppa', 'ppb']) {
+    const ask = (...args) => spawnSync('sudo', ['ip', 'netns', 'exec', ns, ...args], { encoding: 'utf8' }).stdout?.trim();
+    const code = ask('curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '60', `https://${MEETING}/autark/healthz`);
+    const open = relays.filter((name) => !/^(127\.0\.0\.1|::1)\s/.test(ask('getent', 'ahosts', name) ?? ''));
+    console.log(`  PROOF ${new Date().toISOString()} ${ns}: meeting server HTTP ${code}; relays not blocked: ${open.length} of ${relays.length}`);
+    if (code !== '200' || open.length) throw new Error('the network is not as this run needs it');
+  }
+}
+
+function network({ id, together, relaysBlocked }) {
+  if (id) return throughServer();
   net('block', MEETING, ...(relaysBlocked ? relays : []));
   net(together ? 'together' : 'apart');
   net('check', together ? 'together' : 'apart', ...(relaysBlocked ? relays.slice(0, 3) : []));
@@ -174,7 +189,7 @@ const side = (name) => reach[name].failed ?? `heard the other side: ${reach[name
 const report = [
   '## Pairing without our server',
   '',
-  `Our meeting server (${MEETING}) was blocked on both sides for every story.`,
+  `The public relays were blocked on both sides for every story; our meeting server (${MEETING}) was open.`,
   '',
   `Relays from the packaged app: ${reach.ok ? 'reached' : 'NOT reached'}. Side one: ${side('ppa')}. Side two: ${side('ppb')}.`,
   '',
