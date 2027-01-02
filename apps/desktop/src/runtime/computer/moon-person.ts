@@ -11,7 +11,7 @@ import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats, talksWith, type MoonOrdered } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { PC_PLACE, silence } from '../moonwalk/still-speaking.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
@@ -25,7 +25,7 @@ import { workPcMoon, type PcMoonComputer } from './moon-work.ts';
 export const PC_READING = 'looking at the window';
 
 /** Starts the job and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
-export function startPcMoon(services: RuntimeServices, words: string, options: MoonLineOptions & { computer?: PcMoonComputer; begun?: MoonHandle } = {}): Promise<void> {
+export function startPcMoon(services: RuntimeServices, words: string, options: MoonLineOptions & MoonOrdered & { computer?: PcMoonComputer; begun?: MoonHandle } = {}): Promise<void> {
   const { computer: given, begun, ...line } = options;
   const list = moonLiveOf(services);
   const computer = mayStart(services, 'pc', () => {
@@ -57,12 +57,12 @@ function working(services: RuntimeServices): PcMoonComputer {
   return computer;
 }
 
-async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, at: At, live: MoonHandle, line: MoonLineOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, at: At, live: MoonHandle, { alone, ...line }: MoonLineOptions & MoonOrdered): Promise<MoonwalkEnd> {
   const ahead = takeAhead(services);
   const worked = await workPcMoon(services, {
     computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, ahead, app: ahead?.name ?? beginsIn(job), // not first a look at what happens to be in front of them
     motion: 'instant', job, signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(services.settings.get().moonwalk?.model),
-    onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true, silence: () => silence(services, PC_PLACE),
+    onStep: live.step, ...talksWith(live, alone), silence: () => silence(services, PC_PLACE),
   }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;
   return endOf(services, worked);

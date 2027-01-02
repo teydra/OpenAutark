@@ -64,6 +64,15 @@ test('a job without a person ends with the question, and nothing after it is don
   assert.equal(count(r, press), 0);
 });
 
+test('a job ordered in a call is told that nobody can answer; any other is not', async () => {
+  const head = (r: Awaited<ReturnType<typeof play>>) => r.messages.map((m) => m.content).join('\n');
+  const call = await play(mail(), ['? "Which Ben?"'], { alone: true, listen: () => {} });
+  assert.match(head(call), /NOBODY CAN ANSWER YOU/);
+  assert.equal(call.question, 'Which Ben?');
+  assert.equal(call.plain, 'I still needed to know: Which Ben?');
+  assert.doesNotMatch(head(await play(mail(), ['? "Which Ben?"'], { listen: () => {} })), /NOBODY CAN ANSWER YOU/);
+});
+
 test('nobody answers for five minutes: the job ends and says what it still needed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = await play(mail(), ['? "Which Ben?"'], { listen: () => {}, onAsk: (text) => { if (text) setImmediate(() => t.mock.timers.tick(5 * 60_000)); } });

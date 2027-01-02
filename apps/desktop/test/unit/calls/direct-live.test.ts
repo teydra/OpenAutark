@@ -8,7 +8,10 @@ import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
 import { pcRecord } from './away-stage.ts';
 import { entered } from '../models/harness.ts';
-import { company } from '../moonwalk/ask-company.ts';
+import { company, plan, program, speaks } from '../moonwalk/ask-company.ts';
+import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
+import type { MoonView } from '../../../src/shared/model/moon-call.ts';
+import type { SideBrowserCall } from '../../../src/shared/model/side-browser.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { refreshFocus } from '../../../src/runtime/calls/live/voice-focus.ts';
 import { sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
@@ -23,7 +26,8 @@ test('Live: orders, not mentions, in either language', () => {
     ['moon', 'Moonwalk—go to probe dot test and click the green button', 'Moonwalk, find the green button', 'Click there.', 'Klick auf Weiter', 'Go to example.org',
       'Moonwalk, make me a beat: bass on one and three, snare on two and four, hi-hat on every half beat, and hit play.',
       'Moonwalk, draw a big square. Then turn it into a cat.', 'Moonwalk, play Für Elise on this piano.', 'Moonwalk, write hello.',
-      'Moonwalk, mach mir einen Beat.', 'Moonwalk, mal eine Katze.', 'Moonwalk, zeichne ein Haus', 'Moonwalk, schreib Hallo.', 'Moonwalk, spiel Für Elise.'],
+      'Moonwalk, mach mir einen Beat.', 'Moonwalk, mal eine Katze.', 'Moonwalk, zeichne ein Haus', 'Moonwalk, schreib Hallo.', 'Moonwalk, spiel Für Elise.',
+      'Moonwalk, set the tempo to 120.', 'Moonwalk, stell das Tempo auf 120.'],
     ['stop', 'Stop!', 'Stopp.', 'Halt.'],
   ]) for (const line of lines) assert.equal(directOrder(line)?.kind, kind, line);
   assert.deepEqual(directOrder('Show me your screen two'), { kind: 'share', phone: false, display: 1 });
@@ -35,6 +39,14 @@ test('Live: orders, not mentions, in either language', () => {
   for (const line of ['Moonwalk', 'Moonwalk, what is it?', 'Moonwalk, don’t click', 'Moonwalk, klicke nicht darauf',
     'Make me a beat.', 'Play some music', 'Mach mir einen Kaffee', 'Moonwalk, mal sehen, ob das geht', 'Moonwalk makes me happy', 'Moonwalk is a dance.', 'Moonwalk, please do not open the site', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
     'Open app.exe', 'Can you explain Moonwalk?', 'Show your screen later', '']) assert.equal(directOrder(line), undefined, line);
+});
+
+test('Live: after a question of Moonwalk, whatever follows its name is the answer', () => {
+  for (const [line, job] of [['Moonwalk, the second one.', 'the second one'], ['Moonwalk: June', 'June'], ['Moonwalk, yes', 'yes']] as const) {
+    assert.equal(directOrder(line), undefined, line);
+    assert.deepEqual(directOrder(line, true), { kind: 'moon', phone: false, job }, line);
+  }
+  for (const line of ['The second one.', 'Moonwalk is a dance.', 'Moonwalk', 'Moonwalk, not that one']) assert.equal(directOrder(line, true), undefined, line);
 });
 
 test('Live: guest, external audio, mixed microphone, old holder and anonymous leg cannot act', () => {
@@ -128,6 +140,42 @@ test('Live: a spoken Moonwalk order starts without an agent, and the voice is no
   for (let i = 0; i < 50 && !session.said.some((line) => line.includes('Moonwalk started')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(session.said.filter((line) => line.includes('Moonwalk started')).map((line) => line.split(':')[0]), ['inform'], session.said.join('\n'));
   assert.deepEqual(opened, ['https://jspaint.app/']);
+  assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live: a job that needs to know something ends at once, the voice says what, and the next order answers it in the same tab', async () => {
+  const h = liveSetup();
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  const url = 'https://beats.example/';
+  const view: MoonView = { id: 1, head: 'Beats', lines: ['Slow beat', 'Fast beat'], raw: url, url, focus: null, ask: false, dialog: null, pending: false, things: [] };
+  const opened: string[] = [];
+  const c = await company([plan('acc_plan', 'claude')]);
+  const { heard, turns } = program(c.engine('claude'), (turn) => speaks(turn, [JSON.stringify(turn.input).includes('the fast one') ? '= "The fast beat it is." "Fast beat"' : '? "The slow or the fast beat?"']));
+  const { accounts, catalog, settings, paths, engines } = c.services;
+  Object.assign(h.services, { engines, accounts, catalog, settings, paths, spend: { record() {} }, secrets: { redact: (text: string) => text }, security: { current: () => ({ mode: 'trust' }) } });
+  Object.assign(h.services.host, { sideBrowser: async (call: SideBrowserCall) => {
+    if (call.action === 'open') opened.push(call.url!);
+    const op = call.moon?.call.op;
+    return { ok: true, tab: 'web-1', tabs: [{ id: 'web-1', active: true, url }], ...(call.moon ? { moon: op === 'look' || op === 'go' || op === 'settle' ? { view } : {} } : {}) };
+  } });
+  h.startCall();
+  h.log.records.get('call_1')!.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const say = async (words: string, until: string) => {
+    events.heard(words, 'person-mic');
+    events.delegated(words, 'now');
+    events.inputTurnDone?.(words);
+    for (let i = 0; i < 300 && !session.said.some((line) => line.includes(until)); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    return session.said.find((line) => line.includes(until)) ?? assert.fail(session.said.join('\n'));
+  };
+  assert.match(await say('Moonwalk, play a beat on beats.example.', 'The slow or the fast beat?'), /has to begin with "Moonwalk/);
+  assert.equal(moonLiveOf(h.services).mine(), undefined, 'nothing waits');
+  await say('Moonwalk, the fast one.', 'The fast beat it is.');
+  assert.deepEqual(opened, [url], 'it went on in the same tab');
+  const last = heard(turns.length);
+  assert.match(last, /play a beat on beats\.example/);
+  assert.match(last, /The slow or the fast beat\?"\nMy answer: the fast one/);
   assert.equal(h.executor.calls.length, 0);
 });
 

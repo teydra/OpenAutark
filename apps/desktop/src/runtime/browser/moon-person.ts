@@ -14,7 +14,7 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
 import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats, talksWith, type MoonOrdered } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { personGate } from './moon-gate.ts';
 import { moonLiveOf, type MoonHandle } from './moon-live.ts';
@@ -30,7 +30,7 @@ const HAND_LOOK_MS = 400;
 
 const YOURS = 'You used the page yourself, so I stopped.';
 
-export interface PersonMoonOptions extends MoonLineOptions {
+export interface PersonMoonOptions extends MoonLineOptions, MoonOrdered {
   /** Opens a tab of the person's panel at this address and gives its id (rpc/handlers/side-view.ts openInPane). */
   openTab: (url: string) => Promise<string | undefined>;
   wait?: (ms: number) => Promise<void>;
@@ -74,7 +74,7 @@ function homeOf(services: RuntimeServices, job: string): string {
 }
 
 async function work(services: RuntimeServices, job: string, at: At, live: MoonHandle, hand: { theirs: boolean }, options: PersonMoonOptions): Promise<MoonwalkEnd> {
-  const { openTab, wait = pause, begun: _begun, ...line } = options;
+  const { openTab, wait = pause, begun: _begun, alone, ...line } = options;
   const { signal } = live;
   if (at.tab === undefined) {
     at.tab = await Promise.race([openTab(at.start ?? MOON_HOME), stopped(signal)]);
@@ -86,7 +86,7 @@ async function work(services: RuntimeServices, job: string, at: At, live: MoonHa
   const worked = await workMoon(services, {
     job, signal, run, gate: personGate(services), story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk?.model), onStep: live.step,
-    onAsk: live.ask, listen: live.listen, parts: true,
+    ...talksWith(live, alone),
   }, line);
   return endOf(services, worked, hand.theirs && !signal.aborted ? YOURS : undefined);
 }

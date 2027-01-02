@@ -1,6 +1,6 @@
 // What a person reads when their own Moonwalk job cannot begin, and how it ended: the same words for a job in their side panel
 // (browser/moon-person.ts) and on their phone (phone/moon-person.ts).
-// Owns: those words and the shape of the end. Never: starts, watches or stops a job.
+// Owns: those words, the shape of the end, and whether a question may wait for the person. Never: starts, watches or stops a job.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonwalkEnd, MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
@@ -9,14 +9,23 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { MoonHandle } from '../browser/moon-live.ts';
 import type { MoonResult } from './job-result.ts';
-import { moonSafe, moonSeats, type MoonWorked } from './work.ts';
+import { moonSafe, moonSeats, type MoonWork, type MoonWorked } from './work.ts';
 
 /** One job of the person at a time, on whichever screen. */
 export const MOON_BUSY = 'Moonwalk is already working for you. Stop that job first.';
 const KINDS: Record<MoonResult['end'], MoonwalkEndKind> = {
   answer: 'answer', stopped: 'stopped', limit: 'limit', broke: 'failed',
 };
+
+/** How a person's job was ordered. `alone`: in a live call (calls/live/direct-live.ts). They look at the page and hear the voice, and
+ *  no answer of theirs reaches the job, so a question would wait for nobody: it ends the job, and the voice says it. */
+export interface MoonOrdered { alone?: true }
+
+/** The job's line to the person who ordered it. */
+export const talksWith = (live: Pick<MoonHandle, 'ask' | 'listen'>, alone?: true): Pick<MoonWork, 'onAsk' | 'listen' | 'parts' | 'alone'> =>
+  (alone ? { listen: live.listen, alone } : { onAsk: live.ask, listen: live.listen, parts: true });
 
 /** Throws in the person's words when no account can run a job now. */
 export function personSeats(services: RuntimeServices): void {
