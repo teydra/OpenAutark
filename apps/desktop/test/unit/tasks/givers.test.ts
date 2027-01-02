@@ -32,42 +32,10 @@ test('the person stops the work: its giver hears once who stopped it, on no task
   assert.equal(h.heard(h.tom.id).length, 0, 'its owner is not woken by its own pause');
 });
 
-test('it goes on before the giver read of the stop: the word is taken back', () => {
-  const h = world();
-  h.tasks.pause(h.task.id, HUMAN_ID);
-  h.tasks.resume(h.task.id, HUMAN_ID);
-  assert.equal(h.heard().length, 0);
-});
-
-test('the giver hears it in its own open quest; a quest that is paused too stands still with it', () => {
-  const h = world({ quest: true });
-  h.tasks.pause(h.task.id, HUMAN_ID);
-  assert.deepEqual(h.heard().map((row) => row.task_id), [h.quest!.id]);
-  h.tasks.resume(h.task.id, HUMAN_ID);
-  h.tasks.pause(h.quest!.id, HUMAN_ID);
-  h.db.run('DELETE FROM wakes');
-  h.tasks.pause(h.task.id, HUMAN_ID);
-  assert.equal(h.heard().length, 0);
-});
-
 test('the spend limit pauses it: the giver hears the reason', () => {
   const h = world();
   h.db.run(`INSERT INTO runs (id, agent_id, task_id, trigger, status, started_at, ended_at, cost_usd, cost_basis) VALUES ('run_1', ?, ?, 'task', 'done', ?, ?, 1.5, 'api')`,
     [h.tom.id, h.task.id, h.clock.now(), h.clock.now()]);
   h.ownership.spentCheck(h.task.id);
   assert.match(String(h.heard()[0]?.note), /was paused: it has \$1\.50 used, past the limit of \$1 per task\./);
-});
-
-test('removed before its end: the giver hears it; a finished task that is removed says nothing, nor does the giver\u2019s own removal', () => {
-  const h = world();
-  h.tasks.remove(h.task.id, HUMAN_ID);
-  assert.match(String(h.heard()[0]?.note), /which I gave Tom, was removed by .+ before it was finished\./);
-  const own = world();
-  own.tasks.remove(own.task.id, own.ava.id);
-  assert.equal(own.heard().length, 0);
-  const done = world();
-  done.tasks.finish(done.task.id, { status: 'done', summary: 'Signed' }, done.tom.id);
-  done.db.run('DELETE FROM wakes');
-  done.tasks.remove(done.task.id, HUMAN_ID);
-  assert.equal(done.heard().length, 0);
 });

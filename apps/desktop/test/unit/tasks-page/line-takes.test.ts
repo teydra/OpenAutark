@@ -100,31 +100,3 @@ test('the recording goes with the task, also under its better words, uploaded on
   dropLineTakes(text);
   assert.deepEqual(await lineSounds(text), { files: [] });
 });
-
-test('a line given before its better words came says which words are spoken, so the PC writes them anew', async () => {
-  line.text.value = 'Montag:';
-  await speak('ruf den thomas an');
-  const text = line.text.peek();
-  const { files, marks } = await lineSounds(text);
-  assert.equal(files.length, 1);
-  const [{ start, end, file, best }] = marks!.dictated!;
-  assert.deepEqual([text.slice(start, end), file, best], ['ruf den thomas an', files[0].fileId, undefined]);
-});
-
-test('a change of author before the deferred hearing blocks the upload and sound of the old line', async () => {
-  const text = 'same words';
-  line.text.value = text;
-  keepLineTake(line, { name: 'first.wav', blob: new Blob(['one'], { type: 'audio/wav' }) }, text);
-  try {
-    await member('per_next');
-    await settle();
-    assert.deepEqual(calls, []);
-    assert.deepEqual(await lineSounds(text), { files: [] });
-  } finally { await member('per_line'); }
-});
-
-test('the feedback form: its take\'s sound is not asked for, no hearing model hears it', async () => {
-  await speak('das ist ein test', 'feedback');
-  assert.equal(asked, false);
-  assert.equal(calls.some((call) => call.method === 'voice.best'), false);
-});

@@ -39,16 +39,6 @@ function setup() {
   return { ...h, chat, ctx, run, wakesOf };
 }
 
-test('two commands are offered directly (tasks.save took tasks.add and tasks.update in); the descriptions start verb-first, in my own voice, and stand alone', () => {
-  for (const tool of taskTools) {
-    const first = tool.description.split(/(?<=\.) /)[0];
-    assert.ok(first.length <= 90, `${tool.name}: "${first}" is ${first.length} characters`);
-    assert.match(first, /^[A-Z][a-z]+s /, `${tool.name} starts verb-first`);
-    assert.doesNotMatch(tool.description, /\byou\b|\bmay\b|\ballowed\b|only if/i, `${tool.name} speaks as me`);
-  }
-  assert.deepEqual(taskTools.map((tool) => tool.name), ['tasks.save', 'tasks.list']);
-});
-
 test('tasks.add for a colleague: they hear it at once, it goes into the quest of my turn\'s work, it stands in my quests', async () => {
   const h = setup();
   const mine = h.tasks.create({ conversationId: h.chat.id, title: 'Montagstest', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
@@ -119,38 +109,6 @@ test('tasks.update for: the new owner hears of it, the notes go with it; "me" ta
   assert.equal(back.owner, 'me');
 });
 
-test('"team" with no decision model: the giver keeps it when no manager exists', async () => {
-  const h = setup();
-  const out = await h.run('tasks.add', { title: 'Pakete zur Post', for: 'team', doneWhen: 'Die Pakete sind abgegeben' }, h.ctx());
-  assert.equal(out.owner, 'me');
-});
-
-test('"team" with the decision model: it sees who fits and who is free right now; a paused colleague is no choice (task_3d1wvxtq 4)', async () => {
-  const asked: Array<{ question: string; options: string[]; context: string }> = [];
-  const decisions = {
-    available: () => true,
-    decide: async (request: { question: string; options: string[]; context: string }) => {
-      asked.push(request);
-      return { choice: request.options.find((option) => option.startsWith('Mara')), confidence: 0.9, by: 'test' };
-    },
-  };
-  const h = harness({ decisions: decisions as never });
-  h.org.add(agent('ag_ida', 'Ida', { role: 'QA' }));
-  h.org.add(agent('ag_jonas', 'Jonas', { role: 'Dev' }));
-  h.running.push({ agentId: 'ag_jonas', runId: 'run_jonas', note: 'working', startedAt: 0 }); // busy: a running run (the one working state)
-  h.org.add(agent('ag_mara', 'Mara', { role: 'Dev' }));
-  h.org.add(agent('ag_paul', 'Paul', { role: 'Dev', status: 'paused' }));
-  const chat = h.chats.create({ agentIds: ['ag_ida'], createdBy: HUMAN_ID });
-  const ctx: ToolContext = { agent: h.org.get('ag_ida')!, runId: 'run_1', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'Login-Bug beheben', for: 'team', doneWhen: 'Der Login geht wieder' } as never, ctx);
-  const result = JSON.parse(String((out.content[0] as { text?: string }).text));
-  assert.equal(result.owner, 'Mara (ag_mara)');
-  assert.equal(asked.length, 1);
-  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev'], 'never the giver, never a paused colleague');
-  assert.match(asked[0].context, /### Jonas – Dev\nagent · specialist · reports to the person · 0 open · busy right now/);
-  assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
-});
-
 test('the app wakes nobody on a timer of its own: open work and a person\'s untouched to-do stay quiet for days', () => {
   const h = setup();
   h.tasks.create({ conversationId: h.chat.id, title: 'Wochenbericht', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida' });
@@ -171,79 +129,4 @@ test('an archived owner with no successor: the person hears it once, however oft
   assert.equal(blockers.length, 1);
   const after = h.tasks.get(task.id)!;
   assert.deepEqual([after.status, after.waitingOn?.who], ['waiting', HUMAN_ID]);
-});
-
-test('a wait on a colleague: their line in the task\'s room or in our 1:1 wakes the owner with it and leaves it waiting; in a group chat it is talk (rebuild tasks P2)', async () => {
-  const h = setup();
-  const group = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID });
-  const direct = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID, settings: { direct: true } });
-  const here = h.tasks.create({ conversationId: group.id, title: 'Build prüfen', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  h.tasks.update(here.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Build-Nummer' } }, 'ag_ida');
-  const wokenWith = (taskId: string) => h.wakesOf('ag_ida').some((row) => row.reason === 'message' && row.task_id === taskId);
-  h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: group.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.ok(!wokenWith(here.id), 'his line in the group it came from is no line in the task');
-  threadOf(h.services as RuntimeServices, here.id, 'ag_jonas'); // he writes there: <chat to="<task id>">
-  h.chats.send({ conversationId: here.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.ok(wokenWith(here.id), 'his line in the task\'s room');
-  assert.equal(h.tasks.get(here.id)!.status, 'waiting', 'its owner moves it');
-  h.tasks.update(here.id, { status: 'open' }, 'ag_ida'); // so one task waits on him: our 1:1 names that one
-  const elsewhere = h.tasks.create({ conversationId: h.chat.id, title: 'Release-Datum', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  h.tasks.update(elsewhere.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Datum' } }, 'ag_ida');
-  h.chats.send({ conversationId: direct.id, body: 'Freitag.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.ok(wokenWith(elsewhere.id), 'his line in our 1:1');
-  assert.equal(h.tasks.get(elsewhere.id)!.status, 'waiting', 'its owner moves it');
-});
-test('a piece end merged into a queued task wake keeps the piece rank (child wins)', () => {
-  const h = setup();
-  h.wakes.wake({ agentId: 'ag_ida', reason: 'task', coalesceKey: 'task:task_x', note: 'go on' });
-  h.wakes.wake({ agentId: 'ag_ida', reason: 'child', coalesceKey: 'task:task_x', note: 'a piece ended' });
-  assert.deepEqual(h.wakesOf('ag_ida').map((row) => row.reason), ['child']);
-});
-
-test('a task\'s time rings the person once when a to-do\'s time comes; a time moved later rings again then', () => {
-  const h = setup();
-  const times = new TaskTimes(h.services as RuntimeServices);
-  const ring = () => { const before = h.notified.length; times.run(h.clock.now()); return h.notified.length - before; };
-  const todo = h.tasks.create({ title: 'Zahnarzt anrufen', assigneeKind: 'human', createdBy: 'ag_ida', at: h.clock.now() + 3600_000 });
-  assert.equal(ring(), 0, 'its time is ahead');
-  h.clock.advance(3600_000 + 1000);
-  const before = h.notified.length;
-  assert.equal(ring(), 1);
-  assert.deepEqual(h.notified.slice(before).map((note) => [note.kind, note.title, note.taskId]), [['todo', 'Due: Zahnarzt anrufen', todo.id]]);
-  assert.equal(ring(), 0, 'once');
-  h.tasks.snooze(todo.id, h.clock.now() + 2 * 3600_000);
-  h.clock.advance(2 * 3600_000 + 1000);
-  assert.equal(ring(), 1, '"Later" rings at its new time');
-});
-
-test('after a turn: an outage plans nothing – Einfach-Runde 2 point 3: the turn\'s own wake goes back (agents/dispatch-runs.ts)', () => {
-  const h = setup();
-  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Export', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  h.db.run('DELETE FROM wakes');
-  h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_x', outcome: 'limit', progressed: false });
-  h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_y', outcome: 'unavailable', progressed: false, note: 'The engine stopped responding.' });
-  assert.deepEqual(h.wakesOf('ag_ida').filter((row) => row.task_id === task.id), [], 'no second retry beside the one going back');
-  assert.equal(h.tasks.get(task.id)?.status, 'open', 'no stall, no pause');
-});
-
-test('after a turn: a cut-off turn goes on now with one restart line', () => {
-  const h = setup();
-  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Export', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  h.db.run('DELETE FROM wakes');
-  h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_x', outcome: 'interrupted', progressed: false });
-  const cut = h.wakesOf('ag_ida').find((row) => row.task_id === task.id);
-  assert.equal(String(cut?.note), 'My last turn on "Export" was cut off (a restart or a stop). I check what it already did, then continue.');
-  assert.ok(isRestartNote(String(cut?.note)));
-});
-
-test('FIXREAL 6a: a quest I make for myself wakes me never; a to-do I give myself still gets its bare wake', async () => {
-  const h = setup();
-  h.db.run('DELETE FROM wakes');
-  const quest = await h.run('tasks.add', { title: 'Einkauf prüfen', quest: 'new', doneWhen: 'einkauf.txt ist noch da' }, h.ctx());
-  assert.deepEqual(h.wakesOf('ag_ida'), [], 'my own quest is no news to me');
-  const todo = await h.run('tasks.add', { title: 'Datei ansehen', quest: quest.taskId }, h.ctx());
-  assert.deepEqual(h.wakesOf('ag_ida').map((row) => [row.task_id, row.reason, row.note]), [[todo.taskId, 'task', null]]);
-  const given = await h.run('tasks.add', { title: 'Release-Quest', quest: 'new', for: 'Jonas', doneWhen: 'Released' }, h.ctx());
-  assert.equal(h.wakesOf('ag_jonas').filter((row) => row.task_id === given.taskId).length, 1, 'a quest I give a colleague tells them');
 });

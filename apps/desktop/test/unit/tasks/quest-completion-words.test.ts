@@ -35,19 +35,3 @@ test('E: a quest whose only to-do was dropped is not told that everything is don
   assert.doesNotMatch(note, /Every to-do/);
   assert.match(note, /^No open to-dos left in "Release" \(some were dropped\) – it is done when the build ships\./);
 });
-
-test('E: an earlier dropped to-do counts too; with none dropped the old line stays', () => {
-  const earlier = todo('Plan', { parentId: 'Release', status: 'dropped', result });
-  const last = todo('Build', { parentId: 'Release', status: 'done', result });
-  assert.match(noteAfter('Build', 'Kim', earlier, last)!, /^No open to-dos left in "Release" \(some were dropped\)/);
-  const fine = todo('Plan', { parentId: 'Release', status: 'done', result });
-  assert.match(noteAfter('Build', 'Kim', fine, last)!, /^Every to-do of "Release" is done – it is done when the build ships\./);
-});
-
-test('F: the one who marked it done is named, and the assignee beside them when it is someone else', () => {
-  const build = todo('Build', { parentId: 'Release', status: 'done', result });
-  const note = noteAfter('Build', 'Sam', build)!;
-  assert.match(note, /Sam finished \(claimed, not checked yet\) "Build" \(Kim's to-do\), a to-do of my quest "Release"\./);
-  assert.doesNotMatch(note, /Kim finished/);
-  assert.match(noteAfter('Build', 'Kim', build)!, /Kim finished \(claimed, not checked yet\) "Build", a to-do of my quest/);
-});

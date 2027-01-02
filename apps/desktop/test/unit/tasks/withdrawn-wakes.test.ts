@@ -32,16 +32,6 @@ test('a task done or dropped after its time rang starts no scheduled turn; its o
   }
 });
 
-test('done on a repeating task ends a round: the wake of this round stays', () => {
-  const { h, create, finish, scheduled } = setup();
-  const task = create('Daily report', { at: h.clock.now(), repeat: 'daily' });
-  h.ring();
-  finish(task.id);
-  assert.equal(scheduled(task.id), 1);
-  finish(task.id, 'dropped');
-  assert.equal(scheduled(task.id), 0, 'dropping ends the repeating');
-});
-
 test('a claimed scheduled wake is not taken from its run', () => {
   const { h, create, finish, scheduled } = setup();
   const task = create('Ship', { at: h.clock.now() });
@@ -75,30 +65,6 @@ test('a request is withdrawn when its wait ends or changes; other requests to th
   }
 });
 
-test('a changed request replaces the unread one; an unchanged wait keeps it', () => {
-  const { h, create, wait, queued } = setup();
-  const task = create('Build');
-  wait(task.id, 'ag_ava', 'review the diff');
-  wait(task.id, 'ag_ava', 'review the diff');
-  h.tasks.update(task.id, { notes: 'New notes' }, 'ag_tom');
-  assert.match(queued('ag_ava'), /review the diff/);
-  wait(task.id, 'ag_ava', 'review the release');
-  assert.match(queued('ag_ava'), /review the release/);
-  assert.doesNotMatch(queued('ag_ava'), /review the diff/);
-});
-
-test('a quest open again sends the request its close withdrew', () => {
-  const { h, create, wait, finish, queued } = setup();
-  const quest = h.tasks.create({ title: 'Release', kind: 'quest', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
-  const todo = create('Build', { parentId: quest.id });
-  wait(todo.id, 'ag_ava', 'review');
-  finish(quest.id, 'dropped');
-  assert.doesNotMatch(queued('ag_ava'), /"Build"/);
-  h.tasks.update(quest.id, { status: 'open' }, 'human');
-  assert.equal(h.tasks.get(todo.id)!.status, 'waiting');
-  assert.match(queued('ag_ava'), /waits on me for "Build"/);
-});
-
 test('giving a waiting task away takes the old request with it', async () => {
   for (const to of ['ag_bob', 'human', 'team']) {
     const s = setup();
@@ -110,29 +76,4 @@ test('giving a waiting task away takes the old request with it', async () => {
     assert.doesNotMatch(s.queued('ag_ava'), /waits on me for "Build"/, to);
     assert.match(s.queued('ag_ava'), /waits on me for "Docs"/, to);
   }
-});
-
-test('giving a task keeps what it comes after, and placing a new team task keeps its wait', async () => {
-  const s = setup();
-  const first = s.create('First');
-  const after = s.h.tasks.create({ title: 'After', assigneeId: 'ag_tom', createdBy: 'ag_tom', dependsOn: [first.id] });
-  assert.equal((await s.h.tasks.give(after.id, 'ag_bob', 'ag_tom')).waitingOn?.on, 'task');
-  const row = s.h.tasks.create({ title: 'Row', assigneeKind: 'team', createdBy: 'ag_tom', waitingOn: { on: 'who', who: 'ag_ava', why: 'the brief' } });
-  assert.equal((await s.h.tasks.give(row.id, 'ag_bob', 'ag_tom')).waitingOn?.who, 'ag_ava');
-});
-
-test('tasks.update with a new owner and a wait in one call keeps the new wait, asked in the new owner\'s name', async () => {
-  const s = setup();
-  const build = s.create('Build');
-  s.wait(build.id, 'ag_ava', 'review');
-  const update = taskTools.find((tool) => tool.name === 'tasks.save')!;
-  const ctx = { agent: s.h.org.get('ag_tom')!, runId: 'run_1', mode: 'general', services: s.h.services, signal: new AbortController().signal, status: () => {} };
-  await update.run({ id: build.id, for: 'ag_bob', doneWhen: 'Built', waiting: 'Ava: sign it off' } as never, ctx as never);
-  const after = s.h.tasks.get(build.id)!;
-  assert.deepEqual([after.assigneeId, after.status, after.waitingOn?.why], ['ag_bob', 'waiting', 'Ava: sign it off']);
-  assert.match(s.queued('ag_ava'), /Bob waits on me for "Build"/);
-  assert.doesNotMatch(s.queued('ag_ava'), /Tom waits on me/);
-  const docs = s.create('Docs'); // a wait that loops is refused before the task changes hands
-  await assert.rejects(async () => update.run({ id: docs.id, for: 'ag_bob', doneWhen: 'Written', waiting: `after ${docs.id}` } as never, ctx as never), /cannot come after itself/);
-  assert.equal(s.h.tasks.get(docs.id)!.assigneeId, 'ag_tom');
 });

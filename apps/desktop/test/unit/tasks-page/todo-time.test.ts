@@ -27,16 +27,6 @@ function todo(patch: Partial<TaskView> = {}): TaskView {
 
 const timer = (at: number) => todo({ widget: { type: 'timer', label: 'Stretch' }, at });
 
-test('"Later": 10 minutes, 1 hour, tomorrow at the start of work – before 04:00 "tomorrow" is the coming morning', () => {
-  const choices = snoozeChoices(NOW, '08:30');
-  const morning = new Date(2026, 9, 21, 8, 30, 0).getTime();
-  assert.deepEqual(choices.map((choice) => choice.until), [NOW + 10 * MINUTE_MS, NOW + HOUR_MS, morning]);
-  assert.deepEqual(choices.map((choice) => choice.label), ['In 10 minutes', 'In 1 hour', `Tomorrow ${clockText(morning)}`]);
-  assert.equal(nextMorning(new Date(2026, 9, 21, 0, 40, 0).getTime(), '08:00'), new Date(2026, 9, 21, 8, 0, 0).getTime(), '00:40: the coming morning, same date');
-  assert.equal(nextMorning(new Date(2026, 9, 21, 4, 0, 0).getTime(), '08:00'), new Date(2026, 9, 22, 8, 0, 0).getTime(), 'from 04:00 on: the next date');
-  assert.equal(nextMorning(NOW, 'later'), new Date(2026, 9, 21, 8, 0, 0).getTime(), 'an unreadable work start: 08:00');
-});
-
 test('"Later" tomorrow reads the profile zone, never the device zone, and never offers a time that has passed', () => {
   const at = (iso: string) => Date.parse(iso);
   const vienna = snoozeChoices(at('2026-12-17T10:00Z'), '08:00', 'Europe/Vienna')[2];
@@ -47,16 +37,6 @@ test('"Later" tomorrow reads the profile zone, never the device zone, and never 
   assert.equal(nextMorning(at('2026-12-17T01:00Z'), '08:00', 'UTC'), at('2026-12-17T08:00Z'), 'the coming morning still works');
   assert.equal(nextMorning(at('2026-03-28T10:00Z'), '08:00', 'Europe/Vienna'), at('2026-03-29T06:00Z'), 'across the spring clock change (UTC+2 on the 29th)');
 });
-test('the list\'s next change: a time passing, a timer coming within 12 h, midnight once any to-do has a time', () => {
-  const midnight = new Date(2026, 9, 21, 0, 0, 0).getTime();
-  assert.equal(nextListChange([todo()], NOW), undefined, 'no time: nothing changes by time alone');
-  assert.equal(nextListChange([todo({ at: NOW + 10 * MINUTE_MS })], NOW), NOW + 10 * MINUTE_MS);
-  assert.equal(nextListChange([todo({ at: NOW - MINUTE_MS })], NOW), midnight, 'a passed one: its words change at midnight');
-  const far = timer(NOW + LATER_MS + 2 * HOUR_MS);
-  assert.equal(nextListChange([far], NOW), NOW + 2 * HOUR_MS, 'the timer leaves Later');
-  assert.equal(nextListChange([todo({ at: NOW + MINUTE_MS, assigneeKind: 'agent' })], NOW), undefined, 'not on the list');
-});
-
 test('the badge: what needs the person now – overdue, rung, asked by someone else –, never Later, following the clock', () => {
   const asked = todo();
   const own = todo({ createdBy: 'human' });

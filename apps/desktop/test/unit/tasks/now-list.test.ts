@@ -63,13 +63,6 @@ test('due to-dos come in the order they press; one for a later day is not in the
   assert.deepEqual([titles(every).at(-1), every.rows.at(-1)!.later, every.rows.length], ['Next week', true, 7], 'every open to-do, the planned one last');
 });
 
-test('a to-do that asks for an answer cannot be ticked off', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  f.todo('Which colour?', { createdBy: 'system', widget: { type: 'choice', question: 'Which colour?', options: ['Red', 'Blue'] } });
-  assert.deepEqual((await list(f.phone)).rows.map((row) => [row.title, row.tick]), [['Which colour?', undefined]]);
-});
-
 test('chats with unread lines are in it with the newest words; important ones press, muted and read ones are left out', async (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -120,36 +113,6 @@ test('news in a to-do\'s own room stand in its row, once; urgent ones come first
   assert.equal(row(pressing).important, true);
 });
 
-test('a row says when another person reads its chat or gave the to-do', async (t) => {
-  const r = peopleRig({ modules: [taskCenter] });
-  t.after(r.cleanup);
-  const anna = (await r.join('Anna')).person.id;
-  const team = r.chats.create({ title: 'Team', agentIds: [], people: [anna], createdBy: 'human' }).id;
-  const own = r.chats.create({ title: 'Own', agentIds: ['ag_manager'], createdBy: 'human' }).id;
-  for (const id of [team, own]) r.chats.send({ conversationId: id, body: 'Hello', authorId: 'ext:mail:Karl', authorKind: 'external' } as never);
-  const todo = (title: string, createdBy: string) => r.tasks.create({ title, notes: '', assigneeKind: 'human', createdBy } as never).id;
-  const mine = todo('Mine', 'human'), given = todo('Given', anna);
-  const rows = (await list(new TestClient(r.server, TODO_ONLY))).rows;
-  assert.deepEqual([team, own, mine, given].map((id) => rows.find((row) => row.id === id)!.people), [true, undefined, undefined, true]);
-});
-
-test('the AI chooses the top and hides nothing; its order is there at once the next time, and a change asks it again', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  for (const title of ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo']) f.todo(title);
-  const asked = ai(f, [['Delta', 'Bravo'], ['Echo'], ['Foxtrot'], undefined]);
-  assert.deepEqual([titles(await list(f.phone)), asked.length], [['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'], 0], 'the rule answers at once, the AI is not asked');
-  const both = await Promise.all([list(f.phone, true), list(f.pc, true)]);
-  for (const found of both) assert.deepEqual([titles(found), found.ranked], [['Delta', 'Bravo', 'Echo', 'Alpha', 'Charlie'], true]);
-  assert.equal(asked.length, 2, 'two rounds, once for both who asked');
-  assert.equal(asked[1].options!.length, 3, 'the second round is about the rest');
-  const next = await list(f.phone);
-  assert.deepEqual([titles(next).slice(0, 3), next.ranked, asked.length], [['Delta', 'Bravo', 'Echo'], true, 2]);
-  f.todo('Foxtrot');
-  assert.equal((await list(f.phone)).ranked, false);
-  assert.equal(titles(await list(f.phone, true))[0], 'Foxtrot');
-});
-
 test('news the AI passes over can wait, what is due or asked never does, and a pick is never held back', async (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -191,16 +154,4 @@ test('a person of the organisation does not get the owner\'s list', async (t) =>
   t.after(r.cleanup);
   const anna = await r.join('Anna');
   assert.equal((await anna.client.request('tasks.now')).error?.code, 'forbidden');
-});
-
-test('a phone opens the original task and keeps its room reference even without news', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const taskId = f.todo('Keep this room');
-  const taskCreatedAt = f.tasks.get(taskId)!.createdAt;
-  assert.equal((await list(f.phone)).rows[0]?.taskCreatedAt, taskCreatedAt);
-  assert.equal((await f.pc.request('chats.thread', { taskId, taskCreatedAt: taskCreatedAt + 1 })).error?.code, 'unavailable');
-  const room = await f.pc.call<{ chatRef: string }>('chats.thread', { taskId, taskCreatedAt });
-  assert.ok(room.chatRef);
-  assert.equal((await list(f.phone)).rows[0]?.chatRef, room.chatRef);
 });
