@@ -1,6 +1,8 @@
 // Owns: counting with whole numbers of 256 bits modulo a prime, and the one curve the public relays ask for (secp256k1, 2.1.2027):
 // G times a number, for the signature under an event (Event). Android has BigInteger and BouncyCastle for it, Apple's CryptoKit has
 // neither, and this app takes no library along. Checked with BIP-340's own test vectors (Tests/CoreTests/FindVectorTests.swift).
+// A number is four fields and never an array: every word goes to five relays with a signature for each, on the one thread the
+// finding runs on, and with arrays the answer of a PC came too late there.
 // Not in constant time, on purpose: the only secrets that come here are made for one event, are thrown away after it, and protect
 // nobody's identity. A device key never does.
 // Never: a key that lasts, or any other curve (Curve25519 stays with CryptoKit).
@@ -9,109 +11,152 @@
 public enum Find {}
 
 /// Four limbs of 64 bits, the lowest first.
-typealias Limbs = [UInt64]
+struct Limbs: Equatable {
+    var a: UInt64, b: UInt64, c: UInt64, d: UInt64
+
+    init(_ a: UInt64, _ b: UInt64, _ c: UInt64, _ d: UInt64) {
+        self.a = a
+        self.b = b
+        self.c = c
+        self.d = d
+    }
+
+    static let zero = Limbs(0, 0, 0, 0)
+
+    subscript(_ at: Int) -> UInt64 {
+        switch at {
+        case 0: return a
+        case 1: return b
+        case 2: return c
+        default: return d
+        }
+    }
+}
 
 extension Find {
-    /// The whole numbers below `m`, where `m` = 2^256 - `c`, or a divisor of that.
+    /// The whole numbers below `m`, where `m` = 2^256 - `c`, or half of that. What goes in is below `m`, except into `reduce`.
     struct Mod {
         let m: Limbs
+        /// Below 2^192.
         let c: Limbs
 
         /// The field of secp256k1, and the order of its points.
-        static let field = Mod(m: [0xffff_fffe_ffff_fc2f, .max, .max, .max], c: [0x1_0000_03d1])
-        static let order = Mod(m: [0xbfd2_5e8c_d036_4141, 0xbaae_dce6_af48_a03b, 0xffff_ffff_ffff_fffe, .max], c: [0x402d_a173_2fc9_bebf, 0x4551_2319_50b7_5fc4, 1])
+        static let field = Mod(m: Limbs(0xffff_fffe_ffff_fc2f, .max, .max, .max), c: Limbs(0x1_0000_03d1, 0, 0, 0))
+        static let order = Mod(m: Limbs(0xbfd2_5e8c_d036_4141, 0xbaae_dce6_af48_a03b, 0xffff_ffff_ffff_fffe, .max), c: Limbs(0x402d_a173_2fc9_bebf, 0x4551_2319_50b7_5fc4, 1, 0))
         /// 2^255 - 19, the field of Curve25519; twice it is 2^256 - 38.
-        static let curve25519 = Mod(m: [0xffff_ffff_ffff_ffed, .max, .max, 0x7fff_ffff_ffff_ffff], c: [38])
+        static let curve25519 = Mod(m: Limbs(0xffff_ffff_ffff_ffed, .max, .max, 0x7fff_ffff_ffff_ffff), c: Limbs(38, 0, 0, 0))
 
-        static let one: Limbs = [1, 0, 0, 0]
+        static let one = Limbs(1, 0, 0, 0)
 
         func reduce(_ value: Limbs) -> Limbs {
             var low = value
-            while low.count > 4 {
-                var high = Limbs(low[4...])
-                while high.last == 0 { high.removeLast() }
-                low = Limbs(low[..<4])
-                if !high.isEmpty { low = Mod.plus(low, Mod.times(high, c)) }
-            }
             while !Mod.less(low, m) { low = Mod.minus(low, m) }
             return low
         }
 
-        func add(_ a: Limbs, _ b: Limbs) -> Limbs { reduce(Mod.plus(a, b)) }
-        func subtract(_ a: Limbs, _ b: Limbs) -> Limbs { reduce(Mod.plus(a, Mod.minus(m, b))) }
-        func multiply(_ a: Limbs, _ b: Limbs) -> Limbs { reduce(Mod.times(a, b)) }
+        func add(_ x: Limbs, _ y: Limbs) -> Limbs {
+            let (sum, over) = Mod.plus(x, y)
+            return over || !Mod.less(sum, m) ? Mod.minus(sum, m) : sum
+        }
 
-        /// 1 / `a`, as a^(m-2).
-        func inverse(_ a: Limbs) -> Limbs {
-            let power = Mod.minus(m, [2, 0, 0, 0])
+        func subtract(_ x: Limbs, _ y: Limbs) -> Limbs {
+            let left = Mod.minus(x, y)
+            return Mod.less(x, y) ? Mod.plus(left, m).sum : left
+        }
+
+        func multiply(_ x: Limbs, _ y: Limbs) -> Limbs {
+            let (r0, c0) = Mod.row(.zero, x, y.a)
+            let (r1, c1) = Mod.row(Limbs(r0.b, r0.c, r0.d, c0), x, y.b)
+            let (r2, c2) = Mod.row(Limbs(r1.b, r1.c, r1.d, c1), x, y.c)
+            let (r3, c3) = Mod.row(Limbs(r2.b, r2.c, r2.d, c2), x, y.d)
+            var low = Limbs(r0.a, r1.a, r2.a, r3.a), high = Limbs(r3.b, r3.c, r3.d, c3)
+            while high != .zero { (low, high) = fold(low, high) }
+            return reduce(low)
+        }
+
+        /// `low` + 2^256 * `high` as `low` + `c` * `high`, which is the same modulo `m`.
+        private func fold(_ low: Limbs, _ high: Limbs) -> (Limbs, Limbs) {
+            let (r0, c0) = Mod.row(low, high, c.a)
+            if c.b == 0 && c.c == 0 { return (r0, Limbs(c0, 0, 0, 0)) }
+            let (r1, c1) = Mod.row(Limbs(r0.b, r0.c, r0.d, c0), high, c.b)
+            let (r2, c2) = Mod.row(Limbs(r1.b, r1.c, r1.d, c1), high, c.c)
+            return (Limbs(r0.a, r1.a, r2.a, r2.b), Limbs(r2.c, r2.d, c2, 0))
+        }
+
+        /// 1 / `x`, as x^(m-2).
+        func inverse(_ x: Limbs) -> Limbs {
+            let power = Mod.minus(m, Limbs(2, 0, 0, 0))
             var out = Mod.one
             for bit in stride(from: 255, through: 0, by: -1) {
                 out = multiply(out, out)
-                if Mod.bit(power, bit) { out = multiply(out, a) }
+                if Mod.bit(power, bit) { out = multiply(out, x) }
             }
             return out
         }
 
         // MARK: limbs
 
-        static func bit(_ a: Limbs, _ at: Int) -> Bool { a[at / 64] >> UInt64(at % 64) & 1 == 1 }
+        static func bit(_ x: Limbs, _ at: Int) -> Bool { x[at / 64] >> UInt64(at % 64) & 1 == 1 }
 
-        static func less(_ a: Limbs, _ b: Limbs) -> Bool {
-            for i in stride(from: 3, through: 0, by: -1) where a[i] != b[i] { return a[i] < b[i] }
-            return false
+        static func less(_ x: Limbs, _ y: Limbs) -> Bool {
+            if x.d != y.d { return x.d < y.d }
+            if x.c != y.c { return x.c < y.c }
+            if x.b != y.b { return x.b < y.b }
+            return x.a < y.a
         }
 
-        /// One limb longer than the longer of both.
-        private static func plus(_ a: Limbs, _ b: Limbs) -> Limbs {
-            let length = max(a.count, b.count)
-            var out = Limbs(repeating: 0, count: length + 1)
-            var carry: UInt64 = 0
-            for i in 0..<length {
-                let (one, first) = (i < a.count ? a[i] : 0).addingReportingOverflow(i < b.count ? b[i] : 0)
-                let (two, second) = one.addingReportingOverflow(carry)
-                out[i] = two
-                carry = (first ? 1 : 0) + (second ? 1 : 0)
-            }
-            out[length] = carry
-            return out
+        /// `over`: 2^256 is missing in the sum.
+        private static func plus(_ x: Limbs, _ y: Limbs) -> (sum: Limbs, over: Bool) {
+            let (a, c0) = x.a.addingReportingOverflow(y.a)
+            let (b, c1) = more(x.b, y.b, c0)
+            let (c, c2) = more(x.c, y.c, c1)
+            let (d, c3) = more(x.d, y.d, c2)
+            return (Limbs(a, b, c, d), c3)
         }
 
-        /// `a` - `b` for four limbs each, `b` not larger than `a`.
-        private static func minus(_ a: Limbs, _ b: Limbs) -> Limbs {
-            var out = a
-            var borrow: UInt64 = 0
-            for i in 0..<4 {
-                let (one, first) = a[i].subtractingReportingOverflow(b[i])
-                let (two, second) = one.subtractingReportingOverflow(borrow)
-                out[i] = two
-                borrow = (first ? 1 : 0) + (second ? 1 : 0)
-            }
-            return out
+        /// Modulo 2^256.
+        private static func minus(_ x: Limbs, _ y: Limbs) -> Limbs {
+            let (a, c0) = x.a.subtractingReportingOverflow(y.a)
+            let (b, c1) = fewer(x.b, y.b, c0)
+            let (c, c2) = fewer(x.c, y.c, c1)
+            return Limbs(a, b, c, fewer(x.d, y.d, c2).0)
         }
 
-        private static func times(_ a: Limbs, _ b: Limbs) -> Limbs {
-            var out = Limbs(repeating: 0, count: a.count + b.count)
-            for i in 0..<a.count {
-                var carry: UInt64 = 0
-                for j in 0..<b.count {
-                    let (high, low) = a[i].multipliedFullWidth(by: b[j])
-                    let (one, first) = low.addingReportingOverflow(out[i + j])
-                    let (two, second) = one.addingReportingOverflow(carry)
-                    out[i + j] = two
-                    carry = high + (first ? 1 : 0) + (second ? 1 : 0)
-                }
-                out[i + b.count] = carry
-            }
-            return out
+        private static func more(_ x: UInt64, _ y: UInt64, _ carry: Bool) -> (UInt64, Bool) {
+            let (one, first) = x.addingReportingOverflow(y)
+            let (two, second) = one.addingReportingOverflow(carry ? 1 : 0)
+            return (two, first || second)
+        }
+
+        private static func fewer(_ x: UInt64, _ y: UInt64, _ borrow: Bool) -> (UInt64, Bool) {
+            let (one, first) = x.subtractingReportingOverflow(y)
+            let (two, second) = one.subtractingReportingOverflow(borrow ? 1 : 0)
+            return (two, first || second)
+        }
+
+        /// `to` + `x` * `by`: four limbs, and the fifth.
+        private static func row(_ to: Limbs, _ x: Limbs, _ by: UInt64) -> (Limbs, UInt64) {
+            let (a, c0) = step(to.a, x.a, by, 0)
+            let (b, c1) = step(to.b, x.b, by, c0)
+            let (c, c2) = step(to.c, x.c, by, c1)
+            let (d, c3) = step(to.d, x.d, by, c2)
+            return (Limbs(a, b, c, d), c3)
+        }
+
+        /// `to` + `x` * `by` + `carry`, which two limbs always hold.
+        private static func step(_ to: UInt64, _ x: UInt64, _ by: UInt64, _ carry: UInt64) -> (UInt64, UInt64) {
+            let (high, low) = x.multipliedFullWidth(by: by)
+            let (one, first) = low.addingReportingOverflow(to)
+            let (two, second) = one.addingReportingOverflow(carry)
+            return (two, high + (first ? 1 : 0) + (second ? 1 : 0))
         }
 
         // MARK: bytes
 
         /// 32 bytes, the highest first.
         static func limbs(_ bytes: Bytes) -> Limbs {
-            var out = Limbs(repeating: 0, count: 4)
-            for i in 0..<32 { out[3 - i / 8] = out[3 - i / 8] << 8 | UInt64(bytes[i]) }
-            return out
+            func limb(_ from: Int) -> UInt64 { bytes[from..<from + 8].reduce(0) { $0 << 8 | UInt64($1) } }
+            return Limbs(limb(24), limb(16), limb(8), limb(0))
         }
 
         static func bytes(_ limbs: Limbs) -> Bytes {
@@ -121,13 +166,15 @@ extension Find {
 
     /// secp256k1: y² = x³ + 7.
     enum Curve {
-        private static let g: (x: Limbs, y: Limbs) = (
-            [0x59f2_815b_16f8_1798, 0x029b_fcdb_2dce_28d9, 0x55a0_6295_ce87_0b07, 0x79be_667e_f9dc_bbac],
-            [0x9c47_d08f_fb10_d4b8, 0xfd17_b448_a685_5419, 0x5da4_fbfc_0e11_08a8, 0x483a_da77_26a3_c465])
+        typealias Point = (x: Limbs, y: Limbs)
+
+        private static let g: Point = (
+            Limbs(0x59f2_815b_16f8_1798, 0x029b_fcdb_2dce_28d9, 0x55a0_6295_ce87_0b07, 0x79be_667e_f9dc_bbac),
+            Limbs(0x9c47_d08f_fb10_d4b8, 0xfd17_b448_a685_5419, 0x5da4_fbfc_0e11_08a8, 0x483a_da77_26a3_c465))
 
         /// G times `by`, which is at least 1 and below the order, so no step below can meet G itself, its opposite or nothing.
-        static func times(_ by: Limbs) -> (x: Limbs, y: Limbs) {
-            let f = Mod.field
+        static func times(_ by: Limbs) -> Point {
+            let f = Mod.field, g = Curve.g
             var x = g.x, y = g.y, z = Mod.one
             var bit = 255
             while !Mod.bit(by, bit) { bit -= 1 }

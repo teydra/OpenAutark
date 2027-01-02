@@ -286,6 +286,18 @@ final class FindVectorTests: XCTestCase {
         }
     }
 
+    /// Each word is five events on the thread the finding runs on. At 60 ms and more for one (2.1.2027, a build for tests) a pairing by
+    /// number ran out of time on a slow Mac. The quickest of ten, so a busy runner does not count.
+    func testAnEventIsSignedQuickly() {
+        let took = (0..<10).map { _ -> UInt64 in
+            let from = DispatchTime.now().uptimeNanoseconds
+            _ = Find.Event(topic: String(repeating: "a", count: 64), content: "AAAA", at: 1_767_000_000)
+            return (DispatchTime.now().uptimeNanoseconds - from) / 1000
+        }
+        print("one event takes \(took.min() ?? 0) microseconds, at most \(took.max() ?? 0)")
+        XCTAssertLessThan(took.min() ?? .max, 20_000, "microseconds for one event")
+    }
+
     func testAnEventAsARelayReadsIt() throws {
         let topic = String(repeating: "a", count: 64)
         let event = Find.Event(topic: topic, content: "AAAA", at: 1_767_000_000)
