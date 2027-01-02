@@ -9,8 +9,8 @@ import type { ElectronAnalyzerDeps } from './media-analyzer-window.ts';
 import { MeetingWindows } from './meeting-window.ts';
 import { PictureWindows } from './picture-window.ts';
 
-export function callWindows(deps: ElectronAnalyzerDeps & CaptureSourceDeps, paths: Pick<AppPaths, 'meetingPreload' | 'bridgePage' | 'picturePage'>) {
-  const meetings = new MeetingWindows({ ...deps, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform }); // 19.12.2026
+export function callWindows(deps: ElectronAnalyzerDeps & CaptureSourceDeps, paths: Pick<AppPaths, 'meetingPreload' | 'bridgePage' | 'picturePage' | 'seatPage'>) {
+  const meetings = new MeetingWindows({ ...deps, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), seatScript: () => readFileSync(paths.seatPage, 'utf8'), platform: process.platform }); // 19.12.2026
   const pictures = new PictureWindows({ ...deps, pictureScript: () => readFileSync(paths.picturePage, 'utf8') }); // 22.12.2026
   const asks: { meeting: MeetingWindows['ask']; picture: PictureWindows['ask'] } = { meeting: (ask) => meetings.ask(ask), picture: (ask) => pictures.ask(ask) };
   return {

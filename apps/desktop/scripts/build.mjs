@@ -144,6 +144,8 @@ const targets = {
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 19.12.2026: the page that carries a call's sound into an outside meeting (main/bridge-window.ts reads it as wf-file://meeting-bridge/page.js).
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 2.1.2027: what a seat's page in the PC's own Chrome or Edge runs first (main/meeting-browser-page.ts).
+  meetingseat: () => build({ ...common, entryPoints: ['src/preload/meeting-seat-page.ts'], outfile: 'app/meeting-seat-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
   callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts gives it as page.js), with the app's own frame.

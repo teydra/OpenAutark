@@ -6,10 +6,9 @@
 // Owns: that process, its one page and its end, also when it grows too big. Never: reads or presses anything by itself
 // (meeting-window.ts does), types into a sign-in, or touches the person's own browser profile.
 
-import type { ChildProcess } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { WorkforceError } from '../shared/errors.ts';
-import { spawnDesktopApp } from '../host/child-process.ts';
+import { spawnDesktopApp, type ChildProcess } from '../host/child-process.ts';
 
 export interface SeatBrowserInit {
   /** chrome.exe or msedge.exe, and the seat's own profile folder. */
@@ -29,7 +28,7 @@ const STEERED = [
   '--remote-debugging-pipe', '--no-startup-window', '--headless=new', '--window-size=1280,860', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
   '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
 ];
-const PLAIN = ['--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble'];
+export const PLAIN = ['--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble'];
 
 /** One steered browser with one page. */
 export class SeatBrowser {

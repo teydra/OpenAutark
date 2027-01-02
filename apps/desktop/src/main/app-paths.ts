@@ -23,6 +23,7 @@ export interface AppPaths {
   picturePage: string; // what an agent shows in a call (main/picture-window.ts)
   lookPage: string; // the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
+  seatPage: string; // what a seat's page in the PC's own browser runs first (main/meeting-browser-page.ts)
   loaderCss: string; // the loader's movement for the bubble's page (main/float-bar-page.ts)
   heyNet: string; // the phone's "Hey Autark" wake net, for the PC's listener (main/float-hey.ts)
   data: string; // userData
@@ -53,6 +54,7 @@ export function appPaths(input: PathInput): AppPaths {
     icon: path.join(root, 'assets', 'icon.png'),
     previewPage: path.join(build, 'media-preview-page.js'),
     bridgePage: path.join(build, 'meeting-bridge-page.js'),
+    seatPage: path.join(build, 'meeting-seat-page.js'),
     picturePage: path.join(build, 'call-picture-page.js'),
     lookPage: path.join(build, 'plugin-look-page.js'),
     loaderCss: path.join(build, 'loader.css'),

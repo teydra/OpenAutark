@@ -17,7 +17,7 @@ const MEET = 'https://meet.google.com/abc-defg-hij';
 const ZOOM = 'https://zoom.us/j/81234567890';
 const PC = { key: 'desk', name: 'PC', signs: true as const };
 
-function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET, settings: { room?: true; meeting?: 'restricted' } = { room: true }) {
+function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET, settings: { room?: true; meeting?: 'restricted' } = { room: true }, browser?: { file: string; profile: string }) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Ben' }, voice: { vocabulary: [] }, calls: {}, devices: {} }) } });
@@ -30,7 +30,7 @@ function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Pro
     return ask.do === 'look' ? look() : ask.do === 'people' ? answers.people() : ask.do === 'share' ? { shown: 'screen 0' } : {};
   };
   const alone: string[] = [];
-  const bridges = new Bridges(services, { log, meeting, warn: () => undefined, wait: () => new Promise((done) => { setImmediate(done); }), alone: (callId) => alone.push(callId) });
+  const bridges = new Bridges(services, { log, meeting, warn: () => undefined, wait: () => new Promise((done) => { setImmediate(done); }), alone: (callId) => alone.push(callId), ...(browser ? { browser: () => browser } : {}) });
   t.after(() => bridges.stop());
   const chat = h.chats.create({ title: 'Design sync', agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava', settings });
   const setLink = (outsideLink: string) => { h.chats.update(chat.id, { settings: { outsideLink } }, 'human'); };
@@ -129,6 +129,26 @@ test('where only a person gets on, the seat holds, says so once and shows them i
     await f.until(() => f.outside(callId).length === 1, `${phase}: in`);
     assert.equal(f.opened().length, 1);
   }
+});
+
+test("in the PC's own browser the sign-in window comes by itself, once; closed without it, the button brings it back", async (t) => {
+  let now: MeetingTell['phase'] = 'signin';
+  const browser = { file: 'chrome', profile: 'outside-meet' };
+  const f = setup(t, () => ({ phase: now }), MEET, { room: true }, browser);
+  const callId = f.log.start(f.chat.id, PC);
+  const shows = () => f.asked.filter((one) => one.do === 'show').length;
+  await f.until(() => shows() > 0, 'shown');
+  await f.idle();
+  assert.equal(shows(), 1, 'once, however long it takes them');
+  const open = f.opened()[0]!;
+  assert.deepEqual(open.do === 'open' && open.browser, browser);
+  assert.equal(f.told().length, 1);
+  assert.match(f.told()[0]!, /Sign in once in the window that opens/);
+  assert.deepEqual(await f.bridges.finish(f.chat.id, callId), { shown: true });
+  assert.equal(shows(), 2);
+  now = 'in';
+  await f.until(() => f.outside(callId).length === 1, 'in');
+  assert.deepEqual([f.opened().length, f.closed()], [1, 0], 'the same seat all along');
 });
 
 test('a page that never gets anywhere is handed to a person instead of waiting in silence', async (t) => {
