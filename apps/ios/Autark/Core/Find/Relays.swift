@@ -9,8 +9,8 @@ extension Find {
         static let list = 1
         /// An inbox stands at the first 3 of its order that answer; whoever writes to it sends to the first 5 that answer.
         static let stand = 3, send = 5
-        /// Other people's free servers: one event per second and server, 60 a minute.
-        static let every = 1.0, minute = 60.0
+        /// Other people's free servers: one event per second (in ms) and server, 60 a minute.
+        static let every = 1_000, minute = 60_000
         static let perMinute = 60
         /// More than this on one topic in a minute is a flood: the rest of it is dropped unread.
         static let flood = 60

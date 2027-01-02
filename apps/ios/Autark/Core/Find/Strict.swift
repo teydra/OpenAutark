@@ -89,6 +89,13 @@ extension Find {
             }
         }
 
+        /// These fields, then the other's, whose values count where both have one.
+        func with(_ other: Fields) -> Fields {
+            var out = self
+            for (name, value) in other.all { out[name] = value }
+            return out
+        }
+
         var all: [(name: String, value: Value)] { zip(names, values).map { ($0, $1) } }
 
         var any: JSONObject { Dictionary(all.map { ($0.name, $0.value.any) }, uniquingKeysWith: { $1 }) }
