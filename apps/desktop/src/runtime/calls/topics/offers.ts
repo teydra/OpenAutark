@@ -4,6 +4,7 @@
 
 import type { RoomSpeech } from './speech-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { homeElsewhere } from '../../devices/sync/home.ts';
 import { quiet } from '../call-row.ts';
 import { offerAgent, OFFER_LIFE } from './agent-offer.ts';
 import { currentRoom, type Current } from './current.ts';
@@ -15,6 +16,7 @@ const INTERVAL = 60_000;
 const LIMIT = 24;
 const SHORTLIST = 64;
 const RETRY = 5 * INTERVAL;
+const ANSWER = 3 * INTERVAL;
 const REASON = 'The discussion matches your area of work. Would you like to join?';
 interface Batch {
   lines: Array<RoomSpeech & { expires: number }>;
@@ -94,8 +96,9 @@ function full(batch: Batch): boolean {
   return batch.seen.size + batch.pending.size >= LIMIT;
 }
 
-// A slot is reserved until the note is read. A failed delivery only delays this
+// A slot is reserved until the agent has the offer. A failed delivery only delays this
 // candidate for later speech; neither expiry nor retry starts a new match.
+// The time to answer counts from then: an idle agent's turn has only just begun.
 function reserve(s: RuntimeServices, batch: Batch, chat: string, call: string, id: string, k: string): void {
   const started = s.clock.now(), until = started + OFFER_LIFE;
   const cancel = new AbortController();
@@ -108,7 +111,7 @@ function reserve(s: RuntimeServices, batch: Batch, chat: string, call: string, i
       return;
     }
     batch.seen.add(k);
-    batch.until.set(k, until);
+    batch.until.set(k, s.clock.now() + ANSWER);
   }
   if (!quiet(() => offerAgent(s, chat, call, id, REASON, { signal: cancel.signal, finish }), false)) finish(false);
 }
@@ -215,7 +218,8 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     const ready = canOffer(s, room);
     const eligible = room.roster.filter(c => {
       const k = key(c.kind, c.id);
-      return ready(c) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
+      // An agent joins a call only on the PC that runs it (call.ring), so one living elsewhere takes no place here.
+      return ready(c) && !(c.kind === 'agent' && homeElsewhere(s, c.id)) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
     });
     if (!eligible.length) return;
     const choices = shortlist(batch, eligible);

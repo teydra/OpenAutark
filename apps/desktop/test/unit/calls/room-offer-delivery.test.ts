@@ -63,6 +63,18 @@ async function meeting(t: TestContext, count = 3) {
     dispatcher.active = [{ agentId, runId, startedAt: clock.now(), note: '' }];
     s.bus.emit('agent.activity', { active: dispatcher.active });
   }
+  /** As the dispatcher does: the turn takes the agent's due wakes, then shows as running. */
+  function starts(agentId: string) {
+    const notes = s.wakes.claim(agentId).map(w => w.note ?? '');
+    working(agentId);
+    return notes;
+  }
+  function rests() {
+    closeAppNotes(runId);
+    dispatcher.active = [];
+    s.bus.emit('agent.activity', { active: [] });
+  }
+  const waits = (agentId: string) => s.wakes.hasKey!(agentId, 'room-offer');
   async function toggle() {
     for (const roomMatching of [false, true]) {
       await client.call('chats.update', { id: conversationId, settings: { roomMatching } });
@@ -70,7 +82,7 @@ async function meeting(t: TestContext, count = 3) {
   }
   const logs: string[] = [];
   const read = () => withAppNotes(runId, { content: [] }, line => logs.push(line)).content;
-  return { s, ids, clock, callId, conversationId, working, discuss, toggle, logs, read, speech };
+  return { s, ids, clock, callId, conversationId, working, starts, rests, waits, discuss, toggle, logs, read, speech };
 }
 
 test('only a taken note counts, never logs meeting IDs, never repeats after pause or decline', async t => {
@@ -138,7 +150,53 @@ test('a topic during a match or its rate limit reaches the next window, not a se
   assert.equal(sent.length, 2);
 });
 
-test('24 idle agents cannot exhaust an all-day meeting; timeout backs off without a wake', async t => {
+test('an idle agent that fits is woken with the offer once, and can answer it; the others sleep on', async t => {
+  const h = await meeting(t);
+  const { s, conversationId, callId, ids: [first, second, third] } = h;
+  await h.discuss(first);
+  assert.deepEqual([first, second, third, 'ag_member'].map(h.waits), [true, false, false, false]);
+  assert.equal(hasAgentOffer(s, conversationId, callId, first), false, 'nothing to answer before its turn');
+  h.clock.advance(80_000);
+  const notes = h.starts(first);
+  assert.equal(notes.length, 1);
+  assert.ok(notes[0].includes(callId) && notes[0].includes(conversationId) && notes[0].includes('call.room_reply'));
+  assert.deepEqual(h.read(), [], 'not a second time in the same turn');
+  h.clock.advance(100_000);
+  assert.equal(hasAgentOffer(s, conversationId, callId, first), true, 'the time to answer counts from its turn');
+  assert.equal(replyRoomAgent(s, conversationId, callId, first, 'request'), 'approved');
+  h.rests();
+  assert.equal(h.waits(first), false);
+  assert.ok(!(await h.discuss()).includes(first), 'once per meeting');
+});
+
+test('an agent whose turn ends unread is woken; an offer that no longer holds wakes nobody', async t => {
+  const h = await meeting(t);
+  const [first, second] = h.ids;
+  h.working(first);
+  await h.discuss(first);
+  assert.equal(h.waits(first), false, 'it works: the note waits in its turn');
+  h.rests();
+  assert.equal(h.waits(first), true);
+  await h.toggle();
+  assert.equal(h.waits(first), false, 'matching went off');
+  h.clock.advance(61_000);
+  await h.discuss(second);
+  assert.equal(h.waits(second), true);
+  stopCalls(h.s);
+  assert.equal(h.waits(second), false, 'the meeting ended');
+});
+
+test('an agent that lives on another PC takes no place among the candidates', async t => {
+  const h = await meeting(t);
+  const { s, ids: [first, second] } = h;
+  new DevicesRepo(s.db).upsert({ id: 'dev_away', name: 'Away', kind: 'pc', role: 'node', fingerprint: 'fp_away',
+    addresses: [], caps: {}, status: 'online', link: { kind: 'ceo' } } as never);
+  s.org.get(first)!.deviceId = 'dev_away';
+  const choices = await h.discuss();
+  assert.ok(choices.includes(second) && !choices.includes(first));
+});
+
+test('24 agents whose turn never starts cannot exhaust an all-day meeting', async t => {
   const h = await meeting(t, 25);
   for (let i = 0; i < 24; i += 2) {
     await h.discuss(h.ids[i], h.ids[i + 1]);
