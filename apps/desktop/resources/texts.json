@@ -69,9 +69,12 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 12,
-   "sha256": "b87c0971d17cda8574c6e7983c2146ae9ae7386de6410a205ba25b81281baba1",
-   "minApp": "0.3.75"
+   "v": 13,
+   "sha256": "d8875589e962b6b4efa2a2d31134e71b349833dfc07d8262cb11ee9e96817391",
+   "minApp": "0.3.75",
+   "uses": [
+    "wake.me"
+   ]
   },
   "prompts/work-handing-over.md": {
    "v": 4,
@@ -952,7 +955,7 @@
    "sha256": "7c2a394f648e1707f037e73c054e0160f0f48bf46f883d05225616b2d6f983a2"
   },
   "skills/tasks/SKILL.md": {
-   "v": 4,
+   "v": 6,
    "sha256": "44f8b4fb7d1a112044d3c858f9b954930af4403c6d76a6a7d33455096875df21",
    "minApp": "0.3.80-beta.1",
    "uses": [
