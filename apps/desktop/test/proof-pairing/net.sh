@@ -28,7 +28,9 @@ SIDES=(ppa ppb)
 # are the made-up addresses our own relay gives out (allocations.ts), and browsers do not take them for the internet.
 PUBLIC=93.184.216.34
 GUEST_PUBLIC=93.184.216.35
-PASS_PORT=47814     # RELAY_PORT in src/runtime/calls/relay/relay-host.ts
+# The port a PC passes meetings on at, as the app has it.
+PASS_PORT=$(sed -nE 's/^export const RELAY_PORT = ([0-9]+)_?([0-9]*);.*/\1\2/p' "$(dirname "${BASH_SOURCE[0]}")/../../src/runtime/calls/relay/relay-host.ts")
+[[ $PASS_PORT =~ ^[0-9]{5}$ ]] || { echo 'net.sh: RELAY_PORT not found in relay-host.ts' >&2; exit 1; }
 
 up() {
   sudo ip link add "$BRIDGE" type bridge
