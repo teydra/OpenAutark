@@ -80,7 +80,7 @@ test('a meeting that says it is full after its bar appeared is no meeting; what 
   assert.deepEqual(look(false), { phase: 'refused', words: "Automated bots aren't allowed" });
 });
 
-test('in Zoom the seat hears what the page sends to the speaker, until the page takes it off; elsewhere it taps nothing', (t) => {
+test('in Zoom and Meet the seat hears what the page sends to the speaker, until the page takes it off; elsewhere it taps nothing', (t) => {
   class Track extends EventTarget { kind = 'audio'; label: string; constructor(label: string) { super(); this.label = label; } }
   class Stream {
     all: Track[];
@@ -115,9 +115,13 @@ test('in Zoom the seat hears what the page sends to the speaker, until the page 
     const context = new Context();
     return { context, player: new Node(context), other: new Node(context) };
   };
+  const teams = open('teams.microsoft.com');
+  teams.player.connect(teams.context.destination);
+  assert.deepEqual([heard, [...teams.player.to].map((one) => one.label)], [[], ['speaker']]);
+  // In a group call Meet decodes the others itself and its tracks stay silent (seen 2 Jan 2027).
   const meet = open('meet.google.com');
   meet.player.connect(meet.context.destination);
-  assert.deepEqual([heard, [...meet.player.to].map((one) => one.label)], [[], ['speaker']]);
+  assert.deepEqual([heard.splice(0), [...meet.player.to].map((one) => one.label)], [['tap'], ['speaker', 'tap']]);
   const zoom = open('app.zoom.us');
   zoom.player.connect(zoom.other);
   assert.deepEqual(heard, [], 'only what goes to the speaker');
