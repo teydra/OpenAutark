@@ -50,9 +50,10 @@ export const PC_USE = 'security.pcUse';
  * `synced`) is taken over quietly, as every other key: each person's change makes at most one line per company of the PC
  * it was made on, and nothing goes round. 23.12.2026 (task 2.1.200): the time zone and the notes about the person too –
  * changed in one company, a phone's Linux that held only another one kept UTC and the notes from before. 25.12.2026: that
- * the person has read about plugins – else a device with only another company explains them again.
+ * the person has read about plugins – else a device with only another company explains them again. 2.1.2027: their answer
+ * about meeting invitations – it is asked once.
  */
-export const CARRIED: ReadonlySet<string> = new Set(['profile.avatarFileId', 'profile.timezone', 'profile.notes', 'profile.deviceUse', 'preferences.pluginsIntroSeen']);
+export const CARRIED: ReadonlySet<string> = new Set(['profile.avatarFileId', 'profile.timezone', 'profile.notes', 'profile.deviceUse', 'preferences.pluginsIntroSeen', 'preferences.meetingInvites']);
 const ZONE = 'profile.timezone';
 
 /** Does a company that takes `value` over under `key` send it on: a carried key the person changed here (not `synced`) – never a UTC nobody picked. */

@@ -53,7 +53,7 @@ import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, meetingName, runningMeeting } from './open-meeting.ts';
 import { RoomEnd } from './RoomEnd.tsx';
 import { RoomJoin, RoomResponses } from './RoomResponses.tsx';
-import { RoomSpeechControl } from './RoomSpeechControl.tsx';
+import { RoomInviteQuestion } from './RoomInviteQuestion.tsx';
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, guestsAsking, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
@@ -197,7 +197,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
           {quiet && <p class="meeting-notice" role="status">You are in with another device too. Sound and microphone are off here.</p>}
           <RecordingSign conversationId={conversationId} />
-          {joined && !quiet && callId && roomMatching(chat) && <RoomSpeechControl key={`speech:${callId}`} conversationId={conversationId} callId={callId} />}
+          {joined && !quiet && callId && roomMatching(chat) && <RoomInviteQuestion callId={callId} />}
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}

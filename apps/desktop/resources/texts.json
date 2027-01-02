@@ -476,9 +476,9 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 7,
-   "sha256": "eb6f744c70151b00f2bff4fe86533d58a231cc0895850b243ecb43148f6b24d5",
-   "minApp": "0.3.76",
+   "v": 8,
+   "sha256": "cb1109575ca2509aed3f6a9513108c35a4c27ad2d00dd894fb6a47e66819c7b1",
+   "minApp": "0.3.79-beta.4",
    "uses": [
     "agents.list",
     "agents.split",
@@ -1187,8 +1187,8 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 20,
-   "sha256": "a90359f00c2062ee764d20464c9811f19b448974eafc5811968736a69030a15d",
+   "v": 21,
+   "sha256": "d35a291396ca2268a4f45acd793f3eb1e1de24e4820c688d73662c395389c3e6",
    "minApp": "0.3.78-beta.2",
    "uses": [
     "call.invite",

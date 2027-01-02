@@ -38,9 +38,10 @@ export function canMatchRoom(settings: ConversationSettings): boolean {
     && !settings.direct && !settings.ownOf && !settings.outsideLink;
 }
 
-export function roomMatching({ id, settings, archivedAt }: Room): boolean {
+/** On in every company meeting until its owner turns it off. Nobody's words are used for it before their own yes (ui/meeting/room-listening.ts). */
+export function roomMatching({ settings, archivedAt }: Pick<Room, 'settings' | 'archivedAt'>): boolean {
   return archivedAt === undefined && canMatchRoom(settings)
-    && (settings.roomMatching ?? id === 'ch_default_company_room') === true;
+    && (settings.roomMatching ?? true) === true;
 }
 
 export function roomEntry({ settings }: Room): RoomEntry {

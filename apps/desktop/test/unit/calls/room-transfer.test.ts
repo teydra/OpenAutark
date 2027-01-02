@@ -166,7 +166,7 @@ for (const ack of ['empty', 'lost', 'late']) {
     let matches = 0;
     async function discuss() {
       roomSpeech(b.s, { conversationId: chat, callId: call, personId: b.device.personId,
-        text: 'Which engineer can advise on a new water sensor?' }, async () => { matches++; return [who]; });
+        text: 'Which engineer can advise on a new water sensor?' }, async () => { matches++; return { ids: [who] }; });
       await flushRoomSpeech(b.s, call);
     }
     await discuss();
@@ -185,7 +185,7 @@ test('an open room keeps a declined offer dismissed when the same person moves t
   const other = colleague(a, 'per_ali000002');
   assert.equal(other, colleague(b, 'per_ali000002'));
   const speech = { conversationId: chat, callId: call, personId: a.device.personId, text: 'Which engineer can advise on a new water sensor?' };
-  roomSpeech(a.s, speech, async () => [who]);
+  roomSpeech(a.s, speech, async () => ({ ids: [who] }));
   await flushRoomSpeech(a.s, call);
   assert.ok(topicFor(a.s, chat, call, who)?.offer);
   assert.equal(replyFor(a.s, chat, call, who, { action: 'decline' }), 'approved');
@@ -194,7 +194,7 @@ test('an open room keeps a declined offer dismissed when the same person moves t
   assert.equal(a.sent.length, 1);
   assert.ok(!JSON.stringify(a.sent).includes(speech.text));
   const choices: string[][] = [];
-  roomSpeech(b.s, speech, async (_s, _text, candidates) => { choices.push(candidates.map(c => c.id)); return []; });
+  roomSpeech(b.s, speech, async (_s, _text, candidates) => { choices.push(candidates.map(c => c.id)); return { ids: [] }; });
   await flushRoomSpeech(b.s, call);
   assert.equal(choices.length, 0, 'wait for the old PC before making another offer');
   await receive();

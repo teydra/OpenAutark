@@ -4,6 +4,7 @@
 
 import type { RoomSpeech } from './speech-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { homeElsewhere } from '../../devices/sync/home.ts';
 import { quiet } from '../call-row.ts';
 import { offerAgent, OFFER_LIFE } from './agent-offer.ts';
 import { currentRoom, type Current } from './current.ts';
@@ -15,13 +16,15 @@ const INTERVAL = 60_000;
 const LIMIT = 24;
 const SHORTLIST = 64;
 const RETRY = 5 * INTERVAL;
-const REASON = 'The discussion matches your area of work. Would you like to join?';
+const ANSWER = 3 * INTERVAL;
+/** What both a person and an agent read: the topic is what lets them decide. */
+const reasonFor = (topic?: string) => topic ? `“${topic}” fits your work. Would you like to join?` : 'The discussion matches your area of work. Would you like to join?';
 interface Batch {
   lines: Array<RoomSpeech & { expires: number }>;
   seen: Set<string>;
   pending: Map<string, { until: number; cancel: AbortController }>;
   retry: Map<string, number>;
-  until: Map<string, number>;
+  open: Map<string, { until: number; text: string }>;
   next: number;
   awaitingHistory?: boolean;
   cursor: { agent: number; person: number };
@@ -38,7 +41,7 @@ function batchOf(s: object, call: string): Batch {
   let batch = rooms.get(call);
   if (!batch) {
     batch = {
-      lines: [], seen: new Set(), until: new Map(), pending: new Map(), retry: new Map(), next: 0,
+      lines: [], seen: new Set(), open: new Map(), pending: new Map(), retry: new Map(), next: 0,
       match: matchRoom, cursor: { agent: 0, person: 0 },
     };
     rooms.set(call, batch);
@@ -80,23 +83,24 @@ export function stopOffers(s: object, call: string, ended = true): void {
   if (ended) batches.get(s)?.delete(call);
   else batches.get(s)?.set(call, {
     seen: batch.seen, retry: batch.retry, next: batch.next, cursor: batch.cursor, awaitingHistory: batch.awaitingHistory,
-    lines: [], pending: new Map(), until: new Map(), match: matchRoom,
+    lines: [], pending: new Map(), open: new Map(), match: matchRoom,
   });
   for (const { cancel } of batch.pending.values()) cancel.abort();
   clearTimeout(batch.timer);
   batch.active?.abort();
   batch.unwatch?.();
   batch.lines.length = 0;
-  batch.until.clear();
+  batch.open.clear();
 }
 
 function full(batch: Batch): boolean {
   return batch.seen.size + batch.pending.size >= LIMIT;
 }
 
-// A slot is reserved until the note is read. A failed delivery only delays this
+// A slot is reserved until the agent has the offer. A failed delivery only delays this
 // candidate for later speech; neither expiry nor retry starts a new match.
-function reserve(s: RuntimeServices, batch: Batch, chat: string, call: string, id: string, k: string): void {
+// The time to answer counts from then: an idle agent's turn has only just begun.
+function reserve(s: RuntimeServices, batch: Batch, chat: string, call: string, id: string, k: string, text: string): void {
   const started = s.clock.now(), until = started + OFFER_LIFE;
   const cancel = new AbortController();
   batch.pending.set(k, { until, cancel });
@@ -108,9 +112,9 @@ function reserve(s: RuntimeServices, batch: Batch, chat: string, call: string, i
       return;
     }
     batch.seen.add(k);
-    batch.until.set(k, until);
+    batch.open.set(k, { until: s.clock.now() + ANSWER, text });
   }
-  if (!quiet(() => offerAgent(s, chat, call, id, REASON, { signal: cancel.signal, finish }), false)) finish(false);
+  if (!quiet(() => offerAgent(s, chat, call, id, text, { signal: cancel.signal, finish }), false)) finish(false);
 }
 
 function speaking(room: Current, line: RoomSpeech): boolean {
@@ -215,7 +219,8 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     const ready = canOffer(s, room);
     const eligible = room.roster.filter(c => {
       const k = key(c.kind, c.id);
-      return ready(c) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
+      // An agent joins a call only on the PC that runs it (call.ring), so one living elsewhere takes no place here.
+      return ready(c) && !(c.kind === 'agent' && homeElsewhere(s, c.id)) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
     });
     if (!eligible.length) return;
     const choices = shortlist(batch, eligible);
@@ -225,21 +230,21 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
       const now = currentRoom(s, chat, call);
       return !!now && valid.every(line => sharing(now, line));
     };
-    const ids = await batch.match(s, words, choices, signal, allowed);
+    const { ids, topic } = await batch.match(s, words, choices, signal, allowed);
     if (signal.aborted || ids.length > 2 || new Set(ids).size !== ids.length || !ids.every(id => choices.some(c => c.id === id))) return;
     const now = currentRoom(s, chat, call);
     if (!now?.matching || !valid.every(line => sharing(now, line))) return;
-    const stillReady = canOffer(s, now);
+    const stillReady = canOffer(s, now), text = reasonFor(topic);
     for (const id of ids) {
       const was = choices.find(c => c.id === id)!;
       const who = now.who(was.kind, id);
       if (!who || who.role !== was.role || who.name !== was.name || !stillReady(who)) continue;
       const k = key(who.kind, id);
       if (full(batch)) break;
-      if (who.kind === 'agent') reserve(s, batch, chat, call, id, k);
+      if (who.kind === 'agent') reserve(s, batch, chat, call, id, k, text);
       else {
         batch.seen.add(k);
-        batch.until.set(k, s.clock.now() + OFFER_LIFE);
+        batch.open.set(k, { until: s.clock.now() + OFFER_LIFE, text });
       }
     }
   } catch { /* No fallback, no speech in errors. */ }
@@ -251,14 +256,14 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
 
 export function suggestion(s: RuntimeServices, room: Current, kind: Kind, id: string): string | undefined {
   const batch = batches.get(s)?.get(room.call), k = key(kind, id);
-  if (room.matching && batch && (batch.until.get(k) ?? 0) > s.clock.now()) return REASON;
-  return undefined;
+  const offer = room.matching ? batch?.open.get(k) : undefined;
+  return offer && offer.until > s.clock.now() ? offer.text : undefined;
 }
 
 export function dismiss(s: RuntimeServices, room: Current, kind: Kind, id: string): void {
   const batch = batches.get(s)?.get(room.call);
   const k = key(kind, id);
   batch?.pending.get(k)?.cancel.abort();
-  batch?.until.delete(k);
+  batch?.open.delete(k);
   // Anyone who received an offer is already counted. Merely being inside must not fill the limit.
 }

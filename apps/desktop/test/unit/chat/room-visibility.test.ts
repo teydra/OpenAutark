@@ -56,7 +56,7 @@ test('only the creator confirms, entry is reviewed, and linked views get the new
   const shared = s.chats.get(id)!;
   assert.equal(shared.chatRef, chatRef);
   assert.equal(shared.settings.meeting, undefined);
-  assert.equal(shared.settings.roomMatching, false);
+  assert.equal(shared.settings.roomMatching, undefined, 'nobody decided: on, like in every company meeting');
   assert.equal(shared.settings.roomEntry, 'open');
   const { roomPublished } = shared.settings;
   assert.ok(roomPublished);
