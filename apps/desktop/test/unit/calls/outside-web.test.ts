@@ -74,6 +74,26 @@ test('a way out already in front of the door is not "in": first the name, then t
   assert.equal(look(), 'in');
 });
 
+test("Google Meet's door: the guest's way comes first, the sign-in beside it is an offer; alone it is a demand (seen 2.1.2027)", (t) => {
+  const pressed: string[] = [];
+  class Input { held = ''; get value() { return this.held; } set value(next: string) { this.held = next; } checkVisibility() { return true; } dispatchEvent() { return true; } }
+  const field = new Input();
+  const button = (name: string) => ({ innerText: name, getAttribute: () => null, checkVisibility: () => true, matches: () => false, click: () => pressed.push(name) });
+  const page = { text: 'Continue as guest Or sign in to join Sign in with Google', buttons: [button('Sign in with Google'), button('Continue as guest')], fields: [] as Input[] };
+  stand(t, { HTMLInputElement: Input, location: { hostname: 'meet.google.com' }, document: { get body() { return { innerText: page.text }; },
+    querySelectorAll: (selector: string) => (selector.startsWith('button') ? page.buttons : selector.startsWith('input') ? page.fields : []) } });
+  const look = () => lookAtMeeting(MEETING_WORDS.meet, ROBOT, 'Ava (AI)', false);
+  assert.equal(look().phase, 'joining');
+  assert.deepEqual(pressed, ['Continue as guest']);
+  Object.assign(page, { text: "What's your name? Or sign in to join", buttons: [button('Sign in with Google'), button('Ask to join')], fields: [field] });
+  assert.equal(look().phase, 'joining');
+  assert.equal(field.value, 'Ava (AI)');
+  assert.equal(look().phase, 'joining');
+  assert.deepEqual(pressed, ['Continue as guest', 'Ask to join']);
+  Object.assign(page, { text: 'Sign in to join this video call', buttons: [button('Sign in')], fields: [] });
+  assert.equal(look().phase, 'signin');
+});
+
 test("Jitsi's own words: a lobby that offers the password is a lobby; a denial and a kick are heard", (t) => {
   const body = { innerText: '' };
   const leave = { innerText: 'Leave the meeting', getAttribute: () => null };
