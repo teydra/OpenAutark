@@ -258,6 +258,26 @@ test("in a call another PC holds, this PC's person gets a seat of their own, und
   assert.equal(f.log.record(f.chat.id, f.callId)?.endedAt, undefined, 'the call goes on');
 });
 
+test("the PC holding the call takes its seat out once its own people left and another person's seat is there, and brings it back with them", async (t) => {
+  const f = setup(t);
+  new DevicesRepo(f.h.db).upsert({ id: 'dev_ben', name: 'laptop', kind: 'pc', role: 'home', fingerprint: 'fp_ben', addresses: [], caps: {}, status: 'online', self: true });
+  const callId = f.log.start(f.chat.id, PC), rowId = callRowId(f.services, f.chat.id, callId)!;
+  await f.until(() => f.outside(callId).length === 1, 'in');
+  const anna = { pc: 'dev_anna', participant: 'device:pc', name: 'office', person: 'Anna' };
+  writeCallRow(f.services, rowId, (record) => ({ ...record, holderOut: true, joined: [...record.joined!, anna] }));
+  await f.idle();
+  assert.equal(f.closed(), 0, 'Anna has no seat of her own yet: this one brings her');
+  const hers = { pc: 'dev_anna', participant: 'device:outside', name: 'Google Meet' };
+  writeCallRow(f.services, rowId, (record) => ({ ...record, joined: [...record.joined!, hers] }));
+  await f.until(() => f.closed() === 1, "Ben's name leaves the meeting");
+  await f.until(() => f.outside(callId).map((leg) => leg.pc).join() === 'dev_anna', 'its leg too');
+  await f.idle();
+  assert.deepEqual([f.opened().length, f.log.record(f.chat.id, callId)?.endedAt], [1, undefined], 'not again by itself; the call goes on');
+  writeCallRow(f.services, rowId, ({ holderOut: _, ...record }) => record);
+  await f.until(() => f.outside(callId).length === 2, 'Ben is back');
+  assert.equal(f.opened().length, 2);
+});
+
 test('a phone alone in a call another PC holds brings no seat along', async (t) => {
   const f = elsewhere(t);
   f.log.joinDevice(f.chat.id, f.callId, { key: 'dev_phone', name: 'phone' }, new AbortController().signal);
