@@ -1,7 +1,8 @@
 // Owns: the proof that this iPhone joins a company with the meeting server away: PhonePairing, PairLanes and Find.Asking as the app runs
 // them, over played public relays (RelaySupport), with a played PC that lets it in (the other half of the ceremony, as the PC's
 // shared/link/typed/taker.ts and Android's Taker.java).
-// Never: real relays (the run against a real PC), the home network's sockets, two ways at once (PairLanesTests).
+// Also the same in a home network without internet, over played sockets to the PC (HomeNet).
+// Never: real relays (the run against a real PC), real sockets, two ways at once (PairLanesTests).
 import Foundation
 import XCTest
 @testable import AutarkCore
@@ -11,11 +12,12 @@ private final class Side {
     static let hosts = (1...8).map { "relay\($0).example" }
     let due: Find.Due, clock: Find.Clock, lines: Find.Lines
 
-    init(_ relays: SmallRelays) {
+    /// `internet`: false, nobody tells it the time either.
+    init(_ relays: SmallRelays, internet: Bool = true) {
         let speed = 5, real = Find.Due.Time.device, start = real.elapsed(), wall = real.wall()
         let elapsed = { (real.elapsed() - start) * speed }
         due = Find.Due(.init(elapsed: elapsed, wall: { wall + elapsed() }, real: { $0 / speed }))
-        clock = Find.Clock(due, Side.hosts) { _, answer in answer(wall + elapsed()) }
+        clock = Find.Clock(due, Side.hosts) { _, answer in answer(internet ? wall + elapsed() : nil) }
         lines = Find.Lines(due, clock, Side.hosts, relays)
     }
 
@@ -31,6 +33,83 @@ private final class Nowhere: FindGround {
         func close() {}
     }
     func open(_ at: Find.Roots.Meeting, known: Bool, takes: [String], _ heard: @escaping (Find.Fields) -> Void) -> FindWay { Way() }
+}
+
+/// A home network with one PC in it: a socket to its place has two ends, and the PC gets the other one. Anything else goes to the relays.
+private final class HomeNet: WebSocketConnector {
+    static let place = "192.168.1.20:47899"
+
+    private final class End: WebSocketLink {
+        weak var other: End?
+        weak var listener: WebSocketListener?
+        private let queue: DispatchQueue
+        private let state = Locked<(open: Bool, started: Bool, early: [String])>((true, false, []))
+
+        init(_ queue: DispatchQueue) { self.queue = queue }
+
+        func start() {
+            let before: [String] = state.with { now in
+                defer { now.started = true; now.early = [] }
+                return now.early
+            }
+            for text in before { listener?.text(text) }
+        }
+        func sendText(_ text: String) throws {
+            if isClosed { throw SmallRelays.Away() }
+            queue.async { [other] in other?.hears(text) }
+        }
+        private func hears(_ text: String) {
+            let now: Bool = state.with { now in
+                if now.open && !now.started { now.early.append(text) }
+                return now.open && now.started
+            }
+            if now { listener?.text(text) }
+        }
+        func sendBinary(_ data: Bytes) throws { throw SmallRelays.Away() }
+        func ping() throws {}
+        func close() { kill() }
+        func kill() {
+            let was: Bool = state.with { now in
+                defer { now.open = false }
+                return now.open
+            }
+            if !was { return }
+            queue.async { [other, listener] in
+                listener?.closed("ended")
+                other?.kill()
+            }
+        }
+        var isClosed: Bool { !state.value.open }
+        var lastFrameAt: TimeInterval { Date().timeIntervalSince1970 }
+        var frames: Int { 0 }
+    }
+
+    private let relays: SmallRelays
+    private let queue = DispatchQueue(label: "home-net")
+    private let pc = Locked<(due: Find.Due, home: Find.Home)?>(nil)
+    /// Where somebody dialed in this network.
+    let dialed = Locked<[String]>([])
+
+    init(_ relays: SmallRelays) { self.relays = relays }
+
+    /// The PC listens at `place` from now on.
+    func holds(_ due: Find.Due, _ home: Find.Home) { pc.value = (due, home) }
+
+    func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink {
+        guard url.hasPrefix("ws://") else { return try relays.connect(url: url, listener: listener) }
+        dialed.with { $0.append(url) }
+        guard url == "ws://" + HomeNet.place + "/pair", let pc = pc.value else { throw SmallRelays.Away() }
+        let phone = End(queue), other = End(queue)
+        phone.other = other
+        other.other = phone
+        phone.listener = listener
+        pc.due.post {
+            let wire = Find.Home.Wire(pc.home)
+            other.listener = wire
+            pc.home.join(wire, other) {}
+        }
+        return phone
+    }
 }
 
 /// A PC of a company that hears who asks, and takes it in once the digits of the phone were typed there. Its state is on its Due's thread.
@@ -56,16 +135,18 @@ private final class PlayedTaker {
     let trouble = Locked<[String]>([])
 
     /// `value`: of its QR code, which needs no typing. Else it hears under `number`.
-    init(_ relays: SmallRelays, _ company: FakeCompany, number: String, value: Bytes? = nil, seed given: Bytes? = nil, answer: Answer = .accept) throws {
+    init(_ relays: SmallRelays, _ company: FakeCompany, number: String, value: Bytes? = nil, seed given: Bytes? = nil, answer: Answer = .accept, net: HomeNet? = nil) throws {
         self.company = company
         self.answer = answer
-        side = Side(relays)
+        side = Side(relays, internet: net == nil)
         place = value == nil ? number : "qr"
         began = try value.map { try Find.Roots.qr($0) } ?? Find.Roots.number(number, company: true)
         own = given ?? seed
         key = Crypto.b64url(Crypto.ed25519Public(seed: own))
         side.due.post { [self] in
-            paths = Find.Paths(side.due, internet: side.relays, home: Nowhere(), began, known: value == nil, takes: "ask") { [weak self] message, _ in
+            let home = net.map { _ in Find.Home(side.due) }
+            if let net = net, let home = home { net.holds(side.due, home) }
+            paths = Find.Paths(side.due, internet: side.relays, home: home.map { $0 as FindGround } ?? Nowhere(), began, known: value == nil, takes: "ask") { [weak self] message, _ in
                 guard let self = self, self.ask == nil else { return }
                 self.ask = message
                 self.heard.value = message["q"]?.text
@@ -139,6 +220,7 @@ private final class PlayedTaker {
 final class PairCeremonyTests: XCTestCase {
     private let own = SameNumber.first()
     private var relays = SmallRelays()
+    private var net: HomeNet?
     private var phone: Side!
     private var pairing = Pairing(limitMs: 60_000)
     private let shown = Locked<[PairShow]>([])
@@ -147,6 +229,7 @@ final class PairCeremonyTests: XCTestCase {
 
     override func setUp() {
         relays = SmallRelays()
+        net = nil
         phone = Side(relays)
         pairing = Pairing(limitMs: 60_000)
         shown.value = []
@@ -161,7 +244,7 @@ final class PairCeremonyTests: XCTestCase {
     }
 
     private func taker(_ company: FakeCompany, value: Bytes? = nil, seed: Bytes? = nil, answer: PlayedTaker.Answer = .accept) throws -> PlayedTaker {
-        let taker = try PlayedTaker(relays, company, number: own.companyId, value: value, seed: seed, answer: answer)
+        let taker = try PlayedTaker(relays, company, number: own.companyId, value: value, seed: seed, answer: answer, net: net)
         takers.append(taker)
         return taker
     }
@@ -172,10 +255,11 @@ final class PairCeremonyTests: XCTestCase {
         server.down = true
         pairing.shows = { [shown] show in shown.with { $0.append(show) } }
         let ask = PairLanes.Ask(relay: "wss://relay.test/autark", digits: digits, company: nil, qr: nil, name: "iPhone", person: "Isa", have: [], mark: nil, connector: server)
-        spawn("test-pair") { [pairing, phone, relays, done] in
+        let connector: WebSocketConnector = net.map { $0 as WebSocketConnector } ?? relays
+        spawn("test-pair") { [pairing, phone, done] in
             do {
                 let paired = try PhonePairing.pair(ask, qr: qr, pairing: pairing, door: { to, at, me, about, app in
-                    try Find.Asking(phone!.due, internet: phone!.relays, connector: relays, want: ProofV2.company, to: to, places: at, me: me, about: about, app: app)
+                    try Find.Asking(phone!.due, internet: phone!.relays, connector: connector, want: ProofV2.company, to: to, places: at, me: me, about: about, app: app)
                 }, codes: { _, _, _, _ in })
                 done.value = (paired, nil)
             } catch { done.value = (nil, (error as? AutarkError)?.message ?? "\(error)") }
@@ -231,6 +315,23 @@ final class PairCeremonyTests: XCTestCase {
         XCTAssertEqual(done.value?.paired?.company?.companyPub, own.pub, "\(done.value?.why ?? "") \(pc.trouble.value)")
         XCTAssertEqual(shown.value, [.right(scanned: true)])
         nothingShown([own.pub, pc.key, Crypto.b64url(value)])
+    }
+
+    /// No internet: no relay, no time from one, our server away. The QR code names where the PC stands in the home network.
+    func testByQrCodeWithoutInternet() throws {
+        relays.lose(Side.hosts)
+        phone.stop()
+        phone = Side(relays, internet: false)
+        let net = HomeNet(relays), seed = Crypto.newSeed(), value = Crypto.random(16)
+        self.net = net
+        let qr = try XCTUnwrap(Find.Qr(want: .company, fingerprint: Crypto.sha256(Crypto.ed25519Public(seed: seed)), value: value, at: [HomeNet.place])).text
+        let pc = try taker(own, value: value, seed: seed)
+        join("", qr: qr)
+        eventually(40, "it is over") { done.value != nil }
+        XCTAssertEqual(done.value?.paired?.company?.companyPub, own.pub, "\(done.value?.why ?? "") \(pc.trouble.value)")
+        XCTAssertEqual(shown.value, [.right(scanned: true)])
+        XCTAssertEqual(relays.seen, [], "nothing went through a relay")
+        XCTAssertEqual(Set(net.dialed.value), ["ws://" + HomeNet.place + "/pair"])
     }
 
     /// Who photographed the code and answers in the PC's place has another key.
