@@ -6,7 +6,8 @@
 // through of the proposal: an agent on the notebook runs shell.exec on this PC – before, no journal, no idempotency,
 // no coercion here. A refusal before the tool runs is journaled and thrown, so the caller knows nothing ran.
 // 5.1.22 (24.12.2026): what an agent of a linked PC runs here ends with all agent work here, at the person's "Stop all" as at a
-// removal, also a command its call left running; its agent reads why.
+// removal, and its agent reads why. No command is left running here by a guest: its call runs to its end, its sender keeps
+// the time (waits/late.ts).
 // Owns: these assertions only. Never: a real linked PC, another company's runtime or a real shell.
 
 import { EventEmitter } from 'node:events';
@@ -20,7 +21,7 @@ import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts'
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
-import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
+import { CALL_SECONDS } from '../../../src/runtime/waits/late.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -213,9 +214,8 @@ test('5.1.22: a removal of this PC ends it with that reason, its own caller\'s S
   await company;
 });
 
-test('5.1.22: a command a linked PC\'s call left running here ends too', async (t: TestContext) => {
-  const { services, registry, stop, call } = stopRig();
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+/** shell.exec as `shell.long`, over processes that run until they are ended. */
+function longShell(registry: Registry) {
   const signals: AbortSignal[] = [];
   const shell = fileTools({ shell: (_command, options) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: null, kill: () => true });
@@ -224,14 +224,29 @@ test('5.1.22: a command a linked PC\'s call left running here ends too', async (
     return child as never;
   } }).find((item) => item.name === 'shell.exec')!;
   registry.register({ ...shell, name: 'shell.long' });
+  return signals;
+}
+/** Whether a call has its answer. */
+function answered(call: Promise<unknown>) {
+  const state = { over: false };
+  call.then(() => { state.over = true; }, () => { state.over = true; });
+  return state;
+}
+
+test('5.1.22: a command a linked PC\'s call runs here stays in that call, however long, and ends at "Stop all"', async (t: TestContext) => {
+  const { services, registry, stop, call } = stopRig();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const signals = longShell(registry);
   const answer = runRemoteTool(services, call({ command: 'npm test' }, 'shell.long'), 'dev_note', signal());
+  const state = answered(answer);
   await turnOver();
-  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  t.mock.timers.tick(CALL_SECONDS * 2000);
   await turnOver();
-  assert.match(textOf(await answer), /wait: "run_\w+"/, 'its call has its answer, it runs on');
+  assert.equal(state.over, false, 'the PC that sent it keeps the time');
   assert.deepEqual([signals.length, signals[0].aborted], [1, false]);
   stop.stop();
   assert.equal(signals[0].aborted, true);
+  assert.match(textOf(await answer), /^On Desk, the person had stopped all agent work while this ran, so it may have ended early\./);
 });
 
 test('1.1.114: what an agent of another company ran here never counts as the work of the agent here with its id', async () => {
@@ -246,36 +261,35 @@ test('1.1.114: what an agent of another company ran here never counts as the wor
   assert.deepEqual(repo.listByAgent('ag_tom', 10).map((run) => run.id), ['run_own']);
 });
 
-test('1.1.114: a command another company\'s call left running outlasts that call, is that agent\'s alone, and ends at "Stop all" here', async (t: TestContext) => {
-  const { services, registry, stop, call } = stopRig();
+test('1.1.114: a command another company\'s call runs here stays in that call, also with background, and no agent of the same id reaches across', async (t: TestContext) => {
+  const { h, services, registry, stop, call } = stopRig();
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
-  const signals: AbortSignal[] = [];
-  const shell = fileTools({ shell: (_command, options) => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: null, kill: () => true });
-    options.signal?.addEventListener('abort', () => child.emit('close', null), { once: true });
-    signals.push(options.signal!);
-    return child as never;
-  } }).find((item) => item.name === 'shell.exec')!;
-  registry.register({ ...shell, name: 'shell.long' });
+  const signals = longShell(registry);
   const connection = new AbortController();
-  const answer = runCompanyTool(services, call({ command: 'npm test' }, 'shell.long'), connection.signal);
+  const company = runCompanyTool(services, call({ command: 'npm test', background: true }, 'shell.long'), connection.signal);
+  const state = answered(company);
   await turnOver();
-  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  t.mock.timers.tick(CALL_SECONDS * 2000);
   await turnOver();
-  const said = textOf(await answer);
-  const id = /wait: "(run_\w+)"/.exec(said)![1];
-  assert.match(said, /It runs in that company: wait and stop go there with the same company\./);
-  assert.doesNotMatch(said, /background: true/);
-  connection.abort(); // the call's connection closes with its answer
+  assert.equal(state.over, false, 'the company that sent it keeps the time');
   assert.deepEqual([signals.length, signals[0].aborted], [1, false]);
 
-  // The agent of this company, or of a third one, with the same id.
-  for (const from of ['Side Shop', 'Third Shop']) {
-    const asked = { ...call({ stop: id }, 'shell.long'), from };
-    const other = from === 'Side Shop' ? await runRemoteTool(services, asked, 'dev_note', signal()) : await runCompanyTool(services, asked, signal());
-    assert.match(textOf(other), /No command run_\w+ of mine runs now/);
+  // A command of the agent here, left running.
+  const started = registry.call('shell.long', { command: 'npm start', background: true }, { agent: h.org.require('ag_tom'), runId: 'run_own', mode: 'general', signal: signal(), status: () => {} }, 'own1');
+  await turnOver();
+  t.mock.timers.tick(2000);
+  await turnOver();
+  const id = /as (bg_\w+)/.exec(textOf(await started))![1];
+  // An agent of another company with the same id.
+  for (const [args, said] of [[{ stop: id }, `Nothing of mine runs as ${id} now.`], [{ wait: id }, `Nothing of mine runs here as ${id}`]] as const) {
+    const other = await runCompanyTool(services, { ...call(args, 'shell.long'), agentId: 'ag_tom' }, signal());
+    assert.ok(textOf(other).startsWith(said), textOf(other));
   }
-  assert.equal(signals[0].aborted, false);
+  assert.deepEqual(signals.map((one) => one.aborted), [false, false]);
+
   stop.stop();
+  assert.deepEqual(signals.map((one) => one.aborted), [false, true], 'what runs here for this company ends; that company has its own stop');
+  connection.abort(); // that company stops its call
   assert.equal(signals[0].aborted, true);
+  await company;
 });

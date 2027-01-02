@@ -9,9 +9,10 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { commandDetail, commandJobs, runInBackground, stopCommandJob } from '../../../src/runtime/tools/builtin/background.ts';
+import { commandDetail, commandJobs, stopCommandJob } from '../../../src/runtime/tools/builtin/background.ts';
 import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { shellExec } from './late-shell.ts';
 
 async function until(check: () => boolean | Promise<boolean>) {
   for (let i = 0; i < 200; i++) {
@@ -31,10 +32,10 @@ async function setup(t: TestContext) {
   };
   const events: unknown[] = [], wakes: unknown[] = [], ends: string[] = [];
   const ctx = {
-    agent: { id: 'agent-a' }, signal: new AbortController().signal,
+    agent: { id: 'agent-a' }, signal: new AbortController().signal, status() {},
     services: {
       db: { run: () => ({ changes: 1 }), tx: (fn: () => void) => fn() },
-      paths: { data }, bus: { emit: (name: string, value: unknown) => events.push([name, value]) },
+      paths: { data, workspace: data }, bus: { emit: (name: string, value: unknown) => events.push([name, value]) },
       secrets: { redact: (text: string) => text.replaceAll('private-value', '[secret]'), unfinished: () => 0 },
       wakes: { wake: (request: unknown) => wakes.push(request) },
       splits: { commandStarted: () => true, get: () => undefined, commandEnded: (_part: string, _id: string, note: string) => { ends.push(note); return true; } },
@@ -46,14 +47,16 @@ async function setup(t: TestContext) {
     await until(() => !commandJobs(s).length);
     await rm(data, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { ctx, s, children, shell, events, wakes, ends, data };
+  const tool = shellExec(shell);
+  const start = (args: Record<string, unknown>, as: ToolContext = ctx) => tool.run({ ...args, background: true }, as);
+  return { ctx, s, children, start, events, wakes, ends, data };
 }
 
 test('person: a part and another command of the same agent, no raw command, no other company, stop only one', async (t) => {
-  const { ctx, s, children, shell, events, wakes, ends, data } = await setup(t);
+  const { ctx, s, children, start, events, wakes, ends, data } = await setup(t);
   const input = { cwd: data, command: 'internal-script --hidden' };
-  runInBackground(shell, { ...ctx, split: { splitId: 'part-a', parentConversationId: 'chat_a' } as NonNullable<ToolContext['split']> }, { ...input, why: 'Checks\nprivate-value' });
-  runInBackground(shell, ctx, input);
+  await start({ ...input, why: 'Checks\nprivate-value' }, { ...ctx, split: { splitId: 'part-a', parentConversationId: 'chat_a' } as NonNullable<ToolContext['split']> });
+  await start(input);
   await until(() => children.length === 2);
   const [part, other] = commandJobs(s);
   assert.deepEqual(part, { id: part.id, agentId: 'agent-a', kind: 'command', label: 'Checks [secret]', startedAt: part.startedAt, state: 'running' });
@@ -88,11 +91,11 @@ test('person: a part and another command of the same agent, no raw command, no o
 });
 
 test('person: the row keeps its identity when memory becomes available', async (t) => {
-  const { ctx, s, shell, children, events, data } = await setup(t);
+  const { s, start, children, events, data } = await setup(t);
   let admit!: (release: () => void) => void;
   const wait = new Promise<() => void>((resolve) => { admit = resolve; });
   Object.assign(s, { heavyCommands: { enter: () => ({ wait }) } });
-  runInBackground(shell, ctx, { cwd: data, command: 'npm test', why: 'Checks the app' });
+  await start({ cwd: data, command: 'npm test', why: 'Checks the app' });
   const [before] = commandJobs(s);
   assert.equal(before.label, 'Checks the app');
   assert.equal(before.state, 'queued');
