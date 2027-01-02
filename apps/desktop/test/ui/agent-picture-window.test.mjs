@@ -264,6 +264,15 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   // ---- a meeting, with a web guest
   await page.evaluate((id) => { location.hash = `#/meeting/${id}`; }, meeting.id);
   await page.locator('.meeting-join').click({ timeout: 20_000 });
+  // a meeting starts with no agent in it: the person adds the manager
+  await page.locator('.meeting-controls').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to the meeting', exact: true }).click();
+  const adding = page.locator('.call-sheet');
+  const row = adding.locator('.call-member[data-kind="agent"]').filter({ hasText: manager.name });
+  await row.click({ timeout: 10_000 });
+  await row.getByText('In the call', { exact: true }).waitFor({ timeout: 10_000 });
+  await adding.getByRole('button', { name: 'Close' }).click();
+  await adding.waitFor({ state: 'detached', timeout: 5_000 });
   const eyes = [['app', page, '.meeting-screen video']];
   const executablePath = process.env.WORKFORCE_GUEST_BROWSER;
   let guest;
