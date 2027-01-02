@@ -5,7 +5,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { HIDE_MS, KEEP_MS, SCREEN_LOCAL, ScreenCursor, electronCursorOverlays, overlayPage, type CursorDisplay } from '../../../src/main/screen-cursor.ts';
 import { cursorColor } from '../../../src/shared/model/agent-cursor.ts';
 import type { PointerPoint, PointerState } from '../../../src/shared/model/pointers.ts';
