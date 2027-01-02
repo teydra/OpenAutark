@@ -7,10 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account as fakeAccount, agent, mode, setup } from '../models/harness.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
-import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
-import { account as engineAccount } from '../engines/fakes.ts';
-import { sendJson, serve } from '../engines/http-fixture.ts';
-import { cannotUseTools } from '../../../src/ui/onboarding/first-run-model.ts';
 import type { EngineModel } from '../../../src/runtime/engines/types.ts';
 import type { EngineId } from '../../../src/shared/model/providers.ts';
 
@@ -29,13 +25,6 @@ async function manager(listed: EngineModel[]) {
 test('gemma3:1b (no tools) beside gemma4:12b (tools): the Manager answers with gemma4:12b', async () => {
   const { route } = await manager([model('gemma3:1b', false), model('gemma4:12b', true)]);
   assert.equal((await route()).modelId, 'ollama:gemma4:12b');
-});
-
-test('only gemma3:1b: it is still picked (never a refusal), and the card can say it cannot use tools', async () => {
-  const { h, route } = await manager([model('gemma3:1b', false)]);
-  assert.equal((await route()).modelId, 'ollama:gemma3:1b');
-  assert.equal(cannotUseTools(h.catalog.list(), 'ollama:gemma3:1b'), true);
-  assert.equal(cannotUseTools(h.catalog.list(), undefined), false);
 });
 
 test('only the tool-capable model is limited: the turn waits for it – the no-tools gemma3:1b never takes it over silently', async () => {

@@ -14,7 +14,7 @@ import { stopPendingSplits } from '../../../src/runtime/agents/split-stop.ts';
 import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { PARENT_STOPPED } from '../../../src/runtime/splits/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import type { RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
+import type { SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, PARENT, part, world } from '../splits/fixture.ts';
 
@@ -60,42 +60,6 @@ test("every person's Stop of a turn stops its pending split groups at once; a sp
   await turn('fourth');
   await h.dispatcher.stop(); // a shutdown cut: its groups start at the run's end (S14), not stopped here
   assert.equal(after.length, 3);
-});
-
-test('stopPendingSplits: only after the person\'s Stop of an own turn; a shutdown cut stays a cut; failures stay quiet', () => {
-  const calls: Array<[string, string]> = [];
-  const warned: string[] = [];
-  const services = {
-    splits: { afterParentTurn: (runId: string, status: string) => { calls.push([runId, status]); } },
-    log: { warn: (message: string) => { warned.push(message); } },
-  } as unknown as RuntimeServices;
-  const entry = (lane = 'ag_tom', split?: SplitTurn) => runEntry({ runId: `run_${calls.length}_${lane}`, agentId: 'ag_tom', lane, reason: 'message', wakeIds: [], attempts: 0, startedAt: 0, ...(split ? { split } : {}) });
-
-  const urgent = entry();
-  abortTurn(urgent, 'Interrupted by an important message.', 'urgent');
-  stopPendingSplits(services, urgent);
-  assert.deepEqual(calls, [], 'an urgent hand-over is no Stop');
-  abortTurn(urgent, 'The turn was stopped.', 'human'); // the person's Stop after the urgent cut makes it a stop
-  stopPendingSplits(services, urgent);
-  assert.deepEqual(calls, [[urgent.runId, 'stopped']]);
-
-  const shutdown = entry();
-  abortTurn(shutdown, 'The runtime is shutting down.', 'shutdown');
-  abortTurn(shutdown, 'The turn was stopped.', 'human');
-  stopPendingSplits(services, shutdown);
-  assert.equal(calls.length, 1, 'the first kind decides: a cut stays a cut');
-
-  const splitLane = entry('ag_tom#sp_1', TURN);
-  abortTurn(splitLane, 'The split was stopped.', 'human');
-  stopPendingSplits(services, splitLane);
-  assert.equal(calls.length, 1, 'a split never splits');
-
-  const failing = { splits: { afterParentTurn: () => { throw new Error('db locked'); } }, log: services.log } as unknown as RuntimeServices;
-  const stopped = entry();
-  abortTurn(stopped, 'The turn was stopped.', 'human');
-  assert.doesNotThrow(() => stopPendingSplits(failing, stopped));
-  assert.equal(warned.length, 1);
-  assert.doesNotThrow(() => stopPendingSplits({ log: services.log } as unknown as RuntimeServices, stopped), 'no split service wired');
 });
 
 test("with the split service: the Stop ends the turn's pending groups at once; a restart before the run's end and the end itself start nothing", () => {

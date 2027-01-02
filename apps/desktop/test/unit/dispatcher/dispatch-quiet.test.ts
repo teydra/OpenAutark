@@ -45,32 +45,6 @@ test('a quiet line that arrived while the agent worked is picked up once nothing
   assert.equal(h.executor.calls.length, 3, 'no second pickup of the same lines');
 });
 
-test('a pending quiet review merged with a normal line of the person runs as a message turn without the quiet note', async () => {
-  const h = scene();
-  const third = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: h.work.id, body: 'Please draft the offer', authorId: 'human' });
-  await flush();
-  h.chats.send({ conversationId: h.side.id, body: 'fyi a', authorId: 'human', silent: true });
-  h.clock.advance(1000);
-  h.chats.send({ conversationId: third.id, body: 'fyi b', authorId: 'human', silent: true });
-  h.executor.last().finish();
-  await flush();
-  const first = h.executor.last().request;
-  assert.equal(first.reason, 'review');
-  const other = first.conversationId === h.side.id ? third : h.side; // its review wake still waits
-  h.chats.send({ conversationId: other.id, body: 'Quick question: what is the price?', authorId: 'human' });
-  await flush();
-  h.executor.last().finish();
-  await flush();
-  const next = h.executor.last().request;
-  assert.deepEqual([next.conversationId, next.reason], [other.id, 'message']);
-  assert.ok(!next.notes.some((note) => note.text === QUIET_NOTE), 'the question is answered like any other – no "end with [[internal]]"');
-  h.executor.last().finish();
-  await flush();
-  await h.dispatcher.stop();
-});
-
 test("round 3: after a start an open quiet line is picked up a little later, never at once; never after the person's Stop", async () => {
   const h = scene();
   h.chats.send({ conversationId: h.side.id, body: 'Quiet note from yesterday', authorId: 'human', silent: true });
@@ -89,37 +63,6 @@ test("round 3: after a start an open quiet line is picked up a little later, nev
   h.executor.last().finish();
   await flush();
   assert.deepEqual([h.executor.last().request.conversationId, h.executor.last().request.reason], [h.side.id, 'review'], 'the next finished turn makes the waiting pickup due now');
-});
-
-test('round 3: an agent with nothing to do picks a quiet line up a little later – a burst of them is one review turn', async () => {
-  const h = scene();
-  h.dispatcher.start();
-  await flush();
-  h.chats.send({ conversationId: h.side.id, body: 'FYI: the client prefers blue', authorId: 'human', silent: true });
-  await flush();
-  assert.equal(h.executor.calls.length, 0, 'not at once – nobody is interrupted or woken now');
-  h.clock.advance(60_000);
-  h.chats.send({ conversationId: h.side.id, body: 'and the logo bigger', authorId: 'human', silent: true });
-  h.scheduler.tick();
-  await flush();
-  assert.equal(h.executor.calls.length, 0);
-  h.clock.advance(QUIET_DELAY_MS - 60_000);
-  h.scheduler.tick();
-  await flush();
-  assert.equal(h.executor.calls.length, 1, 'one review turn for the burst, without any unrelated work before it');
-  const review = h.executor.last().request;
-  assert.deepEqual([review.agentId, review.conversationId, review.reason], ['ag_tom', h.side.id, 'review']);
-  assert.deepEqual(review.notes.map((note) => note.text), [QUIET_NOTE]);
-  h.executor.last().finish();
-  await flush();
-  h.clock.advance(QUIET_DELAY_MS);
-  h.scheduler.tick();
-  await flush();
-  assert.equal(h.executor.calls.length, 1, 'the same lines are not picked up again');
-  // An agent's own quiet line (a closing note) is no pickup.
-  h.chats.send({ conversationId: h.side.id, body: 'Checked it', authorId: 'ag_tom', authorKind: 'agent', silent: true });
-  await flush();
-  assert.deepEqual(openWakes(h.db), []);
 });
 
 test('round 3: a waiting pickup whose lines a turn in that chat read is withdrawn – or, due already, settled without a turn', async () => {

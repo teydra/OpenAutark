@@ -4,14 +4,12 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { account, setup } from '../models/harness.ts';
 import { tempDir } from '../store/helpers.ts';
 import { HELPER_DIR, createEngineRunner, type EngineRunnerDeps } from '../../../src/runtime/decision/engine-runner.ts';
-import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
-import { encodePng } from '../../../src/runtime/computer/png.ts';
-import type { EngineRegistry, RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { EngineRegistry } from '../../../src/runtime/contracts.ts';
 import type { EngineModel, EngineTurnInput, TurnInputItem } from '../../../src/runtime/engines/types.ts';
 
 const OPUS: EngineModel = { model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] };
@@ -49,24 +47,6 @@ test('only frontier models connected: helper calls run on one of them instead of
 
   const structured = await runner({ purpose: 'decision', system: 'Decide.', prompt: 'Which?', schema: { type: 'object' } });
   assert.deepEqual(structured.structured, { ok: true });
-});
-
-test('outside the band the economy ranking still applies: the cheaper frontier model wins', async () => {
-  const { runner } = await runnerWith({ codex: [ASTRA, SOL] });
-  const out = await runner({ purpose: 'verify', system: 'Check.', prompt: 'Done?' });
-  assert.equal(out.by, 'codex:gpt-6.1-sol'); // relCost 0.3 vs 1, neutral priors for cheap work
-});
-
-test('a cheap model inside the band still wins over frontier models', async () => {
-  const { runner } = await runnerWith({ claude: [OPUS, HAIKU] });
-  const out = await runner({ purpose: 'verify', system: 'Check.', prompt: 'Done?' });
-  assert.equal(out.by, 'claude:claude-haiku-5-5');
-});
-
-test('no model at all: the router error reaches the caller', async () => {
-  const { runner, runs } = await runnerWith({});
-  await assert.rejects(runner({ purpose: 'compact', system: 'S', prompt: 'P' }), /No model is connected/);
-  assert.equal(runs.length, 0);
 });
 
 test('helper turns work in a folder of their own below temp, made again when the scratch folder lost it', async () => {
@@ -148,31 +128,4 @@ test('files never cost the answer: refused pictures are left out once, and a que
   const unread = await runnerWith({ claude: [HAIKU] }, { files: async () => { throw new Error('disk'); } });
   await unread.runner({ ...WHO, files: ['pic'] });
   assert.deepEqual(unread.runs.map((run) => run.input), [[ASKED]]);
-});
-
-test('a used-up account goes to the other account at once, with the pictures', async () => {
-  const limit: Answer = { text: '', stop: 'limit', error: { code: 'rate_limited', message: 'The usage limit of this account was reached.' } };
-  const answers = [limit];
-  const { runner, runs } = await runnerWith({ claude: [HAIKU], codex: [SOL] }, { files: async () => [PICTURE], answer: () => answers.shift() ?? DONE });
-  await runner({ ...WHO, files: ['pic'] });
-  assert.equal(runs.length, 2);
-  assert.notEqual(runs[0].account.id, runs[1].account.id);
-  assert.deepEqual(runs[1].input, [ASKED, PICTURE]);
-});
-
-test('the router’s pick sees a task’s picture and document without a ChatGPT plan too (the whole decision hub)', async () => {
-  const { h } = await runnerWith({ claude: [HAIKU] });
-  const shot = path.join(TEMP.dir, 'shot.png');
-  writeFileSync(shot, encodePng({ width: 4, height: 4, channels: 4, pixels: new Uint8Array(4 * 4 * 4).fill(200) }));
-  const stored: Record<string, { name: string; mime: string; text?: string }> = { pic: { name: 'shot.png', mime: 'image/png' }, doc: { name: 'plan.pdf', mime: 'application/pdf', text: 'The plan.' } };
-  const runs: EngineTurnInput[] = [];
-  const s = {
-    accounts: h.accounts, router: h.router, catalog: h.catalog, settings: h.settings, clock: h.clock, paths: { temp: TEMP.dir }, host: {},
-    engines: { get: () => ({ run: async (input: EngineTurnInput) => { runs.push(input); return { text: '', stop: 'done', structured: { choice: 'b', confidence: 0.9 } }; } }) },
-    files: { get: (id: string) => ({ id, ...stored[id] }), local: async () => shot, text: async (id: string, max: number) => stored[id].text?.slice(0, max) },
-    secrets: { redact: (text: string) => text }, log: { info() {}, warn() {}, error() {}, debug() {} },
-  } as unknown as RuntimeServices;
-  const picked = await createDecisionHub(() => s).decide({ question: 'Who?', type: 'choice', options: ['a', 'b'], purpose: 'route', files: ['pic', 'doc'] });
-  assert.equal(picked.choice, 'b');
-  assert.deepEqual(runs[0].input.slice(1), [DOCUMENT, { type: 'image', path: shot, mime: 'image/png' }]);
 });

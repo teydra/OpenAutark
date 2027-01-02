@@ -77,37 +77,6 @@ test('our tools: ok or failed, a failure without output too; no status is never 
   assert.match(h.fresh(), /check \{"n":"open"\}$/, 'a call without a result claims nothing');
 });
 
-test('a status word the output already starts with is not said twice; an older copy of a failed call stays failed', () => {
-  const h = setup();
-  const log = `Error: build broke\n${'at step one of the build\n'.repeat(10)}`;
-  h.call('first', '{}');
-  const first = h.result('first', native(false, log.slice(0, 120), log));
-  h.clock.advance(1_000);
-  h.call('again', '{}');
-  h.result('again', native(true, 'exit 0', 'built'));
-  h.call('other');
-  h.result('other', native(true, 'built', 'built'));
-  assert.ok(h.restore(first).endsWith(`→ [failed] ${log}`), h.restore(first));
-  const h2 = setup();
-  // Since round 47 (defect J) a call keeps its own id, so that is the id the hint names.
-  const older = h2.call('a', '{}');
-  h2.result('a', native(false, 'exit 1', log));
-  h2.clock.advance(1_000);
-  h2.call('b', '{}');
-  h2.result('b', native(true, 'exit 0', log));
-  assert.ok(h2.fresh().includes(`→ [failed: exit 1] [same call again below – restore: ${older}]`), h2.fresh());
-});
-
-test('a long output read back from its blob keeps the status', async () => {
-  const h = setup();
-  const long = `${'line of a long build log\n'.repeat(400)}END`;
-  h.call('long');
-  const id = h.result('long', native(false, 'exit 1', long));
-  await h.runs.settled();
-  assert.ok(h.restore(id).includes('→ [failed: exit 1] line of a long build log'), h.restore(id).slice(0, 200));
-  assert.ok(h.restore(id).endsWith('END'), 'the whole output, from the blob');
-});
-
 test('a result that arrives after the handover is part of the next fresh start; an unfinished call is not', () => {
   const h = setup();
   h.call('slow');

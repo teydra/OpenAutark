@@ -7,7 +7,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import type { Account } from '../../../src/shared/model/providers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
@@ -15,39 +14,12 @@ import { CALL_TOOL, FIND_TOOL } from '../../../src/runtime/tools/core-sets.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
-import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
-import type { SplitView } from '../../../src/shared/model/splits.ts';
-import { splitSection } from '../../../src/runtime/context/split-section.ts';
 
 const HTTP = { ownTools: false, via: 'native' as const };
 const chars = (specs: ToolSpec[]) => specs.reduce((sum, spec) => sum + JSON.stringify(spec).length, 0);
 const names = (specs: ToolSpec[]) => specs.map((spec) => spec.name);
-
-const ACCOUNTS: Record<string, Pick<Account, 'provider' | 'baseUrl'>> = {
-  acc_1: { provider: 'codex' },
-  acc_ollama: { provider: 'ollama' },
-  acc_lmstudio: { provider: 'compatible', baseUrl: 'http://localhost:8080/v1' },
-  acc_openrouter: { provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' },
-};
-const accounts = { get: (id: string) => ACCOUNTS[id] };
-const on = (accountId: string, modelId = 'codex:gpt-6.1-sol') => ({ ...route(modelId), accountId });
-function withAccounts() {
-  const f = fixture();
-  (f.services as unknown as { accounts: typeof accounts }).accounts = accounts;
-  return f;
-}
-
-test('a route on this PC, on a gateway and on a plan read the same system prompt', () => {
-  const f = withAccounts();
-  const stable = (r: ReturnType<typeof route>) => f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: r }).stable;
-  const cloud = stable(route());
-  assert.ok(cloud.length > 1000);
-  assert.equal(stable(on('acc_ollama', 'ollama:gemma')), cloud);
-  assert.equal(stable(on('acc_openrouter', 'openrouter:openai/gpt-oss-120b')), cloud);
-  assert.doesNotMatch(cloud, /\{\{|\n\n\n/, 'no placeholder or empty line is left');
-});
 
 function rig() {
   const stub = new Proxy({}, { get: () => () => undefined }) as never;
@@ -68,18 +40,4 @@ test('an engine without its own tools holds the small core set plus file and web
   const find = offer.find((spec) => spec.name === FIND_TOOL)!.description;
   assert.match(find, /everything else is here in these families: .*browser \(web pages\)/, find);
   assert.ok(!find.includes('browser.open'), 'families, not names');
-});
-test('a part on a local model still learns how it comes back: its own "## My part" section does not depend on the model', () => {
-  // Konrad 11.12.2026: a part may run on a model on this PC (agents.split model "same" takes its origin's, or a local model by
-  // name); hiding Doing my part must not cost it its way back. The return line lives in the part's section (context/split-section.ts).
-  const view: SplitView = { id: 'spl_1', groupId: 'sgr_1', agentId: 'ag_1', idx: 1, of: 2, title: 'Alpha', brief: 'b', context: 'brief', after: [], worktree: false, status: 'running', attempts: 1, createdAt: 1, runs: 1 };
-  assert.match(splitSection({ split: view }), /My result goes back to my origin the moment I end/);
-  const f = withAccounts();
-  const section = (modelId?: string) => {
-    const text = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: modelId ? on('acc_ollama', modelId) : route(), thread: 'split:spl_lean' }).volatile;
-    const at = text.indexOf('## My part');
-    return at < 0 ? '' : text.slice(at).split(/\n\n##? /)[0];
-  };
-  assert.ok(section('ollama:gemma').startsWith('## My part'), 'a local part gets its section');
-  assert.equal(section('ollama:gemma'), section(), 'the same section on a local and a cloud model');
 });

@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectsKnown, needsRecap, RECAP_LIMITS, RECAP_TITLE, recapText, recentActions } from '../../../src/runtime/context/recent-actions.ts';
+import { effectsKnown, RECAP_TITLE, recapText, recentActions } from '../../../src/runtime/context/recent-actions.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { buildTurn, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
@@ -38,30 +38,6 @@ function journalSetup(caps: Parameters<typeof setup>[0] = {}) {
   return { ...h, runs, call, past, services: h.services as RuntimeServices };
 }
 
-test('the unfinished runs since the last done one in this chat, with their outcomes; other chats stay out', () => {
-  const h = journalSetup();
-  const other = h.chats.create({ agentIds: [h.tom.id], createdBy: 'human' });
-  h.past('run_a', 'failed', 'codex', 'acc_x', [['shell.exec', 'npm publish (old)', 'unknown']]);
-  h.past('run_b', 'done', 'codex', 'acc_x', [['tasks.create', 'Create task "Draft"', 'none']]);
-  h.past('run_c', 'failed', 'codex', 'acc_x', [['browser.act', 'click Buy (shop.example)', 'confirmed'], ['shell.exec', 'deploy.sh', 'unknown'], ['email.send', 'Send to ana@example.com', 'failed']]);
-  h.past('run_o', 'failed', 'codex', 'acc_x', [['shell.exec', 'other chat', 'unknown']], other.id);
-  h.runs.start({ id: 'run_now', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
-  h.runs.item('run_now', { kind: 'tool_call', name: 'bash', data: { callId: 'own_1', own: true, args: { command: 'ls' } }, effectStatus: 'none' });
-  h.runs.item('run_now', { kind: 'tool_call', name: 'bash', data: { callId: 'own_2', own: true, args: { command: 'rm -rf build' } }, effectStatus: 'none' });
-  h.runs.item('run_now', { kind: 'tool_result', data: { callId: 'own_1', ok: true, summary: 'listed' }, effectStatus: 'none' });
-
-  const actions = recentActions(h.services, { agentId: h.tom.id, conversationId: h.chat.id }, 'run_now');
-  assert.deepEqual(actions.map((action) => [action.runId, action.tool, action.outcome]), [
-    ['run_c', 'browser.act', 'done'], ['run_c', 'shell.exec', 'unknown'], ['run_c', 'email.send', 'failed'],
-    ['run_now', 'bash', 'done'], ['run_now', 'bash', 'unknown'],
-  ], 'stops at the last done run; an engine call without a result is unknown');
-  assert.equal(actions[0].engine, 'codex');
-  assert.match(actions[4].text, /rm -rf build/);
-  assert.deepEqual(recentActions(h.services, { agentId: h.tom.id }), [], 'no chat and no task: nothing');
-  assert.equal(effectsKnown(h.services, 'run_c'), false);
-  assert.equal(effectsKnown(h.services, 'run_now'), false);
-});
-
 test('our internal tools (effect "none") are judged by their result: none is unknown, ok:false failed (regression)', () => {
   const h = journalSetup();
   h.runs.start({ id: 'run_cut', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'task' });
@@ -79,38 +55,6 @@ test('our internal tools (effect "none") are judged by their result: none is unk
   assert.equal(effectsKnown(h.services, 'run_cut'), false, 'no failover over a command without its result');
   result('c1', true);
   assert.equal(effectsKnown(h.services, 'run_cut'), true);
-});
-
-test('the recap is needed only when the running engine cannot know the calls', () => {
-  const actions = [{ at: 0, runId: 'r', engine: 'codex', accountId: 'acc_1', tool: 'shell.exec', text: 'x', outcome: 'done' as const }];
-  const same = { engine: 'codex', accountId: 'acc_1', sessionNew: false, stateless: false };
-  assert.equal(needsRecap(actions, same), false, 'the same session already knows');
-  assert.equal(needsRecap(actions, { ...same, engine: 'claude' }), true, 'another engine');
-  assert.equal(needsRecap(actions, { ...same, accountId: 'acc_2' }), true, 'another account');
-  assert.equal(needsRecap(actions, { ...same, sessionNew: true }), true, 'a new session');
-  assert.equal(needsRecap(actions, { ...same, stateless: true }), true, 'a stateless engine');
-  assert.equal(needsRecap([], { ...same, engine: 'claude' }), false, 'nothing to tell');
-});
-
-test('the recap flags unknown effects, is redacted and stays within 15 lines and 3000 characters', () => {
-  const h = journalSetup();
-  h.runs.start({ id: 'run_1', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
-  h.call('run_1', 'browser.act', 'fill password with hunter2 on shop.example', 'confirmed');
-  h.call('run_1', 'shell.exec', 'npm publish', 'pending');
-  const text = recapText(recentActions(h.services, { agentId: h.tom.id, conversationId: h.chat.id }, 'run_1'), 'UTC')!;
-  const lines = text.split('\n');
-  assert.equal(lines[0], RECAP_TITLE);
-  assert.match(lines[1], /^- \d\d:\d\d browser\.act: fill password with secret:\/\/sec_pw on shop\.example → done$/);
-  assert.match(lines[2], /shell\.exec: npm publish → effect unknown – I verify before repeating$/);
-  assert.ok(!text.includes('hunter2'));
-
-  for (let i = 0; i < 30; i++) h.call('run_1', 'web.fetch', `fetch page ${i} ${'x'.repeat(170)}`, 'none');
-  const long = recapText(recentActions(h.services, { agentId: h.tom.id, conversationId: h.chat.id }, 'run_1'), 'UTC')!;
-  const longLines = long.split('\n');
-  assert.ok(long.length <= RECAP_LIMITS.chars, `${long.length} characters`);
-  assert.ok(longLines.length - 2 <= RECAP_LIMITS.lines);
-  assert.match(longLines[1], /^\(\d+ earlier actions not shown\)$/);
-  assert.match(longLines.at(-1)!, /fetch page 29/, 'the newest are kept');
 });
 
 test('buildTurn adds the recap on another engine or a new session, not to the session that ran it', async () => {

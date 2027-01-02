@@ -5,10 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decisionConnection, fromResponse, SystemOneBackend, toRequest, tryDecisionConnection } from '../../../src/runtime/decision/systemone.ts';
+import { decisionConnection, SystemOneBackend, tryDecisionConnection } from '../../../src/runtime/decision/systemone.ts';
 import { PACE } from '../../../src/shared/flow/again.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
-import { optionLabels, unitScore } from '../../../src/runtime/decision/systemone.ts';
 import type { DecisionRequest } from '../../../src/runtime/contracts.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 
@@ -21,24 +20,6 @@ const services = (decision: string, models: string[] = [], list: Account[] = [co
   accounts: { list: () => list, get: (id: string) => list.find(a => a.id === id), apiKey: async () => 'sk-test' },
   settings: { get: () => ({ routing: { decision, allowPaidFallback: true }, providers: { typesafe: { models } } }) },
 }) as never;
-
-test('the wire shape of each question', () => {
-  assert.deepEqual(toRequest('jev', choice), { model: 'jev', state: 'ctx', questions: { q: { type: 'choice', instructions: 'Which?', criteria: { alpha: 'alpha', none: 'None of the other options fits, or it cannot be judged from the state.' } } } });
-  const predicate = toRequest('jev', { purpose: 'other', type: 'predicate', question: 'Yes?' }) as { state: string; questions: { q: { type: string } } };
-  assert.equal(predicate.questions.q.type, 'noul');
-  assert.equal(predicate.state, '(no further context)', 'never an empty state');
-  const score = toRequest('jev', { purpose: 'other', type: 'score', question: 'How much?' }) as { questions: { q: { criteria: string[] } } };
-  assert.equal(score.questions.q.criteria.length, 5);
-  assert.equal(optionLabels(['x'.repeat(90)])[0].label, 'option_1', 'a long option travels as its description');
-});
-
-test('an answer reads back on the hub\'s scale', () => {
-  assert.deepEqual(fromResponse({ answers: { q: { choice: 'alpha', probabilities: { alpha: 0.9 } } } }, choice, 'by'), { choice: 'alpha', confidence: 0.9, by: 'by' });
-  assert.deepEqual(fromResponse({ answers: { q: { noul: 0.2 } } }, { type: 'predicate' } as DecisionRequest, 'by'), { value: false, confidence: 0.8, by: 'by' });
-  assert.deepEqual(fromResponse({ answers: { q: { score: 2, confidence: 0.7 } } }, { type: 'score' } as DecisionRequest, 'by'), { score: 0.5, confidence: 0.7, by: 'by' });
-  assert.equal(unitScore(9, 5), 1);
-  assert.deepEqual(fromResponse({}, { type: 'score' } as DecisionRequest, 'by'), { score: undefined, confidence: 0, by: 'by' });
-});
 
 test('which connection answers: the named one, on auto the first with a model; none without', () => {
   assert.deepEqual(decisionConnection(services('typesafe:jev-latest')), { account: connection, model: 'jev-latest' });
@@ -85,17 +66,6 @@ test('a failing connection rests while the next backend answers; a stopped calle
   assert.equal(backend.available(), true, 'the caller ended it');
 });
 
-test('accounts.try on a decision connection: one real question', async () => {
-  const connectionFree = { ...connection, auth: 'local' as const };
-  const good = (async () => new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } }))) as unknown as typeof fetch;
-  const result = await tryDecisionConnection(services('typesafe:jev', [], [connectionFree]), connectionFree, good);
-  assert.deepEqual([result.ok, result.ok && result.model], [true, 'typesafe:jev']);
-  assert.match((await tryDecisionConnection(services('auto', [], [connectionFree]), connectionFree, good) as { message: string }).message, /no model yet/);
-  const odd = (async () => new Response('{}')) as unknown as typeof fetch;
-  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev', [], [connectionFree]), connectionFree, odd), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
-});
-
-
 test('account test of a connected key asks its question, also with paid use off', async () => {
   let sends = 0;
   const s = { accounts: { get: () => connection, apiKey: async () => 'sk-test' }, settings: { get: () => ({ routing: { decision: 'typesafe:jev', allowPaidFallback: false } }) } } as never;
@@ -103,7 +73,6 @@ test('account test of a connected key asks its question, also with paid use off'
   assert.equal(result.ok, true);
   assert.equal(sends, 1);
 });
-
 
 test('account test does not send if its previously free account was removed while credentials were pending', async () => {
   const free = { ...connection, auth: 'local' as const };

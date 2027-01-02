@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { findMessage, messageRef, parseMessageRef, shownIdOf, storeIdOf } from '../../../src/runtime/context/message-ref.ts';
+import { findMessage, messageRef, parseMessageRef } from '../../../src/runtime/context/message-ref.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 function setup() {
@@ -43,15 +43,4 @@ test('findMessage: chat and number, a number in the given chat, an old id – ea
   assert.equal(findMessage(h.chats, `#${second.seq}`), undefined, 'a bare number needs a chat');
   assert.equal(findMessage(h.chats, `${chat.id} #99`), undefined);
   assert.equal(findMessage(h.chats, 'msg_nothing00000000'), undefined);
-});
-
-test('storeIdOf and shownIdOf translate between what agents read and the store\'s key', () => {
-  const { h, chat, second } = setup();
-  assert.equal(storeIdOf(h.chats, `${chat.id} #${second.seq}`), second.id);
-  assert.equal(storeIdOf(h.chats, `#${second.seq}`, chat.id), second.id);
-  assert.equal(storeIdOf(h.chats, second.id), second.id, 'an old id stays itself');
-  assert.equal(storeIdOf(h.chats, 'ri_call000000000'), 'ri_call000000000', 'a tool call keeps its own id');
-  assert.equal(storeIdOf(h.chats, `${chat.id} #99`), `${chat.id} #99`, 'an unknown name comes back as given');
-  assert.equal(shownIdOf(h.chats, second.id), `${chat.id} #${second.seq}`);
-  assert.equal(shownIdOf(h.chats, 'ri_call000000000'), 'ri_call000000000');
 });

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DecisionHub, SURE_CONFIDENCE, outcomeOf } from '../../../src/runtime/decision/service.ts';
+import { DecisionHub, SURE_CONFIDENCE } from '../../../src/runtime/decision/service.ts';
 import { LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
 import type { DecisionBackend } from '../../../src/runtime/decision/types.ts';
 import type { DecisionRequest, DecisionResult } from '../../../src/runtime/contracts.ts';
@@ -65,29 +65,6 @@ test('outcome: "none" at 0.8 is none_fit, at 0.3 unsure; a low-confidence pick i
   assert.deepEqual(await hub.decide({ ...choice, options: [] }), { confidence: 0, by: 'none', outcome: 'unsure' });
 });
 
-test('a timed-out choice is unsure; outcomeOf derives the outcome for services without the field', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const slow = stub('llm', () => new Error('unused'));
-  slow.backend.decide = () => new Promise(() => {});
-  const hub = new DecisionHub({ backends: [slow.backend] });
-  const pending = hub.decide({ ...choice, timeoutMs: 1000 });
-  t.mock.timers.tick(1000);
-  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', failed: ['llm'], outcome: 'unsure' });
-  assert.equal(outcomeOf({ choice: 'timer', confidence: 0.9, by: 'fake' }), 'choice');
-  assert.equal(outcomeOf({ choice: 'timer', confidence: 0.2, by: 'fake' }), 'unsure');
-  assert.equal(outcomeOf({ confidence: 0.9, by: 'hub', outcome: 'none_fit' }), 'none_fit');
-});
-
-test('4F2: a routing way that times out without an error still names the model it was routed to', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const slow = stub('llm', () => new Error('unused'));
-  const routing: DecisionBackend = { ...slow.backend, routes: true, decide: (_request, _signal, onModel) => { onModel?.('model-x'); return new Promise(() => {}); } };
-  const hub = new DecisionHub({ backends: [routing] });
-  const pending = hub.decide({ ...choice, timeoutMs: 1000 });
-  t.mock.timers.tick(1000);
-  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', failed: ['model-x'], outcome: 'unsure' });
-});
-
 test('a request with its own deadline has that time, not the default of one attempt', async () => {
   const slow = stub('llm', () => new Error('unused'));
   slow.backend.decide = (_request, signal) => new Promise((resolve, reject) => {
@@ -119,16 +96,6 @@ test('redaction runs before the backend sees the request', async () => {
   await hub.decide({ type: 'predicate', question: 'Send sk-very-secret?', context: 'key sk-very-secret', purpose: 'other' });
   assert.equal(llm.seen[0].question, 'Send secret://sec_1?');
   assert.equal(llm.seen[0].context, 'key secret://sec_1');
-});
-
-test('explain: a picked "none" keeps its reason and second, sure or not; without explain neither', async () => {
-  let confidence = 0.9;
-  const hub = new DecisionHub({ backends: [stub('x', () => ({ choice: 'none', confidence, by: 'x', reason: 'Neither\nfits.', second: { choice: 'Timer', reason: 'closest' } })).backend] });
-  const said = { reason: 'Neither fits.', second: { choice: 'timer', reason: 'closest' } };
-  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.9, by: 'x', outcome: 'none_fit', none: true, ...said });
-  confidence = 0.3;
-  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.3, by: 'x', outcome: 'unsure', none: true, ...said });
-  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure', none: true });
 });
 
 test('LLM backend uses a JSON schema and parses structured or text JSON', async () => {

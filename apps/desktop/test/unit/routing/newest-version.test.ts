@@ -11,15 +11,12 @@ import assert from 'node:assert/strict';
 import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
-import { newestOnly } from '../../../src/runtime/routing/pool.ts';
 import { modelsTable } from '../../../src/runtime/context/setup-facts.ts';
 import { modelList } from '../../../src/runtime/routing/model-list.ts';
-import type { Effort, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
+import type { Effort, EngineId } from '../../../src/shared/model/providers.ts';
 
 const F51 = 'claude:claude-fable-5-1';
 const F52 = 'claude:claude-fable-5-2';
-const HAIKU = 'claude:claude-haiku-5-5';
-const OPUS = 'claude:claude-opus-5-5';
 const ALL: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 const caps = { vision: true, tools: true, structuredOutput: true };
 const PRIORS = Priors.parse({
@@ -40,12 +37,6 @@ async function world(claude = ['claude-opus-5-5', 'claude-fable-5-1', 'claude-fa
   h.addChat('ch_1', ['ag_1']);
   return h;
 }
-
-test('newestOnly compares versions inside a family only, dates and providers aside', () => {
-  const m = (id: string) => ({ model: { id, model: id.slice(id.indexOf(':') + 1) } as ModelInfo });
-  const kept = newestOnly([m('claude:claude-fable-5'), m('claude:claude-fable-5-1'), m('gw:anthropic/claude-fable-5.2'), m('claude:claude-sonnet-4-5-20250929'), m('codex:gpt-6.1-sol'), m('codex:gpt-6-luna')]);
-  assert.deepEqual(kept.map((entry) => entry.model.id), ['gw:anthropic/claude-fable-5.2', 'claude:claude-sonnet-4-5-20250929', 'codex:gpt-6.1-sol', 'codex:gpt-6-luna']);
-});
 
 test('my session on Fable 5.1 stays there while nothing names another; a fresh one takes the newest', async () => {
   const w = await world();

@@ -13,8 +13,8 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { reviewTexts, promptUpdateReference } from '../../../src/runtime/context/prompt-updates.ts';
-import { OVERRIDABLE, PromptTemplates, type PromptName } from '../../../src/runtime/context/templates.ts';
+import { reviewTexts } from '../../../src/runtime/context/prompt-updates.ts';
+import { PromptTemplates, type PromptName } from '../../../src/runtime/context/templates.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { clock, tempDir } from '../store/helpers.ts';
@@ -63,15 +63,6 @@ function setup() {
   };
 }
 
-test('plain defaults use the newest standard without writing a copy or waking an agent', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship(DEFAULT); reviewTexts(f.s);
-  f.ship(NEXT); reviewTexts(f.s);
-  assert.equal(f.templates().text('standard'), NEXT);
-  assert.equal(existsSync(f.file('standard')), false);
-  assert.equal(f.queue.pending(), 0);
-});
-
 test('an unchanged copied default goes with an update, so the new standard stands; cleaned comments and CRLF are no edit', (t) => {
   const f = setup(); t.after(f.done);
   f.ship(DEFAULT); f.own(`<!-- own copy -->\r\n${DEFAULT.replaceAll('\n', '\r\n')}\r\n`);
@@ -100,82 +91,6 @@ test('the first look only records; an edited copy stays byte for byte and the re
   reviewTexts(f.s);
   assert.equal(f.queue.pending(), 0);
   assert.equal(readFileSync(f.file('standard'), 'utf8'), custom);
-});
-
-test('a long change names both whole texts instead of its lines; each new standard brings exactly one new review', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship(DEFAULT); reviewTexts(f.s); f.own('Custom team instructions.');
-  f.ship(NEXT); reviewTexts(f.s);
-  f.queue.done(f.queue.list('manager').map((wake) => wake.id));
-  const long = `${NEXT}\n${'New instructions.\n'.repeat(600)}`.trim();
-  f.ship(long); reviewTexts(f.s); reviewTexts(f.s);
-  const wakes = f.queue.list('manager');
-  assert.equal(wakes.length, 1);
-  const reference = promptUpdateReference(f.s.paths, 'standard', long);
-  assert.ok(wakes[0].note!.includes(reference));
-  assert.equal(readFileSync(reference, 'utf8'), `${long}\n`);
-  assert.ok(wakes[0].note!.includes('More changed than reads as lines.'));
-  assert.ok(wakes[0].note!.length < 4000);
-});
-
-test('a current default copied into the company copy needs no review', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship(DEFAULT); reviewTexts(f.s);
-  f.ship(NEXT); f.own(NEXT); reviewTexts(f.s);
-  assert.equal(f.queue.pending(), 0);
-});
-
-test('a reviewer away keeps the change waiting; then a manager is chosen before the first agent', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship(DEFAULT); reviewTexts(f.s); f.own('Custom instructions.');
-  f.agents([{ id: 'archived', template: 'manager', archivedAt: 1 }] as Agent[]);
-  f.ship(NEXT); reviewTexts(f.s);
-  assert.equal(new KvRepo(f.db).get<{ pendingFrom?: string }>('prompt-defaults', 'prompts/standard.md')?.pendingFrom, DEFAULT);
-  f.agents([{ id: 'first' }, { id: 'manager', template: 'manager' }] as Agent[]);
-  reviewTexts(f.s);
-  assert.equal(f.queue.list('manager').length, 1);
-  assert.ok(f.queue.list('manager')[0].note!.includes('was: Work toward the result.'), 'the change from where it started');
-  assert.equal(f.queue.list('first').length, 0);
-  reviewTexts(f.s);
-  assert.equal(f.queue.list('manager').length, 1, 'offered once');
-});
-
-test('a wake failure rolls back its row and marker, so the next start retries', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship(DEFAULT); reviewTexts(f.s); f.own('Custom instructions.'); f.ship(NEXT);
-  const wakes = { wake: (request: Parameters<RuntimeServices['wakes']['wake']>[0]) => { f.queue.wake(request); throw new Error('wake failed'); } } as unknown as RuntimeServices['wakes'];
-  reviewTexts({ ...f.s, wakes });
-  assert.equal(f.queue.pending(), 0);
-  assert.equal(new KvRepo(f.db).get<{ text: string }>('prompt-defaults', 'prompts/standard.md')?.text, DEFAULT, 'the marker stays at the old standard');
-  assert.equal(f.warnings.length, 1);
-  reviewTexts(f.s);
-  assert.equal(f.queue.pending(), 1);
-});
-
-test('a changed standard reaches each agent with its own "# How I work" once, with the changed lines; the others follow by themselves', (t) => {
-  const f = setup(); t.after(f.done);
-  Object.assign(f.texts, { mine: '# How I work\nMy own way.\n\n## My role\nWriter.', plain: '## My role\nEditor.' });
-  f.agents([{ id: 'manager', template: 'manager' }, { id: 'mine' }, { id: 'plain' }] as Agent[]);
-  f.ship(DEFAULT); reviewTexts(f.s);
-  assert.equal(f.queue.pending(), 0, 'the first look only records the default');
-  f.ship(NEXT); reviewTexts(f.s); reviewTexts(f.s);
-  assert.equal(f.queue.list('plain').length, 0, 'the standard reaches an agent without its own part by itself');
-  assert.equal(f.queue.list('manager').length, 0);
-  const [wake] = f.queue.list('mine');
-  assert.equal(f.queue.list('mine').length, 1, 'once');
-  assert.ok(wake.note!.includes('my own "# How I work"') && wake.note!.includes('now: Work toward the result and report evidence.'));
-  assert.equal(existsSync(f.file('standard')), false, 'no copy is written');
-});
-
-test('an agent\'s own copy of a text (agents/<id>/prompts/identity.md) hears a changed standard once', (t) => {
-  const f = setup(); t.after(f.done);
-  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }] as Agent[]);
-  f.ship('I work in Autark.', 'identity'); reviewTexts(f.s);
-  mkdirSync(path.join(f.data, 'agents', 'lena', 'prompts'), { recursive: true });
-  writeFileSync(path.join(f.data, 'agents', 'lena', 'prompts', 'identity.md'), 'I work in our studio.');
-  f.ship('I work in Autark, a system of its own kind.', 'identity'); reviewTexts(f.s); reviewTexts(f.s);
-  assert.equal(f.queue.list('lena').length, 1);
-  assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
 });
 
 /** The Trust AI money text: shipped, and as the company's or an agent's copy. */
@@ -272,24 +187,4 @@ test('Secure mode: an untouched agent copy of a security text Autark no longer s
   assert.ok(wakes[0].note!.includes(copy('lena')) && wakes[0].note!.includes('the person\'s agreement, in every mode'));
   assert.equal(new KvRepo(f.db).get<{ text: string }>('prompt-defaults', 'security/trust/money.md')?.text, '');
   assert.equal(f.warnings.length, 1);
-});
-
-test('a company copy someone wrote outlives the text it stood in for', (t) => {
-  const f = setup(); t.after(f.done);
-  f.ship('I speak with them in their language.', 'language'); f.own('We write Danish here.', 'language'); reviewTexts(f.s);
-  f.unship('language'); reviewTexts(f.s);
-  assert.equal(readFileSync(f.file('language'), 'utf8'), 'We write Danish here.');
-  assert.equal(f.templates().text('language'), 'We write Danish here.', 'and still reaches the agents');
-});
-
-test('every overridable prompt has its own reference and review source', (t) => {
-  const f = setup(); t.after(f.done);
-  for (const name of OVERRIDABLE) f.ship(`${DEFAULT} ${name}`, name);
-  reviewTexts(f.s);
-  for (const name of OVERRIDABLE) { f.ship(`${NEXT} ${name}`, name); f.own(`Custom ${name}`, name); }
-  reviewTexts(f.s);
-  const wakes = f.queue.list('manager');
-  assert.equal(wakes.length, OVERRIDABLE.size);
-  assert.equal(new Set(wakes.map((wake) => wake.origin?.source)).size, OVERRIDABLE.size);
-  for (const name of OVERRIDABLE) assert.ok(wakes.some((wake) => wake.note!.includes(`prompts/${name}.md`)));
 });

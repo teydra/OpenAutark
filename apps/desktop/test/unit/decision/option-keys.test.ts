@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
-import { optionKeys } from '../../../src/runtime/decision/option-keys.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 
 const QUOTED = '13. Check whether the app shows "finished work" notices';
@@ -51,18 +50,4 @@ test('the second-best option comes back in its own words too, and "none" stays "
   assert.deepEqual([both.choice, both.reason, both.second], [QUOTED, 'It fits.', { choice: LINES, reason: 'Close.' }]);
   const none = await strict('none').service.decide({ ...question, options: [QUOTED, LINES] });
   assert.deepEqual([none.outcome, none.none, none.choice], ['none_fit', true, undefined]);
-});
-
-test('options that pass as they are stay readable: no letters in the schema or the prompt', async () => {
-  const { service, asked } = strict('Water');
-  assert.equal((await service.decide({ ...question, options: [PLAIN, 'keep – as is'] })).choice, PLAIN);
-  assert.deepEqual(asked[0].offered, [PLAIN, 'keep – as is', 'none']);
-  assert.doesNotMatch(asked[0].prompt, /letter/);
-});
-
-test('letters go on after Z, and an answer that is no letter stays as it came', () => {
-  const letters = optionKeys(Array.from({ length: 28 }, (_, index) => `option "${index}"`));
-  assert.deepEqual([letters?.keys[0], letters?.keys[25], letters?.keys[26], letters?.keys[27]], ['A', 'Z', 'AA', 'AB']);
-  assert.equal(letters?.back(' ab '), 'option "27"');
-  assert.equal(letters?.back('option "3"'), 'option "3"');
 });

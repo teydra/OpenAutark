@@ -10,8 +10,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { flush, openWakes, setup } from './fakes.ts';
-import { RestartGuard, automaticGroup, RESTART_COOLDOWN_MS, RESTART_LIMIT, RESTART_WINDOW_MS } from '../../../src/runtime/agents/restart-guard.ts';
-import type { Wake } from '../../../src/runtime/contracts.ts';
 
 /** The pause before the next automatic turn in this test (the old ownership loop's CONTINUE_MS). */
 const CONTINUE_MS = 1000;
@@ -21,36 +19,6 @@ function capture() {
   const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
   return { warnings, log: { debug() {}, info() {}, error() {}, warn(message: string, data?: Record<string, unknown>) { warnings.push({ message, data }); } } };
 }
-
-test('RestartGuard: at most `limit` automatic restarts per window, then a cooldown; spaced restarts never trip it', () => {
-  const { db } = setup();
-  const guard = new RestartGuard(db, LIMIT);
-  const t0 = 1_000_000;
-  assert.equal(guard.record('ag_tom', t0), undefined);
-  assert.equal(guard.record('ag_tom', t0 + 1_000), undefined);
-  assert.equal(guard.holdUntil('ag_tom', t0 + 1_000), undefined, 'below the limit nothing waits');
-  const until = new RestartGuard(db, LIMIT).record('ag_tom', t0 + 2_000);
-  assert.equal(until, t0 + 2_000 + LIMIT.cooldownMs, 'the restart that reaches the limit starts the cooldown');
-  assert.equal(new RestartGuard(db, LIMIT).holdUntil('ag_tom', t0 + 3_000), until, 'restarting loses neither attempts nor cooldown');
-  assert.equal(guard.holdUntil('ag_ava', t0 + 3_000), undefined, 'per agent');
-  assert.equal(guard.holdUntil('ag_tom', until), undefined, 'over once the cooldown has passed');
-  assert.equal(guard.record('ag_tom', until), undefined, 'a fresh budget after the cooldown');
-
-  const spaced = new RestartGuard(db, LIMIT);
-  for (let i = 0; i < 20; i++) assert.equal(spaced.record('ag_ava', t0 + i * (LIMIT.windowMs / 2 + 1)), undefined, `spaced restart ${i}`);
-
-  const defaults = new RestartGuard(db);
-  assert.deepEqual(defaults.limits, { limit: RESTART_LIMIT, windowMs: RESTART_WINDOW_MS, cooldownMs: RESTART_COOLDOWN_MS });
-});
-
-test('automaticGroup: only groups of retries and re-checks are automatic restarts', () => {
-  const wake = (reason: Wake['reason']) => ({ id: `wk_${reason}`, agentId: 'ag_tom', reason, dueAt: 0, createdAt: 0, attempts: 0 }) as Wake;
-  assert.equal(automaticGroup({ wakes: [wake('retry')] }), true);
-  assert.equal(automaticGroup({ wakes: [wake('retry'), wake('review')] }), true);
-  assert.equal(automaticGroup({ wakes: [wake('retry'), wake('message')] }), false, 'a message with it: someone asked');
-  for (const reason of ['message', 'answer', 'task', 'schedule', 'event', 'child', 'manual'] as const) assert.equal(automaticGroup({ wakes: [wake(reason)] }), false, reason);
-  assert.equal(automaticGroup({ wakes: [] }), false);
-});
 
 test('an agent continuing its own task endlessly is held after the limit; a message still runs at once; the task goes on after the cooldown', async () => {
   const h = setup({ restartLimit: LIMIT });

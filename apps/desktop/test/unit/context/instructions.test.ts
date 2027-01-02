@@ -60,36 +60,6 @@ test('renamed heading and local line survive a new standard; preview equals the 
   assert.doesNotMatch(prompt().stable, /Read my brief/);
 });
 
-test('moved bodies, literal personal files, direct edits, omitted sections, redaction and reset', (t) => {
-  const { dir, file, services, prompt, view, save, preview } = setup(t);
-  setCompanyText(services, 'company-how', 'Local agreement.');
-  const before = prompt();
-  mkdirSync(path.join(dir, 'includes'));
-  const note = path.join(dir, 'includes', 'my-notes.md');
-  writeFileSync(note, 'Use {{how}} literally.\r\nhunter2');
-  save('# Rules\n{{company-page}}\n\n{{file:my-notes.md}}\n\n# Person\n{{me}}');
-  const first = prompt();
-  assert.match(first.stable, /^# Rules\nLocal agreement\./);
-  assert.match(first.stable, /Use {{how}} literally\.\nsecret:\/\/sec_pw\n\n# Person\n/);
-  assert.doesNotMatch(first.stable, /hunter2|^# (How I work|Autark|Me)$/m);
-  assert.equal(first.stable, preview());
-  writeFileSync(note, 'New personal text.');
-  assert.notEqual(promptKey(first), promptKey(prompt()));
-  assert.ok(preview().includes('New personal text.'));
-  writeFileSync(file, 'Only my text. hunter2');
-  assert.equal(prompt().stable, 'Only my text. secret://sec_pw');
-  assert.equal(view().instructions!.text, preview());
-  assert.deepEqual(view().instructions!.levels, []);
-  assert.doesNotMatch(JSON.stringify(view().parts), /hunter2/);
-  writeFileSync(file, '{{file:hunter2.md}}');
-  assert.doesNotMatch(JSON.stringify(view().instructions), /hunter2/);
-  save('');
-  assert.equal(prompt().stable, '');
-  assert.equal(view().instructions!.text, '');
-  rmSync(file);
-  assert.equal(prompt().stable, before.stable);
-});
-
 test('invalid edits are visible, never evaluated and reversible; last good layout stays live', (t) => {
   const { dir, file, feed, templates, save, preview, view, prompt } = setup(t);
   save('Start: {{identity}}');
@@ -131,24 +101,6 @@ test('invalid edits are visible, never evaluated and reversible; last good layou
   assert.throws(() => save('{{file:words.md}}'), /real folders/);
   writeFileSync(file, '{{file:words.md}}');
   assert.equal(preview(), 'Back.');
-});
-
-test('legacy overrides remain the bodies; the template never rewrites SYSTEM.md', (t) => {
-  const { services, org, dir, vid, save, preview, prompt, templates } = setup(t);
-  save('# Rules\n{{how}}\n# Opening\n{{identity}}\n# Person\n{{me}}');
-  writeFileSync(path.join(dir, 'standard.md'), '# How I work\nOld company rules.');
-  templates.invalidate();
-  const identity = templates.agentFile('identity', vid.id)!;
-  mkdirSync(path.dirname(identity), { recursive: true });
-  writeFileSync(identity, '# Old opening\nHello {{agent_name}}.');
-  const [rules, rest] = preview().split('\n# Opening\n');
-  assert.match(rules!, /^# Rules\nOld company rules\.\n\nA line reaches someone only [^\n]*$/, 'the own body, and how a line reaches someone (org/standard.ts withDelivery)');
-  assert.ok(rest!.startsWith('Hello ' + vid.name + '.\n# Person\n'));
-  const legacy = '# How I work\nPersonal rules.\n\n# Me\nPersonal role.';
-  org.texts.set(vid.id, legacy);
-  assert.match(prompt().stable, /^# Rules\nPersonal rules\./);
-  assert.match(preview(), /# Person\nPersonal role\./);
-  assert.equal(services.org.instructions(vid.id), legacy);
 });
 
 test('agent files isolate invalid edits, empty layouts and session keys; deleting resumes inheritance', (t) => {

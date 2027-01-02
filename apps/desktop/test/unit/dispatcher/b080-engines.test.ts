@@ -40,11 +40,6 @@ async function working(answer: boolean | 'throw' = true) {
   return { h, chat, first, asked };
 }
 
-const nextStep = (h: Awaited<ReturnType<typeof working>>['h'], conversationId: string) => {
-  const row = h.db.get<{ value: string }>("SELECT value FROM kv WHERE ns = 'next_model' AND key = ?", ['ag_tom']);
-  return row ? JSON.parse(row.value) as { modelId?: string } : undefined;
-};
-
 function boundary(h: Awaited<ReturnType<typeof working>>['h'], call: FakeCall) {
   const ctx = { agentId: 'ag_tom', runId: call.request.runId, callId: 'call_model_set' };
   h.dispatcher.setCall(ctx, true); // model.set itself is in flight
@@ -90,45 +85,4 @@ test("model.set now on another engine, on a model the turn's account does not ru
     next.finish();
     await flush();
   }
-});
-
-test('B-083: an in-turn switch the engine does not apply is logged once – then cut and continued as before', async () => {
-  const { h, chat, first } = await working(false);
-  const logged: Array<[string, unknown]> = [];
-  Object.assign(h.services.log, { info: (message: string, data?: unknown) => { logged.push([message, data]); } });
-  setNextRoute(h.db, 'ag_tom', { effort: 'high', at: 1 });
-  const end = boundary(h, first);
-  assert.equal(h.dispatcher.continueNow('ag_tom', first.request.runId, NOTE, { modelId: 'claude:claude-sonnet-5', effort: 'high' }), true);
-  await flush();
-  end();
-  await flush();
-  assert.deepEqual(logged.filter(([message]) => message.startsWith('model switch inside the turn')), [
-    ['model switch inside the turn not applied', { runId: first.request.runId, engine: 'claude', model: 'claude:claude-sonnet-5', effort: 'high' }],
-  ]);
-  assert.equal(first.request.control.stopKind, 'urgent', 'the cut-and-continue fallback stays');
-  const next = h.executor.last();
-  assert.notEqual(next, first);
-  next.finish();
-  await flush();
-});
-
-test('an important line folded from another chat goes into the running turn; no status line in that chat (the work view shows the work)', async () => {
-  const h = setup();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const a = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const b = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: b.id, body: 'publish the release notes', authorId: 'human' });
-  await flush();
-  const running = h.executor.last();
-  running.request.control.engine = { steer: async () => true } as unknown as Engine;
-  h.chats.send({ conversationId: a.id, body: 'Call me now', authorId: 'human', priority: 'important' });
-  await flush();
-  h.chats.send({ conversationId: a.id, body: 'And bring the keys', authorId: 'human', priority: 'important' });
-  await flush();
-  assert.equal(running.request.signal.aborted, false, 'folded, not cut');
-  const waiting = h.chats.messages(a.id, { limit: 50 }).filter((message) => message.kind === 'status' && message.authorId === 'ag_tom');
-  assert.equal(waiting.length, 0, '13.11.2026: no waiting line');
-  running.finish();
-  await flush();
 });

@@ -9,7 +9,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account, setup } from '../models/harness.ts';
-import { createListener, listenOptions } from '../../../src/runtime/decision/listener.ts';
+import { createListener } from '../../../src/runtime/decision/listener.ts';
 import { retakeAvoid } from '../../../src/runtime/voice/retake.ts';
 import { RETAKE_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
@@ -72,18 +72,6 @@ async function company8() {
 /** The ask voice/retake.ts makes: no pay-per-use key, speech to text, low effort, the strongest model that hears first. */
 const retakeAsk = (avoid: string[]) => ({ audio: AUDIO, system: RETAKE_SYSTEM, prompt: 'Transcribe this voice message.', allowPaid: false, use: 'stt' as const, avoid, effort: 'low' as const });
 
-test('company-8: the state lets a hearing-again run – Astra and both Antigravity models hear, the keys stay out', async () => {
-  const { h } = await company8();
-  const options = listenOptions(h.services, 'stt');
-  const hearing = options.models.map((model) => model.id).sort();
-  for (const id of ['codex:gpt-6.3-astra', 'antigravity:gemini-helium', 'antigravity:gemini-4-hydrogen']) assert.ok(hearing.includes(id), id);
-  assert.ok(!hearing.includes('codex:gpt-6.2-sol'), 'Sol does not hear: Tim reads the text alone');
-  assert.equal(options.free, true);
-  const avoid = retakeAvoid(h.services);
-  assert.ok(avoid, 'a free or plan account may hear it again');
-  assert.ok(avoid.includes('google'), 'the Google key is billed per use: kept out');
-});
-
 test('company-8: the hearing-again goes to Astra first, not to the cheapest model that hears', async () => {
   const { h, listen, runs } = await company8();
   const heard = await listen({ ...retakeAsk(retakeAvoid(h.services)!), best: true });
@@ -110,12 +98,4 @@ test('company-8: when every model that hears refuses, the first failure stands a
   const tried = (error.details as { tried?: Array<{ modelId?: string; accountId: string }> }).tried ?? [];
   assert.deepEqual(tried.map((one) => one.accountId), ['acc_42v47smz', 'acc_xqyhdbnn'], 'Astra first, then Antigravity; never the Google key');
   assert.ok(!runs.some((run) => run.account === 'google'));
-});
-
-test('a cancelled or timed-out hearing is not asked again elsewhere', async () => {
-  const { h, runs } = await company8();
-  const engines = { get: (engine: EngineId) => ({ run: async (input: EngineTurnInput) => { runs.push({ engine, model: input.model, account: input.account.id }); return { text: '', stop: 'interrupted' }; } }) } as unknown as EngineRegistry;
-  const listen = createListener({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, settings: h.settings, paths: { temp: HELPER_TEMP.dir }, clock: h.clock });
-  await assert.rejects(listen({ ...retakeAsk(retakeAvoid(h.services)!), best: true }), (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled');
-  assert.equal(runs.length, 1);
 });

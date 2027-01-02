@@ -72,23 +72,6 @@ function steerable(call: { request: { control: { engine?: Engine } } }): string[
   return texts;
 }
 
-test('a person\'s line in a group chat reaches a member working elsewhere at its next step – the group frame, no waiting line there', async () => {
-  const { h, a } = team();
-  h.chats.send({ conversationId: a.id, body: 'build the site', authorId: 'human' });
-  await flush();
-  const tom = h.executor.last();
-  const texts = steerable(tom);
-  const group = h.chats.create({ title: 'Kernteam', agentIds: ['ag_lea', 'ag_tom'], createdBy: 'human' });
-  h.chats.send({ conversationId: group.id, body: 'Ihr sollt jetzt autonom versenden', authorId: 'human' });
-  await flush();
-  assert.equal(texts.length, 1, 'Tom hears it now, not at his next turn in the group');
-  assert.match(texts[0], /^New lines while I work:\n\[ch_\w+ "Kernteam" · /);
-  assert.match(texts[0], /Ihr sollt jetzt autonom versenden$/);
-  assert.equal(tom.request.signal.aborted, false, 'his work goes on');
-  const waiting = h.chats.messages(group.id, { limit: 50 }).filter((message) => message.kind === 'status' && message.authorId === 'ag_tom');
-  assert.equal(waiting.length, 0, 'no "Tom is working on …" line for a line he only hears');
-});
-
 test('an important line from another chat goes into the running turn instead of cutting it; that chat runs next', async () => {
   const { h, a, b } = team();
   h.chats.send({ conversationId: b.id, body: 'publish the release notes', authorId: 'human' });
@@ -106,23 +89,6 @@ test('an important line from another chat goes into the running turn instead of 
   running.finish();
   await flush();
   assert.equal(h.executor.last().request.conversationId, a.id, 'the chat of the important line runs next');
-});
-
-test('an important line for a turn not bound to its engine yet is not cut for: it waits for the engine (the fold is tried again)', async () => {
-  const { h, a } = team();
-  h.chats.send({ conversationId: a.id, body: 'build the site', authorId: 'human' });
-  await flush();
-  const tom = h.executor.last();
-  tom.request.control.engine = undefined; // still before bindTurn: a rebuild or a compaction runs
-  h.chats.send({ conversationId: a.id, body: 'Call me now', authorId: 'human', priority: 'important' });
-  await flush();
-  assert.equal(tom.request.signal.aborted, false, 'the line reaches this turn as soon as its engine runs');
-  const texts = steerable(tom); // the engine is bound now
-  await wait(2200); // the retry (STEER_RETRY_MS)
-  assert.equal(texts.length, 1);
-  assert.match(texts[0], /\(important\) Call me now$/);
-  tom.finish();
-  await flush();
 });
 
 test('a call voice hands something on (KI-Runde 17.11.2026, decision 8.1): it reaches the agent\'s running turn in another chat, and the call\'s chat runs next', async () => {

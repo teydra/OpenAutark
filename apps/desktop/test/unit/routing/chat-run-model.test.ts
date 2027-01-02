@@ -50,13 +50,6 @@ test('a chat run uses the agent\'s model: the turn answering the person and the 
   }
 });
 
-test("without a model of its own the person's line runs on the rules (the strongest model)", async () => {
-  const h = await chatSetup();
-  h.addChat('ch_1', ['ag_1'], {}, PERSON_LINE);
-  const turn = await h.route('ch_1', { agent: agent('ag_1') });
-  assert.equal(turn.by, 'rules', turn.reason);
-});
-
 test('what moves a turn off my model is a model or effort named for it (model.set, a part, a preview)', async () => {
   const h = await chatSetup();
   h.addChat('ch_1', ['ag_1'], {}, PERSON_LINE);

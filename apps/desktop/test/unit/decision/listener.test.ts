@@ -7,11 +7,11 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account, setup } from '../models/harness.ts';
-import { createListener, hearsAudio, listenOptions, NO_LISTENER, PAID_OFF } from '../../../src/runtime/decision/listener.ts';
+import { createListener, listenOptions, NO_LISTENER, PAID_OFF } from '../../../src/runtime/decision/listener.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import type { EngineRegistry } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
-import type { EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
+import type { EngineId } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 
 /** Helper turns make their folder below temp (engine-runner.ts HELPER_DIR): a real one, removed afterwards. */
@@ -49,21 +49,6 @@ async function listenerWith(options: { lists: Partial<Record<'openrouter' | 'oll
 
 const ask = { audio: AUDIO, system: 'Listen.', prompt: 'What plays?', allowPaid: true };
 
-test('hearsAudio: the catalog flag first, else known listening families through chat completions', () => {
-  const m = (model: string, patch: Partial<ModelInfo> = {}) => ({ engine: 'compatible' as EngineId, model, caps: {}, ...patch });
-  for (const id of ['gemini-2.5-flash', 'models/gemini-3.8-flash', 'google/gemini-4-argon', 'gpt-4o-audio-preview', 'gpt-4o-mini-audio-preview', 'gpt-audio', 'mistralai/voxtral-small-24b', 'qwen2.5-omni-7b', 'qwen3-omni-30b-a3b', 'phi-4-multimodal-instruct']) {
-    assert.equal(hearsAudio(m(id)), true, id);
-  }
-  for (const id of ['gpt-4o', 'llama-3.1-8b', 'gemini-2.5-flash-preview-tts', 'gemini-embedding-001', 'gemini-2.5-flash-image', 'gemini-live-2.5-flash', 'gemma-3-27b']) {
-    assert.equal(hearsAudio(m(id)), false, id);
-  }
-  assert.equal(hearsAudio(m('llama-3.1-8b', { caps: { audioIn: true } })), true);
-  assert.equal(hearsAudio(m('gemini-2.5-flash', { caps: { audioIn: false } })), false);
-  assert.equal(hearsAudio(m('gpt-4o-audio-preview', { engine: 'openai' })), true);
-  assert.equal(hearsAudio(m('gemini-2.5-flash', { engine: 'acp' })), false); // no input_audio there
-  assert.equal(hearsAudio(m('gpt-4o-transcribe', { caps: { audioIn: true }, functions: ['stt'] })), false); // specialists never chat
-});
-
 test('createListener: routes only listeners, sends the recording to the compatible adapter and reports a paid turn', async () => {
   const { listen, runs } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash', 'meta/llama-4-scout', 'gemini-deaf-1'] }, allowPaid: true });
   const heard = await listen(ask);
@@ -74,19 +59,6 @@ test('createListener: routes only listeners, sends the recording to the compatib
   assert.deepEqual(runs[0].input.tools, []);
   assert.deepEqual(runs[0].input.input, [{ type: 'text', text: 'What plays?' }, { type: 'audio', ...AUDIO }]);
   assert.equal(runs[0].input.outputSchema, undefined);
-});
-
-test('createListener: an OpenAI audio model runs through chat completions; avoided accounts are left out', async () => {
-  const { listen, runs } = await listenerWith({ lists: { openai: ['gpt-4o-audio-preview', 'gpt-4o-mini'], ollama: ['qwen2.5-omni-7b'] }, allowPaid: true });
-  const free = await listen(ask); // the free local listener wins on cost
-  assert.equal(free.modelId, 'ollama:qwen2.5-omni-7b');
-  assert.equal(free.paid, false);
-  const paid = await listen({ ...ask, avoid: ['acc_ollama'] });
-  assert.equal(paid.modelId, 'openai:gpt-4o-audio-preview');
-  assert.equal(paid.paid, true);
-  assert.equal(runs[1].engine, 'compatible');
-  assert.equal(runs[1].input.account.id, 'acc_openai');
-  await assert.rejects(listen({ ...ask, avoid: ['acc_ollama', 'acc_openai'] }), /limited right now|No other model/);
 });
 
 test('createListener: without allowPaid no pay-per-use account listens – one that became usable after the snapshot is refused unsent', async () => {

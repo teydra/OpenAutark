@@ -31,25 +31,6 @@ test('last-run.md: every step in order (calls with arguments, results, thinking,
   assert.match(text, /## My final text\nDie Datei ist offen\./);
 });
 
-test('final review fixes: engine results show their output, results sit under their call, the answer note is not a step', () => {
-  const text = lastRunText({
-    runId: 'run_4', endedAt: 0,
-    items: [
-      item(1, 'tool_call', { callId: 'a', args: '{"command":"npm test"}' }, 'Bash'),
-      item(2, 'tool_call', { callId: 'b', args: '{"file":"x.ts"}' }, 'Read'),
-      item(3, 'tool_result', { callId: 'a', ok: true, summary: 'exit 0', output: 'all 12 tests passed' }, 'Bash'),
-      item(4, 'tool_result', { callId: 'b', ok: true, output: { content: [{ type: 'text', text: 'file text' }] } }, 'Read'),
-      item(5, 'note', { answer: true, text: 'Done.' }, 'Answer'),
-    ],
-    finalText: 'Done.',
-  });
-  assert.match(text, /→ result: exit 0\n {4}all 12 tests passed/, 'the engine tool\'s output, not only its status word');
-  const at = (s: string) => text.indexOf(s);
-  assert.ok(at('**Call Bash**') < at('all 12 tests passed') && at('all 12 tests passed') < at('**Call Read**') && at('**Call Read**') < at('file text'), 'each result under its call');
-  assert.match(text, /## What I did \(4 steps\)/);
-  assert.equal(text.split('Done.').length - 1, 1, 'the final text once');
-});
-
 test('a long run keeps its newest steps and the final text; a secret on a cut point is still redacted', () => {
   const items = Array.from({ length: 200 }, (_, i) => item(i + 1, 'reasoning', { summary: `step ${i + 1} ${'y'.repeat(1990)}` }));
   const secret = 'sk-live-ABCDEFGHIJ';

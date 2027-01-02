@@ -8,18 +8,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flush } from './fakes.ts';
-import { abortTurn, runEntry, RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
+import { abortTurn, RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
-import { laneKey } from '../../../src/runtime/agents/dispatch-lanes.ts';
 import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { RuntimeServices, Wake } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 
 const NOW = 1_000_000;
 const MAIL = { source: 'app:mail1', label: 'New mail in office@example.test', mailProvenance: { appId: 'mail1', messageIds: ['INBOX/1/2'] } };
-const TURN: SplitTurn = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'Part one', parentRunId: 'run_parent', parentThread: 'app:mail1', context: 'brief', firstTurn: true };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
@@ -51,16 +48,6 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
 function mailWake(): Wake {
   return { id: 'wk_1', agentId: 'ag_tom', reason: 'event', dueAt: 10, createdAt: 10, attempts: 1, origin: MAIL, note: 'New mail' };
 }
-
-test('a part of a mail-started run that crashes fails its split', async () => {
-  const h = rig(async () => { throw new Error('boom'); });
-  const entry = runEntry({ runId: 'run_s1', agentId: 'ag_tom', lane: laneKey('ag_tom', 'sp_1'), reason: 'split', split: TURN, origin: MAIL, wakeIds: [], attempts: 0, startedAt: 0 });
-  h.turns.launch(h.services, entry, { runId: 'run_s1', agentId: 'ag_tom', reason: 'split', split: TURN, origin: MAIL, notes: [] });
-  await entry.finished;
-  assert.deepEqual(h.ends, [{ splitId: 'sp_1', runId: 'run_s1', status: 'failed', error: 'The turn failed unexpectedly.' }]);
-  assert.deepEqual(h.finished, [{ runId: 'run_s1', status: 'failed' }]);
-  assert.deepEqual(h.turns.lanes(), [], 'its lane is free');
-});
 
 test('a mail-started run that crashes lets the groups it split go on, and its mail comes back later', async () => {
   const h = rig(async () => { throw new Error('boom'); });

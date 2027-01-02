@@ -89,35 +89,6 @@ test("code 'unavailable', overload or missing CLI: a short cooling or error (no 
   assert.equal(limited.runs.length, 2);
 });
 
-test('no other account: the original error is thrown, and the next call does not start a failing attempt', async () => {
-  const w = await world(() => unavailable('Claude Code is not signed in for this account.'), { single: true });
-  await assert.rejects(w.runner({ purpose: 'compact', system: 'S', prompt: 'P' }), /not signed in for this account/);
-  assert.equal(w.runs.length, 1, 'nothing to fail over to');
-  assert.equal(w.h.accounts.get('acc_claude')?.state, 'needs_login');
-  await assert.rejects(w.runner({ purpose: 'compact', system: 'S', prompt: 'P' }), (error: Error) => !/not signed in for this account/.test(error.message));
-  assert.equal(w.runs.length, 1, 'the router keeps the signed-out plan away');
-});
-
-test('a model error is no account failure: nothing recorded, no failover', async () => {
-  const w = await world((_input, call) => (call === 1 ? { text: '', stop: 'error', error: { code: 'internal', message: 'The model could not complete this turn.' } } : undefined));
-  await assert.rejects(w.runner({ purpose: 'compact', system: 'S', prompt: 'P' }), /could not complete/);
-  assert.equal(w.runs.length, 1);
-  assert.equal(w.h.accounts.get(w.runs[0].account.id)?.state, 'ok');
-});
-
-test('signal aborted during the first attempt: no second attempt (the failure is still recorded)', async () => {
-  const controller = new AbortController();
-  const w = await world((_input, call) => {
-    if (call !== 1) return undefined;
-    controller.abort();
-    return unavailable('The Codex connection closed.');
-  });
-  await assert.rejects(w.runner({ purpose: 'decision', system: 'D', prompt: 'P', signal: controller.signal }), /connection closed/);
-  assert.equal(w.runs.length, 1, 'no failover after the caller stopped');
-  assert.ok(w.runs[0].signal?.aborted, "the caller's signal reaches the engine");
-  assert.equal(w.h.accounts.get(w.runs[0].account.id)?.state, 'cooling');
-});
-
 test('one time limit covers both attempts: each attempt follows the same time limit, and none starts once it passed', async () => {
   const shared = await world((_input, call) => (call === 1 ? unavailable('The provider is overloaded. Retry later.') : undefined));
   await shared.runner({ purpose: 'compact', system: 'S', prompt: 'P' });

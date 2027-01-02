@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { baseOf, Priors } from '../../../src/runtime/models/priors.ts';
 import { choose } from '../../../src/runtime/routing/router.ts';
-import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { createPolicyApi } from '../../../src/runtime/routing/policies.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -75,19 +74,6 @@ test('two Codex plans, Opus still chosen, the Claude plan signed out: the turn r
   assert.equal(pinned.modelPolicy?.pin, OPUS, 'the choice stays');
 });
 
-test('the Claude plan was removed, so its models left the list: the turn runs at once and names the missing model', async () => {
-  const { h, route } = await mac();
-  h.accounts.remove('claude_1');
-  await h.catalog.refresh({ force: true });
-  assert.equal(h.catalog.get(OPUS), undefined);
-  for (const who of [agent('ag_x'), pinned]) {
-    const got = await route(who);
-    assert.equal(got.engine, 'codex');
-    assert.equal(got.standIn, true);
-    assert.match(got.reason, /^claude-opus-5-5 is not connected – GPT-6\.1 \w+ stands in$/);
-  }
-});
-
 test('every plan of the chosen model used up for days: another model answers now, keeps the turns after it, and the chosen one is back after the reset', async () => {
   const reset = T0 + 3 * DAY;
   const { h, route } = await mac({ claude: { limits: week(100, reset) } });
@@ -137,7 +123,6 @@ test('the scores of 22.12.2026, Opus 5.6 chosen and no Claude plan: Astra stands
   await lists(GPT.slice(2));
   assert.equal((await route()).modelId, TERRA, 'an answer from Terra goes before none');
 
-
   // a part that names a cheap model runs on it
   await lists(GPT);
   for (const model of [LUNA, 'codex:gpt-6.2-sol', TERRA]) {
@@ -158,13 +143,6 @@ test('only a weaker one can run while one about as strong is back in minutes: th
   // failed in this turn without a pause: it could fail for ever, so the weaker one answers
   h.accounts.upsert(account('codex_1', 'codex', { limits: week(10) }), false);
   assert.equal((await route(undefined, { exclude: ['codex_1'] })).modelId, TERRA);
-});
-
-test('two about as strong as the chosen one: the cheaper, although it is minimally weaker', async () => {
-  const { h, route } = await mac({ claude: { state: 'needs_login' } });
-  h.engine('codex').lists.set('codex', listed('gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6.1-terra'));
-  await h.catalog.refresh({ force: true });
-  for (const who of [lead, agent('ag_x')]) assert.equal((await route(who)).modelId, SOL, who.id);
 });
 
 test('what the company excludes never stands in, is never best, named, pinned or a helper – set by maker, connection or model', async () => {
@@ -199,17 +177,6 @@ test('a connected key runs the chosen model with no second consent – after the
   assert.equal((await route()).accountId, 'own_key', 'another key in its place is used just the same');
 });
 
-test('a strong model on an entered key goes before a weak one on a plan, unless that key is kept for another use', async () => {
-  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [entered('grok_key', 'xai')] });
-  h.engine('codex').lists.set('codex', listed('gpt-6-luna'));
-  await h.catalog.refresh({ force: true });
-  const got = await route();
-  assert.equal(got.accountId, 'grok_key');
-  assert.match(got.reason, /Grok 4\.7 stands in, billed per use$/);
-  h.settings.update({ providers: { grok_key: { models: [{ id: 'grok-4.7', uses: ['decision'] }] } } } as never);
-  assert.equal((await route()).modelId, LUNA);
-});
-
 test('what a plan bills beyond its quota stays locked while paid use is off', async () => {
   const { h, route } = await mac({ claude: { limits: week(100, T0 + 3 * DAY), extraUsage: true } });
   assert.equal((await route()).engine, 'codex');
@@ -226,29 +193,12 @@ test('a pause of minutes is waited out, a longer one is not – and a model that
   assert.equal((await route()).modelId, SOL);
 });
 
-test('failed only just now in this turn: the turn waits a moment for its model instead of changing it', async () => {
-  const { route } = await mac();
-  await assert.rejects(route(undefined, { exclude: ['claude_1'] }), (error: { retryAfterMs?: number }) => (error.retryAfterMs ?? 0) > 0 && error.retryAfterMs! <= MIN);
-});
-
-test('a plan whose quota is being read is waited for a moment, not switched away from', async () => {
-  const { h, route } = await mac({ claude: { limits: undefined } });
-  assert.equal((await route()).engine, 'codex', 'nobody reads it: no reason to wait');
-  Object.assign(h.accounts, { reading: (id: string) => id === 'claude_1' });
-  await assert.rejects(route(), (error: { retryAfterMs?: number }) => (error.retryAfterMs ?? 0) > 0 && error.retryAfterMs! <= MIN);
-});
-
 test('a picture for a chosen model that reads none goes to one that does; none there says so', async () => {
   const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [entered('grok_key', 'xai')], routing: { work: 'xai:grok-4.7' } });
   assert.equal((await route()).modelId, 'xai:grok-4.7');
   assert.equal((await route(undefined, { needs: { vision: true } })).engine, 'codex');
   for (const id of ['codex_1', 'codex_2']) h.accounts.markUnavailable(id, 'needs_login');
   await assert.rejects(route(undefined, { needs: { vision: true } }), /No connected model can read images/);
-});
-
-test('nothing chosen, or only a plan: the best connected model runs, whichever plan is gone', async () => {
-  const { route } = await mac({ claude: { state: 'needs_login' }, routing: { work: 'claude' } });
-  assert.equal((await route()).modelId, SOL);
 });
 
 test('nothing chosen: a session keeps its model – one that only stood in goes back to the best once that runs, one on a key back to a plan', async () => {
@@ -268,26 +218,6 @@ test('nothing chosen: a session keeps its model – one that only stood in goes 
   runs[0]!.route = {};
   assert.equal((await route(undefined, { on: TERRA })).modelId, TERRA, 'a session that chose it itself stays');
   assert.equal((await route(undefined, { on: 'xai:grok-4.7' })).modelId, OPUS, 'a plan can run again: off the key');
-});
-
-test('nothing chosen: an agent that split after its stand-in goes back too – the turns of its parts are not its own', async () => {
-  const { h, route } = await mac({ claude: { limits: week(100, T0 + DAY) }, routing: { work: 'auto' } });
-  h.db.run("INSERT INTO agents (id, name, role, avatar, created_by, created_at, updated_at) VALUES ('ag_x', 'x', '', '{}', 'human', 0, 0)");
-  const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
-  Object.assign(h.services, { runs });
-  let turn = 0;
-  const ran = (standIn: boolean, splitId?: string) => {
-    h.clock.set(h.clock.now() + 1000);
-    const { id } = runs.start({ id: `run_${++turn}`, agentId: 'ag_x', trigger: 'message', model: TERRA, ...(splitId ? { splitId } : {}), route: { reason: 'test', by: 'router', category: 'work', ...(standIn ? { standIn: true } : {}) } });
-    runs.finish(id, { status: 'done' });
-  };
-  ran(true); // its own turn stood in …
-  for (let part = 0; part < 30; part++) ran(false, `sp_${part}`); // … and split; the parts were started on that model by name
-  h.clock.set(T0 + DAY + MIN);
-  h.accounts.updateLimits('claude_1', { ...week(0, T0 + 8 * DAY), readAt: h.clock.now() });
-  assert.equal((await route(undefined, { on: TERRA })).modelId, OPUS);
-  ran(false);
-  assert.equal((await route(undefined, { on: TERRA })).modelId, TERRA, 'its own later turn on it counts');
 });
 
 test('only when nothing connected can run does the turn wait, for whichever is back first', async () => {

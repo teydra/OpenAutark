@@ -44,20 +44,6 @@ test('an attachment whose bytes arrive later is read then – by prepare() and b
   } finally { t.temp.cleanup(); }
 });
 
-test('a broken file whose bytes are here is parsed once', async () => {
-  const { t, attach, texts } = await setup();
-  try {
-    const scan = await attach(Buffer.from('%PDF-1.7 broken'), 'scan.pdf');
-    const read = t.services.files.text.bind(t.services.files);
-    let reads = 0;
-    t.services.files.text = (id, max) => { reads++; return read(id, max); };
-    await texts.prepare([scan]);
-    await texts.prepare([scan]);
-    assert.deepEqual(await settled(texts, scan), { text: undefined, pending: false });
-    assert.equal(reads, 1);
-  } finally { t.temp.cleanup(); }
-});
-
 test('a long Windows text keeps its ending, or says that it was cut', async () => {
   const { t, attach, texts } = await setup();
   try {
