@@ -24,7 +24,7 @@ const mb = (bytes) => +(bytes / 1e6).toFixed(1);
 
 const file = readFileSync(args.next);
 const feed = JSON.stringify({ versionCode: NEXT, versionName: '0.3.79', url: 'http://127.0.0.1:8099/next.apk', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length });
-let loads = [], offline = false;
+let loads = [], offline = false, lastPress = 0;
 http.createServer(async (request, response) => {
   if (offline) { response.statusCode = 503; return response.end(); }
   if (request.url.endsWith('/latest-android.json')) return response.end(feed);
@@ -80,6 +80,7 @@ async function round(code, how, n) {
   const put = (await adb('install', '-g', args[code])).toString().trim();
   await adb('reverse', 'tcp:8099', 'tcp:8099');
   await phone(`appops set ${APP} REQUEST_INSTALL_PACKAGES allow; appops set ${APP} SYSTEM_ALERT_WINDOW ${how === 'over' ? 'allow' : 'deny'}; logcat -c`);
+  if (how === 'early') await sleep(45_000); // its press can't wait later: the update would have loaded by then
   loads = []; offline = how === 'job';
   say(`== ${name}: ${put}, version ${await version()}`);
   await start();
@@ -120,7 +121,10 @@ async function round(code, how, n) {
     await picture(`${name}-2-opened-again`);
     say(`opened again: ${line}`);
   }
-  const before = loads.length, press = Date.now(), at = () => ((Date.now() - press) / 1000).toFixed(1);
+  // Android lets an app update itself without a box only once in 30 s (SilentUpdatePolicy), and the rounds follow each other faster
+  const rest = lastPress + 45_000 - Date.now();
+  if (rest > 0 && how !== 'early') await sleep(rest);
+  const before = loads.length, press = lastPress = Date.now(), at = () => ((Date.now() - press) / 1000).toFixed(1);
   await phone(`input tap ${middle(found)}`);
   const shown = new Set(), taps = [];
   let done = 0, over = false, back = 0;
@@ -130,7 +134,7 @@ async function round(code, how, n) {
       const parts = await screen(), now = words(parts).replace(/\d+ %/g, '# %').slice(0, 500);
       if (now && !shown.has(now)) { shown.add(now); say(`${at()} s [${[...new Set(parts.map((part) => part.app))].join(', ')}] ${now}`); }
       const dialog = parts.filter((part) => /packageinstaller|vending|gms/.test(part.app) && part.enabled && part.box[2] > part.box[0]);
-      const tap = dialog.find((part) => /^(Update|Install|Update anyway|Install anyway|Install without scanning|Continue)$/i.test(part.text)) ?? dialog.find((part) => /^More details$/i.test(part.text));
+      const tap = dialog.find((part) => /^(Update|Install|Update anyway|Install anyway|Install without scanning|Don.t send|Continue)$/i.test(part.text)) ?? dialog.find((part) => /^More details$/i.test(part.text));
       // after "More details" the way on is the last line of a longer text, no button of its own
       const link = dialog.find((part) => /\nInstall without scanning$/.test(part.text));
       if (link) { taps.push({ at: at(), text: 'Install without scanning', app: link.app }); await phone(`input tap ${(link.box[0] + link.box[2]) >> 1} ${link.box[3] - [28, 45, 62][taps.length % 3]}`); }
@@ -165,8 +169,8 @@ for (const [code, how, n] of [['old', 'ready', 1], ['new', 'ready', 1], ['old', 
 writeFileSync(path.join(args.out, 'results.json'), JSON.stringify(results, null, 1));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Google's check ${process.env.VERIFIER}\n\n\`\`\`\n${results.map((one) => JSON.stringify(one)).join('\n')}\n\`\`\`\n`);
 /** What the new code owes: one download (two with a cut, the second behind the kept bytes), none after the press, and back in front where Android allows it. */
-const wrong = results.filter((one) => !one.ok || (one.name.startsWith('new') && (
-  one.afterPress !== 0 || (one.kept ? one.downloads !== 2 || one.kept.goesOnAt < one.kept.sent - 8e6 || one.kept.goesOnAt === 0 : one.downloads !== 1)
-  || (one.name.includes('over') ? !one.open : !one.notice))));
+const wrong = results.filter((one) => one.name.startsWith('new') && (!one.ok
+  || one.asked.some((tap) => tap.includes('packageinstaller')) || one.afterPress !== 0 || (one.kept ? one.downloads !== 2 || one.kept.goesOnAt < one.kept.sent - 8e6 || one.kept.goesOnAt === 0 : one.downloads !== 1)
+  || (one.name.includes('over') ? !one.open : !one.notice)));
 say(wrong.length ? `NOT AS EXPECTED: ${wrong.map((one) => one.name).join(', ')}` : 'New code: every byte once, installed each time, back in front or with its notice.');
 process.exit(wrong.length ? 1 : 0);
