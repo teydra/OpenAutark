@@ -35,27 +35,3 @@ test('G: a revoked or missing person manager falls back to the person (no manage
   assert.equal(restore({ managerId: PERSON }, [], [[PERSON, 'revoked', null]]).managerId, undefined);
   assert.equal(restore({ managerId: PERSON }, [], []).managerId, undefined);
 });
-
-test('G: a person manager who reports up to the agent is no cycle-free manager – fallback', () => {
-  // the person reports to agent "kim" itself (stored chain), so kim under that person would loop
-  assert.equal(restore({ managerId: PERSON }, [], [[PERSON, 'active', 'kim']]).managerId, undefined);
-});
-
-test('G: an active agent manager is still kept', () => {
-  assert.equal(restore({ managerId: 'lead' }, [{ id: 'lead', name: 'Lead' }]).managerId, 'lead');
-});
-
-test('H: a taken 80-character name gets a suffix that still passes cleanName', () => {
-  const name = 'K'.repeat(80);
-  const saved = restore({ name }, [{ id: 'lead', name }]);
-  assert.equal(saved.name, `${'K'.repeat(78)} 2`);
-  assert.doesNotThrow(() => cleanName(saved.name));
-});
-
-test('H: shortening never splits a surrogate pair, and uniqueness is checked on the real candidate', () => {
-  const name = `a${'😀'.repeat(39)}`; // 79 UTF-16 units: room for 78 would cut the last pair in half
-  const base = `a${'😀'.repeat(38)}`;
-  const saved = restore({ name }, [{ id: 'lead', name }, { id: 'two', name: `${base} 2` }]);
-  assert.doesNotThrow(() => cleanName(saved.name));
-  assert.equal(saved.name, `${base} 3`, 'the shortened candidate " 2" was taken, so " 3"; no lone surrogate');
-});

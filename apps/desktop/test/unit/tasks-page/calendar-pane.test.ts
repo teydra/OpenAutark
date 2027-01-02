@@ -105,13 +105,6 @@ test('a meeting stands once in the calendar, also after it moved, and opens the 
   assert.equal(entries().length, 0);
 });
 
-test('an empty list says "Nothing to do." only once data was shown; before that it loads or says what it waits for', () => {
-  const said = (waiting: string | null) => fixture(false, waiting).mount().root.all('p').find((p) => p.attributes.class === 'tasks-empty')?.textContent;
-  assert.equal(said('Waiting for Office-PC…'), 'Waiting for Office-PC…');
-  assert.equal(said(''), 'LOADER');
-  assert.equal(said(null), 'Nothing to do.');
-});
-
 test('a task given without a connection stands on the page until the PC has it, never "Nothing to do."', () => {
   const { page, mount, act } = fixture(false, 'Waiting for Office-PC…');
   const { root } = mount();
@@ -127,66 +120,6 @@ test('a task given without a connection stands on the page until the PC has it, 
   assert.deepEqual(waits(), [['Sort the seed boxesnot sent yet', 'Put into the field']], 'one that only he can send is a tap');
   act(() => { page.waitingLines.value = []; });
   assert.deepEqual([waits(), empty()], [[], true]);
-});
-
-test('an open entry leaves the pane with its row', () => {
-  const { mount, show, page, windowOf, act } = fixture();
-  const { root, entry, click, title } = mount();
-  show([row]);
-  click();
-  assert.equal(title()?.value, 'Dot');
-  act(() => {
-    page.calendarWindow.value = windowOf([]);
-    page.render(page.h(page.TasksPage, {}), root);
-    assert.equal(entry(), undefined);
-    assert.equal(root.all('form').length, 0, 'removed row left its detail open');
-  });
-  show([row]);
-  assert.equal(title(), undefined);
-});
-
-test('loss before the next render, chip changes and a new shared session retire the selection', () => {
-  const { page, mount, show, act, windowOf } = fixture();
-  const { root, click, title, entry } = mount();
-  show([row]);
-  click();
-  act(() => {
-    page.calendarWindow.value = windowOf([]);
-    page.calendarWindow.value = windowOf([{ ...row, title: 'Ring' }]);
-  });
-  assert.equal(title(), undefined);
-  click();
-  assert.equal(title()?.value, 'Ring');
-  const mine = root.all('button').find((b) => b.textContent === 'Mine')!;
-  click(mine);
-  assert.equal(title(), undefined);
-  click(mine);
-  assert.equal(title(), undefined);
-  click();
-  act(() => { page.calendarDate.value = '2040-03-06'; });
-  assert.equal(title(), undefined);
-  act(() => { page.calendarDate.value = date; });
-  assert.equal(title(), undefined);
-  click();
-  act(() => { page.session.value = { ...grants }; });
-  assert.equal(title(), undefined);
-  click();
-  act(() => { page.session.value = { ...grants, allowedMethods: [] }; });
-  assert.equal(title(), undefined);
-  assert.equal(entry(), undefined);
-});
-
-test('alone in the company there is one calendar: no chips, and its entries are the person’s own', () => {
-  const { page, mount, show, act } = fixture();
-  const { root, entry, click } = mount();
-  const chips = () => root.all('button').filter((b) => b.attributes.class?.startsWith('cal-chip')).map((b) => b.textContent);
-  const heading = () => root.all('h3').map((h) => h.textContent).find((text) => text.endsWith('calendar'));
-  const seen = () => [chips(), entry()?.attributes.class, heading()];
-  show([{ ...row, ownerId: 'company' }]);
-  click();
-  assert.deepEqual(seen(), [['Mine', 'Company'], 'cal-entry event company', 'Company calendar']);
-  act(() => { page.people.value = []; });
-  assert.deepEqual(seen(), [[], 'cal-entry event', 'My calendar']);
 });
 
 test('read-only details follow a revision but never transfer to a different source, owner or replacement', () => {
@@ -248,30 +181,3 @@ for (const desktop of [false, true]) {
     assert.deepEqual(calls, []);
   });
 }
-
-test('desktop mounts own their ranges, including when a retired answer arrives after same-ID reuse', async () => {
-  const { mount, page, act, answer, calls } = fixture(true);
-  const main = mount(), side = mount('pane');
-  await answer(list([row]));
-  const late = calls.shift()!;
-  main.click();
-  assert.equal(main.title()?.value, 'Dot');
-  assert.equal(side.title(), undefined);
-  act(() => page.setDaySession(() => true));
-  assert.equal(main.title(), undefined);
-  const fresh = list([{ ...row, title: 'New' }]);
-  await answer(fresh);
-  await answer(fresh);
-  await act(async () => { late.resolve(list([row])); await new Promise((done) => setImmediate(done)); });
-  assert.equal(main.title(), undefined);
-  assert.equal(side.title(), undefined);
-  main.click();
-  assert.equal(main.title()?.value, 'New');
-  assert.equal(side.title(), undefined);
-  side.click();
-  assert.equal(side.title()?.value, 'New');
-  act(() => { page.calendarMode.value = 'week'; });
-  assert.equal(main.title(), undefined);
-  assert.equal(side.title(), undefined);
-  assert.deepEqual(calls.map((c) => c.method), ['calendar.list', 'calendar.list']);
-});

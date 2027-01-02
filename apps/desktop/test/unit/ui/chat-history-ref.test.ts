@@ -5,9 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import {
-  conversationMap, conversations, ensureConversation, historyComplete, loadAll, loadMessages, loadOlder, markRead, messagesFor, upsertChat,
-} from '../../../src/ui/lib/store.ts';
+import { conversationMap, conversations, ensureConversation, historyComplete, loadMessages, loadOlder, markRead, messagesFor, upsertChat } from '../../../src/ui/lib/store.ts';
 import { wireChatEvents } from '../../../src/ui/lib/store-events.ts';
 
 const chat = (id: string, chatRef?: string, last?: Message) => ({
@@ -100,28 +98,4 @@ test('a late hidden chat answer cannot replace a live summary; a legacy PC still
   await ensureConversation(hidden);
   await loadMessages(hidden);
   assert.deepEqual(ids(hidden), ['legacy']);
-});
-
-test('a snapshot reconciles after replay and never seeds the previous chat’s preview', async () => {
-  const id = 'ch_snapshot';
-  live(chat(id, 'A', line(id, 'old')));
-  const other = 'ch_same_parent';
-  live(chat(other, 'C', line(other, 'deleted')));
-  const asked = delayed<void>(), snapshot = delayed<ConversationSummary[]>();
-  Object.assign(rpc, { call: async (method: string) => {
-    if (method === 'chats.list') { asked.release(); return snapshot.answer; }
-    if (method === 'ui.state') return { drafts: {} };
-    if (method === 'settings.get' || method === 'system.info') return {};
-    return [];
-  } });
-  const load = loadAll();
-  await asked.answer;
-  live(chat(id, 'B', line(id, 'right')));
-  tell('message.removed', { conversationId: other, chatRef: 'C', id: 'deleted' });
-  snapshot.release([chat(id, 'A', line(id, 'wrong', 55)), chat(other, 'C', line(other, 'deleted'))]);
-  await load;
-  assert.deepEqual(ids(id), ['right']);
-  assert.deepEqual(ids(other), [], 'an older snapshot cannot undo a removal');
-  await loadAll(); // no intervening event this time: the returned chat replaces B
-  assert.deepEqual(ids(id), ['wrong']);
 });

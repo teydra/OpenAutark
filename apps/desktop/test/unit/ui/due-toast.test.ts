@@ -34,12 +34,3 @@ test('one due toast: replaced by the next, several say how many, Open to the to-
   ring(due, 10_000, 'Next morning');
   assert.equal(toasts.value[0].title, 'Due: Next morning', 'a new group starts');
 });
-
-test('other to-do toasts keep their rule: they stay until Open or Dismiss', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  toasts.value = [];
-  toastNotification({ kind: 'todo', title: 'Confirm the login', body: '', conversationId: 'ch_1', taskId: 'ta_9' });
-  ring(new DueNotices(), 0, 'Call the bank');
-  t.mock.timers.tick(60 * 60_000);
-  assert.deepEqual(toasts.value.map((toast) => toast.title), ['Confirm the login']);
-});

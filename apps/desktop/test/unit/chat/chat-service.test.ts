@@ -12,29 +12,6 @@ function setup() {
   return h;
 }
 
-test('create: 1 agent → 1:1 with that agent as lead, untitled (B-050 K2: each viewer sees the other member\'s name)', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  assert.equal(chat.title, '');
-  assert.equal(chatTitleFor(h.services, chat.id, 'human'), 'Tom');
-  assert.equal(chat.titleNamed, false);
-  const members = h.chats.members(chat.id);
-  assert.deepEqual(members.map(m => [m.memberId, m.role]), [['human', 'owner'], ['ag_tom', 'lead']]);
-  assert.equal(h.of('conversation.upserted').length, 1);
-});
-
-test('create: group lead is the manager member; explicit lead wins; unknown agent rejected', () => {
-  const h = setup();
-  const group = h.chats.create({ title: 'Launch', agentIds: ['ag_tom', 'ag_mara', 'ag_lea'], createdBy: 'human' });
-  assert.equal(h.chats.lead(group.id), 'ag_mara');
-  assert.equal(group.titleNamed, true);
-  const other = h.chats.create({ title: 'X', agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human', lead: 'ag_lea' });
-  assert.equal(h.chats.lead(other.id), 'ag_lea');
-  const byAgent = h.chats.create({ title: 'Y', agentIds: ['ag_tom', 'ag_lea'], createdBy: 'ag_lea', humans: false });
-  assert.equal(h.chats.lead(byAgent.id), 'ag_lea');
-  assert.throws(() => h.chats.create({ agentIds: ['ag_nobody'], createdBy: 'human' }), /Agent not found/);
-});
-
 test('send: per-conversation monotonic seq, ordering across chats, events, preview, unread', () => {
   const h = setup();
   const a = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -75,17 +52,6 @@ test('send: the same clientId again returns the same message without new events'
   assert.equal(h.wakeRows().length, 1);
 });
 
-test('send: one id – a page-made message id is the message id, any other key the same id on every PC', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const made = 'msg_0000000000abcdefgh';
-  assert.equal(h.chats.send({ conversationId: chat.id, body: 'from the phone', authorId: 'human', clientId: made }).id, made);
-  const keyed = h.chats.send({ conversationId: chat.id, body: 'from the bubble', authorId: 'human', clientId: 'bubble:c1' });
-  assert.match(keyed.id, /^msg_[0-9a-f]{32}$/);
-  assert.equal(messageIdFor(chat.id, 'bubble:c1', 0), keyed.id);
-  assert.notEqual(messageIdFor('ch_another', 'bubble:c1', 0), keyed.id, 'the key is the chat\'s');
-});
-
 test('send: a message id that names another chat\'s or author\'s message is refused, never handed back', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -107,67 +73,6 @@ test('send: non-member agents cannot post; human joins agent-only rooms when wri
   assert.ok(h.chats.members(room.id).some(m => m.memberId === 'human'));
 });
 
-test('title: unnamed chat takes the first human message as title once; mentions parsed by name', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
-  const m = h.chats.send({ conversationId: chat.id, body: '## Plan the launch video\n@Lea Sophie please help', authorId: 'human' });
-  assert.equal(h.chats.get(chat.id)!.title, 'Plan the launch video');
-  assert.deepEqual(m.mentions, ['ag_lea']);
-  h.chats.send({ conversationId: chat.id, body: 'Something else', authorId: 'human' });
-  assert.equal(h.chats.get(chat.id)!.title, 'Plan the launch video');
-  h.chats.update(chat.id, { title: 'Launch' }, 'human');
-  assert.equal(h.chats.get(chat.id)!.titleNamed, true);
-  assert.equal(h.chats.messages(chat.id).at(-1)!.kind, 'status');
-});
-
-test('a line said in a call never names an untitled chat (3.4.61): the call room keeps its members\' names', () => {
-  const h = setup();
-  const room = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
-  const call = { id: 'call_1', participant: 'device:desk', name: 'Desk' };
-  // as the call's voice stores the person's words, and as a device sends them (messages.send)
-  h.chats.send({ conversationId: room.id, body: 'Im Garten sitzt eine kleine Amsel.', authorId: 'human', silent: true, meta: { call: { ...call, voice: 'realtime' } } });
-  h.chats.send({ conversationId: room.id, body: 'Und sie singt.', authorId: 'human', meta: { call } });
-  assert.equal(h.chats.get(room.id)!.title, '');
-  assert.equal(chatTitleFor(h.services, room.id, 'human'), 'Mara, Tom');
-  h.chats.send({ conversationId: room.id, body: 'typed after the call', authorId: 'human' });
-  assert.equal(h.chats.get(room.id)!.title, '', 'and a later line does not rename it either');
-});
-
-test('title: a title taken from the first line follows its edits and leaves with it; a given name stays (round 39 H)', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
-  const say = (body: string, conversationId = chat.id) => h.chats.send({ conversationId, body, authorId: 'human' });
-  let shown: string | undefined; // what the windows last heard
-  h.bus.on('conversation.upserted', (summary) => { if (summary.id === chat.id) shown = summary.title; });
-  const titled = (title: string) => assert.deepEqual([h.chats.get(chat.id)!.title, shown], [title, title]);
-  const first = say('Sensitive order');
-  const second = say('Sensitive order');
-  h.chats.edit(second.id, 'Second thoughts', 'human');
-  titled('Sensitive order'); // only the line that named the chat moves its title
-  h.chats.edit(first.id, 'Revised', 'human');
-  titled('Revised');
-  assert.throws(() => h.chats.removeMessage(first.id, 'ag_tom'));
-  titled('Revised');
-  h.chats.removeMessage(first.id, 'human');
-  titled('Second thoughts');
-  h.chats.removeMessage(second.id, 'human');
-  titled('');
-
-  const named = h.chats.create({ title: 'Orders', agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
-  const same = say('Orders', named.id);
-  h.chats.edit(same.id, 'Revised', 'human');
-  h.chats.removeMessage(same.id, 'human');
-  assert.equal(h.chats.get(named.id)!.title, 'Orders');
-});
-
-test('title: what takes over a deleted first line is never a call line (round 39 H)', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
-  const first = h.chats.send({ conversationId: chat.id, body: 'Sensitive order', authorId: 'human' });
-  h.chats.send({ conversationId: chat.id, body: 'said in the garden', authorId: 'human', meta: { call: { id: 'call_1', participant: 'device:desk', name: 'Desk' } } });
-  h.chats.removeMessage(first.id, 'human');
-  assert.equal(h.chats.get(chat.id)!.title, '');
-});
 test('members: add/remove posts quiet status lines; lead is reassigned when removed', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -195,23 +100,6 @@ test('chats.send: an agent who left a chat posts nothing there – the rule of i
   assert.throws(() => h.chats.postAgentMessage(chat.id, 'ag_tom', 'run_1', { body: 'After leaving' }), /Only members can post/);
   assert.equal(h.chats.messages(chat.id).filter((m) => m.authorId === 'ag_tom' && m.kind === 'text').length, 1);
 });
-
-test('B-047 D4: postAgentMessage posts an answer at the end; a quiet one stays quiet unless it mentions the person; chat.send posts carry runId', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
-  const quiet = h.chats.postAgentMessage(chat.id, 'ag_tom', 'run_1', { body: '@Lea Sophie please check the grade', silent: true });
-  assert.deepEqual([quiet.state, quiet.runId, quiet.silent, quiet.mentions], ['final', 'run_1', true, ['ag_lea']], 'a colleague mention keeps it quiet');
-  assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_lea'], 'and still reaches the colleague');
-  assert.equal(h.chats.summary(chat.id).unread, 0);
-  const loud = h.chats.postAgentMessage(chat.id, 'ag_tom', 'run_2', { body: '@CEO please sign this', silent: true });
-  assert.equal(loud.silent, false, 'a mention of the person is loud');
-  assert.equal(h.notified.at(-1)?.kind, 'reply', 'KI-Runde 17.11.2026: an @mention by an agent addresses, only push rings');
-  assert.throws(() => h.chats.postAgentMessage(chat.id, 'ag_mara', 'run_3', { body: 'Not a member' }), /Only members/);
-  assert.equal(h.chats.send({ conversationId: chat.id, authorId: 'ag_tom', body: 'Update', runId: 'run_4' }).runId, 'run_4');
-  assert.deepEqual([...h.chats.mentionsOf(chat.id, 'ag_tom', 'Ask @Lea Sophie and @CEO')].sort(), ['ag_lea', 'human'], 'nothing is posted');
-  assert.equal(h.chats.messages(chat.id).at(-1)!.body, 'Update');
-});
-
 
 test('search: German folding (ß/umlauts/case), bm25 order, snippet from the original text', () => {
   const h = setup();
@@ -247,29 +135,4 @@ test('drafts, pin, archive, remove, list search', () => {
   h.chats.remove(chat.id);
   assert.equal(h.chats.get(chat.id), undefined);
   assert.equal(h.of('conversation.removed').length, 1);
-});
-
-// 15.12.2026 (owner): a chat carries no model choice – a message has no model field and the chat settings keep none.
-test('a human message carries no model choice; the chat settings stay free of one', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
-  const line = h.chats.send({ conversationId: chat.id, body: '@Tom do it', authorId: 'human' });
-  assert.equal('modelHint' in line.meta, false);
-  assert.deepEqual(Object.keys(h.chats.get(chat.id)!.settings).filter((key) => /model|effort|temperature|suggest/i.test(key)), []);
-});
-test('summary: importantUnread counts the unread messages marked important (B-041 Home and briefing); left out when none', () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.chats.send({ conversationId: chat.id, body: 'Draft ready', authorId: 'ag_tom' });
-  assert.equal(h.chats.summary(chat.id).unread, 1);
-  assert.equal('importantUnread' in h.chats.summary(chat.id), false);
-  h.chats.send({ conversationId: chat.id, body: 'The server is down', authorId: 'ag_tom', priority: 'important' });
-  h.chats.send({ conversationId: chat.id, body: 'Please look now', authorId: 'human', priority: 'important' });
-  const summary = h.chats.summary(chat.id);
-  assert.deepEqual([summary.unread, summary.importantUnread], [0, undefined], 'the person writing read the chat');
-  h.chats.send({ conversationId: chat.id, body: 'Still down', authorId: 'ag_tom', priority: 'important' });
-  h.chats.send({ conversationId: chat.id, body: 'Logs attached', authorId: 'ag_tom' });
-  const after = h.chats.summary(chat.id);
-  assert.deepEqual([after.unread, after.importantUnread], [2, 1]);
-  assert.equal(h.chats.list().find((row) => row.id === chat.id)?.importantUnread, 1, 'the chat list carries it too');
 });

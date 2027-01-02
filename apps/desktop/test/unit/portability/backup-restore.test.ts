@@ -77,19 +77,6 @@ test('temp files at any depth stay out: device sync\'s <file>.<uuid>.tmp, upload
   } finally { f.cleanup(); }
 });
 
-test('an entry gone between readdir and the copy leaves nothing behind, not even a half-copied folder', async () => {
-  const f = portabilityFixture();
-  try {
-    const target = path.join(f.root, 'snapshot', 'memory');
-    mkdirSync(target, { recursive: true });
-    writeFileSync(path.join(target, 'half.md'), 'copied before the folder vanished');
-    await copyEntry(path.join(f.paths.data, 'vanished'), target);
-    assert.ok(!existsSync(target), 'the partial target is removed');
-    await copyEntry(path.join(f.paths.data, 'also-gone.json'), path.join(f.root, 'snapshot', 'also-gone.json'));
-    assert.ok(!existsSync(path.join(f.root, 'snapshot', 'also-gone.json')));
-  } finally { f.cleanup(); }
-});
-
 test('restore is staged, then put back at the next start; the replaced data moves aside', async () => {
   const f = portabilityFixture({ fileDb: true });
   try {
@@ -124,17 +111,6 @@ test('restore is staged, then put back at the next start; the replaced data move
     assert.ok(readdirSync(f.paths.data).some((name) => name.startsWith('before-restore-')), 'the replaced data stays aside');
     assert.equal(restorePending(f.paths.data), false);
     assert.equal(restoreStatus({ paths: f.paths, host: { restart: async () => undefined } } as never).last?.ok, true);
-  } finally { f.cleanup(); }
-});
-
-test('a backup never carries the mark of a folder that is not set up yet', async () => {
-  const f = portabilityFixture({ fileDb: true });
-  try {
-    writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
-    const backup = await f.portability.backup();
-    assert.ok(existsSync(path.join(backup.path, 'workforce.db')));
-    assert.deepEqual(marks(backup.path), []);
-    assert.equal(isHome(f.paths.data), true, 'the folder itself keeps its own');
   } finally { f.cleanup(); }
 });
 

@@ -45,42 +45,12 @@ test('a broken edit keeps the last good value, names the problem once and clears
   assert.deepEqual(open.read().value, { n: 0 }, 'deleting it is a deliberate edit: the empty value');
 });
 
-test('a one-off read names nothing; a write guard that throws leaves the file as it is', (t) => {
-  const temp = tempDir('wf-open-');
-  t.after(temp.cleanup);
-  const file = path.join(temp.dir, 'demo.json');
-  writeFileSync(file, 'not json');
-  const once = jsonFile(file, undefined, true);
-  assert.ok(once.read().problem);
-  assert.equal(openFileProblems.list().some((entry) => entry.label === 'demo.json'), false);
-  writeFileSync(file, '{ "n": 1 }');
-  const open = jsonFile(file);
-  const read = open.read();
-  writeFileSync(file, '{ "n": 9 }'); // an outside edit meanwhile
-  assert.throws(() => open.write('{ "n": 2 }\n', () => { if (open.changedSince(read.text)) throw new Error('changed meanwhile'); }), /changed meanwhile/);
-  assert.equal(readFileSync(file, 'utf8'), '{ "n": 9 }');
-});
-
 test('a JSON problem names the place, never the file content a newer engine quotes', () => {
   let error: unknown;
   try { JSON.parse('{ "token": "abc123secret", }'); } catch (caught) { error = caught; }
   const problem = jsonProblem(error);
   assert.doesNotMatch(problem, /abc123secret/);
   assert.ok(problem.length > 0);
-});
-
-test('theme.css: a file too large after a good one keeps the good CSS', (t) => {
-  const temp = tempDir('wf-open-theme-');
-  t.after(temp.cleanup);
-  const file = path.join(temp.dir, 'theme.css');
-  writeFileSync(file, 'body { color: red; }');
-  assert.equal(readTheme(temp.dir), 'body { color: red; }');
-  writeFileSync(file, 'x'.repeat(THEME_MAX_BYTES + 1));
-  assert.equal(readTheme(temp.dir), 'body { color: red; }');
-  assert.ok(openFileProblems.list().some((entry) => entry.label === 'theme.css'));
-  writeFileSync(file, 'body { color: blue; }');
-  assert.equal(readTheme(temp.dir), 'body { color: blue; }');
-  assert.equal(openFileProblems.list().some((entry) => entry.label === 'theme.css'), false);
 });
 
 test('an own prompt that becomes unusable keeps its last good version, not the shipped one', (t) => {

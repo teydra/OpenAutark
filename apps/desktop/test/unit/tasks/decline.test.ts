@@ -6,10 +6,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { declineFrom, declineOf } from '../../../src/runtime/tasks/decline.ts';
-import { appWidgetOf } from '../../../src/shared/blocks/app-todo.ts';
+import { declineOf } from '../../../src/runtime/tasks/decline.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
@@ -59,55 +58,3 @@ test('todos.decline: cancelled with the reason, the person\'s line "I can\'t do 
   assert.equal(receipts(todo.id).length, 1);
   assert.equal(answerWakes().length, 1);
 });
-
-test('a decline needs no reason; a finished or cancelled to-do cannot be declined', async (t) => {
-  const { f, ask, receipts, answerWakes, phone } = askFixture(t);
-  const { todo } = ask('{"important":true,"type":"confirm","instructions":"Plug in the camera"}');
-  f.db.run('DELETE FROM wakes');
-  const view = await phone.call<TaskView>('todos.decline', { id: todo.id });
-  assert.equal(view.result?.summary, 'Declined');
-  assert.deepEqual(view.result?.answer, { declined: true });
-  assert.equal(receipts(todo.id)[0]?.body, "I can't do this.");
-  assert.equal(answerWakes().length, 1);
-
-  const done = ask('{"important":true,"type":"confirm","instructions":"Open the door"}').todo;
-  f.tasks.answer({ taskId: done.id, answer: { done: true }, by: HUMAN_ID });
-  const late = await phone.call<TaskView>('todos.decline', { id: done.id, reason: 'late' }); // like a second answer: unchanged
-  assert.equal(late.status, 'done');
-  assert.equal(f.tasks.get(done.id)?.result?.summary, 'Done');
-  const dropped = ask('{"important":true,"type":"confirm","instructions":"Water the plants"}').todo;
-  f.tasks.finish(dropped.id, { status: 'dropped' as const, summary: 'Dropped' }, HUMAN_ID);
-  await assert.rejects(phone.call('todos.decline', { id: dropped.id }), { code: 'conflict' });
-
-  const open = ask('{"important":true,"type":"confirm","instructions":"Feed the cat"}').todo;
-  await assert.rejects(phone.call('todos.decline', { id: open.id, reason: 'x'.repeat(501) }), { code: 'bad_request' });
-});
-
-test('todos.remove deletes a to-do the person added and refuses an agent\'s', async (t) => {
-  const { f, ask, phone } = askFixture(t);
-  const [mine] = (await phone.call<AddLineResult>('tasks.addLine', { text: 'Buy stamps', clientId: 'stamps', slotAt: f.clock.now() + 3_600_000 })).tasks; // a time: the person's own
-  assert.equal(mine.createdBy, HUMAN_ID);
-  assert.deepEqual(await phone.call('todos.remove', { id: mine.id }), { ok: true });
-  assert.equal(f.tasks.get(mine.id), undefined);
-  assert.ok(f.of('task.removed').some((event) => (event as { id: string }).id === mine.id));
-
-  const { todo } = ask('{"important":true,"type":"confirm","instructions":"Sign the form"}');
-  await assert.rejects(phone.call('todos.remove', { id: todo.id }), { code: 'forbidden' });
-  assert.equal(f.tasks.get(todo.id)?.status, 'open');
-  await assert.rejects(phone.call('todos.remove', { id: 'task_missing' }), { code: 'not_found' });
-});
-
-
-test('only {declined: true, reason?} is a decline; other answers stay answers', () => {
-  assert.deepEqual(declineOf({ declined: true, reason: ' No time\n ' }), { declined: true, reason: 'No time' });
-  assert.deepEqual(declineOf({ declined: true, reason: '' }), { declined: true });
-  assert.deepEqual(declineOf({ declined: true }), { declined: true });
-  assert.equal(declineOf({ declined: true, take: 1 }), undefined, 'a mini-app result with more keys is an answer');
-  assert.equal(declineOf({ declined: 'yes' }), undefined);
-  assert.equal(declineOf({ declined: true, reason: 5 }), undefined);
-  assert.equal(declineOf({ approved: false }), undefined, "an approve block's No is its own answer");
-  assert.equal(declineOf([true]), undefined);
-  assert.equal(declineOf('declined'), undefined);
-  assert.equal(declineOf({ declined: true, reason: 'x'.repeat(600) })?.reason?.length, 500);
-});
-

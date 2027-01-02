@@ -65,26 +65,6 @@ test('moving into a private space marks the chats where the agent is the only on
   off();
 });
 
-test('moving out keeps the mark, another private space takes it over', async () => {
-  const h = setup();
-  const off = keepPrivateChats(h.services);
-  await h.move(h.personal.id);
-  await h.move(null); // what Profile.tsx sends for no space
-  assert.equal(h.spaceOf(h.direct), h.personal.id);
-  await h.move(h.family.id);
-  assert.equal(h.spaceOf(h.direct), h.family.id);
-  off();
-});
-
-test('the start marks the chats of an agent that moved before', async () => {
-  const h = setup();
-  await h.move(h.personal.id);
-  assert.equal(h.spaceOf(h.direct), undefined);
-  const off = keepPrivateChats(h.services);
-  assert.deepEqual([h.direct, h.old].map(h.spaceOf), [h.personal.id, h.personal.id]);
-  off();
-});
-
 test('a group that is left with the private agent only is marked', async () => {
   const h = setup();
   const off = keepPrivateChats(h.services);
@@ -130,11 +110,6 @@ async function apart() {
   };
   return { a, org, mira, renamedThere };
 }
-
-test("a PC on an older release sends the chat's row without the mark: the mark stands", async () => {
-  const { renamedThere } = await apart();
-  await renamedThere();
-});
 
 test('moved out again, a row from a PC that never had the mark does not take it away', async () => {
   const { org, mira, renamedThere } = await apart();

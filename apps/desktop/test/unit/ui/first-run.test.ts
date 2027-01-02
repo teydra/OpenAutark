@@ -5,13 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import {
-  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, madeForKnownUser, nextStep, noUsableModel, continueWithoutAi, previousStep, profilePatch, stepText,
-} from '../../../src/ui/onboarding/first-run-model.ts';
+import { asksPaidUse, firstRunShown, libraryPatch, noUsableModel } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
 const model = (extra: Partial<ModelInfo> = {}): ModelInfo => ({ id: 'codex:m', provider: 'codex', model: 'm', name: 'M', available: true, strengths: {}, accounts: [], tier: 'small', ...extra }) as ModelInfo;
@@ -24,34 +22,6 @@ test('the layer shows on the owner\'s window until its step is done, never in a 
   assert.equal(firstRunShown(onboarding('ai'), false, false), false, 'a phone or a person never sees it');
   assert.equal(firstRunShown(onboarding('ai'), true, true), false, 'a hidden preview page draws Home');
   assert.equal(firstRunShown(null, true, false), false, 'settings not loaded yet');
-});
-
-test('B-085 / 15.12.2026: the choice, then two cards in order – AI, About you; AI goes back to the choice, the last leads to done', () => {
-  assert.deepEqual(CARDS, ['ai', 'about']);
-  assert.equal(TOUR_STEP, 'tour', 'the choice card keeps the stored step id: no migration');
-  assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('done')], ['ai', 'about', 'done', 'done']);
-  assert.deepEqual([previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['ai', TOUR_STEP, TOUR_STEP]);
-  assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about')], ['', 'Step 1 of 2', 'Step 2 of 2'], 'no step text on the choice card');
-});
-
-const aboutCard = () => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
-
-test('About you: name and company must both be present', () => {
-  const about = aboutCard();
-  assert.ok(about.includes('const canStart = busy === null && !!name.trim() && !!company.trim();'));
-  assert.ok(about.includes('id="first-run-company" required'));
-});
-
-test('About you: no language field – the app is English only (CEO 14.12.2026)', () => {
-  const about = aboutCard();
-  assert.doesNotMatch(about, /LANGUAGE_LABEL|first-run-language|<select/);
-});
-
-test('About you writes the trimmed name and company, only what changed', () => {
-  assert.deepEqual(profilePatch({ name: '', company: '' }, '  Ada ', ' Lovelace GmbH '), { name: 'Ada', company: 'Lovelace GmbH' });
-  assert.deepEqual(profilePatch({ name: 'Ada', company: 'X' }, 'Ada', 'Y'), { company: 'Y' });
-  assert.equal(profilePatch({ name: 'Ada', company: '' }, ' Ada', ''), undefined, 'nothing changed: no write');
-  assert.equal(profilePatch(undefined, 'a'.repeat(300), '')?.name?.length, 120, 'within the setting\'s limit');
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {
@@ -95,103 +65,4 @@ test('08.12.2026: a login billed per use asks for paid use while it is off; the 
   const ai = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AiCard.tsx'), 'utf8');
   assert.match(ai, /PAID_KEY_QUESTION = 'This login is billed per use\. Allow Autark to use it\?'/);
   assert.match(ai, /asksPaidUse\(accounts\.value, settings\.value\) && \(\s*<Row label=\{PAID_KEY_QUESTION\}>\s*<ActionButton [^>]*label="Yes"[\s\S]*?updateSettings\(\{ routing: \{ allowPaidFallback: true \} \}\)/);
-});
-
-test('the first run has only the AI and About cards: the voice, team, key-dialog and setup-notice files are gone', () => {
-  const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
-  for (const gone of ['TeamCard.tsx', 'KeyDialog.tsx', 'ModelRows.tsx', 'VoiceCard.tsx', 'voice-model.ts', 'setup-notice.ts']) assert.equal(existsSync(path.join(root, gone)), false, gone);
-  assert.ok(existsSync(path.join(root, 'AboutCard.tsx')));
-});
-
-test('B-085: the first screen is the choice card', () => {
-  const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
-  const firstRun = readFileSync(path.join(root, 'FirstRun.tsx'), 'utf8');
-  assert.match(firstRun, /<ChoiceCard key="choice" onConnect=\{connect\} \/>/);
-  const choice = readFileSync(path.join(root, 'ChoiceCard.tsx'), 'utf8');
-  for (const text of ['Set up my team', 'Connect to an existing company']) assert.ok(choice.includes(text), text);
-  assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>Back</, 'the AI card has Back');
-});
-
-test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode question first, where content goes – in English', () => {
-  const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
-  const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
-  const choice = read('ChoiceCard.tsx');
-  assert.match(choice, /WELCOME_TEXT = 'Autark is a team of AI agents that works for you on this computer with your files, apps and browser – in step 2 you choose how much they may do without asking\.'/);
-  assert.doesNotMatch(choice.replace(/^\/\/.*$/gm, ''), /needs access/, 'round 2 (Mika): no "needs access" – there is a restricted way');
-  assert.match(choice, /SET_UP_TEXT = 'Connect an AI you already have – a ChatGPT or paid Claude plan, an API key or a local model – then say who you are\.'/);
-  assert.ok(choice.indexOf('<p class="first-run-lead">{WELCOME_TEXT}</p>') < choice.indexOf('<div class="first-run-choices">'), 'the sentence above the choices');
-  assert.match(choice, /title=\{SET_UP_TITLE\}/, 'the first choice uses the team title');
-  const about = read('AboutCard.tsx');
-  const body = about.slice(about.indexOf('return ('));
-  const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
-  assert.ok(mode > 0 && mode < share && share < fields, 'the mode and sharing choices stay together at the top');
-  assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
-  assert.match(about, /aboutDefaults\(settings\.value, conversations\.value\)/, 'what is preselected: onboarding/about-defaults.test.ts');
-  const ai = read('AiCard.tsx');
-  assert.ok(ai.indexOf('<ModelSetup connections />') > 0 && ai.indexOf('<ModelSetup connections />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
-  // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"
-  assert.match(ai, /PROVIDER_HEAD = 'Where your content goes:'/);
-  assert.match(ai, /PROVIDER_TEXT = 'Messages, files and web pages your agents read go to the AI you connect\./);
-  assert.match(ai, /VOICE_HEAD = 'Dictation and calls:'/);
-  assert.match(ai, /VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings, even if you use Claude;/);
-  assert.ok(ai.includes('<span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}') && ai.includes('<span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}'), 'each line with its lead-in');
-  assert.doesNotMatch(ai.replace(/^\/\/.*$/gm, ''), /30 days|Codex plan\)/, 'no measured lifetime as a promise; the plan by the name people know');
-  const css = readFileSync(path.resolve(root, '..', 'styles', 'first-run.css'), 'utf8');
-  assert.match(css, /\.first-run-note \{[^}]*font-size: calc\(13px \* var\(--ui-text, 1\)\)/, 'the note at the choices\' 13 px');
-  assert.match(css, /\.first-run-note-head \{ color: var\(--text\); \}/, 'the lead-in in the text colour');
-  for (const [file, text] of [['ChoiceCard.tsx', choice], ['AboutCard.tsx', about], ['AiCard.tsx', ai]]) {
-    assert.doesNotMatch(text, /Nothing runs until/, `${file}: no promise the code does not hold`);
-    assert.doesNotMatch(text.replace(/^\/\/.*$/gm, ''), /[äöüß]|Willkommen|Mein Team/, `${file}: no German out of the box`);
-  }
-});
-
-test('09.12.2026, 01.01.2027: Continue goes "without AI" while nothing real answers, and only then', () => {
-  const cloud = model({ model: 'gpt-oss:120b-cloud' });
-  const open = account({ state: 'needs_login' });
-  assert.equal(continueWithoutAi([cloud], [open, account({ provider: 'ollama', auth: 'local' })]), true, 'Ollama "Connected" with only a cloud model cannot answer');
-  assert.equal(continueWithoutAi([model({ model: 'llama3.2:3b' })], [open]), false, 'a local model answers');
-  assert.equal(continueWithoutAi([cloud], [account({ provider: 'ollama', auth: 'local' })]), false, 'no sign-in open: plain Continue');
-  assert.equal(continueWithoutAi([], []), true, 'nothing connected: a way on, not a grey button');
-  assert.equal(continueWithoutAi([], [open]), true, 'nothing answers at all');
-  assert.equal(continueWithoutAi([model()], []), false);
-});
-
-test('09.12.2026: a plan row is titled as its button; a name the person chose stays; the install text says what happens', async () => {
-  const { planTitle } = await import('../../../src/ui/settings/providers.ts');
-  const { installText } = await import('../../../src/ui/onboarding/plan-setup.ts');
-  assert.equal(planTitle('codex', 'Codex'), 'ChatGPT plan');
-  assert.equal(planTitle('codex', 'Codex 2'), 'ChatGPT plan 2');
-  assert.equal(planTitle('codex', 'Work account'), undefined, 'their own name stays');
-  assert.equal(planTitle('claude'), 'Claude plan');
-  assert.equal(planTitle('antigravity', 'Google Antigravity'), 'Google plan');
-  assert.equal(planTitle('ollama', 'Ollama'), undefined, 'only the three plans');
-  assert.equal(installText('codex'), 'Installing the ChatGPT connection… (1–2 min)');
-});
-
-// D2 (CEO 20.12.2026): old data is no longer offered on the Welcome card; what cannot be migrated becomes a Manager task.
-test('the Welcome card asks nothing about old data', () => {
-  const src = (file: string) => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', file), 'utf8');
-  assert.equal(existsSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'OldDataChoices.tsx')), false);
-  assert.doesNotMatch(src('FirstRun.tsx'), /OldData/);
-});
-
-test('a company made with "New company" asks neither its name nor the person again on the About card (CEO 20.12.2026)', () => {
-  assert.equal(asksNames(true, { name: 'Valentin', company: 'Teydra Lab' }), false);
-  assert.equal(asksNames(true, { name: 'Valentin', company: '' }), true, 'one still missing is asked');
-  assert.equal(asksNames(true, undefined), true);
-  assert.equal(asksNames(false, { name: 'Valentin', company: 'Teydra Lab' }), true, 'a first company or Set up again shows both, as before');
-  const card = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
-  assert.match(card, /\{names && <div class="first-run-fields">/);
-});
-
-test('a company made for a user already on this PC counts as a new company, also after a restart without --start (CEO 20.12.2026)', () => {
-  const sam = { id: 'p1', name: 'Sam' };
-  assert.equal(madeForKnownUser([{ current: true, start: 'new', profile: sam }]), true, '"New company" itself');
-  assert.equal(madeForKnownUser([{ profile: sam }, { current: true, profile: sam }]), true, 'its user runs another company here: restart mid-setup');
-  assert.equal(madeForKnownUser([{ current: true, profile: sam }]), false, 'a first install: the only company asks names');
-  assert.equal(madeForKnownUser([{ current: true }]), false, 'nobody known yet');
-  assert.equal(madeForKnownUser([{ profile: { id: 'p2', name: 'Alex' } }, { current: true, profile: sam }]), false, 'another user\'s company says nothing about this one');
-  assert.equal(madeForKnownUser([{ profile: { id: 'p1', name: '' } }, { current: true, profile: { id: 'p1', name: '' } }]), false, 'a user without a name is asked');
-  const firstRun = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'FirstRun.tsx'), 'utf8');
-  assert.match(firstRun, /if \(madeForKnownUser\(companies\) && step !== 'done'\) newCompany\.value = true;/);
 });

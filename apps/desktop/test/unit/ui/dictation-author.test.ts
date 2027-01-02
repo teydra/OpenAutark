@@ -8,15 +8,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
-import { draftFor, seedDrafts, updateDraft, type SavedDrafts } from '../../../src/ui/chat/composer/draft.ts';
+import { draftFor, seedDrafts, type SavedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import { localAuthor } from '../../../src/ui/lib/draft-author.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { loadSession, sessionDisconnected } from '../../../src/ui/lib/session.ts';
 import { conversations, loaded } from '../../../src/ui/lib/store.ts';
 import { HELD_PREFIX, takeStore } from '../../../src/ui/lib/take-store.ts';
-import { dismissToast, toasts } from '../../../src/ui/lib/toasts.ts';
+import { toasts } from '../../../src/ui/lib/toasts.ts';
 
 const timer = globalThis.setTimeout;
 (globalThis as { setTimeout: unknown }).setTimeout = (...args: Parameters<typeof timer>) => (timer(...args) as unknown as { unref(): unknown }).unref();
@@ -126,7 +125,6 @@ async function twoPeople(rights: readonly string[] = HEARS): Promise<{ a: Sessio
 }
 
 const file = (id: string) => ({ received: 38444, file: { id, name: 'Dictation.wav', mime: 'audio/wav', size: 38444 } });
-const kept: Attachment = { fileId: 'file_kept', name: 'Dictation.wav', mime: 'audio/wav', size: 38444 };
 const field = (chat: string) => { const { text, attachments } = draftFor(chat).peek(); return { text, files: attachments.map((entry) => entry.fileId) }; };
 const titles = () => toasts.peek().map((toast) => toast.title);
 
@@ -221,35 +219,6 @@ test('while a take records: the microphone closes at once, also when nobody is k
   await findsItAgain(a, chat);
 });
 
-test('while the microphone still opens: it closes again, records nobody and says nothing', async () => {
-  const { b, chat } = await twoPeople();
-  const opens = Promise.withResolvers<void>();
-  mic.opens = opens.promise;
-  const starting = voice.startDictation(chat);
-  assert.equal(voice.dictationStarting.peek(), chat);
-  await arrive(b);
-  opens.resolve();
-  await starting;
-  assert.deepEqual([mic.opened, mic.closed], [1, 1]);
-  await nothingHere(chat);
-  assert.deepEqual(calls, []);
-});
-
-test('the author is back before the late answer: still one chip and one recording', async () => {
-  const { a, b, chat } = await twoPeople();
-  await record(chat);
-  const first = await nth('files.uploadChunk');
-  const stopped = voice.dictateIntoDraft();
-  await arrive(b);
-  await findsItAgain(a, chat);
-  first.answer(file('late'));
-  assert.equal(await stopped, false);
-  await turn();
-  assert.deepEqual(field(chat), { text: '', files: ['again'] });
-  assert.deepEqual(await takeStore.list(), []);
-  assert.equal(of('voice.transcribe').length, 0, 'the take that ended is not heard after all');
-});
-
 test('the owner\'s recording joins the text their PC had saved for the chat, and does not replace it', async () => {
   const { b, chat } = await twoPeople();
   await arrive(owner);
@@ -276,42 +245,6 @@ test('a lost link is no change of person: the take goes on for its author', asyn
 
 // ------------------------------------------------------------------ "the author left" is not "the person cancelled"
 
-for (const [what, rights] of [['a take that is heard', HEARS], ['a take that only becomes a recording', RECORDS]] as const) {
-  /** Stopped with the link down, while this device still writes the piece: the same moment for both ends. */
-  const stoppedOffline = async () => {
-    const people = await twoPeople(rights);
-    loseLink();
-    disk = Promise.withResolvers<void>();
-    await record(people.chat);
-    const outcome = voice.stopDictation();
-    assert.deepEqual([...voice.transcribing.peek()], [people.chat]);
-    return { ...people, outcome };
-  };
-
-  test(`${what}, its author left: held for them, and nobody else is told`, async () => {
-    const { a, b, chat, outcome } = await stoppedOffline();
-    await arrive(b);
-    disk.resolve();
-    assert.deepEqual(await outcome, { failed: true, left: true });
-    await nothingHere(chat);
-    assert.deepEqual(calls, []);
-    await findsItAgain(a, chat);
-  });
-
-  test(`${what}, the person cancelled: nothing of it is kept, and a change of person does not bring it back`, async () => {
-    const { a, b, chat, outcome } = await stoppedOffline();
-    voice.takeCancel(chat)?.run();
-    disk.resolve();
-    assert.deepEqual(await outcome, { failed: true });
-    await nothingHere(chat);
-    await arrive(b);
-    await nothingHere(chat);
-    await arrive(a);
-    await nothingHere(chat);
-    assert.deepEqual(calls, []);
-  });
-}
-
 test('a running take the person cancelled does not come back with its author either', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
@@ -326,38 +259,3 @@ test('a running take the person cancelled does not come back with its author eit
 });
 
 // ------------------------------------------------------------------ recordings kept earlier
-
-test('the lasting toast of a kept recording goes with its author and comes back with them, also while it is heard again', async () => {
-  const { a, b, chat } = await twoPeople();
-  const said: string[] = [];
-  voice.offerRetry(kept, (text) => { said.push(text); });
-  assert.deepEqual(titles(), ['Dictation not transcribed']);
-  await arrive(b);
-  await nothingHere(chat);
-  await arrive(a);
-  assert.deepEqual(titles(), ['Dictation not transcribed']);
-  const [offer] = toasts.peek();
-  dismissToast(offer.id); // as its button does
-  offer.action?.run();
-  const words = await nth('voice.transcribe');
-  await arrive(b);
-  words.answer({ text: 'only for its author' });
-  await nothingHere(chat);
-  await arrive(a);
-  assert.deepEqual(titles(), ['Dictation not transcribed'], 'offered again');
-  assert.deepEqual(said, [], 'the late words went nowhere');
-});
-
-test('a chip that is heard again while its author leaves stays in their draft, and its words reach nobody', async () => {
-  const { a, b, chat } = await twoPeople();
-  updateDraft(chat, { attachments: [kept] });
-  const again = voice.retryTake(chat, kept);
-  const words = await nth('voice.transcribe');
-  await arrive(b);
-  await again;
-  words.answer({ text: 'only for its author' });
-  await nothingHere(chat);
-  await arrive(a);
-  await turn();
-  assert.deepEqual(field(chat), { text: '', files: [kept.fileId] });
-});

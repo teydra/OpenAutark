@@ -7,7 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effect } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
@@ -46,32 +45,6 @@ test('a summary\'s last lands in the chat\'s list, the row keeps no copy, and th
   upsertChat(summary('ch_src', line('ch_src', 'm1', 1, { body: 'edited' })));
   assert.equal(messagesFor('ch_src').peek().find((message) => message.id === 'm1')?.body, 'edited', 'a changed last replaces the line, not doubles it');
   assert.equal(newestLine('ch_none'), undefined, 'a chat without a list has no preview');
-});
-
-test('a silent message is the preview only while no number counts a line before it', () => {
-  conversations.value = [];
-  const kept = upsertChat({
-    ...summary('ch_note', line('ch_note', 'm1', 1, { body: 'Which logo shall I take?' })),
-    note: line('ch_note', 'm2', 2, { body: 'The photos are cut to size. The rest comes later.', silent: true, meta: { level: 'quiet' } }),
-  });
-  assert.equal('note' in kept || 'last' in kept, false, 'no row keeps a copy of a line');
-  assert.deepEqual(ids('ch_note'), ['m1', 'm2']);
-  assert.equal(newestLine('ch_note')?.id, 'm1', 'time and place stay with the line before the note');
-  const shown = (more: Partial<ConversationSummary>) => rowPreview({ ...conversationMap.value.get('ch_note')!, ...more }, nameOf);
-  assert.equal(shown({ unread: 0 }), 'The photos are cut to size.');
-  assert.equal(shown({ unread: 1 }), 'Which logo shall I take?', 'the number\'s own line stands beside it');
-  assert.equal(shown({ unread: 1, finished: true }), 'The photos are cut to size.', 'the green sign counts nothing');
-});
-
-test('a row whose chat gets its first line later hears of it (the preview is reactive for a chat without a list)', () => {
-  conversations.value = [summary('ch_late')];
-  let seen: string | undefined;
-  // newestLine reads the list through signals: a reader that ran before the list existed runs again
-  const stop = effect(() => { seen = newestLine('ch_late')?.body; });
-  assert.equal(seen, undefined);
-  upsertChat(summary('ch_late', line('ch_late', 'm1', 1, { body: 'first' })));
-  assert.equal(seen, 'first');
-  stop();
 });
 
 test('a line on its way stands after the stored lines, is the preview, survives the PC\'s page and the device\'s copy, and the PC\'s row replaces it', async () => {

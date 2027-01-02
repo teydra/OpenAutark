@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createRelay, remoteIdOf } from '../src/relay.ts';
-import { connect, device, settle } from './clients.ts';
+import { connect, device, settle, type Client } from './clients.ts';
 
 test('registration needs a signature of the challenge; presence only between devices that pinned each other', async (t) => {
   const relay = await createRelay({ port: 0, host: '127.0.0.1' });
@@ -115,13 +115,47 @@ test('the beat: a registered device gets one with every ping and may echo it; on
   unregistered.on('message', (raw) => early.push(String(raw)));
   t.after(() => unregistered.close());
   assert.deepEqual(await echo.next('beat'), { t: 'beat' });
-  for (let round = 0; round < 3; round++) { echo.send({ t: 'beat' }); await echo.next('beat'); }
+  echo.ws.on('message', (raw) => { if (JSON.parse(String(raw)).t === 'beat') echo.send({ t: 'beat' }); });
   await quiet.next('beat');
-  await settle(200);
+  await settle(400); // ten rounds
   assert.equal([...echo.frames, ...quiet.frames].filter((frame) => frame.t === 'error').length, 0, 'the echo is taken without an answer');
   assert.equal(relay.stats().devices, 2, 'the device that never echoes is still registered – its pongs keep it');
   assert.deepEqual(early.map((text) => JSON.parse(text).t), ['challenge'], 'no beat before the hello');
   echo.ws.close(); quiet.ws.close();
+});
+
+test('a device that echoed beats and then froze goes offline for its peers, although its pongs still come (a proxy gives them)', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { pingIntervalMs: 50 } });
+  t.after(() => relay.close());
+  const watcher = device(), sleeper = device();
+  const echoing = (client: Client) => {
+    const state = { on: true, missed: 0 };
+    client.ws.on('message', (raw) => {
+      if (JSON.parse(String(raw)).t !== 'beat') return;
+      if (state.on) client.send({ t: 'beat' }); else state.missed += 1;
+    });
+    return state;
+  };
+  const a = await connect(relay.port, { me: watcher, peers: [sleeper.fp] });
+  echoing(a);
+  await a.next('ready');
+  const b = await connect(relay.port, { me: sleeper, peers: [watcher.fp] });
+  const beats = echoing(b);
+  assert.equal((await a.next('presence')).online, true);
+  await settle(400);
+  assert.equal(relay.stats().devices, 2, 'both echo: both stay');
+
+  let pongs = 0;
+  b.ws.on('ping', () => { pongs += 1; }); // the ws client answers each one by itself, as the proxy does
+  beats.on = false;
+  const gone = await a.next('presence');
+  assert.equal(gone.fp, sleeper.fp);
+  assert.equal(gone.online, false);
+  assert.equal(beats.missed, 4, 'one late echo ends nobody');
+  assert.ok(pongs >= 4, 'its pongs came all along');
+  await settle(300);
+  assert.equal(a.ws.readyState, a.ws.OPEN, 'the one that echoes stays');
+  assert.equal(relay.stats().silentEnded, 1);
 });
 
 test('mounted on another HTTP server (noServer): its upgrades register and meet; the address comes from the proxy header', async (t) => {

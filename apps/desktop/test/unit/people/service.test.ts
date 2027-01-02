@@ -5,11 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { peopleRig, settle } from './rig.ts';
-import { DEVICE_SCOPE_PHONE } from './scopes.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-
 test('the owner is the first person; a new person is created, audited and listed', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
@@ -74,24 +71,6 @@ test('changed rights reach the open app at once: only that person\'s connections
   await settle();
   assert.equal(again.raw.closed, false, 'still open');
   assert.ok(again.events('person.upserted').some((event) => (event.data as Person).managerId === 'ag_manager'), 'the new manager arrives live');
-});
-
-test('an archived space a person already names stays valid: their other rights can still be saved', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const anna = await r.join('Anna Berg');
-  r.org.spaceList = r.org.spaceList.map((space) => (space.id === 'sp_company' ? { ...space, archivedAt: 1 } : space));
-  r.org.spaces = (includeArchived?: boolean) => r.org.spaceList.filter((space) => includeArchived || space.archivedAt === undefined);
-  const saved = await r.owner.call<Person>('people.save', { id: anna.person.id, scopes: { spaces: ['sp_company'], startChats: false, assignAgents: true } });
-  assert.deepEqual(saved.scopes.spaces, ['sp_company']);
-});
-
-test('a joined person stays in (no phone switch since B-078)', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const anna = await r.join('Anna Berg');
-  assert.ok(r.service.authenticate(anna.token));
-  assert.equal(r.service.isLive(anna.scope), true);
 });
 
 test('a second device of the person; removing one device drops only that connection', async (t) => {

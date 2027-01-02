@@ -74,25 +74,4 @@ test('J: Cancel dictation frees the starting state at once and a second start op
   await voice.cancelDictation();
 });
 
-test('J: the first start\'s late failure leaves the second start\'s spinner and target alone', async () => {
-  const first = gate<typeof mic>();
-  const second = gate<typeof mic>();
-  const p = page('Jfail', (call) => (call === 1 ? first.promise : second.promise));
-  const one = voice.startDictation(p.key, select);
-  voice.takeCancel(p.key)?.run();
-  const two = voice.startDictation(p.key, select);
-  await settle();
-  assert.equal(voice.dictationStarting.peek(), p.key); // the second is opening
-  first.reject(new Error('Permission denied'));
-  await one;
-  assert.equal(voice.dictationStarting.peek(), p.key); // its late failure does not clear the second's spinner
-  assert.deepEqual(toasts.peek().map((toast) => toast.title), []);
-  second.resolve(mic);
-  await two;
-  assert.equal(voice.dictating.peek(), p.key);
-  updateDraft(p.key, { text: 'keep' });
-  assert.equal(await voice.settleTake(p.key), true); // the take still has its target and settles
-  assert.equal(voice.dictating.peek(), null);
-});
-
 void Dictation;

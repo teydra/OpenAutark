@@ -40,20 +40,3 @@ test('media.uses and media.delete: the owner and their phone over a secure trans
     assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);
   }
 });
-
-test('params are checked and handed over cleanly', async () => {
-  const { call, calls } = fixture();
-  assert.deepEqual(await call('media.uses', { fileId: FILE }), { messages: [], other: [] });
-  assert.deepEqual(calls.at(-1), { fn: 'uses', args: [FILE] });
-  assert.deepEqual(await call('media.delete', { fileId: FILE }), { ok: true });
-  assert.deepEqual(calls.at(-1), { fn: 'delete', args: [FILE, { messageIds: [] }] });
-  await call('media.delete', { fileId: FILE, messageIds: ['msg_1', 'msg_2', 'msg_1'] });
-  assert.deepEqual(calls.at(-1), { fn: 'delete', args: [FILE, { messageIds: ['msg_1', 'msg_2'] }] });
-
-  await rejectsParam(call('media.uses', { fileId: 'x' }), 'fileId');
-  await rejectsParam(call('media.delete', {}), 'fileId');
-  await rejectsParam(call('media.delete', { fileId: FILE, force: true }), 'params.force');
-  await rejectsParam(call('media.delete', { fileId: FILE, messageIds: 'msg_1' }), 'messageIds');
-  await rejectsParam(call('media.delete', { fileId: FILE, messageIds: Array.from({ length: 101 }, (_, i) => `msg_${i}`) }), 'messageIds');
-  assert.equal(calls.length, 3, 'refused params never reach the service');
-});

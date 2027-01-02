@@ -18,8 +18,6 @@ const IN = entry(0x2416, 1);
 const ENDS_ROW = entry(0x2417, 1);
 /** What makes a mark the end of a row. A list in the Data stream says it too, because a program that reads that list skips the rest. */
 export const ROW_MARK: Bytes[] = [IN, ENDS_ROW];
-const deep = (depth: number) => entry(0x6649, num(depth));
-
 /** All cells of a row between these edges (1/20 point). `kinds`: 1 belongs to the cell before; 0x60 goes on below; 0x20 goes on from above. */
 export function cells(edges: number[], kinds: Record<number, number> = {}): Bytes {
   const body = join(Uint8Array.of(edges.length - 1), ...edges.map(word), ...edges.slice(1).map((_, i) => join(word(kinds[i] ?? 0), blank(18))));
@@ -30,12 +28,6 @@ export function cells(edges: number[], kinds: Record<number, number> = {}): Byte
 export const row = (words: (string | Run[])[], ...list: Bytes[]): Line[] => [
   ...words.map((one): Line => ({ runs: typeof one === 'string' ? [`${one}\x07`] : [...one, '\x07'], list: [IN] })),
   { runs: ['\x07'], list: [...list, ...ROW_MARK] },
-];
-
-/** The same for a table inside a cell: its marks are ordinary paragraphs. */
-export const innerRow = (words: string[], ...list: Bytes[]): Line[] => [
-  ...words.map((one): Line => ({ runs: [`${one}\r`], list: [IN, deep(2), entry(0x244b, 1)] })),
-  { runs: ['\r'], list: [IN, deep(2), entry(0x244b, 1), ...list, entry(0x244c, 1)] },
 ];
 
 export const says = (text: string): Line => ({ runs: [text] });

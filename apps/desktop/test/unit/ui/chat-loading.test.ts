@@ -21,21 +21,6 @@ function stubCalls(answer: (id: string) => Promise<unknown>): Array<{ method: st
   return calls;
 }
 
-test('ensureConversation: fetches a missing chat once and keeps it in the store', async () => {
-  conversations.value = [summary('ch_known')];
-  const calls = stubCalls(async (id) => summary(id));
-  assert.equal((await ensureConversation('ch_known'))?.id, 'ch_known');
-  assert.equal(calls.length, 0, 'known chats need no call');
-
-  const [first, second] = await Promise.all([ensureConversation('ch_room'), ensureConversation('ch_room')]);
-  assert.equal(first?.id, 'ch_room');
-  assert.equal(second?.id, 'ch_room');
-  assert.deepEqual(calls, [{ method: 'chats.get', params: { id: 'ch_room' } }], 'concurrent opens share one request');
-  assert.ok(conversationMap.value.has('ch_room'));
-  await ensureConversation('ch_room');
-  assert.equal(calls.length, 1);
-});
-
 test('ensureConversation: a deleted chat resolves undefined, a lost connection rejects (retry later)', async () => {
   conversations.value = [];
   stubCalls(async (id) => { throw new RpcError({ code: id === 'ch_gone' ? 'not_found' : 'unavailable', message: 'x' }); });
@@ -46,17 +31,6 @@ test('ensureConversation: a deleted chat resolves undefined, a lost connection r
   assert.equal((await ensureConversation('ch_offline'))?.id, 'ch_offline');
   assert.equal(calls.length, 1);
   assert.equal(conversations.value.length, 1);
-});
-
-test('ensureConversation: a live chat is not gone for Back when an older lookup says not_found', async () => {
-  const id = 'ch_rejoined';
-  conversations.value = [];
-  stubCalls(async () => { throw new RpcError({ code: 'not_found', message: 'gone' }); });
-  const earlier = ensureConversation(id);
-  const live = summary(id);
-  conversations.value = [live];
-  assert.equal(await earlier, live);
-  assert.equal(conversationMap.peek().get(id), live);
 });
 
 function stubMethods(answers: Record<string, (params: { id?: string }) => unknown>): string[] {

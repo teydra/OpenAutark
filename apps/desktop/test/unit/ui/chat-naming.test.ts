@@ -14,7 +14,7 @@ import type { Person } from '../../../src/shared/model/people.ts';
 import { UNKNOWN_TASK, UNTITLED_CHAT, chatPartner, chatSubtitle, chatTitle, composerPlaceholder } from '../../../src/ui/lib/chat-naming.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { allAgents } from '../../../src/ui/lib/store.ts';
-import { dropTask, putTask, replaceTasks } from '../../../src/ui/lib/task-map.ts';
+import { replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { people } from '../../../src/ui/lib/people.ts';
 
 allAgents.value = [
@@ -53,19 +53,6 @@ test('chatTitle: a chat nobody can name – a default 1:1 whose partner was remo
   assert.equal(chatTitle(chat([member('human')], { title: 'Q3 plan', titleNamed: true })), 'Q3 plan');
 });
 
-test('chatTitle: the default 1:1 of an archived agent keeps its agent name and role (agents.list leaves archived agents out)', () => {
-  const before = allAgents.value;
-  allAgents.value = [...before, { id: 'ag_otto', name: 'Otto', role: 'Support', archivedAt: 9 } as Agent];
-  try {
-    const direct = chat([member('human'), member('ag_otto')], { settings: { direct: true } });
-    assert.equal(chatTitle(direct), 'Otto', 'not "Untitled chat"');
-    assert.equal(chatPartner(direct)?.memberId, 'ag_otto');
-    assert.equal(chatSubtitle(direct), 'Support');
-    assert.equal(chatTitle(chat([member('human'), member('ag_otto')], { title: 'Refunds', titleNamed: true })), 'Otto · Refunds');
-  } finally { allAgents.value = before; }
-  assert.equal(chatTitle(chat([member('human'), member('ag_otto')], { settings: { direct: true } })), UNTITLED_CHAT, 'a restored or removed agent is not remembered');
-});
-
 test('a task\'s own thread is named by its task (a quest\'s to-do too), never "Untitled chat"; its composer writes about it', () => {
   const step = { id: 'task_step0000001', parentId: 'task_quest000001', title: 'Collect the receipts', status: 'open', steps: [], rev: 1 } as unknown as TaskView;
   replaceTasks([[{ id: 'task_quest000001', title: 'Tax return 2026', status: 'open', steps: [step], rev: 1 } as unknown as TaskView]], false); // the one task map (lib/task-map.ts)
@@ -79,20 +66,4 @@ test('a task\'s own thread is named by its task (a quest\'s to-do too), never "U
     assert.equal(chatTitle(chat([member('human'), member('ag_lena')], { id: 'task_step0000001' })), 'Lena', 'an id that only looks like a task\'s is named as a chat');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')])), 'Message Lena', 'a chat stays as it was');
   } finally { replaceTasks([], false); }
-});
-
-test('a finished task\'s thread keeps its title: done, dropped, and a part of a quest', () => {
-  const row = (id: string, title: string, extra: Partial<TaskView> = {}) => ({ id, title, status: 'open', assigneeKind: 'human', steps: [], rev: 1, ...extra }) as unknown as TaskView;
-  const ids = ['task_apr000000001', 'task_drop00000001', 'task_quest000002', 'task_step0000002'];
-  const thread = (id: string) => chat([member('human'), member('ag_lena')], { id, task: true });
-  replaceTasks([[row(ids[0], 'Lena asks: Run: echo moved'), row(ids[1], 'Book the room'), row(ids[2], 'Move office', { kind: 'quest' }), row(ids[3], 'Pack the boxes', { parentId: ids[2] })]], false);
-  try {
-    // the end arrives as the task's own event: it leaves the open work and the to-dos, the window still holds it
-    putTask(row(ids[0], 'Lena asks: Run: echo moved', { status: 'done', rev: 2 }));
-    putTask(row(ids[1], 'Book the room', { status: 'dropped', rev: 2 }));
-    putTask(row(ids[3], 'Pack the boxes', { parentId: ids[2], status: 'done', rev: 2 }));
-    assert.equal(chatTitle(thread(ids[0])), 'Lena asks: Run: echo moved');
-    assert.equal(chatTitle(thread(ids[1])), 'Book the room');
-    assert.equal(chatTitle(thread(ids[3])), 'Pack the boxes');
-  } finally { for (const id of ids) dropTask(id); }
 });

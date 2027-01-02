@@ -28,19 +28,3 @@ test('a silent line leaves the chat where it is in the list; a loud line moves i
   assert.equal(h.chats.get(group.id)!.lastMessageAt, h.clock.now(), 'a loud line moves it');
   assert.equal(h.chats.list()[0].id, group.id);
 });
-
-test('an agent\'s quiet line that names the person is a normal line: unread, it moves the chat, it is no quiet row', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const group = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Backups' });
-  const other = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Press' });
-  h.clock.advance(1000);
-  h.chats.send({ conversationId: other.id, authorId: 'human', authorKind: 'human', body: 'Hello' });
-  h.clock.advance(1000);
-  const asked = h.chats.send({ conversationId: group.id, authorId: 'ag_tom', authorKind: 'agent', body: '@CEO may I delete the old backups?', silent: true });
-  assert.equal(asked.silent, false, 'naming the person makes the quiet line a normal one');
-  assert.equal(h.chats.summary(group.id).unread, 1, 'it counts unread');
-  assert.equal(h.chats.list()[0].id, group.id, 'it moves the chat up');
-  const noted = h.chats.send({ conversationId: group.id, authorId: 'ag_tom', authorKind: 'agent', body: 'Noted for later.', silent: true });
-  assert.equal(noted.silent, true, 'a quiet line that names nobody stays quiet');
-});

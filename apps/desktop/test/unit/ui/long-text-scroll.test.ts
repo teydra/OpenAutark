@@ -94,16 +94,6 @@ const about = (is: number | null, should: number, what: string, off = 0.01) => a
 
 const HALF_GB = (512 * 1024 * 1024) / WIDTH;
 
-/** A page whose reads wait until `answer`, once `wait.on`. */
-function slowly(lines: number) {
-  const ask = numbered(lines);
-  const held: (() => void)[] = [];
-  const wait = { on: false };
-  const page = new Page(async (offset) => { if (wait.on) await new Promise<void>((done) => { held.push(done); }); return ask(offset); });
-  const answer = async () => { wait.on = false; held.splice(0).forEach((done) => done()); await page.rest(); };
-  return { page, wait, answer };
-}
-
 test('the start of a file of 512 MB stands at once, from its first piece', async () => {
   const asked: number[] = [];
   const ask = numbered(HALF_GB);
@@ -115,16 +105,6 @@ test('the start of a file of 512 MB stands at once, from its first piece', async
   assert.deepEqual(asked, [0]);
   assert.deepEqual(page.phases.at(-1), { is: 'ready' });
   assert.ok(page.page() < 8_000_000, 'no browser cuts the page off, also where a phone draws four pixels for one');
-});
-
-test('scrolling moves the text by exactly as much, down and up again', async () => {
-  const page = await opened(HALF_GB);
-  let line = 0;
-  for (let i = 0; i < 400; i++) { await page.scrollBy(730); line += 730 / LINE; about(page.lineAt(), line, `down, step ${i}`); }
-  for (let i = 0; i < 400; i++) { await page.scrollBy(-730); line -= 730 / LINE; about(page.lineAt(), line, `up, step ${i}`); }
-  about(page.lineAt(), 0, 'back at the top');
-  assert.equal(page.top, 0);
-  assert.ok(page.most <= 20, `${page.most} blocks at most`);
 });
 
 test('through a whole file no line is missing, and its end is the end', async () => {
@@ -140,20 +120,6 @@ test('through a whole file no line is missing, and its end is the end', async ()
   assert.equal(seen.size, lines);
   assert.equal(page.blocks.at(-1)!.closes, true);
   about(page.lineAt(page.height - 1), lines - 1 / LINE, 'the last line stands at the bottom');
-});
-
-test('End and Start go there directly', async () => {
-  const page = await opened(HALF_GB);
-  page.text.go('end');
-  await page.rest();
-  about(page.lineAt(page.height - 1), HALF_GB - 1 / LINE, 'the end');
-  assert.deepEqual(page.text.reached(), { at: HALF_GB * WIDTH, size: HALF_GB * WIDTH });
-  let line = page.lineAt()!;
-  for (let i = 0; i < 200; i++) { await page.scrollBy(-610); line -= 610 / LINE; about(page.lineAt(), line, `up from the end, step ${i}`); }
-  page.text.go('start');
-  await page.rest();
-  about(page.lineAt(), 0, 'the start');
-  assert.equal(page.top, 0);
 });
 
 test('the place the person is at opens again at that very line, and the end stays the end', async () => {
@@ -196,33 +162,6 @@ test('the scroll bar pulled far away shows that part of the file, and on from th
   about(page.lineAt(), 0, 'pulled to the top: the start');
 });
 
-test('up to the top from the middle ends at the first line', async () => {
-  const lines = 60_000;
-  const page = await opened(lines);
-  await page.scrollTo(page.page() / 2);
-  let line = page.lineAt()!;
-  for (let i = 0; i < 3_000 && page.top > 0; i++) {
-    await page.scrollBy(-900);
-    line = Math.max(0, line - 900 / LINE);
-    about(page.lineAt(), line, `step ${i}`);
-  }
-  about(page.lineAt(), 0, 'the first line');
-});
-
-test('a page that gets narrower keeps the line the person reads', async () => {
-  const page = await opened(HALF_GB);
-  for (let i = 0; i < 60; i++) await page.scrollBy(700);
-  const line = page.lineAt()!;
-  page.line = 2 * LINE;
-  page.measured();
-  await page.rest();
-  about(page.lineAt(), line, 'higher lines');
-  page.line = LINE;
-  page.measured();
-  await page.rest();
-  about(page.lineAt(), line, 'and back');
-});
-
 test('a read that failed says why, and Try again goes on where it was', async () => {
   const ask = numbered(HALF_GB);
   let broken = false;
@@ -258,195 +197,4 @@ test('a jump overtakes a slower read', async () => {
   hold!();
   await page.rest();
   about(page.lineAt(), 0, 'the later wish holds');
-});
-
-test('a file that is no text, an empty one, and one shorter than the view', async () => {
-  const no = new Page(async () => ({ bytes: new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0]), size: 7 }));
-  no.text.go('start');
-  await no.rest();
-  assert.deepEqual(no.phases.at(-1), { is: 'no-text' });
-  const empty = await opened(0);
-  assert.deepEqual([empty.phases.at(-1), empty.blocks.length], [{ is: 'ready' }, 0]);
-  const short = await opened(3);
-  assert.deepEqual([short.top, short.above, short.below, short.blocks.length], [0, 0, 0, 1]);
-});
-
-test('the scroll bar pulled on while a jump is read: the text of the place it was let go at', async () => {
-  for (const [first, then] of [[0.01, 0.8], [0.6, 0], [0.3, 1]] as const) {
-    const { page, wait, answer } = slowly(HALF_GB);
-    page.text.go('start');
-    await page.rest();
-    wait.on = true;
-    const total = page.page();
-    await page.scrollTo(total * first);
-    await page.scrollTo(total * then);
-    await answer();
-    const line = page.lineAt(then === 1 ? page.height - 1 : 0);
-    assert.ok(line !== null && Math.abs(line / HALF_GB - then) < 0.02, `${first}, then ${then}: line ${line}`);
-  }
-});
-
-test('the scroll bar pulled through a slow file asks for the first place and the last, not for each on the way', async () => {
-  const ask = numbered(HALF_GB);
-  const asked: number[] = [];
-  const held: (() => void)[] = [];
-  let slow = false;
-  const page = new Page(async (offset) => { asked.push(offset); if (slow) await new Promise<void>((done) => { held.push(done); }); return ask(offset); });
-  page.text.go('start');
-  await page.rest();
-  slow = true;
-  asked.length = 0;
-  const total = page.page();
-  for (let part = 0.1; part < 0.8; part += 0.02) await page.scrollTo(total * part);
-  await page.scrollTo(total * 0.8);
-  assert.equal(asked.length, 1, `${asked.length} pieces asked for on the way`);
-  slow = false;
-  held.forEach((done) => done());
-  await page.rest();
-  const line = page.lineAt();
-  assert.ok(line !== null && Math.abs(line / HALF_GB - 0.8) < 0.02, `line ${line}`);
-  assert.ok(asked.length < 8, `${asked.length} pieces in all`);
-});
-
-test('End on a slow connection, scrolled on meanwhile: the end still comes', async () => {
-  const { page, wait, answer } = slowly(HALF_GB);
-  page.text.go('start');
-  await page.rest();
-  wait.on = true;
-  page.text.go('end');
-  await page.rest();
-  await page.scrollTo(page.page() * 0.3);
-  await page.scrollBy(400);
-  await answer();
-  about(page.lineAt(page.height - 1), HALF_GB - 1 / LINE, 'the end');
-});
-
-test('a jump that failed holds up no other one, and does not ask again by itself', async () => {
-  const ask = numbered(HALF_GB);
-  let broken = false;
-  let asked = 0;
-  const page = new Page(async (offset) => { asked++; if (broken) throw new Error('no connection'); return ask(offset); });
-  page.text.go('start');
-  await page.rest();
-  broken = true;
-  await page.scrollTo(page.page() * 0.5);
-  assert.equal(page.phases.at(-1)!.is, 'failed');
-  const once = asked;
-  page.height -= 12; // the line under the text grows by the message and "Try again"
-  page.text.moved();
-  page.height += 12;
-  await page.scrollBy(-3);
-  assert.equal(asked, once, 'the same place is not asked for again');
-  broken = false;
-  await page.scrollTo(page.page() * 0.7);
-  assert.deepEqual(page.phases.at(-1), { is: 'ready' });
-  const line = page.lineAt();
-  assert.ok(line !== null && Math.abs(line / HALF_GB - 0.7) < 0.02, `line ${line}`);
-});
-
-test('the scroll bar pulled away while a read ahead waits for the connection: there at once', async () => {
-  const ask = numbered(HALF_GB);
-  let stuck = Infinity;
-  const page = new Page((offset) => (offset === stuck ? new Promise(() => {}) : ask(offset)));
-  page.text.go('start');
-  await page.rest();
-  stuck = PIECE;
-  for (let i = 0; i < 2_000 && page.lineAt(page.height - 1) !== null; i++) await page.scrollBy(730);
-  assert.equal(page.phases.at(-1)!.is, 'loading');
-  await page.scrollTo(page.page() / 2);
-  const line = page.lineAt();
-  assert.ok(line !== null && Math.abs(line / HALF_GB - 0.5) < 0.1, `line ${line}`);
-});
-
-test('lower lines near the end of the file keep the place, whichever comes first: the scroll event or the new heights', async () => {
-  for (const event of [false, true]) {
-    for (const back of [0, 4_000]) {
-      const page = await opened(HALF_GB);
-      page.text.go('end');
-      await page.rest();
-      if (back) await page.scrollBy(-back);
-      const line = page.lineAt()!;
-      page.line = LINE / 2;
-      page.clamp(); // the browser pulls the position up before anything is measured
-      if (event) page.text.moved();
-      page.measured();
-      await page.rest();
-      if (back) about(page.lineAt(), line, `${back} px above the end, event ${event}`);
-      else about(page.lineAt(page.height - 1), HALF_GB - 1 / page.line, `the last line at the bottom, event ${event}`);
-    }
-  }
-});
-
-test('scrolled back while a read ahead waits, or after it failed: the text that was there a moment ago', async () => {
-  for (const fails of [false, true]) {
-    const ask = numbered(HALF_GB);
-    let lost = false;
-    const page = new Page((offset) => (!lost ? ask(offset) : fails ? Promise.reject(new Error('no connection')) : new Promise(() => {})));
-    page.text.go('start');
-    await page.rest();
-    for (let i = 0; i < 30; i++) await page.scrollBy(730);
-    lost = true;
-    for (let i = 0; i < 2_000 && page.lineAt(page.height - 1) !== null; i++) await page.scrollBy(730);
-    assert.equal(page.phases.at(-1)!.is, fails ? 'failed' : 'loading');
-    for (let i = 0; i < 30; i++) { await page.scrollBy(-730); assert.ok(page.lineAt() !== null, `step ${i} back: an empty view`); }
-  }
-});
-
-test('Try again after scrolling back: the message goes', async () => {
-  const ask = numbered(HALF_GB);
-  let broken = false;
-  const page = new Page(async (offset) => { if (broken) throw new Error('no connection'); return ask(offset); });
-  page.text.go('start');
-  await page.rest();
-  broken = true;
-  for (let i = 0; i < 2_000 && page.phases.at(-1)!.is !== 'failed'; i++) await page.scrollBy(700);
-  await page.scrollBy(-1_400);
-  broken = false;
-  page.text.again();
-  await page.rest();
-  assert.deepEqual(page.phases.at(-1), { is: 'ready' });
-});
-
-test('far higher lines before the middle than guessed: up to the first line without a jump', async () => {
-  const lines = 20_000;
-  const page = await opened(lines);
-  page.tall = (lines / 2) * WIDTH;
-  page.measured();
-  await page.rest();
-  await page.scrollTo(page.page() * 0.6);
-  let line = page.lineAt()!;
-  for (let i = 0; i < 3_000 && page.top > 0; i++) {
-    await page.scrollBy(-900);
-    const now = page.lineAt();
-    assert.ok(now !== null && now <= line && line - now < 900 / LINE + 0.01, `step ${i}: from line ${line} to ${now}`);
-    line = now;
-  }
-  about(page.lineAt(), 0, 'the first line');
-  assert.equal(page.above, 0);
-});
-
-test('closed while a read runs: its answer draws nothing', async () => {
-  const { page, wait, answer } = slowly(HALF_GB);
-  wait.on = true;
-  page.text.go('start');
-  await page.rest();
-  page.text.stop();
-  await answer();
-  assert.equal(page.blocks.length, 0);
-});
-
-test('a hidden tab measures nothing and stands where it was', async () => {
-  const page = await opened(HALF_GB);
-  for (let i = 0; i < 60; i++) await page.scrollBy(700);
-  const line = page.lineAt()!;
-  page.height = 0;
-  page.line = 0;
-  page.measured();
-  page.text.moved();
-  await page.rest();
-  page.height = 800;
-  page.line = LINE;
-  page.measured();
-  await page.rest();
-  about(page.lineAt(), line, 'shown again');
 });

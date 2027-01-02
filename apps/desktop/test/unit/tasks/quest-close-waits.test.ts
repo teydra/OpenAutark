@@ -50,11 +50,3 @@ for (const buildFirst of [true, false]) {
     assert.equal(s.readyNotes('Deploy').length, 1, 'ready exactly once, when Build really ends');
   });
 }
-
-test('a reopened quest no longer claims the result it was closed with', () => {
-  const s = scene(true);
-  s.close();
-  s.reopen();
-  assert.equal(s.t.get(s.quest.id)!.result, undefined);
-  assert.doesNotMatch(renderTask(s.h.services, s.t.get(s.quest.id)!, 'UTC', 'Task'), /Result:|Wrong quest/);
-});

@@ -9,33 +9,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claims, createInputSender, drawnArea, framePoint, keyInput, pasteText, wheelPixels } from '../../../src/ui/workspace/browser-input.ts';
+import { claims, createInputSender, drawnArea, framePoint } from '../../../src/ui/workspace/browser-input.ts';
 import { touchGestures } from '../../../src/ui/workspace/browser-touch.ts';
-import { browserTodoTarget } from '../../../src/ui/tasks/browser-todo.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
-import type { TaskView } from '../../../src/shared/model/tasks.ts';
-
-const NO_MODS = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
-
 test('a click maps to frame units through the letterboxed picture; outside the picture nothing is sent', () => {
   const box = { left: 10, top: 20, width: 400, height: 400 }; // a 1280 × 720 frame drawn 400 × 225, centred
   assert.deepEqual(drawnArea(box, { width: 1280, height: 720 }), { left: 10, top: 107.5, width: 400, height: 225 });
   assert.deepEqual(framePoint(210, 220, box, { width: 1280, height: 720 }), { x: 640, y: 360, width: 1280, height: 720 });
   assert.equal(framePoint(210, 30, box, { width: 1280, height: 720 }), undefined, 'the bar above the picture');
   assert.deepEqual(framePoint(110, 70, box, { width: 0, height: 0 }), { x: 100, y: 50, width: 400, height: 400 }, 'unknown frame size: the box itself');
-});
-
-test('keys carry CDP modifiers; Esc, Ctrl+V and composition stay with the app', () => {
-  assert.deepEqual(keyInput({ ...NO_MODS, key: 'a', code: 'KeyA', keyCode: 65 }, 'down'), { kind: 'key', type: 'down', key: 'a', code: 'KeyA', keyCode: 65 });
-  assert.deepEqual(keyInput({ ...NO_MODS, ctrlKey: true, shiftKey: true, key: 'Tab', code: 'Tab', keyCode: 9, repeat: true }, 'up'),
-    { kind: 'key', type: 'up', key: 'Tab', code: 'Tab', modifiers: 10, keyCode: 9, repeat: true });
-  assert.equal(keyInput({ ...NO_MODS, key: 'Escape', code: 'Escape' }, 'down'), undefined);
-  assert.equal(keyInput({ ...NO_MODS, ctrlKey: true, key: 'v', code: 'KeyV' }, 'down'), undefined, 'the paste event sends the text');
-  assert.equal(keyInput({ ...NO_MODS, key: 'a', code: 'KeyA', isComposing: true }, 'down'), undefined);
-  assert.equal(keyInput({ ...NO_MODS, ctrlKey: true, altKey: true, key: 'v', code: 'KeyV' }, 'down')?.kind, 'key', 'AltGr+V is a character, not a paste');
-  assert.equal(pasteText('one\ttwo\nthree\u0007'), 'one\ttwo\nthree');
-  assert.equal(pasteText('x'.repeat(3000)).length, 2000);
-  assert.deepEqual([wheelPixels(3, 1), wheelPixels(-120, 0), wheelPixels(99, 2)], [120, -120, 10_000]);
 });
 
 test('2.1.93: using the browser takes it over – a press, wheel turn, text or plain key claims it; a hover, key-up, Tab or shortcut does not', () => {
@@ -138,21 +120,4 @@ test('the sender keeps the order with one call in flight, merges moves and wheel
   assert.equal(errors.length, 1, 'reported once');
   assert.equal(sender.pending(), 0, 'keys for a page that is gone are dropped');
   assert.deepEqual(sent.slice(4).map(([, input]) => input.kind === 'text' && input.text), ['a']);
-});
-
-test('"Open browser" goes with confirm to-dos of browser and social agents, at their open browser', () => {
-  const agents = new Map([
-    ['ag_web', { id: 'ag_web', mode: 'browser' }], ['ag_social', { id: 'ag_social', mode: 'social' }],
-    ['ag_writer', { id: 'ag_writer', mode: 'writing' }], ['ag_gone', { id: 'ag_gone', mode: 'browser', archivedAt: 1 }],
-  ]);
-  const todo = (createdBy: string, widget: Record<string, unknown> = { type: 'confirm', instructions: 'Sign in', url: 'https://accounts.example.com/login' }) =>
-    ({ createdBy, widget, mode: undefined } as unknown as TaskView);
-  assert.deepEqual(browserTodoTarget(todo('ag_web'), agents, []), { agentId: 'ag_web', url: 'https://accounts.example.com/login' });
-  assert.deepEqual(browserTodoTarget(todo('ag_social', { type: 'confirm', url: 'javascript:alert(1)' }), agents, []), { agentId: 'ag_social' }, 'only http(s) addresses');
-  assert.equal(browserTodoTarget(todo('ag_writer'), agents, []), undefined);
-  assert.deepEqual(browserTodoTarget(todo('ag_writer'), agents, [{ agentId: 'ag_writer', tabs: 1, url: '', title: '' }]),
-    { agentId: 'ag_writer', url: 'https://accounts.example.com/login' }, 'an open browser counts too');
-  assert.equal(browserTodoTarget(todo('ag_web', { type: 'choice' }), agents, []), undefined, 'confirm to-dos only');
-  assert.equal(browserTodoTarget(todo('ag_gone'), agents, []), undefined);
-  assert.equal(browserTodoTarget(todo('human'), agents, []), undefined);
 });

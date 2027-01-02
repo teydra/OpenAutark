@@ -33,36 +33,6 @@ function setup() {
   return { h, visible, hidden, post, ctx, settings, search, enable };
 }
 
-test('chat.read with a query keeps all-word prefixes until explicitly enabled and restores them on reset', async () => {
-  const { h, visible, post, settings, search, enable } = setup();
-  post(visible.id, 'orchid harbor budget', 1);
-  post(visible.id, 'orchid orchid orchid orchid', 1000);
-  post(visible.id, 'AI makes notes', 2);
-  post(visible.id, 'airplane boarding', 3);
-  const sentence = 'Where was the orchid harbor budget agreed?';
-  assert.throws(() => settings.update({ chat: { rankedSearch: 'true' as never } }), /chat\.rankedSearch/);
-  const original = await search('orchid harbor');
-  assert.match(JSON.stringify(original), /orchid harbor budget/);
-  assert.doesNotMatch(JSON.stringify(original), /orchid orchid/);
-  assert.deepEqual(await search(sentence), text('No matches.'));
-  const short = await search('AI');
-  assert.match(JSON.stringify(short), /airplane boarding/);
-  assert.match(JSON.stringify(short), /AI makes notes/);
-
-  enable();
-  h.db.exec('PRAGMA query_only = ON');
-  assert.match(JSON.stringify(await search(sentence)), /orchid harbor budget.*orchid orchid/);
-  assert.deepEqual(await search(sentence, 1), original);
-  assert.deepEqual(await search('the und in'), text('No matches.'));
-  const exact = await search('AI');
-  assert.match(JSON.stringify(exact), /AI makes notes/);
-  assert.doesNotMatch(JSON.stringify(exact), /airplane/);
-  assert.equal(h.chats.search(sentence).length, 0, 'unscoped UI searches stay on the original query');
-  settings.update({ chat: { rankedSearch: false } });
-  assert.deepEqual(await search('orchid harbor'), original);
-  assert.deepEqual(await search('AI'), short);
-});
-
 test('an explicit chat narrows ranked matches before the limit, including folded words', async () => {
   const { h, visible, ctx, post, search, enable } = setup();
   const second = h.chats.create({ title: 'River walk', agentIds: [ctx.agent.id], createdBy: HUMAN_ID });

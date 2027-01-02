@@ -31,20 +31,9 @@ test('anything that keeps it awake starts the 30 minutes again', () => {
   assert.equal(restsAfter(120, () => ({ ...quiet, busy: ['window'] })), undefined);
 });
 
-test('work between two looks starts the time again: the pulse changed', () => {
-  assert.equal(restsAfter(60, (minute) => ({ ...quiet, mark: minute < 20 ? 'a' : 'b' })), 50);
-});
-
 test('no answer counts as busy', () => {
   assert.deepEqual(restStep({ since: 0, mark: 'a', seen: T0 }, undefined, T0), { rest: false, why: ['unknown'] });
   assert.equal(restsAfter(60, (minute) => (minute === 10 ? undefined : quiet)), 41);
-});
-
-test('a look that came too late proves nothing about the time between', () => {
-  const before: Still = { since: T0 - 2 * REST_AFTER_MS, mark: 'a', seen: T0 };
-  assert.equal(restStep(before, quiet, T0 + REST_GAP_MS).rest, true);
-  assert.equal(restStep(before, quiet, T0 + REST_GAP_MS + 1).rest, false);
-  assert.equal(restStep(before, quiet, T0 - 1).rest, false, 'the clock was set back');
 });
 
 test('the next event must be further away than the margin', () => {

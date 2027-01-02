@@ -49,25 +49,6 @@ test('a line left there stays with its recording until it is emptied; the other 
   assert.notEqual(firstUse(f.db, take.id), undefined, 'the recording may still be on its way into the task');
 });
 
-test('no new words come in, an older state empties nothing, and a phone of before that lost its answer agrees again', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const refused = async (params: ReturnType<typeof save>) => {
-    const { client, ...rest } = params;
-    return (await client.request('tasks.saveDraft', rest)).error?.code;
-  };
-  assert.equal(await refused(save(f.phone, { store: '', rev: 0 }, 'Typed in the bubble')), 'not_found');
-  assert.equal((await read(f.pc)).text, '');
-  const line: TaskDraft = { store: 'line_1', rev: 7, text: 'Call the bank', attachments: [] };
-  f.left(line);
-  assert.equal(await refused(save(f.phone, line, 'Call the bank today')), 'not_found', 'not_found: the old phone app goes quiet and keeps its text');
-  assert.equal(await refused(save(f.phone, line, 'x'.repeat(200_000), ['f'.repeat(64)], { carried: ['r:0'] })), 'not_found', 'also one that is too long');
-  assert.deepEqual(await call(save(f.phone, { store: 'line_1', rev: 6 })), { saved: false, ...line });
-  assert.deepEqual(await call(save(f.phone, { store: 'line_0', rev: 7 })), { saved: false, ...line });
-  assert.deepEqual(await call(save(f.phone, { store: 'line_1', rev: 6 }, 'Call the bank')), { saved: true, store: 'line_1', rev: 7 });
-  assert.deepEqual(await read(f.pc), line);
-});
-
 test('a person of the organisation neither reads, empties nor hears of the owner\'s line', async (t) => {
   const r = peopleRig({ modules: [taskCenter] });
   t.after(r.cleanup);

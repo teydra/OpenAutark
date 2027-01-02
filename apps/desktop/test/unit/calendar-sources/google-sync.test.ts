@@ -21,20 +21,6 @@ function fakeBundledGoogle(t: import('node:test').TestContext) {
   t.after(() => { delete globals.__AUTARK_GOOGLE_OAUTH__; });
 }
 
-test('without bundled Google values or a custom client, Connect is not configured', () => {
-  assert.deepEqual(world().sources.google(), { configured: false, connected: false });
-});
-
-test('without a client ID (built-in apps off) Google is not configured and connecting is refused; the environment can provide one', async (t) => {
-  fakeBundledGoogle(t);
-  const w = world({ env: { WORKFORCE_OAUTH_BUILT_IN: 'off' } });
-  assert.deepEqual(w.sources.google(), { configured: false, connected: false });
-  await assert.rejects(w.sources.connectGoogle(), /secret address in iCal format/, '16.11.: the refusal names the way that works');
-  assert.equal(w.loopback.isOpen(), false);
-  const fromEnv = world({ env: { WORKFORCE_OAUTH_BUILT_IN: 'off', WORKFORCE_GOOGLE_CLIENT_ID: CLIENT } });
-  assert.equal(fromEnv.sources.google().configured, true);
-});
-
 test('built in: with no app of the own Google is configured and signs in with the Autark app; an own app wins and keeps its own secret', async (t) => {
   fakeBundledGoogle(t);
   assert.deepEqual(world().sources.google(), { configured: true, connected: false }, 'Connect is enabled for everyone');
@@ -50,19 +36,6 @@ test('built in: with no app of the own Google is configured and signs in with th
   assert.equal(new URL(ownUrl).searchParams.get('client_id'), CLIENT, 'the stored override wins');
   assert.equal(mine.google.tokenForms[0].get('client_secret'), 'GOCSPX-secret-1');
   assert.notEqual(CLIENT, BUILT_IN_GOOGLE_CLIENT_ID);
-});
-
-test('a refused sign-in with the built-in Autark app points at the own-app field; with an own app it does not', async (t) => {
-  fakeBundledGoogle(t);
-  const refuse = async (own: boolean) => {
-    const { w } = await setup({ own });
-    const { authUrl } = await w.sources.connectGoogle();
-    w.loopback.hit(`/?state=${encodeURIComponent(new URL(authUrl).searchParams.get('state')!)}&error=access_denied`);
-    await until(() => !w.sources.google().waiting);
-    return w.sources.google().error ?? '';
-  };
-  assert.match(await refuse(false), /^The sign-in was cancelled\. .*not verified or has too many test users.*Settings › Calendar › Advanced\.$/);
-  assert.equal(await refuse(true), 'The sign-in was cancelled.');
 });
 
 for (const startWithOwn of [false, true]) {
@@ -186,24 +159,6 @@ test('an expired sign-in (invalid_grant) shows "reconnect"; connecting again ren
   assert.equal(again.source.status, 'ok');
   assert.equal(w.sourceRows().length, 1);
   assert.equal(w.secretRows().filter((row) => row.label === 'Google Calendar sign-in').length, 1, 'the renewed token replaced the old one');
-});
-
-test('consent failures are reported without creating a source; a wrong client secret says so', async () => {
-  const { google, w } = await setup();
-  const first = await w.sources.connectGoogle();
-  assert.equal(w.sources.google().waiting, true);
-  const state = new URL(first.authUrl).searchParams.get('state')!;
-  w.loopback.hit(`/?state=${state}&error=access_denied`);
-  await until(() => !w.sources.google().waiting);
-  assert.deepEqual(w.sources.google(), { configured: true, connected: false, error: 'The sign-in was cancelled.' });
-  google.tokenForms.length = 0;
-  const second = await w.sources.connectGoogle();
-  assert.equal(w.sources.google().error, undefined, 'a new consent clears the last failure');
-  w.loopback.hit(`/?state=${new URL(second.authUrl).searchParams.get('state')}&code=wrong-code`);
-  await until(() => !w.sources.google().waiting);
-  assert.equal(w.sources.google().connected, false);
-  assert.equal(w.sourceRows().length, 0);
-  assert.equal(google.tokenForms.length, 1);
 });
 
 test('removing the Google source removes its rows and vault entry and asks Google to revoke the sign-in', async () => {

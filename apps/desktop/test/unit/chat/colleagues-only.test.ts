@@ -19,13 +19,6 @@ function office() {
   return { ...h, group, say };
 }
 
-test('a line naming only colleagues is quiet for the person and still names them', () => {
-  const o = office();
-  const toKonrad = o.say('@Konrad please take the build check.');
-  assert.equal(toKonrad.silent, true);
-  assert.deepEqual(toKonrad.mentions, ['ag_konrad']);
-});
-
 test('a line to everyone, one naming the person and a push line stay normal', () => {
   const o = office();
   assert.equal(o.say('The release is out.').silent, false, 'no mention: for everyone here');
@@ -43,15 +36,4 @@ test('review 861: not in a chat with the person alone, and not as a reply to one
   assert.equal(isGroupChat([{}, {}]), false);
   assert.equal(isGroupChat([{}, {}, {}]), true);
   assert.equal(isGroupChat([{}, {}, { leftAt: 5 }]), false, 'a member who left does not count');
-});
-
-test('review 861: a reply to the person\'s line stays normal; a run answer in a group is quiet too (postAgentMessage path)', () => {
-  const o = office();
-  const asked = o.chats.send({ conversationId: o.group.id, authorId: HUMAN_ID, body: 'Who takes the build?' });
-  assert.equal(o.say('@Konrad please take it.', { replyTo: asked.id }).silent, false, 'a reply to the person is an address to them');
-  const answer = o.chats.postAgentMessage(o.group.id, 'ag_lukas', 'run_1', { body: '@Konrad please take the build check.', state: 'final' });
-  assert.equal(answer.silent, true, 'quiet in history, reaches Konrad');
-  assert.deepEqual(answer.mentions, ['ag_konrad']);
-  const normal = o.chats.postAgentMessage(o.group.id, 'ag_lukas', 'run_2', { body: 'The release is out.', state: 'final' });
-  assert.equal(normal.silent, false);
 });

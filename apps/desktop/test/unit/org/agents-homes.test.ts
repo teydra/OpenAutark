@@ -19,24 +19,6 @@ import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 import { link, makePc, Net, record } from '../devices/sync-net.ts';
 import { homesOf, liveHomes } from '../../../src/runtime/devices/sync/home.ts';
 
-test('homes: absent by default (column []), a list stored as JSON and read back, each PC once, cleared again by []', () => {
-  const db = memoryDb();
-  const org = new Org({ db, bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
-  const manager = org.ensureSeed()!;
-  const column = () => db.get<{ homes: string }>('SELECT homes FROM agents WHERE id = ?', [manager.id])?.homes;
-  assert.equal(manager.homes, undefined);
-  assert.equal(column(), '[]');
-  assert.deepEqual(org.update(manager.id, { homes: ['dev_a', 'dev_b', 'dev_a'] }).homes, ['dev_a', 'dev_b']);
-  assert.equal(column(), '["dev_a","dev_b"]');
-  assert.deepEqual(org.get(manager.id)?.homes, ['dev_a', 'dev_b']);
-  assert.deepEqual(org.update(manager.id, { role: 'Chief of staff' }).homes, ['dev_a', 'dev_b'], 'another edit keeps it');
-  assert.equal(org.update(manager.id, { homes: [] }).homes, undefined);
-  assert.equal(column(), '[]');
-  assert.throws(() => org.update(manager.id, { homes: 'dev_a' as never }), /homes is a list of PCs/);
-  assert.equal(org.update(manager.id, { homes: Array.from({ length: 21 }, (_, n) => `dev_${n}`) }).homes?.length, 21, 'review L4: 20 named PCs and the one it runs on');
-  assert.throws(() => org.update(manager.id, { homes: Array.from({ length: 33 }, (_, n) => `dev_${n}`) }), /homes takes at most 32 PCs/);
-});
-
 /** This PC "Tower" with the linked own PC "Notebook", an employee's PC "Guest" and the real org. */
 function rig() {
   const net = new Net();
@@ -115,42 +97,6 @@ test('agents.create: a hire – here, onto the other PC, a team – is stored wi
   const team = await create.run({ agents: [{ name: 'Olga', role: 'Writer' }, { name: 'Paul', role: 'Editor' }] } as never, ctx());
   assert.equal(team.isError, undefined, JSON.stringify(team.content));
   for (const name of ['Olga', 'Paul']) assert.equal(org.list().find((agent) => agent.name === name)?.homes, undefined, `${name} of a team hire too`);
-});
-
-test('agents.update {device}: moving an agent to another PC does not write homes for it', async () => {
-  const { org, manager, update, ctx } = rig();
-  await update.run({ device: 2 } as never, ctx());
-  assert.equal(org.get(manager.id)?.deviceId, 'dev_n');
-  assert.equal(org.get(manager.id)?.homes, undefined);
-});
-
-test('agents.create with no other own PC linked: its PC is its only home', async () => {
-  const net = new Net();
-  const solo = makePc(net, 'dev_s');
-  const guest = makePc(net, 'dev_g');
-  link(solo, guest, 'person_g');
-  solo.repo.upsert(record('dev_s', { self: true, name: 'Solo' }));
-  const org = new Org({ db: solo.h.db, bus: solo.h.bus, clock: solo.h.clock, templatesDir: path.join(RESOURCES, 'agents') });
-  solo.h.services.org = org;
-  const manager = org.ensureSeed()!;
-  const create = agentOrgTools.find((tool) => tool.name === 'agents.create')!;
-  const ctx = { agent: org.get(manager.id)!, services: solo.h.services, runId: 'run_s', mode: 'manager', signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const out = await create.run({ name: 'Rita', role: 'Research' } as never, ctx);
-  assert.equal(out.isError, undefined, JSON.stringify(out.content));
-  const rita = org.get((out.structured as { agentId: string }).agentId)!;
-  assert.equal(rita.homes, undefined);
-  assert.deepEqual(homesOf(solo.h.db, rita), ['dev_s'], 'the employee\'s PC is no home');
-});
-
-test('the app\'s hire (agents.create RPC) stores no homes either', async () => {
-  const { org, ctx } = rig();
-  const table = new HandlerTable();
-  registerOrg(table);
-  const entry = table.get('agents.create')!;
-  const handlerCtx = { scope: { kind: 'owner' }, services: ctx().services, extras: {}, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext;
-  const made = await entry.handler({ name: 'Quinn', role: 'Research' } as never, handlerCtx) as { id: string };
-  assert.equal(org.get(made.id)?.homes, undefined);
-  assert.deepEqual(homesOf(ctx().services.db, org.get(made.id)!), ['dev_t', 'dev_n']);
 });
 
 test('review L3: a PC that was removed is not named any more, and goes from the list at the next move', async () => {

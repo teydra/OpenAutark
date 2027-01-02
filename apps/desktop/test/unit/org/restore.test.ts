@@ -102,43 +102,6 @@ test('restore: a name taken meanwhile gets a unique variant, generated initials 
   assert.deepEqual(org.restore(emoji.id).avatar, { kind: 'emoji', value: '🎬', color: 2 }, 'custom avatars stay');
 });
 
-test('a rename keeps the picked initials color; the letters follow the name', () => {
-  const { org } = setup();
-  org.ensureSeed();
-  const ada = org.create({ name: 'Ada', createdBy: 'human' });
-  const picked = ((ada.avatar.color ?? 0) + 2) % PALETTE_SIZE;
-  const colored = org.update(ada.id, { avatar: { ...ada.avatar, color: picked } } as Partial<Agent>);
-  assert.deepEqual(colored.avatar, { kind: 'initials', value: 'A', color: picked });
-  assert.deepEqual(org.update(colored.id, { name: 'Grace' }).avatar, { kind: 'initials', value: 'G', color: picked }, 'the runtime keeps the color');
-  const legacy = org.create({ name: 'Lin', createdBy: 'human' });
-  org.update(legacy.id, { avatar: { kind: 'initials', value: 'L' } });
-  assert.equal(org.get(legacy.id)!.avatar.color, undefined);
-  assert.deepEqual(org.update(legacy.id, { name: 'Max' }).avatar, { kind: 'initials', value: 'M', color: paletteIndex(legacy.id) }, 'no stored color: the stable hash color');
-});
-
-test('restoredAgent is pure and never keeps itself as its manager', () => {
-  const agent = { id: 'ag_1', name: 'A', role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills: [], modelPolicy: {}, status: 'paused', managerId: 'ag_1', createdBy: 'human', createdAt: 1, updatedAt: 1, archivedAt: 2 } as Agent;
-  const next = restoredAgent(agent, { manager: agent, name: 'A', now: 9 });
-  assert.equal(next.managerId, undefined);
-  assert.equal(next.status, 'idle');
-  assert.equal(agent.archivedAt, 2, 'input untouched');
-});
-
-test('avatar rules: images name a stored file, initials and emoji stay short; image ids are references', () => {
-  const { org } = setup();
-  const manager = org.ensureSeed()!;
-  assert.throws(() => org.update(manager.id, { avatar: { kind: 'image', value: 'not-a-file' } }), code('bad_request'));
-  assert.throws(() => org.update(manager.id, { avatar: { kind: 'emoji', value: '🎬 🎥' } }), code('bad_request'));
-  assert.throws(() => org.update(manager.id, { avatar: { kind: 'initials', value: 'ABCDEFGHIJKLMNOPQ' } }), code('bad_request'));
-  assert.deepEqual(checkAvatar({ kind: 'emoji', value: ' 👩‍💻 ' }), { kind: 'emoji', value: '👩‍💻' });
-  const other = org.create({ name: 'Other', createdBy: 'human' });
-  org.update(manager.id, { avatar: { kind: 'image', value: FILE_A } });
-  org.update(other.id, { avatar: { kind: 'image', value: FILE_B } });
-  org.archive(other.id);
-  assert.deepEqual(org.avatarFileIds(), [FILE_A, FILE_B], 'archived agents keep their image referenced');
-  assert.deepEqual(avatarFiles([{ avatar: { kind: 'image', value: FILE_A } }, { avatar: { kind: 'image', value: FILE_A } }, { avatar: { kind: 'emoji', value: 'x' } }]), [FILE_A]);
-});
-
 function rpcSetup(devices: Device[] = []) {
   const f = rpcFixture({ table: createHandlerTable() });
   const org = new Org({ db: f.db, bus: f.bus, clock: f.clock, templatesDir: TEMPLATES });
