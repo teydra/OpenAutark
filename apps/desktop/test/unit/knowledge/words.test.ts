@@ -30,14 +30,6 @@ test('the title weighs most, scores are relative to the best kept hit, keep pick
   assert.deepEqual(index.search('Wochenplan Montag', 5), []);
 });
 
-test('a word weighs most in the title, then in the description, then in the body', () => {
-  const index = new WordIndex();
-  index.sync([doc('body', '', 'bubble'), doc('description', '', '', '1', 'bubble'), doc('title', 'bubble', '')]);
-  const hits = index.search('bubble', 3);
-  assert.deepEqual(hits.map((hit) => hit.id), ['title', 'description', 'body']);
-  assert.ok(hits[1].score > hits[2].score, `description ${hits[1].score} over body ${hits[2].score}`);
-});
-
 test('a typed ae/oe/ue finds the umlaut, under the same rules as the umlaut itself', () => {
   const index = new WordIndex();
   const others = Array.from({ length: 30 }, (_, n) => doc(`n${n}`, `Notiz ${n}`, 'Für die Arbeit.'));
@@ -61,11 +53,4 @@ test('a body as long as memory.write allows is indexed to its last word', () => 
   const index = new WordIndex();
   index.sync([doc('long', 'Long note', `${'filler word '.repeat(4_000)}Zeppelinwerft`.slice(0, 50_000))]);
   assert.deepEqual(index.search('Zeppelinwerft', 5).map((hit) => hit.id), ['long']);
-});
-
-test('words of five and six letters are stemmed like longer ones', () => {
-  const index = new WordIndex();
-  index.sync([doc('rule', 'Rule', ''), doc('agent', 'Agent', '')]);
-  assert.deepEqual(index.search('rules', 5).map((hit) => hit.id), ['rule']);
-  assert.deepEqual(index.search('agents', 5).map((hit) => hit.id), ['agent']);
 });

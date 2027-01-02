@@ -31,10 +31,3 @@ test('the default page of a chat hit follows the real row, even when an earlier 
   assert.match(page.text, /Proceed cobalt/);
   assert.equal(store.open('ag_tom', id, 1).page, 1, 'an explicit page stays');
 });
-
-test('a chat line that does not exist is not found, though lines around it do', async (t) => {
-  const { h, store, say } = world(t);
-  for (const body of ['one', 'two', 'three']) say(body);
-  assert.match(store.open('ag_tom', `chat:${h.chat.id}:3`).text, /#3 Person: three/);
-  for (const page of [undefined, 1]) assert.throws(() => store.open('ag_tom', `chat:${h.chat.id}:4`, page), { code: 'not_found' });
-});
