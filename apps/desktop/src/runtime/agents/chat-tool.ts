@@ -22,8 +22,8 @@ export function chatToolOn(services: Pick<RuntimeServices, 'settings'>): boolean
   try { return services.settings.get().preferences?.betaVersions === true; } catch { return false; }
 }
 
-/** A chat-tool turn while it runs: the call it speaks in (that call's chat and id, the agent's name) and whether a send asked it to end. */
-export interface ChatRun { call?: { chatId: string; id: string; name: string }; ends?: true }
+/** A chat-tool turn while it runs: the call it speaks in (that call's chat and id, the agent's name) whether a send asked it to end and whether the engine took that (`over`). */
+export interface ChatRun { call?: { chatId: string; id: string; name: string }; ends?: true; over?: true }
 
 const runs = new Map<string, ChatRun>();
 const CHAT_RUNS = 200;
@@ -54,8 +54,17 @@ export const endsAsked = (runId: string) => (): boolean => {
   const run = runs.get(runId);
   if (!run?.ends) return false;
   delete run.ends;
+  run.over = true;
   return true;
 };
+
+/** A later call of the same step has a reason to go on: the ask is taken back. Whether it came too late, the engine ends the turn. */
+export function takeBackEnd(runId: string): boolean {
+  const run = runs.get(runId);
+  if (!run) return false;
+  delete run.ends;
+  return run.over === true;
+}
 
 /** A chat-tool turn's final text as the turn's end reads it: no block in it (chatBlocks without Beta), the idle mark taken out. */
 export function plainText(text: string): { blocks: ChatBlock[]; rest: string; idle: boolean } {

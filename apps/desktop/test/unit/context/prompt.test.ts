@@ -172,7 +172,8 @@ test('the shipped texts: one area per file, no placeholder in the opening or the
   // the same evening his text on trusting the person's judgment and making no prohibitions of one's own (+ about 800).
   // CEO 27.12.2026: the text shows its own style with a weak and a strong example, and says when a lesson or a wise passage is written down (+ about 1,000).
   // CEO 30.12.2026: from published thinking of open models, solved against failed runs: a guess is said, a warning followed to its cause (+ about 600).
-  assert.ok(how.length <= 11_200, `How I work: ${how.length} characters`);
+  // CEO 02.01.2027: waiting for X is set before the answer, and in Full Autark sleep is a decision (+ about 200).
+  assert.ok(how.length <= 11_250, `How I work: ${how.length} characters`);
   assert.ok(shipped('work-leading').length <= 1_200, `Leading: ${shipped('work-leading').length} characters`);
   assert.doesNotMatch(shipped('work-leading'), /\{\{|<!--/);
   assert.ok(shipped('identity').length <= 900, `the opening: ${shipped('identity').length} characters`);

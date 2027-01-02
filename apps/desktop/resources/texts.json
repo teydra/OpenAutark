@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 18,
-   "sha256": "4c795ce99b786f3b61aa385165845197382b421d6b426b318b23748cd615004a",
+   "v": 21,
+   "sha256": "0562f188b9a1414f7ce23575fba30f21ef66d7afc756a602221f8dbeac1da791",
    "minApp": "0.3.75",
    "uses": [
     "wake.me"

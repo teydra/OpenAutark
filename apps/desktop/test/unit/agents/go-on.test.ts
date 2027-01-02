@@ -1,18 +1,21 @@
-// The end of a turn in Full Autark (agents/go-on.ts, through turn-finish.ts): open work that nothing will wake the manager for
-// is one 'review' wake that says so. None while something is set that wakes it, after <idle/> about the same work, the person's
-// Stop (it rests until they write or let its manager go on), a limit or an error, in a split part, for an executing agent, or
-// with the mode off. Turns without any effect in a row bring it later each time.
-// Owns: these assertions only. Never: real engines, accounts, timers or sleeps. What becomes of an alarm: waits/wake-rests.test.ts.
+// The normal end of a turn (agents/go-on.ts, through turn-finish.ts). In Full Autark an agent that leads and did not put itself to
+// sleep is asked what it can do next: one 'review' wake with the facts, whether work is open or not. None once it chose sleep,
+// while its own work still runs, after the person's Stop (it rests until they write or let its manager go on), a limit or an
+// error, in a split part, for an executing agent, or with the mode off. Turns in a row that changed nothing bring it later each time.
+// Owns: these assertions only. Never: real engines, accounts, timers or sleeps. What becomes of an alarm: waits/wake-rests.test.ts;
+// the same turn in every mode: three-modes.test.ts.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { goOn, LINE_REST_MAX, restAfter, type EndedTurn } from '../../../src/runtime/agents/go-on.ts';
+import { goOn, LINE_PAUSE_MAX, type EndedTurn } from '../../../src/runtime/agents/go-on.ts';
+import { changedSomething, pauseAfter } from '../../../src/runtime/agents/rhythm.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { endFullAutark, signFullAutark } from '../../../src/runtime/security/full-autark.ts';
 import type { AttemptResult, StopKind, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import { dropWait, keepWait, waitsOf, type Wait } from '../../../src/runtime/waits/record.ts';
+import { keepWait, waitsOf, type Wait } from '../../../src/runtime/waits/record.ts';
+import { fallAsleep, sleepOf, wakeUp } from '../../../src/runtime/waits/sleep.ts';
 import { beginStay } from '../../../src/runtime/splits/stays.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
@@ -39,7 +42,7 @@ function rig(on = true, work = true) {
   /** Takes the sent wake away, as its turn would. */
   const ran = () => h.wakes.cancelKey!(h.tom.id, 'full-autark');
   const ended = (patch: Partial<EndedTurn> = {}): boolean => goOn(h.services, {
-    agentId: h.tom.id, conversationId: h.chat.id, stop: 'done', stopped: false, idle: false, aside: false, effect: true, asked: false, ...patch,
+    agentId: h.tom.id, conversationId: h.chat.id, stop: 'done', runId: 'run_1', stopped: false, aside: false, effect: true, ...patch,
   });
   const wait = (patch: Partial<Wait> = {}): Wait => {
     const set: Wait = { id: 'wait_1', agentId: h.tom.id, mode: 'general', note: 'look again', made: h.clock.now(), ...patch };
@@ -49,52 +52,55 @@ function rig(on = true, work = true) {
   return { ...h, task, todo, read, own, ran, ended, wait };
 }
 
-test('open work and nothing set: one line with the facts, in the same chat, once however many turns end', () => {
+test('it just stopped: one line, a question and the facts, in the same chat, once however many turns end', () => {
   const h = rig();
   assert.equal(h.ended(), true);
   assert.equal(h.own().length, 1);
-  assert.equal(h.own()[0].note, `Full Autark: my last turn ended with open work that nothing will wake me for: ${h.task!.id} "Write the notes".`);
+  assert.equal(h.own()[0].note, `What can I do next? Open: ${h.task!.id} "Write the notes".`);
   assert.equal(h.own()[0].conversationId, h.chat.id);
   assert.ok(h.own()[0].dueAt <= h.clock.now(), 'at once after a turn that did something');
   h.ended();
   assert.equal(h.own().length, 1);
 });
 
-test('no open work: the turn ends and nothing follows', () => {
+test('nothing open, or only what something else brings on: the line comes all the same and says so', () => {
   const h = rig(true, false);
+  assert.equal(h.ended(), true);
+  assert.equal(h.own()[0].note, 'What can I do next? Nothing of mine is open.');
+  h.todo('Send it', { at: h.clock.now() + 600 * MINUTE });
+  assert.equal(h.ended(), true);
+  assert.equal(h.own()[0].note, 'What can I do next? What I have open waits for something that wakes me.');
+});
+
+test('it put itself to sleep in this turn: no line; an alarm it set, or a sleep from before, is none', () => {
+  const h = rig();
+  fallAsleep(h.services, h.tom.id, 'run_1');
   assert.equal(h.ended(), false);
-  assert.equal(h.ended({ effect: false }), false);
   assert.equal(h.own().length, 0);
+  assert.equal(h.ended({ runId: 'run_2' }), true);
+  fallAsleep(h.services, h.tom.id, 'run_2');
+  h.wait({ at: h.clock.now() + 60 * MINUTE });
+  assert.equal(h.ended({ runId: 'run_3' }), true, 'the alarm may ring beside other work');
 });
 
-test('it put itself to sleep: no line, whatever it waits for; the line comes once the wait is gone', () => {
+test('a turn of its own that is due comes first; one that is due later is no reason to stand still', () => {
   const h = rig();
-  for (const patch of [{ at: h.clock.now() + 60 * MINUTE }, { source: { tool: 'probe.read' } }, { at: h.clock.now() + MINUTE, every: '30m' }] as Partial<Wait>[]) {
-    const set = h.wait(patch);
-    assert.equal(h.ended(), false, JSON.stringify(patch));
-    dropWait(h.db, set.id);
-  }
-  assert.equal(h.ended(), true);
-});
-
-test('an alarm of every day is a habit, no sleep – unless it is set for that task', () => {
-  const h = rig();
-  h.wait({ at: h.clock.now() + 600 * MINUTE, every: 'daily' });
-  assert.equal(h.ended(), true);
-  h.wait({ at: h.clock.now() + 600 * MINUTE, every: 'daily', taskId: h.task!.id });
+  h.wakes.wake({ agentId: h.tom.id, reason: 'message', note: 'news' });
   assert.equal(h.ended(), false);
-  assert.equal(h.own().length, 0, 'and the line from before is gone');
+  h.read();
+  h.wakes.wake({ agentId: h.tom.id, reason: 'schedule', note: 'tomorrow', dueAt: h.clock.now() + 600 * MINUTE });
+  assert.equal(h.ended(), true);
 });
 
-test('work that waits for another to-do, a time or a person has its waker: no line', () => {
-  const h = rig(true, false);
+test('work that waits for another to-do, a time or a person has its waker: it is not named', () => {
+  const h = rig();
   const first = h.org.add({ ...agent('ag_mia', 'Mia'), managerId: h.tom.id });
   const theirs = h.tasks.create({ title: 'Draw it', assigneeKind: 'agent', assigneeId: first.id, createdBy: h.tom.id });
   h.todo('Print it', { status: 'waiting', waitingOn: { on: 'task', taskId: theirs.id, why: 'the drawing' } });
   h.todo('Send it', { at: h.clock.now() + 600 * MINUTE });
   h.todo('Name it', { status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'which name' } });
-  assert.equal(h.ended(), false);
-  assert.equal(h.own().length, 0);
+  assert.equal(h.ended(), true);
+  assert.equal(h.own()[0].note, `What can I do next? Open: ${h.task!.id} "Write the notes".`);
 });
 
 test('work that waits for something outside which nobody watches is named with what it waits for; watched, it is not', () => {
@@ -103,7 +109,8 @@ test('work that waits for something outside which nobody watches is named with w
   assert.equal(h.ended(), true);
   assert.match(h.own()[0].note!, /"Publish it" \(waiting: the review of the store\)\.$/);
   h.wait({ source: { tool: 'probe.read', args: {} }, taskId: task.id });
-  assert.equal(h.ended(), false);
+  h.ended();
+  assert.doesNotMatch(h.own()[0].note!, /Publish it/);
 });
 
 test('three are named, the rest is counted', () => {
@@ -128,8 +135,10 @@ test('off, switched off again, a split part or a call, an executing agent: no li
   assert.equal(rig(false).ended(), false);
   const h = rig();
   assert.equal(h.ended({ aside: true }), false);
+  assert.equal(sleepOf(h.services as never, h.tom.id), undefined, 'a part says nothing about the agent itself');
   const doer = h.org.add({ ...agent('ag_doer', 'Doer'), managerId: h.tom.id });
   assert.equal(h.ended({ agentId: doer.id }), false);
+  assert.ok(sleepOf(h.services as never, doer.id), 'its end is sleep');
   endFullAutark(h.services, 2000);
   assert.equal(h.ended(), false);
   assert.equal(h.own().length, 0);
@@ -143,14 +152,14 @@ test('switching off withdraws the line that already waits', () => {
   assert.equal(h.own().length, 0);
 });
 
-test('<idle/> after the line is its decision about that work; new open work is told', () => {
-  const h = rig();
-  assert.equal(h.ended({ idle: true }), true, 'it may not know yet what is open');
-  h.ran();
-  assert.equal(h.ended({ idle: true }), false);
-  assert.equal(h.ended({ idle: true, asked: true }), false, 'a line of the person about something else changes nothing there');
-  h.todo('Draw the cover');
-  assert.equal(h.ended({ idle: true }), true);
+test('talk, a note, a task touched and a look through a shell change nothing: such rounds rest longer each time', () => {
+  const use = (name: string, category: string, native = false) => [{ name, category, native, ok: true }] as NonNullable<AttemptResult['tools']>;
+  for (const reason of ['review', 'schedule']) {
+    for (const tools of [[], use('chat.send', 'think'), use('tasks.save', 'think'), use('memory.write', 'think'), use('files.read', 'read'), use('shell.exec', 'write_system')])
+      assert.equal(changedSomething(tools, reason), false, `${reason} ${tools[0]?.name}`);
+    assert.equal(changedSomething(use('files.write', 'write_files'), reason), true);
+  }
+  assert.equal(changedSomething(use('shell.exec', 'write_system'), 'message'), true);
 });
 
 test('a limit and an error send nothing; the turn after them does', () => {
@@ -167,7 +176,7 @@ test('the person\'s Stop: a waiting line goes, and it rests until the person ask
   assert.equal(h.ended({ stop: 'interrupted', stopped: true }), false);
   assert.equal(h.own().length, 0, 'the waiting one is gone');
   assert.equal(h.ended(), false, 'a turn something else woke does not end the rest');
-  assert.equal(h.ended({ asked: true }), true);
+  assert.equal(h.ended({ asked: h.clock.now() }), true);
   h.ran();
   assert.equal(h.ended(), true, 'and it goes on from there');
 });
@@ -184,10 +193,10 @@ test('five rounds without any effect: each line comes later than the one before;
   const h = rig();
   const far = (patch: Partial<EndedTurn>) => { h.ended(patch); const due = h.own()[0].dueAt - h.clock.now(); h.ran(); h.clock.advance(MINUTE); return Math.max(0, due); };
   assert.deepEqual([1, 2, 3, 4, 5].map(() => far({ effect: false }) / MINUTE), [1, 2, 4, 8, 16]);
-  assert.equal(far({ effect: false, asked: true }), 0);
+  assert.equal(far({ effect: false, asked: h.clock.now() }), 0);
   assert.equal(far({ effect: false }) / MINUTE, 1, 'counted from the start');
   assert.equal(far({ effect: true }), 0);
-  assert.equal(restAfter(200, LINE_REST_MAX), LINE_REST_MAX, 'it never goes silent for good');
+  assert.equal(pauseAfter(200, LINE_PAUSE_MAX), LINE_PAUSE_MAX, 'it never goes silent for good');
 });
 
 test('through finishTurn: a done turn with open work gets its line, a Stop rests and the person\'s line wakes it up again; an alarm\'s look through a shell is no effect', async () => {
@@ -207,7 +216,12 @@ test('through finishTurn: a done turn with open work gets its line, a Stop rests
   assert.equal(h.own().length, 1);
   h.ran();
   await finish({ text: 'That one can rest.\n<idle/>', stop: 'done' });
-  assert.equal(h.own().length, 0);
+  assert.equal(h.own().length, 1, 'the mark is an ordinary end here');
+  h.ran();
+  fallAsleep(h.services, h.tom.id, 'run_1');
+  await finish({ text: 'Good night.', stop: 'done' });
+  assert.equal(h.own().length, 0, 'it chose to sleep');
+  wakeUp(h.services, h.tom.id);
   await finish({ text: 'Was on it', stop: 'interrupted' }, 'human');
   await finish({ text: 'Something else woke me.', stop: 'done' });
   assert.equal(h.own().length, 0, 'it rests');
@@ -220,5 +234,7 @@ test('through finishTurn: a done turn with open work gets its line, a Stop rests
   await finish({ text: 'Still red.', stop: 'done' }, undefined, { reason: 'schedule' }, command);
   assert.equal(later(), true);
   await finish({ text: 'Built.', stop: 'done' }, undefined, { reason: 'review' }, command);
-  assert.equal(later(), false);
+  assert.equal(later(), true);
+  await finish({ text: 'Built.', stop: 'done' }, undefined, { reason: 'event' }, command);
+  assert.equal(later(), false, 'news began it: the command is work');
 });

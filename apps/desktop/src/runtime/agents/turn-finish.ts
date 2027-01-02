@@ -58,7 +58,7 @@ import { chatRunOf, plainText } from './chat-tool.ts';
 import { todos, withoutWord } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
-import { isShellCall, writtenCall } from '../engines/call-rules.ts';
+import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, onTask, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
@@ -76,7 +76,8 @@ import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts'
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { mainUpTo, markSeen } from './held-chat.ts';
-import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
+import { goOn } from './go-on.ts';
+import { changedSomething } from './rhythm.ts';
 import { settleRead } from './read-wakes.ts'; // 6.1.39
 import { threadEvent } from '../tasks/thread.ts';
 import { madeAny } from '../tasks/made-in-run.ts';
@@ -330,12 +331,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status, { had, readTo, answer }); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  try { // Turns without any effect sleep longer; in Full Autark also: open work that nothing will wake a manager for (go-on.ts). An alarm's turn that only ran commands was a look, as far as anyone can tell
+  try { // the agent sleeps now, or a lead in Full Autark is asked what it can do next (go-on.ts)
     goOn(services, {
-      agentId, conversationId, stop, stopped: request.control.stopKind === 'human', idle: ended.idle, aside: !!plan.split || !!plan.callId,
-      effect: (attempt.tools ?? []).some((use) => effectful(use) && !(request.reason === 'schedule' && isShellCall(use.name))), asked,
+      agentId, runId: request.runId, conversationId, stop, stopped: request.control.stopKind === 'human', aside: !!plan.split || !!plan.callId,
+      effect: changedSomething(attempt.tools ?? [], request.reason), asked,
     });
-  } catch (error) { services.log.warn('the end of a turn was not looked at for open work', { agentId, error: String(error) }); }
+  } catch (error) { services.log.warn('the end of a turn was not looked at', { agentId, error: String(error) }); }
   // A busy or lost session can recover once. Other known errors without a wait need a person.
   const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {
@@ -344,12 +345,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   };
 }
 
-/** Whether a person asked for this turn – their line, answer or resume (go-on.ts). */
-function askedByPerson(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, cursor: number): boolean {
+/** When a person asked for this turn – their line, answer or resume (go-on.ts). */
+function askedByPerson(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, cursor: number): number | undefined {
   try {
-    if (plan.split) return false;
-    return request.reason === 'manual' || request.reason === 'answer' || personLine(services, plan, request, cursor) !== undefined;
-  } catch { return false; }
+    if (plan.split) return undefined;
+    return request.reason === 'manual' || request.reason === 'answer' ? services.clock.now() : personLine(services, plan, request, cursor)?.createdAt;
+  } catch { return undefined; }
 }
 
 /** Einfach-Runde 2 point 3: an account outage – a usage limit, nothing reachable, no setup to change (errorOutcome) – is no failure of the work. */

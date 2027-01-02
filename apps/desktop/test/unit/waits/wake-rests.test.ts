@@ -1,10 +1,11 @@
-// What holds an alarm back (waits/service.ts): turns without any effect in a row (agents/go-on.ts counts them for every agent), and
+// What holds an alarm back (waits/service.ts): turns without any effect in a row (agents/rhythm.ts counts them for every agent), and
 // a person's Stop or pause of the agent. What came due meanwhile rings once it may. What an agent waits for is never slowed down.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goOn } from '../../../src/runtime/agents/go-on.ts';
+import { GO_ON_KEY } from '../../../src/runtime/security/full-autark.ts';
 import { signFullAutark } from '../../../src/runtime/security/full-autark.ts';
 import { keepWait } from '../../../src/runtime/waits/record.ts';
 import { wakeRig } from './wake-rig.ts';
@@ -15,12 +16,13 @@ const DRAWN = [[0.1, 0.5, 0.2, 0.4, 0.3, 0.6, 0.4, 0.4], [0.5, 0.5, 0.6, 0.4, 0.
 function rig(t: Parameters<typeof wakeRig>[0], on = true) {
   const r = wakeRig(t);
   if (on) signFullAutark(r.s, DRAWN, 1);
-  const ended = (patch: { effect?: boolean; asked?: boolean } = {}) => goOn(r.s, { agentId: 'ag_ava', stop: 'done', stopped: false, idle: false, aside: false, effect: false, asked: false, ...patch });
+  const ended = (patch: { effect?: boolean; asked?: boolean } = {}) => goOn(r.s, { agentId: 'ag_ava', runId: 'run_0', stop: 'done', stopped: false, aside: false, effect: patch.effect ?? false, ...(patch.asked ? { asked: r.s.clock.now() } : {}) });
   const read = () => r.s.wakes.done(r.s.wakes.claim('ag_ava').map((wake) => wake.id));
   /** How long the alarm it just set for in one minute really takes, in minutes. */
   const sleeps = async (patch: { effect?: boolean; asked?: boolean } = {}) => {
     await r.call({ at: '1m', note: 'look again' });
     ended(patch);
+    r.s.wakes.cancelKey!('ag_ava', GO_ON_KEY); // the line of Full Autark has its own test (agents/go-on.test.ts)
     const mins = Math.round((r.list()[0].at! - r.s.clock.now()) / MINUTE);
     return mins;
   };
@@ -66,7 +68,7 @@ test('what it set before the round keeps its time; one that rings every few minu
 });
 
 test('what it waits for reaches it at once, however many rounds were empty', async (t) => {
-  const r = rig(t);
+  const r = rig(t, false);
   r.source.gives = () => 'same';
   for (let i = 0; i < 6; i++) r.ended();
   await r.call({ source: { tool: 'probe.read' }, note: 'the answer' });

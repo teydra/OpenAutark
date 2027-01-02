@@ -31,6 +31,7 @@ import { KvRepo } from '../store/kv.ts';
 import { HELD_AT } from '../wakes/queue.ts';
 import { recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
 import { workEnded } from '../tools/work-task.ts';
+import { sleepOf } from '../waits/sleep.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -115,7 +116,7 @@ export class TaskOwnership implements OwnershipService {
    *   line, a give, a resume, its time – are counted; at BRAKE_TURNS, or BRAKE_SAME turns in a row that end the same way
    *   without progress, the task pauses with one line why; a line of the person in its room resumes it;
    * - the done check: a turn that ends done on an open task nothing will wake (no wait, time, watch, queued wake, open
-   *   to-do, running part or background command) wakes its owner once more – at most NUDGES times in a row without a real step in between;
+   *   to-do, running part or background command) and without having chosen sleep wakes its owner once more – at most NUDGES times in a row without a real step in between;
    *   after that it waits on the person with one line why (no silent dead end overnight).
    */
   private brakeOrNudge(id: string, input: TurnInput): void {
@@ -173,7 +174,7 @@ export class TaskOwnership implements OwnershipService {
   /** Something will wake the owner of an agent's task: what is set or runs for it (waker.ts), a wake (as `wake` takes it) or a run (as `run` takes it). */
   private willWake(task: Task, now: number, wake: (w: Wake) => boolean, run: (activity: AgentActivity) => boolean): boolean {
     const agentId = task.assigneeId!;
-    return task.status !== 'open' || hasWaker(this.s, task, now)
+    return task.status !== 'open' || hasWaker(this.s, task, now) || sleepOf(this.s, agentId)?.by !== undefined // or it chose to sleep (waits/sleep.ts)
       || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && w.dueAt < HELD_AT && wake(w))
       || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity));
   }

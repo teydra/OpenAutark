@@ -8,6 +8,7 @@ import { repeatWord, nextRepeat } from '../../../shared/model/repeat.ts';
 import { dayZone } from '../../day/clock.ts';
 import { askEnd } from '../../agents/chat-tool.ts';
 import { MAX_WAITS, waitFrom } from '../../waits/go-on.ts';
+import { fallAsleep, missedSend } from '../../waits/sleep.ts';
 import { clipEnd, type Wait } from '../../waits/record.ts';
 import { sourceOf, WAKE_TOOL, type SourceInput } from '../../waits/source.ts';
 import { aboutSteps, whenError, WHEN_MAX } from '../../waits/when.ts';
@@ -96,6 +97,7 @@ const wake = defineTool<WakeArgs>({
     + '{source: {command: "gh run view 123 --json status"}, when: "json.status === \'completed\'", at: "+1h"} · '
     + '{source: {command: "Get-Content app.log -Wait -Tail 0", listen: true}, when: "/error/i.test(value)", again: true}.\n'
     + 'Without arguments: what I have set, each with the last value it saw.\n'
+    + 'sleep alone, with nothing set: I sleep until someone writes or something set before comes. It can stand in the same step as my last chat.send.\n'
     + 'How I find a source for something nobody built one for: knowledge.open tasks/waiting.',
   inputSchema: {
     type: 'object',
@@ -115,7 +117,7 @@ const wake = defineTool<WakeArgs>({
       when: { type: 'string', maxLength: WHEN_MAX, description: 'A JavaScript expression over value (the text), json (it as JSON), code (the exit code) and before (the value before), e.g. "value > 0.2" or "value !== before && /done/.test(value)". Comes when it turns true, with `before` at each step. Number() reads only a decimal point, no comma. Without it: the value changed, or any line.' },
       every: { type: 'string', maxLength: 20, description: 'How often a source is read: "10s", "2m" (default 30s, at least 5s). For an alarm: it comes again, "30m", "daily", "weekdays".' },
       again: { type: 'boolean', description: 'true: the source stays set after it came. What comes close together is one message.' },
-      sleep: { type: 'boolean', description: 'true: I have nothing else to do, my turn ends with this call.' },
+      sleep: { type: 'boolean', description: 'true: I have nothing else to do now and sleep; my turn ends with this call. Also alone.' },
       off: { type: 'string', maxLength: 80, description: 'An id from the list, or "all": takes it off.' },
     },
     additionalProperties: false,
@@ -132,12 +134,14 @@ const wake = defineTool<WakeArgs>({
     if (args.off !== undefined) {
       const gone = args.off.trim() === 'all' ? mine : mine.filter((wait) => wait.id === args.off?.trim());
       for (const wait of gone) service.off(wait);
-      return gone.length || args.off.trim() === 'all' ? text(gone.length ? `Off:\n${gone.map((wait) => waitLine(wait, now, zone)).join('\n')}` : 'Nothing was set.') : failure(`${clip(args.off, 80)} is not set. ${mine.length ? `Set is:\n${mine.map((wait) => waitLine(wait, now, zone)).join('\n')}` : 'Nothing is.'}`);
+      const off = gone.length ? `Off:\n${gone.map((wait) => waitLine(wait, now, zone)).join('\n')}` : 'Nothing was set.';
+      if (gone.length || args.off.trim() === 'all') return args.sleep ? asleep(ctx, off) : text(off);
+      return failure(`${clip(args.off, 80)} is not set. ${mine.length ? `Set is:\n${mine.map((wait) => waitLine(wait, now, zone)).join('\n')}` : 'Nothing is.'}`);
     }
     const asks = args.at !== undefined || args.every !== undefined || args.source !== undefined || args.when !== undefined;
     if (!asks) {
-      const list = mine.length ? mine.map((wait) => waitLine(wait, now, zone)).join('\n') : 'Nothing is set.';
-      return args.sleep && mine.length ? asleep(ctx, list) : text(list);
+      const list = mine.length ? mine.map((wait) => waitLine(wait, now, zone)).join('\n') : args.sleep ? 'Nothing is set: I sleep until someone writes.' : 'Nothing is set.';
+      return args.sleep ? asleep(ctx, list) : text(list);
     }
     if (mine.length >= MAX_WAITS) return failure(`${mine.length} are set already, more than I can keep in mind; off takes some away.`);
     const wait = waitOf(args, ctx, now, zone);
@@ -148,7 +152,11 @@ const wake = defineTool<WakeArgs>({
   },
 });
 
-/** The turn ends with this call where the engine can do that; elsewhere with the next words. */
-const asleep = (ctx: ToolContext, said: string): ToolOutput => text(askEnd(ctx.runId) ? said : `${said}\nI sleep as soon as my turn is over: it ends when I write nothing more.`);
+/** It sleeps from now (waits/sleep.ts). The turn ends with this call where the engine can do that; elsewhere with the next words. */
+function asleep(ctx: ToolContext, said: string): ToolOutput {
+  if (missedSend(ctx.runId)) return text(`${said}\nNot asleep: my last message did not go out.`);
+  if (!ctx.split) fallAsleep(ctx.services, ctx.agent.id, ctx.runId);
+  return text(askEnd(ctx.runId) ? said : `${said}\nI sleep as soon as my turn is over: it ends when I write nothing more.`);
+}
 
 export const wakeTools = [wake];

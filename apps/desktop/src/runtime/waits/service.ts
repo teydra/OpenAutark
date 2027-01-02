@@ -217,7 +217,7 @@ export class Waits implements ClockSource {
     this.tell(wait, alarmText({ ...wait, at: next?.at }, now, zone), next);
   }
 
-  /** The shortest sleep of an agent whose turns changed nothing (agents/go-on.ts): what it set since `since`, and what rings again and
+  /** The shortest sleep of an agent whose turns changed nothing (agents/rhythm.ts): what it set since `since`, and what rings again and
    *  again, rings not before `earliest`; without one every alarm is back at its own time. Sources are read and told as before. */
   notBefore(agentId: string, since: number | undefined, earliest: number | undefined): void {
     const now = this.s.clock.now();
