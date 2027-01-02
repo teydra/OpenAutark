@@ -23,6 +23,7 @@ function meet(tone) {
     const mine = await navigator.mediaDevices.getUserMedia({ audio: true });
     const client = new RTCPeerConnection();
     const person = new Outside();
+    Object.assign(me, { client, person });
     client.onicecandidate = ({ candidate }) => person.addIceCandidate(candidate ?? undefined);
     person.onicecandidate = ({ candidate }) => client.addIceCandidate(candidate ?? undefined);
     client.addTrack(mine.getAudioTracks()[0], mine);
