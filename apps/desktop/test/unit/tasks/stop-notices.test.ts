@@ -13,13 +13,13 @@ import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { FakeMachine, machineRow } from '../cloud/fake.ts';
 import { HeldClock } from '../cloud/part-world.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 const said = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const ticks = async () => { for (let i = 0; i < 40; i++) await new Promise<void>((resolve) => { setImmediate(resolve); }); };
@@ -47,11 +47,11 @@ function world(t: TestContext) {
   bindWorkStop(h.services, stop);
   createCloud(h.services, { supervisor: {} as never, finder: { find: async () => null }, channel: machine, clock });
   t.after(async () => { stopCloud(h.services); clock.go(); off(); await ticks(); rmSync(data, { recursive: true, force: true, maxRetries: 5 }); });
-  const exec = fileTools({ shell: (_command, options) => {
+  const exec = shellExec((_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100, stdout: new EventEmitter(), stderr: null, kill: () => true });
     options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
     return child as never;
-  } }).find((item) => item.name === 'shell.exec')!;
+  });
   const ctx = () => ({ agent: { id: 'ag_one', name: 'Mira' }, runId: 'run_1', mode: 'manager', services: h.services, signal: new AbortController().signal, status() {}, taskId: task.id }) as unknown as ToolContext;
   const command = async () => /as (bg_\w+)/.exec(said(await exec.run({ command: 'npm test', background: true } as never, ctx())))![1];
   const job = async () => { const id = /^Job (cj_\w+)/.exec(said(await cloudTools[0].run({ script: 'npm test', name: 'Tests' }, ctx())))![1]; await ticks(); return id; };

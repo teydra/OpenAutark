@@ -8,9 +8,9 @@ import { readFile } from 'node:fs/promises';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { QuietHears } from '../../../src/runtime/agents/quiet-commands.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { CHAT, part, splitAndEnd, world } from './fixture.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const SILENT = { ms: 300_000, processes: 1, data: true };
@@ -23,18 +23,18 @@ function stage(t: TestContext) {
   const children: Array<{ say: (text: string) => void; close: (code: number) => void }> = [];
   const open = new Set<number>();
   t.after(() => { for (const nr of open) children[nr].close(0); });
-  const tool = fileTools({ shell: () => {
+  const tool = shellExec(() => {
     const stdout = new EventEmitter();
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout, stderr: null, kill: () => true });
     children.push({ say: (text) => stdout.emit('data', text), close: (code) => child.emit('close', code) });
     return child as never;
-  } }).find((item) => item.name === 'shell.exec')!;
+  });
   const start = async (splitId?: string) => {
     const out = await tool.run({ command: 'npm test', background: true } as never, {
       agent: { id: 'ag_ava' }, runId: 'run_1', conversationId: CHAT, mode: 'manager', services: w.services, signal: new AbortController().signal, status: () => {}, ...(splitId ? { split: { splitId } } : {}),
     } as unknown as ToolContext);
     const { text } = out.content[0] as { text: string };
-    const file = /its output goes to (.+?) \(files\.read/.exec(text)![1];
+    const file = /Its log: (.+?) \(files\.read/.exec(text)![1];
     const nr = children.length - 1;
     open.add(nr);
     const logged = async (what: RegExp) => { for (let i = 0; i < 300 && !what.test(await readFile(file, 'utf8').catch(() => '')); i++) await pause(10); };

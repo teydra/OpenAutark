@@ -15,11 +15,11 @@ import { WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { RELEASE_MS } from '../../../src/runtime/agents/dispatch-settle.ts';
 import { TAKEN_GRACE_MS } from '../../../src/runtime/tasks/owners.ts';
 import type { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { agent } from '../chat/harness.ts';
 import { boot, type TurnContext } from '../integration/world.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 /** Mira's turn on her task: it starts a server in the background and a cloud job, and goes on. `deaf`: her engine ignores every abort. */
 async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean } = {}) {
@@ -31,16 +31,14 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
   /** `full`: a turn waits for memory until its Stop. */
   const memory = { full: false };
   let said = 'none';
-  const exec = fileTools({
-    shell: (_command, given) => {
+  const exec = shellExec((_command, given) => {
       const child = new EventEmitter();
       const out = new PassThrough();
       const one = { ended: false, end: () => { if (one.ended) return; one.ended = true; out.end(); setImmediate(() => child.emit('close', null)); } };
       given.signal?.addEventListener('abort', one.end, { once: true });
       servers.push(one);
       return Object.assign(child, { stdout: out, stderr: null, kill: () => { one.end(); return true; } }) as never;
-    },
-  }).find((item) => item.name === 'shell.exec')!;
+    });
   const serve = async (turn: TurnContext) => {
     const ctx = { agent: { id: turn.agentId, name: 'Mira' }, runId: turn.runId, taskId: turn.taskId, mode: 'general', services: w.services, signal: new AbortController().signal, status: () => {} };
     said = JSON.stringify(await exec.run({ command: 'node server.js', background: true } as never, ctx as unknown as ToolContext));
