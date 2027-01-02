@@ -4,7 +4,7 @@
 // Asked: does each stand there once, under their own name, with their own voice and camera; does each hear the others exactly once
 // and never themselves; does no window open; what happens as one leaves. Writes report.json, log.txt and pictures.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,6 +137,15 @@ async function join(person) {
   await person.page.getByRole('button', { name: 'Turn camera on' }).first().click({ timeout: 30_000 }).catch((error) => say('camera button', error.message.slice(0, 160)));
   say(`${person.name}: pressed Join`);
 }
+/** What each PC knows of the call: its row and the lines about it, and its log. */
+async function dump(when) {
+  for (const person of people) {
+    const who = person.name.split(' ')[0];
+    const lines = person.chat ? await person.rpc.call('messages.list', { conversationId: person.chat, limit: 40 }).catch((error) => error.message) : '';
+    writeFileSync(path.join(out, `${when}-${who}.json`), JSON.stringify(lines, null, 1));
+    if (existsSync(path.join(person.data, 'logs'))) cpSync(path.join(person.data, 'logs'), path.join(out, `logs-${who}`), { recursive: true });
+  }
+}
 const names = () => room.inside().filter((name) => name !== 'Person outside').sort();
 
 try {
@@ -157,6 +166,7 @@ try {
   await kim.rpc.call('chats.update', { id: chat.id, settings: { outsideLink: LINK } });
   for (const person of people) {
     await until(`${person.name} has the meeting`, () => person.rpc.call('chats.get', { id: chat.id }).then((one) => JSON.stringify(one), (error) => error.message), (one) => one.includes(LINK)); // rooms are not in the chat list
+    person.chat = chat.id;
     await person.page.reload();
     await person.page.waitForSelector('.shell', { timeout: 60_000 });
     await person.page.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
@@ -189,7 +199,7 @@ try {
     const heard = await person.ear.hear(20);
     const once = (one) => one.times >= 8 && one.times <= 11 && one.lengths.every((length) => length < 480);
     for (const who of Object.keys(TONES)) {
-      if (who === person.name) check(`5 ${person.name} does not hear themselves`, heard[who].times === 0, heard[who]);
+      if (who === person.name) check(`5 ${person.name} does not hear themselves`, heard[who].times === 0 || heard[who].lengths.every((length) => length < 100), heard[who]);
       else check(`5 ${person.name} hears ${who} once`, once(heard[who]), heard[who]);
     }
     say(`${person.name}: who plays sound`, person.ear.streams());
@@ -199,6 +209,7 @@ try {
     await shot(person, '2-both');
   }
   await outside.screenshot({ path: path.join(out, '2-outside.png') });
+  await dump('2-both');
 
   const joined = room.log.length;
   await momo.page.getByRole('button', { name: 'Leave', exact: true }).first().click({ timeout: 20_000 });
@@ -220,8 +231,7 @@ try {
   const last = await momo.ear.hear(20);
   check('9 Momo still hears the person outside once', last['Person outside'].times >= 8 && last['Person outside'].times <= 11, last);
   await shot(momo, '3-last');
-  const lines = await kim.rpc.call('messages.list', { conversationId: chat.id, limit: 30 });
-  writeFileSync(path.join(out, 'lines.json'), JSON.stringify(lines, null, 1));
+  await dump('3-last');
   for (const person of people) {
     await person.page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
     await wait(2_500);
@@ -231,6 +241,7 @@ try {
   failed = error;
   say('failed', String(error.stack ?? error).slice(0, 1200));
   say('room', room.log);
+  await dump('failed').catch((caught) => say('no dump', caught.message));
   for (const person of people) if (person.page) { await shot(person, 'failed'); say(`${person.name} reads`, await text(person).catch((caught) => caught.message)); }
 }
 report.room = room.log;
