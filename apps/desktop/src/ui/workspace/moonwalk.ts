@@ -8,7 +8,7 @@ import { signal, untracked } from '@preact/signals';
 import { inOwnBrowser, onPhoneFor, type MoonwalkJob, type MoonwalkState } from '../../shared/model/moonwalk.ts';
 import { usePhoneAgents } from '../lib/agents-phone.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { desktopBubble } from '../lib/bubble-handle.ts';
 import { bridge } from '../lib/platform.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
@@ -52,6 +52,12 @@ export function moonTabOf(entry: TabEntry | undefined): string | undefined {
 /** Moonwalk's live panel can open from here: this PC's own, or the bubble of this phone. */
 export function canOpenMoonwalk(): boolean {
   return can('moonwalk.start') && (moonOnPhone() || desktopBubble.value.moonKeys !== undefined);
+}
+
+/** The live panel here shows this job of the person: a phone's own job is spoken to on that phone, every other one on the PC. */
+export function canShowJob(job: MoonwalkJob): boolean {
+  if (!canOpenMoonwalk()) return false;
+  return moonOnPhone() ? job.device !== undefined && job.device === (session.value?.device ?? job.device) : job.device === undefined; // older PCs do not say which phone this is
 }
 
 /** Every way in of a person ends here: the live panel, which listens at once. */
