@@ -17,7 +17,7 @@ const WORDS = /It is \d\d:\d\d: look at the upload/;
 
 /** The app with the real waits. `steered`: what entered a running turn. */
 function app(brain: Brain, before?: World): World & { steered: string[]; waits: Waits } {
-  const world = boot({ agents: [agent('ag_ava', 'Ava')], brain, ...(before ? { db: before.db, clock: before.clock } : {}) });
+  const world = boot({ agents: [agent('ag_ava', 'Ava'), agent('ag_ben', 'Ben')], brain, ...(before ? { db: before.db, clock: before.clock } : {}) });
   const { services: s } = world;
   const waits = new Waits(s).join(world.scheduler as RuntimeClock);
   s.waits = waits;
@@ -122,7 +122,7 @@ test('Autark restarts while the agent sleeps: the alarm rings at its time, and a
 });
 
 /** An agent that waits on a slow call: what the call answered, and `end` to let it end. */
-function slow(before: (call: (name: string, args: Record<string, unknown>) => Promise<unknown>) => Promise<unknown> = async () => undefined) {
+function slow(before: (call: (name: string, args: Record<string, unknown>) => Promise<unknown>) => Promise<unknown> = async () => undefined, stays?: 'idle') {
   const answers: string[] = [];
   let end = () => {};
   const ended = new Promise<void>((resolve) => { end = resolve; });
@@ -133,9 +133,14 @@ function slow(before: (call: (name: string, args: Record<string, unknown>) => Pr
     return { text: 'ok' };
   });
   const call = w.services.tools.call;
-  const run = async () => { await ended; return { content: [{ type: 'text' as const, text: 'the real output' }] }; };
+  const run = async (ctx: ToolContext) => {
+    const came = new Promise<'came'>((resolve) => ctx.letGo?.addEventListener('abort', () => resolve('came'), { once: true }));
+    if (stays && await Promise.race([ended, came]) === 'came') return { content: [{ type: 'text' as const, text: 'it still runs' }] };
+    await ended;
+    return { content: [{ type: 'text' as const, text: 'the real output' }] };
+  };
   w.services.tools.call = (async (name: string, args: Record<string, unknown>, ctx: ToolContext, callId: string) =>
-    (name === 'probe.slow' ? (await stay({ ...ctx, services: w.services }, { name }, args, { summary: 'slow', guest: false }, run)).output : call(name, args, ctx, callId))) as typeof call;
+    (name === 'probe.slow' ? (await stay({ ...ctx, services: w.services }, { name, ...(stays ? { stays: () => stays } : {}) }, args, { summary: 'slow', guest: false }, run)).output : call(name, args, ctx, callId))) as typeof call;
   return { w, answers, end };
 }
 
@@ -165,4 +170,20 @@ test('an alarm that rings does not wait for a running call either', async () => 
   assert.match(answers[0], /Something came in for me/);
   end();
   await w.settle();
+});
+
+test('a colleague\'s plain line ends a call that only waits; one that works goes on, and the line is read after it', async () => {
+  for (const stays of ['idle', undefined] as const) {
+    const { w, answers, end } = slow(undefined, stays);
+    const chat = w.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: 'human' });
+    w.chats.send({ conversationId: chat.id, authorId: 'human', body: '@Ava build it' });
+    for (let i = 0; i < 20; i++) await tick();
+    w.chats.send({ conversationId: chat.id, authorId: 'ag_ben', body: '@Ava the plan has changed' });
+    await until(() => w.steered.length > 0);
+    for (let i = 0; i < 20; i++) await tick();
+    assert.match(w.steered.join('\n'), /the plan has changed/, 'the turn has the line either way');
+    assert.deepEqual(answers.map((answer) => answer.includes('it still runs')), stays ? [true] : []);
+    end();
+    await w.settle();
+  }
 });

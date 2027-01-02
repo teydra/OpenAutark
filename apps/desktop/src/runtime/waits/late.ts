@@ -18,7 +18,7 @@ import { stayOf } from './let-go.ts';
 
 /** How long a call is waited for when nobody chose: measured over a week, 1 of 50 calls takes longer, and each of those costs one more message. */
 export const CALL_SECONDS = 60;
-/** The longest stay an agent may choose. Nothing else of it moves meanwhile. */
+/** The longest stay an agent may choose, and how long it waits for a running call when it has nothing else to do: that one ends with whatever comes in. */
 export const MAX_STAY_SECONDS = 600;
 /** A call given away at once is answered when it has begun, and a failure to start is its answer; one that says neither is not waited for longer. */
 const BEGIN_MS = 2000;
@@ -38,9 +38,10 @@ export type Called = { command: string; words: CommandWords; tool?: true };
 /** Runs a tool call, and answers it in time. Not in a stay of its own: what holds on purpose (ToolDef.stays), a call whose result stays
  *  hidden, one inside another call (that one's stay holds), and a guest's – the PC or company that sent it keeps the time there. */
 export async function stay(ctx: ToolContext, tool: Pick<ToolDef, 'name' | 'hideResult' | 'stays'>, args: Record<string, unknown>, step: { summary: string; guest: boolean }, run: (ctx: ToolContext) => Promise<ToolOutput>): Promise<{ output: ToolOutput; left: boolean }> {
-  const seconds = step.guest || tool.hideResult || ctx.late || !ctx.agent?.id ? 'end' : tool.stays?.(args) ?? CALL_SECONDS;
+  const chosen = tool.stays?.(args) ?? CALL_SECONDS;
+  const seconds = step.guest || tool.hideResult || ctx.late || !ctx.agent?.id || chosen === 'idle' ? 'end' : chosen;
   if (seconds !== 'end') return inTime(ctx, { name: tool.name, summary: step.summary }, seconds, run);
-  const here = stayOf(step.guest ? undefined : ctx.runId, ctx.letGo); // one that holds on purpose hears what comes in as well
+  const here = stayOf(step.guest ? undefined : ctx.runId, ctx.letGo, chosen === 'idle'); // one that holds on purpose hears what comes in as well
   try { return { output: await run({ ...ctx, letGo: here.signal }), left: false }; } finally { here.over(); }
 }
 

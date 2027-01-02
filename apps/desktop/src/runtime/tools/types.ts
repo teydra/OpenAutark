@@ -282,8 +282,8 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
    *  Autark that can do it at all – an older PC gets no call. */
   wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };
-  /** How many seconds its call is waited for before it goes on by itself (waits/late.ts; default CALL_SECONDS): 0 at once, 'end' until it is over. */
-  stays?(args: A): number | 'end' | undefined;
+  /** How many seconds its call is waited for before it goes on by itself (waits/late.ts; default CALL_SECONDS): 0 at once, 'end' until it is over, 'idle' the same for one that only waits and so ends with whatever comes in. */
+  stays?(args: A): number | 'end' | 'idle' | undefined;
   /** This call is for this PC, wherever its agent works: it names something that lives here (tools/placement.ts). */
   here?(args: A, ctx: ToolContext): boolean;
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
