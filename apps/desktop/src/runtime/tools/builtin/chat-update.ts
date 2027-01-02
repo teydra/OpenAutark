@@ -7,13 +7,15 @@
 //    read from their join on), by id or name (chat-joins.ts); never "human" – the owner is reached in the agent's 1:1
 //    with him or a group with him (chat.open), so an internal room never pings him – and never into a 1:1
 //    (DIRECT_STAYS_TWO); colleagues only by the chat's starter and only with agents they may work with (chat-joins.ts).
-//  - remove: the chat's lead or creator, or a manager in a removed agent's chain; the person only from a chat an agent
+//  - remove: the chat's lead or creator, or a manager in a removed agent's chain; in Trust AI mode this company's own
+//    agent takes any agent out of a chat it is in (CEO 01.01.2027); the person only from a chat an agent
 //    started (never one they own or the runtime opened for them, e.g. 'From <PC>' by SYSTEM_ID), by its lead or creator;
 //    external members only by the lead. Another agent that still owns open work in the chat stays until that work is
 //    handed on (its turns could not post there). Removing yourself is leaving.
 //  - title: the lead or the creator – never a name the person gave (settings.namedBy, else a title given at creation by
 //    the person); in Trust AI mode any chat the agent is in, by this company's own agent.
-//  - lead: only the current lead hands the lead to another agent member.
+//  - lead: the current lead hands the lead to another agent member; in Trust AI mode this company's own agent does so in
+//    any chat it is in, also to itself (CEO 01.01.2027).
 //  - parent: under another chat the agent is in (one level, chat/children.ts), "" back on top.
 //  - replyMode: how the agent answers group lines that @mention nobody (chat/reply-modes.ts), with one quiet line.
 //  - archive: out of the person's list (C2: its agents keep working there; an important message or an @mention of the
@@ -98,7 +100,7 @@ function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lea
   }
   if (member.kind === 'external') return lead === me ? undefined : "Only this chat's lead removes external members.";
   const name = authorName(ctx, member.memberId);
-  if (!leadOrCreator && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
+  if (!leadOrCreator && !trustedHere(ctx) && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
   const open = openWork(ctx, chat.id, member.memberId);
   return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.save for).` : undefined;
 }
@@ -173,8 +175,9 @@ function remove(ctx: ToolContext, chat: Conversation, given: string[]): Step {
 
 function handLead(ctx: ToolContext, chat: Conversation, agentId: string): Step {
   const me = ctx.agent.id;
-  if (ctx.services.chats.lead(chat.id) !== me) return { refused: "Only this chat's current lead can hand the lead on." };
-  if (agentId === me) return { note: 'I lead this chat already.' };
+  const lead = ctx.services.chats.lead(chat.id);
+  if (lead !== me && !trustedHere(ctx)) return { refused: "Only this chat's current lead can hand the lead on." };
+  if (agentId === lead) return { note: lead === me ? 'I lead this chat already.' : `${authorName(ctx, lead)} leads this chat already.` };
   if (!ctx.services.chats.members(chat.id).some((m) => m.memberId === agentId && m.kind === 'agent' && !m.leftAt)) {
     return { refused: `${agentId} is not an agent in this chat. I add them first (add).` };
   }

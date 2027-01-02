@@ -1,0 +1,1 @@
+- **Agents finish long jobs without being stopped.** Until now Autark stopped an agent after 400 steps in one go, and the work stayed unfinished until someone pressed Retry. That limit is gone.
