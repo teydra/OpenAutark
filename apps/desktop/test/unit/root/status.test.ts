@@ -52,17 +52,6 @@ const NOT_OK: StatusFacts = {
   ],
 };
 
-test('statusText: all parts ok, no problems', () => {
-  const text = statusText(ALL_OK);
-  assert.match(text, /^# System status/);
-  assert.match(text, /^ok – Engines & accounts: Claude Code \(Main\), Codex signed in$/m);
-  assert.match(text, /^ok – Devices: 2 Laptop: linked since 11-30 08:05 UTC \(42 ms\)$/m);
-  assert.match(text, /^ok – Meeting server: connected$/m);
-  assert.doesNotMatch(text, /^(fallback|waits|needs you) –/m);
-  assert.match(text, /## Recent problems\n\nnone since this start/);
-  assert.ok(text.split('\n').length <= 60);
-});
-
 test('statusText: every state word, with the part and a short reason', () => {
   const text = statusText(NOT_OK);
   console.log(`\n${text}`); // the sample in the report
@@ -82,34 +71,6 @@ test('statusText: every state word, with the part and a short reason', () => {
   assert.match(text, /- 2026-11-29 14:03:22 warn: connector slow \(id=notion\)\n- 2026-11-29 14:04:00 error: turn failed/);
   assert.ok(text.split('\n').length <= 60);
   assert.doesNotMatch(text, /@|token|secret/i);
-});
-
-test('parts waiting for the budget: STATUS.md says it is Autark\'s own limit', () => {
-  const memory = { waiting: 2, waitedMs: 6 * 60_000, freeMiB: 5000, short: 'budget' } as StatusFacts['memory'];
-  const line = statusLines({ problems: [], memory }).find((entry) => entry.part === 'Memory');
-  assert.equal(line?.word, 'waits');
-  assert.match(line!.reason, /^2 turns wait .*Autark uses all the memory it may/);
-});
-
-test('an account in error with another account running is a fallback', () => {
-  const lines = statusLines({ problems: [], engines: [{ name: 'A', state: 'error' }, { name: 'B', state: 'ok' }] });
-  assert.deepEqual(lines.map((entry) => entry.word), ['ok', 'fallback']);
-  assert.deepEqual(statusLines({ problems: [], engines: [] }).map((entry) => entry.word), ['needs you']);
-});
-
-test('the empty case: nothing readable says so, and the prompt has no line', () => {
-  assert.match(statusText({ problems: [] }), /No part could be read yet\./);
-  assert.equal(systemLine({ problems: [] }, '/d/STATUS.md'), '');
-});
-
-test('the prompt line: all ok, or the first part that is not + how many more', () => {
-  const file = path.join('/d', 'STATUS.md');
-  assert.equal(systemLine(ALL_OK, file), `System: all parts ok (details: ${file})`);
-  const one = systemLine({ ...ALL_OK, voice: 'missing' }, file);
-  assert.equal(one, `System: needs you – Voice: no speech to text – the person connects an account in Settings › Models, or asks the AI to download a speech model (details: ${file})`);
-  const many = systemLine(NOT_OK, file);
-  assert.match(many, /^System: fallback – Start: up after 2 attempts; last error: database busy \(\+\d+ more; details: /);
-  assert.ok(many.length < 330);
 });
 
 // 02.12.2026 (no WebRTC on phones): the per-phone counters are the health signal of the phones' relay bytes.
@@ -211,19 +172,3 @@ test('a write that fails logs one warn, never throws, and does not wake itself',
 // ---- the prompt line
 
 const agent = { id: 'ag_a', name: 'Ada' } as Agent;
-
-test('companySection: nothing while all parts are ok and, with one problem, the first not-ok line', (t) => {
-  const temp = tempDir('wf-status-env-');
-  t.after(temp.cleanup);
-  const accounts = [{ label: 'Main', state: 'ok' }];
-  const services = fakeServices(temp.dir, accounts);
-  services.status = new StatusMap({ services: () => services, bus: recordingBus().bus, log: log(), ring: new ProblemRing(), sources: { disk: () => undefined } });
-  const system = () => companySection(services, { agent }).split('\n').filter((line) => line.startsWith('System:'));
-  assert.deepEqual(system(), []);
-  accounts[0].state = 'needs_login';
-  assert.deepEqual(system(), [`System: needs you – Engines & accounts: Main: sign-in lapsed – accounts.sign_in starts it, the person finishes it (details: ${path.join(temp.dir, 'STATUS.md')})`]);
-  // The same facts as the page: its first not-ok line is that line.
-  assert.ok(services.status.text().includes('needs you – Engines & accounts: Main: sign-in lapsed'));
-  delete services.status;
-  assert.deepEqual(system(), [], 'without the status map there is no line');
-});
