@@ -91,6 +91,17 @@ export function dayName(ms: number, zone: string | undefined, now: number): stri
   return `${p.weekday} ${p.day} ${p.month}${parts(now, zone).year === p.year ? '' : ` ${p.year}`}`;
 }
 
+/** A turn's clock: "14:05"; the first time on a new day "Sun 3 Jan, 00:02" – the day before that stands in the turn's Now line. */
+export function runClock(now: () => number, zone: () => string | undefined): () => string {
+  let day = dayKey(now(), zone());
+  return () => {
+    const at = now(), tz = zone(), today = dayKey(at, tz);
+    if (today === day) return clockText(at, tz);
+    day = today;
+    return `${dayName(at, tz, at)}, ${clockText(at, tz)}`;
+  };
+}
+
 /** A time in the live part: "Mon 16 Nov 07:00" (the year only when it is not `now`'s) – absolute, never "today" or "overdue". */
 export function dueText(ms: number, zone: string | undefined, now: number): string {
   return `${dayName(ms, zone, now)} ${clockText(ms, zone)}`;

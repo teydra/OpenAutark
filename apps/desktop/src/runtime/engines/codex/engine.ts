@@ -96,7 +96,7 @@ export async function withDeveloper(open: Pick<RpcClient, 'request'>, threadId: 
 
 export class CodexEngine implements Engine {
   readonly id: EngineId = 'codex';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true, clock: true };
   private readonly deps: CodexEngineDeps;
   private readonly now: () => number;
   private readonly servers = new Map<string, CodexServer>();

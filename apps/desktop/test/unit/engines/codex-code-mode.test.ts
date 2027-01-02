@@ -282,3 +282,25 @@ test('CodeCalls: a script the interrupt cut ("aborted by user after …", as in 
 });
 
 const codexOrigin = { engine: 'codex', model: 'codex:gpt-5.6-sol' };
+
+// The time with each request (codex/clock.ts): an item behind the results, before the call's answer. One that comes while the
+// model writes its last answer would make Codex ask it again, so a script's call that ends then gives none.
+test('a call gives the time before its answer goes back; one that ends while the model answers gives none', async () => {
+  const given: number[] = [];
+  const call = (child: FakeChild, id: number, callId: string) => child.send({ id, method: 'item/tool/call', params: { threadId: 'thr_1', turnId: 'turn_1', callId, tool: 'tasks__create', arguments: {} } });
+  const fake = appServer({
+    onTurn: (child, threadId) => { raw(child, threadId, { type: 'custom_tool_call', name: 'exec', call_id: 'call_x1', input: SOURCE }); call(child, 900, 'exec-a'); },
+    onAnswer: (child, msg) => {
+      given.push(fake.sent('thread/inject_items').length);
+      if (msg.id === 901) { done(child, 'thr_1'); return; }
+      raw(child, 'thr_1', { type: 'custom_tool_call_output', call_id: 'call_x1', output: HEADER });
+      child.send({ method: 'item/started', params: { threadId: 'thr_1', turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: '' } } });
+      call(child, 901, 'exec-b'); // the script ran on in the background
+    },
+  });
+  let time = '14:02';
+  const { input } = turnInput({ clock: () => time, callTool: async () => { time = '14:09'; return { content: [{ type: 'text', text: 'ok' }] }; } });
+  assert.equal((await engineOf(fake.spawn).run(input)).stop, 'done');
+  assert.deepEqual(given, [1, 1]);
+  assert.deepEqual(fake.sent('thread/inject_items')[0].params.items, [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '14:09' }] }]);
+});
