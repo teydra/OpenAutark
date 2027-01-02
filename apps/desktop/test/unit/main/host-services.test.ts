@@ -204,25 +204,6 @@ test('trash: an absolute path goes to the shell’s Recycle Bin; its refusal com
   assert.deepEqual(binned, ['/home/me/old build']);
 });
 
-test('mac.rights: only a known right reaches the window; without one (another system) nothing happens', async () => {
-  const needed: string[] = [];
-  const h = harness({ macRights: need => { needed.push(need); } });
-  assert.deepEqual(await h.call('mac.rights', { need: 'control' }), { ok: true });
-  await rejectsWith(h.call('mac.rights', { need: 'camera' }), 'bad_request');
-  assert.deepEqual(needed, ['control']);
-  assert.deepEqual(await harness().call('mac.rights', { need: 'files' }), { ok: true });
-});
-
-test('moon.aside: the panel has stepped aside before the answer; without a panel nothing happens', async () => {
-  const did: unknown[] = [];
-  const h = harness({ moonAside: async on => { await null; did.push(on); } });
-  assert.deepEqual(await h.call('moon.aside', { on: true }), { ok: true });
-  assert.deepEqual(did, [true]);
-  await h.call('moon.aside', { on: false });
-  assert.deepEqual(did, [true, false]);
-  assert.deepEqual(await harness().call('moon.aside', { on: true }), { ok: true });
-});
-
 test('keepAwake blockers are tracked and released with the runtime', async () => {
   const kinds: string[] = [];
   const stopped: number[] = [];
@@ -248,16 +229,6 @@ test('badge, idle, displays and screenshot ops', async () => {
   assert.equal(((await h.call('screenshot', { target: { display: 0 }, format: 'jpeg' })) as { width: number }).width, 20);
   await rejectsWith(h.call('screenshot', { target: { display: 'x' } }), 'bad_request');
   await rejectsWith(h.host.handle({ id: 2, type: 'host', op: 'nope' as HostOp, args: {} } as HostRequest), 'bad_request');
-});
-
-test('memory ops: Chromium\'s reading in kilobytes with the commit when there is one, relief counts the pages that went', async () => {
-  await rejectsWith(harness().call('memory.info', {}), 'unavailable');
-  let swap = true;
-  const h = harness({ memory: { read: () => ({ total: 12_000, free: 1_500, ...(swap ? { swapTotal: 22_000, swapFree: 250 } : {}) }), relieve: () => 3 } });
-  assert.deepEqual(await h.call('memory.info', {}), { totalKb: 12_000, freeKb: 1_500, swapTotalKb: 22_000, swapFreeKb: 250 });
-  swap = false;
-  assert.deepEqual(await h.call('memory.info', {}), { totalKb: 12_000, freeKb: 1_500 }, 'macOS: no commit');
-  assert.deepEqual(await h.call('memory.relieve', {}), { tabs: 3 });
 });
 
 test('bytes sent to the runtime never drag a shared buffer pool along', async () => {

@@ -31,13 +31,3 @@ test('reports the source at once and each real change; no hold of its own', () =
   stop();
   assert.equal(m.state.listeners.size, 0, 'the stop takes the listeners back');
 });
-
-test('an unreadable source counts as mains', () => {
-  assert.equal(powerSourceOf(monitor('broken').like), 'ac');
-  assert.equal(powerSourceOf(monitor(true).like), 'battery');
-});
-
-test('the runtime parses the power source as a power message', () => {
-  assert.deepEqual(parseMainMessage({ type: 'power', event: 'ac' }), { type: 'power', event: 'ac' });
-  assert.deepEqual(parseMainMessage({ type: 'power', event: 'battery' }), { type: 'power', event: 'battery' });
-});

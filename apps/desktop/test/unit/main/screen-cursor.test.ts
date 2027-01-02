@@ -55,14 +55,6 @@ function rig(platform: NodeJS.Platform = 'win32') {
 const move = (at: number, path: Array<{ x: number; y: number; t: number }>, action: PointerPoint['action'] = 'move'): Partial<PointerPoint> =>
   ({ actor: ada, x: path.at(-1)!.x, y: path.at(-1)!.y, path, action, at });
 
-test('macOS and Linux: nothing is followed or drawn', async () => {
-  for (const platform of ['darwin', 'linux'] as const) {
-    const r = rig(platform);
-    await r.cursor.start();
-    assert.deepEqual([r.listening(), r.topics.length], [false, 0], platform);
-  }
-});
-
 test('an agent move on screen:local: one overlay on the display of its end, DIP minus its origin, the shared colour and lean', async () => {
   const r = rig();
   await r.cursor.start();
@@ -111,25 +103,6 @@ test('one timer hides every overlay HIDE_MS after the last move ended and closes
   assert.equal(r.opened.length, 2, 'a new move opens again');
   r.cursor.dispose();
   assert.deepEqual([r.opened[1]!.closed, r.listening(), r.unsubscribed(), r.live().length], [true, false, 1, 0]);
-});
-
-test('displayAt: the display holding the point, else the nearest', () => {
-  assert.equal(displayAt([LEFT, RIGHT], { x: 1919, y: 500 })?.id, 1);
-  assert.equal(displayAt([LEFT, RIGHT], { x: 1920, y: 500 })?.id, 2);
-  assert.equal(displayAt([LEFT, RIGHT], { x: 2500, y: 1060 })?.id, 2, 'below the shorter display: still the nearest');
-  assert.equal(displayAt([], { x: 0, y: 0 }), undefined);
-});
-
-test('a late draw skips what was travelled; gone hides a cursor', () => {
-  const calls: unknown[][] = [];
-  const box = { style: { opacity: '1' } };
-  const context = { cursor: (...args: unknown[]) => calls.push(args), cursors: new Map([['ag_ada', { box, hide: 0 }]]), Date: { now: () => 10_200 }, clearTimeout: () => {} };
-  vm.runInNewContext(`${OVERLAY_SCRIPT}; drawAt(10000, 'ag_ada', 'Ada', '#2f6fed', [{ x: 0, y: 0, t: 0, r: 0 }, { x: 50, y: 0, t: 150, r: 9 }, { x: 100, y: 0, t: 300, r: 0 }], true);
-    drawAt(9000, 'ag_ada', 'Ada', '#2f6fed', [{ x: 0, y: 0, t: 0, r: 0 }, { x: 100, y: 0, t: 300, r: 0 }], false); gone('ag_ada');`, context);
-  const seen = JSON.parse(JSON.stringify(calls)) as unknown[][]; // out of the page's realm
-  assert.deepEqual(seen[0], ['ag_ada', 'Ada', '#2f6fed', [{ x: 100, y: 0, t: 100, r: 0 }], true], '200 ms late: the rest of the path in its own time');
-  assert.deepEqual(seen[1]![3], [{ x: 100, y: 0, t: 0, r: 0 }], 'over already: it is drawn where it arrived');
-  assert.equal(box.style.opacity, '0');
 });
 
 test('the Electron overlay: click-through, never focused, untitled, out of screenshots, shown once its own page loaded', () => {

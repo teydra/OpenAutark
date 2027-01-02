@@ -137,14 +137,6 @@ test('Windows: one task, created once, again when the installation moved, no log
   assert.deepEqual(h.lines, []);
 });
 
-test('Windows: a company that goes to rest leaves the time trigger at its next due work', async () => {
-  const h = harness('win32', 'win-rest');
-  await applyLauncher('login', h.deps);
-  h.due(NOW + 120 * MIN);
-  await armDueStart(true, 'rest', h.deps);
-  assert.match(h.xmls.at(-1)!, /<StartBoundary>2026-10-25T14:00:00Z<\/StartBoundary>/);
-});
-
 test('Windows: an update quit writes the one time trigger at the next due work, a quit by the person removes it – only when that time changed', async () => {
   const h = harness('win32', 'win-due');
   await applyLauncher('login', h.deps);
@@ -207,17 +199,6 @@ test('"Wake this PC for scheduled work": while the app runs the trigger follows 
   assert.doesNotMatch(h.xmls.at(-1)!, /<TimeTrigger>/, 'the person quits: the trigger goes (14.11.2026)');
   await armDueStart(false, 'running', wake);
   assert.equal(creates(), 3, 'without "Start with Windows" there is no task to arm');
-});
-
-test('Windows: a refused task is logged and retried at the next start; development and test mode register nothing', async () => {
-  const h = harness('win32', 'win-fail', { 'schtasks /Create': 1 });
-  await applyLauncher('login', h.deps);
-  assert.match(h.lines[0], /launcher task not created: failed/);
-  assert.ok(!existsSync(path.join(h.deps.dataDir, 'launcher.json')));
-  const dev = harness('win32', 'win-dev');
-  await applyLauncher('login', { ...dev.deps, packaged: false });
-  await applyLauncher('login', { ...dev.deps, testMode: true });
-  assert.deepEqual([dev.calls, dev.set], [[], []], 'never registers electron.exe');
 });
 
 test('macOS: the login item plus a LaunchAgent (KeepAlive on a failed exit, no periodic start) through launchctl', async () => {

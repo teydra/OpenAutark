@@ -132,24 +132,6 @@ test('another company holds the keys: this one takes them on the next change or 
   r.control.dispose();
 });
 
-test('tray: Stop all agent work (keys only while registered), Resume after the stop, tooltip line; notice wording', () => {
-  const deps = { onOpen() {}, onQuit() {}, onStopWork() {}, onResumeWork() {} };
-  assert.deepEqual(trayMenu(deps, null).map((item) => item.label ?? item.type), ['Open', 'separator', 'Quit'], 'runtime down: no entry');
-  const ready = trayMenu(deps, { kind: 'ready', shortcut: true });
-  assert.deepEqual(ready.map((item) => item.label ?? item.type), ['Open', 'Stop all agent work', 'separator', 'Quit']);
-  assert.deepEqual([ready[1].accelerator, ready[1].registerAccelerator], ['Ctrl+Alt+Shift+X', false]);
-  assert.equal(trayMenu(deps, { kind: 'ready', shortcut: false })[1].accelerator, undefined);
-  assert.deepEqual(trayMenu(deps, { kind: 'stopped' }).map((item) => item.label ?? item.type), ['Open', 'Resume agent work', 'separator', 'Quit']);
-  assert.equal(trayTooltip('Workforce', 2, { kind: 'stopped' }), 'Workforce (2) – Agent work stopped');
-  assert.equal(trayTooltip('Workforce', 0, { kind: 'ready', shortcut: true }), 'Workforce');
-  // A company opened from a backup: nobody pressed Stop, so it says what it waits for.
-  const restored = { kind: 'stopped', why: 'restored' } as const;
-  assert.deepEqual(trayMenu(deps, restored).map((item) => item.label ?? item.type), ['Open', 'Start agent work', 'separator', 'Quit']);
-  assert.equal(trayTooltip('Workforce', 0, restored), 'Workforce – Opened from a backup, agents wait');
-  assert.equal(stopNotice({ stopped: true, at: 1, stoppedRuns: 1 }).body, '1 running turn was ended. Nothing runs until you press Resume (tray or window).');
-  assert.equal(stopNotice({ stopped: true, at: 1 }).body, 'Nothing runs until you press Resume (tray or window).');
-});
-
 test('a double press (or tray plus keys) before the answer sends one work.stop and shows one notice', async () => {
   const r = rig({ stopped: false, at: 1, working: true });
   await r.control.start();

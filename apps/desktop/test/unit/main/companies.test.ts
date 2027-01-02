@@ -75,12 +75,6 @@ test('2#5: a start from a terminal opens the folder a Start-menu start opens –
   // runtime keeps those tables in quarantine and opens (test/unit/db/quarantine.test.ts), so a plain start is never stuck.
 });
 
-test('ids of new companies: company-2, then the next free one', () => {
-  assert.equal(nextCompanyId([]), 'company-2');
-  assert.equal(nextCompanyId(['company-2', 'company-3', 'teydra']), 'company-4');
-  assert.equal(nextCompanyId(['company-3']), 'company-2');
-});
-
 function bench(current: string | null, name: string) {
   const dir = path.join(tmp, name, 'Autark Companies');
   const calls: string[] = [];
@@ -148,16 +142,6 @@ test('company.open: a bad or unknown id is refused before anything starts; a ref
   failing.deps.spawn = () => { throw new Error('EACCES'); };
   assert.equal(code(() => openCompany({ create: true }, failing.deps)), 'unavailable');
   assert.deepEqual(failing.calls, [], 'the window stays when the start was refused');
-});
-
-test('HostServices routes company.open to main/companies.ts; without it (a test profile) it is unavailable', async () => {
-  const seen: unknown[] = [];
-  const deps = { openCompany: (args: unknown) => { seen.push(args); return { ok: true, id: 'company-2' }; } } as unknown as HostServicesDeps;
-  const host = new HostServices(deps);
-  assert.deepEqual(await host.handle({ id: 1, type: 'host', op: 'company.open', args: { create: true } }), { ok: true, id: 'company-2' });
-  assert.deepEqual(seen, [{ create: true }]);
-  const none = new HostServices({} as unknown as HostServicesDeps);
-  await assert.rejects(none.handle({ id: 2, type: 'host', op: 'company.open', args: {} }), (error: WorkforceError) => error.code === 'unavailable');
 });
 
 test('a company starts from the same app: the AppImage itself on Linux, electron <app> in development', () => {

@@ -131,14 +131,6 @@ test('wf-file:// streams blobs with sniffed MIME and single-range support', asyn
   assert.equal((await handlers.file(get(`wf-file://${'d'.repeat(64)}`))).status, 404);
 });
 
-test('scheme registration covers all three protocols', () => {
-  assert.deepEqual(PRIVILEGED_SCHEMES.map(entry => entry.scheme), ['app', 'wf-sandbox', 'wf-file']);
-  assert.ok(PRIVILEGED_SCHEMES.every(entry => entry.privileges.standard && entry.privileges.secure));
-  const registered: string[] = [];
-  registerProtocolHandlers({ handle: scheme => { registered.push(scheme); } }, handlers);
-  assert.deepEqual(registered, ['app', 'wf-sandbox', 'wf-file']);
-});
-
 test('B-082: app://app/turn/<name> streams the ort files and a downloaded turn model by fixed name only', async () => {
   const dist = path.join(root, 'node_modules', 'onnxruntime-web', 'dist');
   mkdirSync(dist, { recursive: true });

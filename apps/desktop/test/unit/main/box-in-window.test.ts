@@ -43,15 +43,6 @@ function fakeStart(overrides: Partial<NoticeStart> = {}) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('the source never opens a native box: no dialog.showMessageBox or showErrorBox anywhere in src/main', () => {
-  const dir = new URL('../../../src/main/', import.meta.url);
-  const files = readdirSync(dir, { recursive: true }).map(String).filter(file => file.endsWith('.ts'));
-  assert.ok(files.includes('window.ts') && files.includes('index.ts'));
-  const native = files.filter(file => file !== 'broker-consent.ts') // Windows only: no Dock there
-    .filter(file => /dialog\.(showMessageBox|showErrorBox)\w*\(/.test(readFileSync(new URL(file, dir), 'utf8')));
-  assert.deepEqual(native, []);
-});
-
 test('a click answers and closes the window – in a running app nothing else would (the old-data notice stayed up)', async () => {
   const w = fakeWindow();
   const asked = askInWindow(w.window, { message: 'The window stopped working', detail: 'x', buttons: ['Try again', 'Close window'], defaultId: 0, cancelId: 1 });

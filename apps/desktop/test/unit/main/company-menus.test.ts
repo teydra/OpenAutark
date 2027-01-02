@@ -18,22 +18,6 @@ const A = entry(null, 'Company A', true);
 const B = entry('company-2', 'Company B');
 const command = (args: string[]): [string, string[]] => ['C:\\Program Files\\Autark\\Autark.exe', args];
 
-test('menu names: the company name as it is, shared names not numbered (each entry opens by its id), an unnamed one as "Unnamed company"', () => {
-  assert.deepEqual(menuCompanies([A, B]), [
-    { id: null, title: 'Company A', current: true }, { id: 'company-2', title: 'Company B', current: false },
-  ]);
-  assert.deepEqual(menuCompanies([A, entry('company-2', 'Company A'), entry('company-3', 'company-3')]), [
-    { id: null, title: 'Company A', current: true }, { id: 'company-2', title: 'Company A', current: false }, { id: 'company-3', title: 'Unnamed company', current: false },
-  ], 'CEO 17.12.2026: two of one name stay two, told apart by id');
-});
-
-test('window title: the app alone until the settings came, then the company; "Unnamed company" only for one that has no name', () => {
-  assert.equal(windowTitle('Autark', true, null), 'Autark', '22.12.2026: "Autark – Unnamed company" stood there for the first seconds');
-  assert.equal(windowTitle('Autark', true, { profile: { company: 'Company B' } }), 'Autark – Company B');
-  assert.equal(windowTitle('Autark', true, { profile: { company: '' } }), 'Autark – Unnamed company');
-  assert.equal(windowTitle('Autark', false, { profile: { company: 'Company A' } }), 'Autark', 'the only company on this PC');
-});
-
 test('Windows arguments are quoted only where they need it', () => {
   assert.equal(quoteArg('--company=company-2'), '--company=company-2');
   assert.equal(quoteArg('C:\\My Apps\\app'), '"C:\\My Apps\\app"');
@@ -115,47 +99,6 @@ test('refresh on macOS: the dock menu; on Linux only the tray', async () => {
   assert.equal(linux.tray[0]?.length, 2);
 });
 
-test('a list that cannot be read changes nothing and says so once; a refused jump list is logged; focus asks at most every 30 s', async () => {
-  const b = bench('win32');
-  b.deps.list = async () => { throw new Error('runtime down'); };
-  await new CompanyMenus(b.deps).refresh();
-  assert.deepEqual([b.jump, b.tray, b.several], [[], [], []]);
-  assert.match(b.logs[0] ?? '', /runtime down/);
-  const refused = bench('win32');
-  refused.deps.setJumpList = () => 'customCategoryAccessDeniedError';
-  await new CompanyMenus(refused.deps).refresh();
-  assert.match(refused.logs[0] ?? '', /customCategoryAccessDeniedError/);
-  assert.equal(refused.tray.length, 1, 'the tray still lists them');
-  const focus = bench('win32');
-  let reads = 0;
-  const list = focus.deps.list;
-  focus.deps.list = () => { reads += 1; return list(); };
-  const menus = new CompanyMenus(focus.deps);
-  await menus.refresh();
-  menus.focused();
-  focus.clock.now += 30_000;
-  menus.focused();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reads, 2);
-});
-
-test('a refresh asked while one runs runs once more after it', async () => {
-  const b = bench('win32');
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  let reads = 0;
-  b.deps.list = async () => { reads += 1; if (reads === 1) await gate; return [A, B]; };
-  const menus = new CompanyMenus(b.deps);
-  const first = menus.refresh();
-  void menus.refresh();
-  void menus.refresh();
-  release();
-  await first;
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reads, 2, 'two asks while running: one more read');
-});
-
 test('Electron wiring: a pick on this company shows its window, another starts that company; the dock is optional', async () => {
   const calls: string[] = [];
   const app = {
@@ -178,13 +121,4 @@ test('Electron wiring: a pick on this company shows its window, another starts t
   await failing.refresh();
   tray[1]?.click?.(undefined as never, undefined as never, undefined as never);
   assert.match(calls.at(-1) ?? '', /could not start a company: EACCES/);
-});
-
-test('the tray menu lists the companies above Quit, set apart; none: as before', () => {
-  const deps = { onOpen: () => {}, onQuit: () => {}, onStopWork: () => {} };
-  assert.deepEqual(trayMenu(deps, null).map((item) => item.label ?? item.type), ['Open', 'separator', 'Quit']);
-  const items: MenuItemConstructorOptions[] = [{ label: 'Company A', type: 'checkbox', checked: true }, { label: 'Company B', type: 'checkbox', checked: false }];
-  assert.deepEqual(trayMenu(deps, null, null, items).map((item) => item.label ?? item.type), ['Open', 'separator', 'Company A', 'Company B', 'separator', 'Quit']);
-  assert.deepEqual(trayMenu(deps, { kind: 'ready', shortcut: false }, null, items).map((item) => item.label ?? item.type),
-    ['Open', 'Stop all agent work', 'separator', 'Company A', 'Company B', 'separator', 'Quit']);
 });

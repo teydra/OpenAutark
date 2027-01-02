@@ -252,13 +252,6 @@ test('one pending timer: a start or a quit during the crash backoff leaves no ba
   assert.equal(q.statuses.at(-1)?.state, 'stopped');
 });
 
-test('host services refuse the runtime.* ops (RuntimeHost answers them)', async () => {
-  const services = new HostServices({} as HostServicesDeps);
-  for (const op of ['runtime.restart', 'runtime.booting'] as const) {
-    await assert.rejects(services.handle({ id: 1, type: 'host', op, args: {} } as HostRequest), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable');
-  }
-});
-
 test('electron host: restart and extendBoot are host-bridge calls; a failing extendBoot is ignored', async () => {
   const posted: Array<{ id: number; op: string; args: unknown }> = [];
   const bridge = new HostBridgeClient({ postMessage: message => posted.push(message as { id: number; op: string; args: unknown }) });

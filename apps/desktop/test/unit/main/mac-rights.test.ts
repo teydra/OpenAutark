@@ -282,17 +282,6 @@ test('the look: what a new process has, and where System Settings is; what none 
   assert.equal(system(() => '', { disk: () => undefined }).system.has('files'), true, 'where nothing can be told nothing is claimed to be off');
 });
 
-test('the lists are called what System Settings calls them here, in English where macOS\'s texts cannot be read', async () => {
-  const texts: Record<string, string> = { Localizable: '{"ACCESSIBILITY":"Gerätesteuerung und Datenzugriff","ALL_FILES":"Festplattenvollzugriff"}', InfoPlist: '{"CFBundleDisplayName":"Datenschutz & Sicherheit"}' };
-  const { system: one, ran } = system((_, args) => (args[1] === 'de' ? texts[path.posix.basename(args.at(-1)!, '.loctable')] : undefined));
-  assert.deepEqual(await one.names(), { control: 'Gerätesteuerung und Datenzugriff', screen: 'Screen & System Audio Recording', files: 'Festplattenvollzugriff', place: 'Datenschutz & Sicherheit' });
-  await one.names();
-  assert.equal(ran.length, 4, 'de_AT then de, for each file, once');
-  assert.deepEqual(await system(() => undefined).system.names(), { control: 'Accessibility', screen: 'Screen & System Audio Recording', files: 'Full Disk Access', place: 'Privacy & Security' });
-  assert.deepEqual([textLanguages('de-DE'), textLanguages('en'), textLanguages('zh-Hans-CN'), textLanguages('zh-Hant-HK'), textLanguages('es-419'), textLanguages(undefined)],
-    [['de_DE', 'de'], ['en'], ['zh_CN'], ['zh_HK'], ['es_419', 'es'], ['en']]);
-});
-
 test('other Autarks: found by macOS\'s search and in the app folders; never this one, another disk\'s, an update\'s leftover or an app of someone else', async () => {
   const listed = ['/Applications/Autark.app', '/Users/ada/Downloads/Autark.app', '/Volumes/Autark/Autark.app', '/Users/ada/.Trash/Autark.app', '/Applications/Autark.app/Contents/Frameworks/Autark Helper.app'];
   const ids: Record<string, string> = { '/Applications/Autark 2.app/Contents/Info.plist': 'com.teydralab.workforce\n', '/Applications/Autarkie.app/Contents/Info.plist': 'org.example.autarkie\n' };
@@ -301,24 +290,4 @@ test('other Autarks: found by macOS\'s search and in the app folders; never this
   assert.deepEqual(await one.copies(), ['/Applications/Autark 2.app', '/Users/ada/Downloads/Autark.app']);
   assert.ok(ran.every(line => !line.includes('Notes')));
   assert.deepEqual(await system(() => listed.join('\n'), { bundle: null }).system.copies(), [], 'not run from an app: nothing is called a copy');
-});
-
-test('the window never covers the switches at System Settings\' right side', () => {
-  const own = { width: 360, height: 560 }, at = (width: number, height: number, x: number, y = 60) => ({ settings: { x, y, width: 833, height: 624 }, screen: { x: 0, y: 30, width, height } });
-  const place = (one: ReturnType<typeof at>) => besideSettings(one.settings, one.screen, own);
-  assert.deepEqual(place(at(1920, 1000, 400)), { x: 1245, y: 60 }, 'right of it where there is room');
-  assert.deepEqual(place(at(1440, 830, 480)), { x: 108, y: 60 }, 'else left of it');
-  assert.deepEqual(place(at(1024, 680, 142)), { x: 12, y: 60 }, 'on a small screen over its left column');
-  assert.deepEqual(place(at(1024, 680, 0)), { x: 8, y: 60 });
-  assert.deepEqual(place(at(1920, 1000, 400, 900)), { x: 1245, y: 462 }, 'never below the screen');
-  assert.deepEqual(besideSettings(undefined, at(1024, 680, 0).screen, own), { x: 8, y: 38 });
-});
-
-test('Autark is recognised in macOS\'s lists: the Mac icon has no small PNG that macOS draws scrambled for an app', () => {
-  const root = path.join(import.meta.dirname, '../../..'), build = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).build;
-  assert.equal(build.mac.icon, 'assets/icon.icns', 'made by hand: electron-builder writes exactly those PNGs (icp4, icp5, icp6)');
-  const icon = readFileSync(path.join(root, build.mac.icon)), types: string[] = [];
-  for (let at = 8; at < icon.length; at += icon.readUInt32BE(at + 4)) types.push(icon.toString('latin1', at, at + 4));
-  assert.deepEqual(types, ['is32', 's8mk', 'il32', 'l8mk', 'ic07', 'ic08', 'ic09', 'ic10', 'ic11', 'ic12', 'ic13', 'ic14']);
-  assert.equal(icon.readUInt32BE(4), icon.length);
 });

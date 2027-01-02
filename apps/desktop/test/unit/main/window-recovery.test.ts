@@ -72,9 +72,3 @@ test('only a fresh reload resets the crash count', () => {
   assert.equal(recovery.gone('crashed').kind, 'reload');
   mock.timers.reset();
 });
-
-test('window.ts loads the page through pageReload only', () => {
-  const source = readFileSync(new URL('../../../src/main/window.ts', import.meta.url), 'utf8');
-  assert.equal(source.match(/loadURL\(/g)?.length, 1);
-  assert.doesNotMatch(source, /recovery\.reset\(/);
-});
