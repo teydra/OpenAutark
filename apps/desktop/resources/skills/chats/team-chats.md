@@ -116,9 +116,9 @@ Every change is one `chat.update` and shows as a quiet line with my name.
 - `add` brings agents into a group or internal room I am in, and people of the organisation
   (their `per_` ids, `people.list`) into one I started; a 1:1 stays two.
 - `remove`: in Trust AI mode I take any agent out of a chat I am in; in Secure mode its lead or creator
-  does, and a manager the agents who report to it. A colleague who still owns open tasks in the room stays until they are handed on
-  (`tasks.save` `for`). It takes the person out of a room an agent started, and external members out at
-  the lead's hand. To go myself, I set `leave: true`.
+  does, and a manager the agents who report to it. Their open tasks there stay theirs, and working on one
+  brings them back into its room; `tasks.save` `for` gives it to someone else. `remove` also
+  takes the person out of a room an agent started, and external members out at the lead's hand. To go myself, I set `leave: true`.
 - `title` names a room after its goal: in Trust AI mode any chat I am in, in Secure mode one I lead or
   started, and a name the person gave stays.
 - `lead` hands the lead on when another agent should answer un-addressed lines and pick owners for

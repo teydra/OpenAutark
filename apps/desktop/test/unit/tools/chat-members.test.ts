@@ -1,7 +1,7 @@
 // chat.update's membership, name and lead changes (C2, tools/builtin/chat-update.ts) against the real chat service: the
 // lead removes an agent with a quiet line and the removed agent is no longer woken there; a member
 // who is neither lead, creator nor the agent's manager is refused, a manager of the agent may; an
-// agent that still owns open work in the chat stays until it is handed on; the person can be
+// agent with open work in the chat goes too, keeps the work and comes back only by its own turn or line; the person can be
 // taken out of an agent's room by its lead or creator, never out of a chat they started or one the
 // runtime opened for them (createdBy SYSTEM_ID, e.g. 'From <PC>'); external members go only by the lead; the person is never added to a room (B-078 D7: the refusal
 // names the 1:1 and chat.open, nobody is told); rename only by the lead or creator and
@@ -17,6 +17,8 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { personNamed } from '../../../src/runtime/tools/builtin/chat-update.ts';
 import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
+import { roomFor, threadEvent, threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 function setup() {
@@ -214,6 +216,36 @@ test('Trust AI mode (CEO 01.01.2027): any agent in the chat takes another one ou
     [['Ben leads this chat now', 'ag_cal'], ['Removed Ava', 'ag_cal']], 'each with a line that names who did it');
   assert.equal((await cal({ lead: 'ag_cal' })).failed, false, 'also to itself');
   assert.equal(h.chats.lead(chatId), 'ag_cal');
+});
+
+test('open work keeps nobody in a chat (CEO 02.01.2027): the agent goes, its task stays its own, and only its own work brings it back', async () => {
+  const h = setup();
+  const s = h.services as RuntimeServices;
+  const task = h.tasks.create({ title: 'Book the venue', assigneeKind: 'agent', assigneeId: 'ag_ben', createdBy: 'ag_ava' });
+  const room = threadOf(s, task.id).id;
+  const out = async () => assert.equal((await h.run('ag_ben', 'chat.update', { chat: room, lead: 'ag_ava' })).failed
+    || (await h.run('ag_ava', 'chat.update', { chat: room, remove: ['ag_ben'] })).failed, false);
+
+  await out();
+  assert.deepEqual(h.active(room), ['ag_ava']);
+  const now = h.tasks.get(task.id)!;
+  assert.deepEqual([now.assigneeId, now.status], ['ag_ben', task.status], 'the task is still Ben\'s and as open as before');
+
+  threadOf(s, task.id, HUMAN_ID); // the person opens it
+  threadEvent(s, task.id, 'Due tomorrow');
+  assert.ok(!h.active(room).includes('ag_ben'), 'nobody else brings Ben back');
+  assert.equal(h.chats.lead(room), 'ag_ava');
+
+  assert.equal(roomFor(s, task, 'ag_ben'), room, 'his next turn on the task');
+  assert.ok(h.active(room).includes('ag_ben'));
+  assert.equal(h.chats.lead(room), 'ag_ben');
+
+  await out();
+  const line = new ChatOutbox(s, { agentId: 'ag_ben', runId: 'run_ben' });
+  line.segment(`<chat to="${room}">The venue is booked.</chat>`, true);
+  await line.done();
+  assert.deepEqual(line.notes, []);
+  assert.equal(h.chats.messages(room).at(-1)?.body, 'The venue is booked.', 'or a line of his there');
 });
 
 test('app-owned chats keep their members, name and lead', async () => {

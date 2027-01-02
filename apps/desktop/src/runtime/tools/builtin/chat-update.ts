@@ -10,8 +10,8 @@
 //  - remove: the chat's lead or creator, or a manager in a removed agent's chain; in Trust AI mode this company's own
 //    agent takes any agent out of a chat it is in (CEO 01.01.2027); the person only from a chat an agent
 //    started (never one they own or the runtime opened for them, e.g. 'From <PC>' by SYSTEM_ID), by its lead or creator;
-//    external members only by the lead. Another agent that still owns open work in the chat stays until that work is
-//    handed on (its turns could not post there). Removing yourself is leaving.
+//    external members only by the lead. Open tasks keep nobody in (CEO 02.01.2027): an agent taken
+//    out of its task's room comes back with its own next turn or line there (tasks/thread.ts settle). Removing yourself is leaving.
 //  - title: the lead or the creator – never a name the person gave (settings.namedBy, else a title given at creation by
 //    the person); in Trust AI mode any chat the agent is in, by this company's own agent.
 //  - lead: the current lead hands the lead to another agent member; in Trust AI mode this company's own agent does so in
@@ -39,7 +39,6 @@ import { CHAT_ID_PROPERTY, failure, json, localAgentId, text } from '../types.ts
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
-import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
 import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.ts';
 import { dueText } from '../../context/time.ts';
@@ -55,7 +54,6 @@ import { authorName, defineTool, internal, memberIds, parseWhen, resolveChat } f
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
 const APP_CHAT = 'This chat belongs to the app: its members, name, lead and place in the list stay as they are.';
-const OPEN: TaskStatus[] = ['open', 'waiting'];
 const ANSWERS: Record<ReplyMode, string> = { auto: 'when the lead or a pick decides', mentions: 'only when @mentioned', all: 'to every message' };
 const KEEPS: Record<KeepTime, string> = { week: 'remove messages older than a week', month: 'remove messages older than a month', year: 'remove messages older than a year', always: 'keep all its messages' };
 
@@ -79,14 +77,6 @@ function managerOf(ctx: ToolContext, managerId: string, agentId: string): boolea
   try { return ctx.services.org.managers(agentId).some((agent) => agent.id === managerId); } catch { return false; }
 }
 
-/** Open work `agentId` owns whose room this chat is – the task and its parts (rebuild tasks P2: no task lives in any other chat). */
-function openWork(ctx: ToolContext, chatId: string, agentId: string): number {
-  try {
-    const room = ctx.services.tasks.get(chatId);
-    return room ? [room, ...room.steps].filter((task) => task.assigneeKind === 'agent' && task.assigneeId === agentId && OPEN.includes(task.status)).length : 0;
-  } catch { return 0; }
-}
-
 /** Why the caller may not remove `member`; undefined when it may. */
 function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lead: string | undefined): string | undefined {
   const me = ctx.agent.id;
@@ -99,10 +89,8 @@ function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lea
     return leadOrCreator ? undefined : `Only this chat's lead or creator can take ${who} out.`;
   }
   if (member.kind === 'external') return lead === me ? undefined : "Only this chat's lead removes external members.";
-  const name = authorName(ctx, member.memberId);
-  if (!leadOrCreator && !trustedHere(ctx) && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
-  const open = openWork(ctx, chat.id, member.memberId);
-  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.save for).` : undefined;
+  if (leadOrCreator || trustedHere(ctx) || managerOf(ctx, me, member.memberId)) return undefined;
+  return `Only this chat's lead or creator, or a manager of ${authorName(ctx, member.memberId)}, can remove them.`;
 }
 
 /** CEO 21.12.2026 ("generell soll die KI mit Trust AI-Modus doch jede solche Sache tun können"): in Trust AI mode this

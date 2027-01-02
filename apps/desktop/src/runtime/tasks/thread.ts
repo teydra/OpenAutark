@@ -2,7 +2,8 @@
 // writes there with <chat to="task_…">. Made on demand (first line, event line or opened by the person); two PCs make
 // the same id and sync merges the rows. Members: the people the task concerns (owner, maker or giver), its agent owner
 // as lead, and the agents that made or gave it; a person's to-do naming no agent has their assistant as lead. Each
-// later call adds who is missing and makes the current owner lead – nobody is removed. Late joiners read the whole
+// later call adds who is missing and makes the current owner lead – nobody is removed; an agent somebody took out stays out
+// until its own turn or line there brings it back (CEO 02.01.2027: open work keeps nobody in a chat). Late joiners read the whole
 // history, except a person's line quoted from a chat they do not read (chat/kept-quotes.ts). It is no list row, named by its
 // task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
 // "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
@@ -172,13 +173,15 @@ export function roomFor(s: ThreadDeps, task: Pick<Task, 'id' | 'parentId'>, agen
 }
 
 /**
- * Adds the members `wanted` that are missing and makes `lead` the lead – quietly (the event line says it). A person who
+ * Adds the members `wanted` that are missing and makes `lead` the lead – quietly (the event line says it). An agent that was
+ * taken out comes back only by itself (`by`): else opening the room or its next event line would undo it. A person who
  * joins never reads a line quoted here from a chat they do not read: that line keeps only its link (chat/kept-quotes.ts).
  */
 function settle(s: ThreadDeps, chat: Conversation, wanted: string[], lead: string | undefined, by: string): void {
   const members = s.chats.members(chat.id);
-  const missing = wanted.filter((id) => !members.some((member) => member.memberId === id && !member.leftAt));
-  const leads = lead !== undefined && !members.some((member) => member.memberId === lead && member.role === 'lead');
+  const out = new Set(s.db.all<{ id: string }>("SELECT member_id AS id FROM members WHERE conversation_id = ? AND kind = 'agent' AND left_at IS NOT NULL", [chat.id]).map((row) => row.id).filter((id) => id !== by));
+  const missing = wanted.filter((id) => !out.has(id) && !members.some((member) => member.memberId === id));
+  const leads = lead !== undefined && !out.has(lead) && !members.some((member) => member.memberId === lead && member.role === 'lead');
   if (missing.length || leads) s.chats.setMembers(chat.id, { add: missing, ...(lead ? { lead } : {}) }, by, { quiet: true });
 }
 
