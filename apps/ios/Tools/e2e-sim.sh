@@ -123,7 +123,20 @@ reached no-server: accepted at the PC|AUTARK-E2E no-server the PC accepted
 reached no-server: message and Echo|AUTARK-E2E no-server a message both ways in the open app
 reached no-server: message and Echo after a cold start|AUTARK-E2E no-server a message both ways after a cold start
 reached no-server: the PC counts the way as direct|AUTARK-E2E no-server the PC counts the way as direct
+at no-server: Agree needed a second tap|AUTARK-E2E no-server Agree was still there after the first tap
 failed at no-server: nobody asked who joins|the phone never asked who joins
+instead of who joins: the app had ended|AUTARK-E2E no-server instead of who joins: app ended
+instead of who joins: the app was not in front|AUTARK-E2E no-server instead of who joins: app not in front
+instead of who joins: the AI data question|AUTARK-E2E no-server instead of who joins: AI data question
+instead of who joins: the question without its field|AUTARK-E2E no-server instead of who joins: question without its field
+instead of who joins: digits|AUTARK-E2E no-server instead of who joins: digits
+instead of who joins: the wait level|AUTARK-E2E no-server instead of who joins: wait level
+instead of who joins: the start level without a reason|AUTARK-E2E no-server instead of who joins: start level, no reason
+instead of who joins: the start level, nobody answered|AUTARK-E2E no-server instead of who joins: start level, nobody answered
+instead of who joins: the start level, number refused|AUTARK-E2E no-server instead of who joins: start level, number refused
+instead of who joins: the start level, meeting server|AUTARK-E2E no-server instead of who joins: start level, meeting server
+instead of who joins: the start level, another reason|AUTARK-E2E no-server instead of who joins: start level, another reason
+instead of who joins: none of the known levels|AUTARK-E2E no-server instead of who joins: none of them
 failed at no-server: no digits|the phone never showed four digits
 failed at no-server: no request at the PC|no request over the public relays reached the PC
 failed at no-server: not accepted|the PC never accepted over the public relays

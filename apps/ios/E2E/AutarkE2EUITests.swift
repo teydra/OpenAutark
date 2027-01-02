@@ -246,10 +246,16 @@ final class AutarkE2EUITests: XCTestCase {
         let agree = app.buttons["ai-consent-agree"]
         guard require(agree.waitForExistence(timeout: 30), "the AI data question is not shown at the first start") else { return }
         agree.tap()
+        if !agree.waitForNonExistence(timeout: 10) { // the very first start on a fresh Simulator is slow: a tap may come too early
+            print("AUTARK-E2E no-server Agree was still there after the first tap")
+            agree.tap()
+        }
 
         // 1. Who joins: the company's owner, on a phone of their own.
         let name = app.textFields["who-name"]
-        guard require(name.waitForExistence(timeout: 60), "the phone never asked who joins") else { return }
+        let asks = name.waitForExistence(timeout: 60)
+        if !asks { print("AUTARK-E2E no-server instead of who joins: \(standsThere())") }
+        guard require(asks, "the phone never asked who joins") else { return }
         print("AUTARK-E2E no-server the phone asked who joins")
         name.tap()
         name.typeText(owner)
@@ -293,6 +299,24 @@ final class AutarkE2EUITests: XCTestCase {
     }
 
     // MARK: helpers
+
+    /// Which level of the app is on screen, as one of a few fixed words: the run's log is public, so never a text of the app itself.
+    @MainActor private func standsThere() -> String {
+        if app.state != .runningForeground { return app.state == .notRunning ? "app ended" : "app not in front" }
+        if app.buttons["ai-consent-agree"].exists { return "AI data question" }
+        if app.staticTexts["who-title"].exists { return "question without its field" }
+        if app.staticTexts["pair-code"].exists { return "digits" }
+        if app.buttons["cancel"].exists { return "wait level" }
+        if app.buttons["scan"].exists {
+            let said = app.staticTexts["message"].exists ? app.staticTexts["message"].label : ""
+            if said.isEmpty { return "start level, no reason" }
+            if said.hasPrefix("Nothing answered") || said.hasPrefix("No device with this code") { return "start level, nobody answered" }
+            if said.hasPrefix("Enter the 9-digit") || said.hasPrefix("A code has 9") || said.hasPrefix("This code has a typo") { return "start level, number refused" }
+            if said.contains("meeting server") { return "start level, meeting server" }
+            return "start level, another reason"
+        }
+        return "none of them"
+    }
 
     /// Writes `word` into the chat, sends it and waits until the PC has it and its Echo, and both stand in the chat on the phone.
     @MainActor private func sendAndSee(_ word: String, _ statusFile: String) throws -> Bool {

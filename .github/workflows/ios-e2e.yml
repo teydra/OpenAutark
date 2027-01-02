@@ -133,7 +133,7 @@ jobs:
     needs: [pc, syntax]
     if: ${{ !cancelled() && needs.syntax.result == 'success' && (needs.pc.result == 'success' || inputs.no_server) && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[e2e-macos]')) }}
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -244,12 +244,20 @@ jobs:
         run: |
           run() { bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"; }
           if [ "$AUTARK_E2E_NO_SERVER" != 1 ]; then run; exit; fi
+          # each time it is a new phone: no app data, no keys
+          fresh() {
+            xcrun simctl uninstall "${{ steps.sim.outputs.udid }}" com.teydralab.autark
+            xcrun simctl keychain "${{ steps.sim.outputs.udid }}" reset
+          }
           STATUS=0
           AUTARK_E2E_JOIN=number run || STATUS=$?
-          # the second time it is a new phone: no app data, no keys
-          xcrun simctl uninstall "${{ steps.sim.outputs.udid }}" com.teydralab.autark
-          xcrun simctl keychain "${{ steps.sim.outputs.udid }}" reset
+          fresh
           AUTARK_E2E_JOIN=qr run || STATUS=$?
+          if [ "$STATUS" != 0 ]; then # stays red; once more by number tells the Simulator's very first start from the way by number
+            fresh
+            echo "AUTARK-E2E-STATUS once more by number, only to tell why"
+            AUTARK_E2E_JOIN=number run || true
+          fi
           exit "$STATUS"
 
       - name: Stop the PC
