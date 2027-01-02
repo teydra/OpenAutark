@@ -37,7 +37,9 @@ function net(...args) {
 const asked = (...args) => spawnSync('bash', [path.join(here, 'net.sh'), ...args], { encoding: 'utf8' }).stdout?.trim();
 
 function network({ together, relaysBlocked, directClosed, meeting }) {
-  net('direct', directClosed ? 'closed' : 'open');
+  // Where this machine's network leads nothing from one side to the other, the host gets an address of its own instead: with no
+  // direct way at all between the two, a story about the direct way would say nothing about the app.
+  net('direct', directClosed ? 'closed' : meeting && passes !== 'yes' ? 'public' : 'open');
   if (meeting) net('wall');
   net('block', MEETING, ...(relaysBlocked ? relays : []));
   net(together ? 'together' : 'apart');
@@ -171,6 +173,7 @@ async function play(story) {
     if (story.meeting) {
       const state = await met(old, fresh, story);
       result.lines.push(...state.lines);
+      if (!story.directClosed) result.lines.push(passes === 'yes' ? 'the direct way: both behind the router of this machine' : 'the direct way: the guest behind a router, the host with a public address of its own');
       if (!state.ok) result.status = 'failed';
     }
     if (story.holds) {
@@ -195,6 +198,8 @@ async function play(story) {
     if (story.holds || story.meeting) {
       for (const side of story.meeting ? [old] : [old, fresh]) {
         const said = await side.call('ways').catch(() => undefined);
+        if (story.meeting) for (const one of [old, fresh]) result.ways.push(`${one.role}'s page:`, ...(await one.call('tries').catch(() => ['not read'])).map((line) => `  ${line}`));
+        if (story.meeting) result.ways.push(`packets from the guest to the host's address: ${asked('passed')}`);
         result.ways.push(`${side.role}: ${said ? `${said.files} log files, ${said.lines.length || 'no'} lines about the way` : 'log not read'}`, ...(said?.lines ?? []).map((line) => `  ${line}`));
       }
     }
@@ -234,7 +239,6 @@ try {
 const failed = results.filter((story) => story.status === 'failed');
 const waiting = results.filter((story) => story.status === 'waits');
 const apart = results.filter((story) => story.status === 'added, NOT connected');
-const guestApart = failed.some((story) => STORIES.find(({ id }) => id === story.id).meeting && !STORIES.find(({ id }) => id === story.id).directClosed);
 const side = (name) => reach[name].failed ?? `heard the other side: ${reach[name].heard > 0 ? `yes, after ${reach[name].seconds} s` : 'no'}; relays open ${reach[name].open}; relay names in the app's runtime ${reach[name].listed} of ${reach[name].relays}`;
 const report = [
   '## Pairing without our server',
@@ -250,7 +254,6 @@ const report = [
   waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length || apart.length ? '' : '**Every chosen story passed.**',
   apart.length ? `
 **Added but not connected: ${apart.map((story) => story.id).join(', ')}. The pictures "what-it-says-then" show what the two screens say.${passes === 'no' ? ' This machine\'s network passes nothing from one side to the other, so no app could connect them directly: run it again, on another machine.' : ''}**` : '',
-  guestApart && passes === 'no' ? '**This machine\'s network passes nothing from one side to the other, so the guest\'s browser and the host could not meet directly: run that story again, on another machine.**' : '',
   '',
   `Both sides leave by the same public address: ${sameExit}. One side reaches the other by it: ${passes}.`,
   '',

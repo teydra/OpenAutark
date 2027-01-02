@@ -24,13 +24,26 @@ const sockets = new Map(); // host → how many the guest's page opened
 // Chromium's own test camera and microphone: a moving picture and a beep.
 const FAKE_MEDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
 
-/** In the page: keeps every peer connection it makes, so that `media` can ask them what arrived. */
+/** In the page: keeps every peer connection it makes, so that `media` can ask them what arrived, and `tries` how each went. */
 const watchPeers = () => {
   if (window.proofPeers) return;
   const Peer = window.RTCPeerConnection;
   window.proofPeers = [];
   window.RTCPeerConnection = class extends Peer {
-    constructor(...args) { super(...args); window.proofPeers.push(this); }
+    constructor(...args) {
+      super(...args);
+      window.proofPeers.push(this);
+      const began = Date.now();
+      const kinds = (sdp) => [...String(sdp).matchAll(/ typ (\w+)/g)].map(([, kind]) => kind);
+      const went = this.proofWent = { passes: [args[0]?.iceServers ?? []].flat().flatMap((one) => one.urls).filter((url) => /^turns?:/.test(url)).length, mine: [], theirs: [], errors: [], states: [] };
+      const state = (what) => went.states.push(`${what} ${((Date.now() - began) / 1000).toFixed(1)} s`);
+      this.addEventListener('icecandidate', ({ candidate }) => { if (candidate?.type) went.mine.push(candidate.type === 'relay' ? `relay over ${/transport=(\w+)/.exec(candidate.url)?.[1] ?? candidate.relayProtocol ?? 'unknown'}` : candidate.type); });
+      this.addEventListener('icecandidateerror', ({ url, errorCode, errorText }) => { went.errors.push(`${/^\w+/.exec(url)?.[0]} ${/transport=(\w+)/.exec(url)?.[1] ?? ''} code=${errorCode} ${errorText}`); });
+      this.addEventListener('icegatheringstatechange', () => { if (this.iceGatheringState === 'complete') state('gathered'); });
+      this.addEventListener('connectionstatechange', () => state(this.connectionState));
+      this.addEventListener('signalingstatechange', () => { went.theirs = kinds(this.remoteDescription?.sdp); });
+    }
+    close() { this.proofWent.states.push('closed by the page'); super.close(); }
   };
 };
 
@@ -133,6 +146,13 @@ const ops = {
     }, video);
   },
 
+  /** How each peer connection of this page went, a line each: kinds of candidates, errors, states. No address leaves the page. */
+  async tries() {
+    const all = await page.evaluate(() => (window.proofPeers ?? []).map((peer) => peer.proofWent));
+    const count = (kinds) => [...new Set(kinds)].map((kind) => `${kinds.filter((one) => one === kind).length} ${kind}`).join(', ') || 'none';
+    return all.slice(0, 20).map(({ passes, mine, theirs, errors, states }, i) => `connection ${i + 1}: ${passes} addresses to pass on at; own ways: ${count(mine)}; theirs: ${count(theirs)}; ${states.join(', ') || 'no state'}${errors.length ? `; errors: ${count(errors.map(clean))}` : ''}`);
+  },
+
   async visible({ selector, timeout }) {
     return at(selector).waitFor({ state: 'visible', timeout }).then(() => true, () => false);
   },
@@ -203,7 +223,7 @@ const ops = {
     for (const { t, msg, data } of lines) {
       if (!WAY_LINES.test(msg)) continue;
       const fields = WAY_FIELDS.filter((key) => data?.[key] !== undefined && !(key === 'remote' && msg === 'peer connected'));
-      const what = [msg, ...fields.map((key) => `${key}=${clean(data[key])}`)].join(' ');
+      const what = [msg, ...fields.map((key) => `${key}=${key === 'port' ? Number(data[key]) : clean(data[key])}`)].join(' ');
       const entry = seen.get(what);
       if (entry) entry.times += 1;
       else seen.set(what, { at: String(t).slice(11, 19), ms: data?.ms, times: 1 });
