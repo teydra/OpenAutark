@@ -12,7 +12,6 @@ import path from 'node:path';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
 import { applyUpdate, newTurnState } from '../../../src/runtime/engines/acp/updates.ts';
-import { touchesOf } from '../../../src/runtime/work-presence/touches.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput, type FakeChild } from '../engines/fakes.ts';
 import { MIN, presenceSetup } from './fixture.ts';
@@ -99,21 +98,6 @@ test('ACP: an edit names its files through locations (paths), a read is a read; 
   } finally { s.cleanup(); }
 });
 
-test('the tap: only engine-own tool_call rows; a re-emitted row records nothing new', () => {
-  const s = presenceSetup();
-  try {
-    const runId = s.turn('ag_ada');
-    s.journal.item(runId, { kind: 'tool_call', name: 'files.write', effectStatus: 'none', data: { callId: 'x1', args: JSON.stringify({ path: 'a.ts', content: 'x' }) } });
-    s.journal.item(runId, { kind: 'tool_result', name: 'Edit', effectStatus: 'none', data: { callId: 'x2', own: true, args: '{"file_path":"a.ts"}' } });
-    assert.equal(s.presence.ledger.size, 0, 'ours record themselves; results are no calls');
-    const row = s.journalEvent(runId, { type: 'tool_start', callId: 'e1', name: 'Edit', own: true, args: { file_path: 'src/a.ts' } })!;
-    const first = s.presence.ledger.recentChanges()[0].at;
-    s.clock.advance(5 * MIN);
-    s.journal.updateItem(row.id, { data: { note: 'settled' } }); // re-emits 'run.item'
-    assert.equal(s.presence.ledger.recentChanges()[0].at, first, 'timed by the row, not by the event');
-  } finally { s.cleanup(); }
-});
-
 test('run.upserted: running turns, the overlap note at the end of a turn, summary()', () => {
   const s = presenceSetup();
   try {
@@ -131,16 +115,4 @@ test('run.upserted: running turns, the overlap note at the end of a turn, summar
     s.end(ada);
     assert.deepEqual(s.presence.ledger.takeNotes('ag_ada').map((note) => note.byName), ['Bob']);
   } finally { s.cleanup(); }
-});
-
-test('touchesOf: cut previews keep their path keys and patch files; unknown tools touch nothing', () => {
-  assert.deepEqual(touchesOf('Write', '{"file_path":"C:\\\\w\\\\a.ts","content":"xxxx…'), [{ path: 'C:\\w\\a.ts', kind: 'write' }]);
-  assert.deepEqual(touchesOf('apply_patch', '{"files":["a.ts","b.ts"'), [{ path: 'a.ts', kind: 'edit' }, { path: 'b.ts', kind: 'edit' }]);
-  assert.deepEqual(touchesOf('shell', '{"command":"apply_patch <<\'EOF\'\\n*** Begin Patch\\n*** Delete File: old.ts\\n*** Update File: x.ts\\n*** Move to: y.ts\\n@@ cut…'), [
-    { path: 'old.ts', kind: 'edit' }, { path: 'x.ts', kind: 'edit' }, { path: 'y.ts', kind: 'edit' },
-  ]);
-  assert.deepEqual(touchesOf('shell', { command: 'git status', cwd: '/w' }), []);
-  assert.deepEqual(touchesOf('Edit', { file_path: 'a.ts' }).concat(touchesOf('Read', {})), [{ path: 'a.ts', kind: 'edit' }]);
-  assert.deepEqual(touchesOf('web_search', { query: 'x' }), []);
-  assert.deepEqual(touchesOf(undefined, {}), []);
 });

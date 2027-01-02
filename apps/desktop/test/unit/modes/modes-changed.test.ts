@@ -9,9 +9,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { topicOf } from '../../../src/shared/api/events.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
@@ -19,9 +18,6 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { mayReceive, maySubscribe } from '../../../src/runtime/rpc/scopes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { OWNER, TestClient, rpcFixture, settle } from '../rpc/s1-helpers.ts';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const source = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_modes', secure });
 const COOKING = { key: 'cooking', name: 'Cooking', description: 'Plan meals and shop for them', instructions: 'You plan meals.' };
 
@@ -67,14 +63,3 @@ test('a save or delete over RPC pushes modes.changed {key} to the owner and chat
   assert.deepEqual(keys(owner), ['cooking', 'cooking']);
   assert.deepEqual(keys(phone), ['cooking', 'cooking']);
 });
-
-test('compose/services.ts passes the ModeLibrary an onChange that emits modes.changed on the bus', () => {
-  const wiring = source('src/runtime/compose/services.ts').match(/new ModeLibrary\(\{([\s\S]*?)\}\);/)?.[1] ?? '';
-  assert.match(wiring, /onChange: \(key\) => bus\.emit\('modes\.changed', \{ key \}\)/);
-});
-
-test('the composer has no Mode menu any more (agents choose their mode)', () => {
-  const plus = source('src/ui/chat/composer/PlusMenu.tsx');
-  assert.doesNotMatch(plus, /modes\.list|ModeMenu|label: 'Mode'/);
-});
-

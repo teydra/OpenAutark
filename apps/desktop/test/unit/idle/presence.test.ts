@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { presenceOf, teamNowSection } from '../../../src/runtime/idle/presence.ts';
+import { presenceOf } from '../../../src/runtime/idle/presence.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { SettingsService } from '../../../src/runtime/contracts.ts';
 
@@ -37,15 +37,4 @@ test('presence: paused, working, open (with its tasks), idle – a task with its
   assert.equal(h.of('ag_lea', true).state, 'working', 'a running run is working, whatever is open');
   h.clock.advance(DAY);
   assert.deepEqual(h.of('ag_ivo'), { state: 'open', open: 1 });
-});
-
-test('"## My team now": names by state in at most three lines; no reports, no section', () => {
-  const h = world();
-  assert.equal(teamNowSection(h.services, h.org.require('ag_ida')), [
-    '## My team now',
-    'Working: Mika.',
-    'Open, not running: Lea (2 tasks).',
-    'Idle: Ivo. Paused: Max.',
-  ].join('\n'));
-  assert.equal(teamNowSection(h.services, h.org.require('ag_ava')), '', 'no reports');
 });

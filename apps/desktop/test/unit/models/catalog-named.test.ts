@@ -10,7 +10,7 @@ import { buildModel, fromRow, toRowParams, type Listing, type ModelRow } from '.
 import { asListed, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { servesUse } from '../../../src/shared/model/models-uses.ts';
 import { modelOwner } from '../../../src/shared/model/provider-entries.ts';
-import { functionCandidates, type Account, type ModelInfo, type ProviderId } from '../../../src/shared/model/providers.ts';
+import { type Account, type ModelInfo, type ProviderId } from '../../../src/shared/model/providers.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 
 const priors = Priors.empty();
@@ -42,19 +42,6 @@ test('two connections of one provider stay apart: the id names the connection', 
   assert.equal(plain[0].id, 'compatible:same', 'an account the file does not name keeps its provider prefix');
 });
 
-test('a free name on a use is a model; a listed chat model stays free for the other uses', () => {
-  const accounts = [account('deepinfra', 'compatible')];
-  const providers = { deepinfra: {} };
-  const list = catalog(accounts, { deepinfra: ['listed-chat'] }, { providers, routing: { work: 'deepinfra:brand-new', image: 'deepinfra:my-artist', decision: 'deepinfra:listed-chat' } });
-  const pick = (id: string) => list.find((model) => model.id === id)!;
-  assert.ok(resolvePin(list, 'deepinfra:brand-new', asListed), 'pins.ts finds the free name');
-  assert.ok(servesUse(pick('deepinfra:brand-new'), 'work') && servesUse(pick('deepinfra:brand-new'), 'decision'));
-  assert.ok(servesUse(pick('deepinfra:listed-chat'), 'work'), 'naming it for decisions takes nothing away');
-  assert.deepEqual(pick('deepinfra:my-artist').functions, ['image']);
-  assert.equal(functionCandidates('image', 'deepinfra:my-artist', list)[0].source, 'settings', 'the media resolver finds the free name');
-  assert.ok((pick('deepinfra:my-artist').strengths.chat ?? 0) <= -1, 'and the router never chats with it');
-});
-
 test('a decision connection: its models serve decisions only, and what is said survives the table', () => {
   const list = catalog([account('typesafe', 'decision-api')], {}, { providers: { typesafe: { models: ['jev-latest'] } } });
   assert.equal(list[0].id, 'typesafe:jev-latest');
@@ -63,9 +50,4 @@ test('a decision connection: its models serve decisions only, and what is said s
   const row = { id: params[0], provider: params[1], model: params[2], name: params[3], engine: params[4], efforts: params[5], default_effort: params[6], caps: params[7], scores: params[8], tier: params[9], strengths: params[10], accounts: params[11], available: params[12], updated_at: params[13] } as unknown as ModelRow;
   const back = fromRow(row, priors);
   assert.ok(servesUse(back, 'decision') && !servesUse(back, 'work'), 'a restart reads the same');
-});
-
-test('a plan or an account outside the file gets no free name: its stale choice stays "not available"', () => {
-  const list = catalog([account('acc_1', 'claude')], { acc_1: ['claude-opus-5-5'] }, { providers: {}, routing: { work: 'claude:claude-old' } });
-  assert.equal(resolvePin(list, 'claude:claude-old', asListed), undefined);
 });

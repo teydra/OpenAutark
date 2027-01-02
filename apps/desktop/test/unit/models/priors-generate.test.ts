@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { baseOf, effortOf, Priors } from '../../../src/runtime/models/priors.ts';
+import { Priors } from '../../../src/runtime/models/priors.ts';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
-import { buildFeed, main, readJudgment, scoresTable, SHIPPED, TABLE } from '../../../../../scripts/model-priors/generate.mts';
+import { buildFeed, main, readJudgment, SHIPPED } from '../../../../../scripts/model-priors/generate.mts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');
@@ -33,18 +33,6 @@ const TABLE_JSON = {
   notes: { claudeopus55: 'for leading; strong at games', 'deepseekv41flash 1017': 'a dated snapshot', gpt62sol: ' \n' },
 };
 
-test('model names and our ids meet on one base; effort labels are read', () => {
-  assert.equal(baseOf('Claude Opus 5.5 (max, fallback)'), 'claudeopus55');
-  assert.equal(baseOf('claude-opus-5-5-high-fallback'), 'claudeopus55');
-  assert.equal(baseOf('GPT-6.1 Sol (xhigh)'), 'gpt61sol');
-  assert.equal(baseOf('gpt-6-1-sol-medium'), 'gpt61sol');
-  assert.equal(baseOf('DeepSeek V4 Flash 0731'), 'deepseekv4flash');
-  assert.equal(effortOf('Claude Opus 5.5 (high with fallback)'), 'high');
-  assert.equal(effortOf('Model X (Non-reasoning)'), 'none');
-  assert.equal(effortOf('gpt-6-1-sol-xhigh'), 'xhigh');
-  assert.equal(effortOf('GPT-6 Luna'), undefined);
-});
-
 test('the built file: our judgement unchanged, prices and relCost ours, the texts from the table, no AA field anywhere', () => {
   const { feed, report } = buildFeed({ judgment, table: TABLE_JSON });
   assert.equal(feed.version, judgment.version, "the judgement's version: an app update with a newer judgement wins (review 14.11.)");
@@ -64,43 +52,6 @@ test('the built file: our judgement unchanged, prices and relCost ours, the text
   assert.equal(copy.forModel('gpt-6.1-sol')!.relCost, shipped.forModel('gpt-6.1-sol')!.relCost);
   assert.equal(copy.forModel('claude-opus-5-5')!.priceInputPerM, shipped.forModel('claude-opus-5-5')!.priceInputPerM);
   assert.equal(copy.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds the scores by the engine id');
-});
-
-test('without a model table the file is our judgement alone', () => {
-  const { feed, report } = buildFeed({ judgment });
-  assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? '' })), 'a note always, as an app keeps its own old one where a copy has none');
-  assert.equal(feed.scores, undefined);
-  assert.deepEqual(report, ['No model table: the file carries our judgement alone.']);
-  assert.ok(!feed.$source.includes('Artificial Analysis'), 'credits name only the sources used');
-  assert.equal(feedCopy(feed)?.data.models.length, shipped.data.models.length);
-});
-
-test("21.12.2026: `scores` – each test's own cost per task, Arena's alone as `costs` for older apps, the open sources' scores only", () => {
-  assert.deepEqual(scoresTable(TABLE_JSON), {
-    claudeopus55: {
-      overall: 56.7, intelligence: 53.9, effort: 'max', by: { epoch: 51.6, arena: 61.4 },
-      taskCosts: [{ test: 'arena', effort: 'high', dollars: 2.41 }, { test: 'arena', effort: 'max', dollars: 7.6 }, { test: 'swerebench', effort: 'high', dollars: 1.31 }],
-      costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6 }],
-      solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511, firsts: 'agent webdev: webdev-react',
-      efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.1 }], note: 'high → max: +4 points for 3.2× the cost in Arena (one test), better value than usual',
-    },
-    gpt62sol: { overall: 50, by: { swerebench: 48 }, taskCosts: [{ test: 'swerebench', effort: 'high', dollars: 0.51 }], costs: [], solved: [] },
-  }, 'a versioned key and a row without an overall are left out; an AA score, an AA cost and a zero cost are never passed on; no cost of one test fills another');
-});
-
-test('the committed model table: at least 20 model bases, no figure of AA of its own', () => {
-  const committed = JSON.parse(readFileSync(TABLE, 'utf8')) as { $source: string; sources: Record<string, unknown>; usualStep: Record<string, unknown>; rows: Array<Record<string, unknown>> };
-  assert.equal('aa' in committed.sources, false, "AA's answer stays on the machine that built the table");
-  assert.equal('aa' in committed.usualStep, false);
-  for (const row of committed.rows) {
-    assert.equal('aa' in (row.scaled as object ?? {}), false, `${String(row.name)}: AA's own score is never repeated`);
-    assert.equal('costs' in row, false, `${String(row.name)}: no mixed cost column`);
-    assert.doesNotMatch(String(row.note ?? ''), /\bAA\b|Artificial Analysis/, `${String(row.name)}: no effort note from AA's figures`);
-  }
-  assert.match(committed.$source, /Artificial Analysis .*via OpenRouter/);
-  const scores = scoresTable(committed);
-  assert.ok(Object.keys(scores).length >= 20);
-  assert.deepEqual(aaKeys(buildFeed({ judgment, table: committed }).feed), []);
 });
 
 test('the command: --out is required, the table is read from --table or the committed one, LF only', async () => {

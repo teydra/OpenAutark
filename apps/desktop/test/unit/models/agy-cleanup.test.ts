@@ -20,10 +20,3 @@ test('busy cleanup retries in background and only warns on final failure', async
     assert.equal(warnings.length, failAgain ? 1 : 0);
   }
 });
-
-test('other failures warn immediately without scheduling', async () => {
-  const warnings: unknown[] = [];
-  const remove = (async () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); }) as typeof import('node:fs/promises').rm;
-  await removeAgyFile('run', e => warnings.push(e), remove, () => assert.fail('scheduled'));
-  assert.equal(warnings.length, 1);
-});

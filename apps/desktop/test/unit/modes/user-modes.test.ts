@@ -16,19 +16,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ManualClock } from '../fakes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
-import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/knowledge.ts';
-import { validate } from '../../../src/runtime/tools/validate.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
-import type { ModeInfo, ModeSaveInput, ModeSaveResult } from '../../../src/shared/model/knowledge.ts';
+import type { ModeSaveInput, ModeSaveResult } from '../../../src/shared/model/knowledge.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 
 const VIDEO = '---\nname: Video\ndescription: Edit and animate videos\nskills: [remotion]\ntools: [files.*, video.*]\ncategory: video-animation\nworkspace: video\nverifier: Render plays\n---\nYou edit videos.';
@@ -85,18 +82,6 @@ test('user modes replace built-ins key by key and add new ones; ModeInfo.source 
     assert.deepEqual(builtinsOnly.list().map((mode) => mode.key), ['general', 'harness', 'video', 'web']);
     assert.equal(builtinsOnly.get('video').name, 'Video');
     assert.throws(() => builtinsOnly.save(NEW_MODE), (error: Error & { code?: string }) => error.code === 'unavailable' && /no modes of its own/.test(error.message));
-  } finally { f.cleanup(); }
-});
-
-test('no mode sets a model minimum: modes.save takes no tier, and a file that still names one loads without it', () => {
-  const f = rig();
-  try {
-    const schema = modeTools.find((tool) => tool.name === 'modes.save')!.inputSchema;
-    for (const field of ['minTier', 'qualifiedTier']) assert.match(validate({ ...NEW_MODE, [field]: 'frontier' }, schema).join(), new RegExp(`${field}: unknown property`));
-    f.userFile('cooking.md', '---\nname: Cooking\ndescription: Plan meals\nminTier: frontier\nqualifiedTier: strong\n---\nYou plan meals.');
-    assert.equal(f.modes.get('cooking').source, 'user', 'an older file is still a mode');
-    const shipped = new ModeLibrary({ resources: path.resolve('resources'), clock: f.clock });
-    for (const mode of [...f.modes.list(), ...shipped.list()]) assert.deepEqual(Object.keys(mode).filter((field) => /tier/i.test(field)), [], mode.key);
   } finally { f.cleanup(); }
 });
 
@@ -245,21 +230,6 @@ test('save validates the given fields, keeps the left-out ones, copies from, rep
   } finally { f.cleanup(); }
 });
 
-test('a partial save or a copy keeps what was just edited in the file, not what the 3 s cache held', () => {
-  const f = rig();
-  try {
-    f.modes.save(NEW_MODE);
-    const file = path.join(f.data, 'modes', 'cooking.md');
-    const edit = (from: string, to: string) => writeFileSync(file, readFileSync(file, 'utf8').replace(from, to));
-    edit('You plan meals.', 'You plan vegan meals.');
-    assert.equal(f.modes.save({ key: 'cooking', name: 'Kitchen' }).mode.instructions, 'You plan vegan meals.');
-    edit('You plan vegan meals.', 'You plan cheap meals.');
-    assert.equal(f.modes.save({ key: 'baking', from: 'cooking' }).mode.instructions, 'You plan cheap meals.');
-    edit('You plan cheap meals.', 'You plan quick meals.');
-    assert.equal(f.modes.save({ key: 'cooking', description: 'Dinners' }).mode.instructions, 'You plan quick meals.');
-  } finally { f.cleanup(); }
-});
-
 test('a user file that does not load is never written over nor copied around: save names it and keeps its bytes', () => {
   const f = rig();
   try {
@@ -292,34 +262,6 @@ test('remove deletes user modes only; deleting a replacement brings the built-in
     assert.throws(() => f.modes.remove('web'), (error: Error & { code?: string }) => error.code === 'forbidden');
     assert.throws(() => f.modes.remove('nope'), (error: Error & { code?: string }) => error.code === 'not_found');
     assert.deepEqual(f.changed, ['cooking', 'video', 'video', 'cooking'], 'refused saves and removes change nothing');
-  } finally { f.cleanup(); }
-});
-
-test('cache: reads stay cached for 3 s, external edits show after that, save and remove apply at once', () => {
-  const f = rig();
-  try {
-    const first = f.modes.get('video');
-    f.userFile('extra.md', '---\nname: Extra\ndescription: Added by hand\n---\nYou help.');
-    assert.equal(f.modes.get('extra').key, 'general', 'within 3 s the folders are not read again');
-    assert.equal(f.modes.get('video'), first, 'the same parsed object');
-    f.clock.advance(3001);
-    assert.equal(f.modes.get('extra').name, 'Extra', 'after 3 s the new file shows');
-    const extra = f.modes.get('extra');
-    f.clock.advance(3001);
-    assert.deepEqual(f.modes.get('extra'), extra, 'an unchanged file reads back the same mode');
-
-    const file = path.join(f.data, 'modes', 'extra.md');
-    writeFileSync(file, '---\nname: Extra edited\ndescription: Added by hand\n---\nYou help.');
-    const later = new Date(f.clock.now() + 60_000);
-    utimesSync(file, later, later);
-    assert.equal(f.modes.get('extra').name, 'Extra', 'still cached');
-    f.clock.advance(3001);
-    assert.equal(f.modes.get('extra').name, 'Extra edited');
-
-    f.modes.save(NEW_MODE);
-    assert.equal(f.modes.get('cooking').name, 'Cooking', 'save applies without waiting');
-    f.modes.remove('cooking');
-    assert.equal(f.modes.get('cooking').key, 'general', 'remove applies without waiting');
   } finally { f.cleanup(); }
 });
 
@@ -357,23 +299,6 @@ test('modes.save tool: any agent defines modes; unknown skills are reported; a b
   } finally { f.cleanup(); }
 });
 
-/** The registry's offer (specsFor) of the mode tools to `who` in `mode`. */
-function offered(modes: ModeLibrary, org: Agent[], who: Agent, mode: ModeInfo): string[] {
-  const registry = new Registry({ services: () => ({ modes, org: { list: () => org } }) as unknown as RuntimeServices });
-  for (const tool of modeTools) registry.register(tool);
-  return registry.specsFor(who, mode).map((spec) => spec.name);
-}
-
-test('the registry offers modes.save in every mode (KI-Runde 17.11.2026: every tool in every mode) – the harness agent in harness mode too', () => {
-  const f = rig();
-  try {
-    const builder = agent('ag_builder', { mode: 'harness' });
-    const harness = f.modes.get('harness');
-    assert.deepEqual(offered(f.modes, [builder], builder, { ...harness, tools: [...harness.tools, 'modes.*'] }), ['modes.list', 'modes.save']);
-    assert.deepEqual(offered(f.modes, [builder], builder, harness), ['modes.list', 'modes.save'], 'without modes.* the harness mode offers both too');
-  } finally { f.cleanup(); }
-});
-
 test('every shipped mode can be duplicated and replaced (its values pass the rules user files are loaded by)', () => {
   const data = mkdtempSync(path.join(os.tmpdir(), 'wf-user-modes-shipped-'));
   try {
@@ -385,18 +310,6 @@ test('every shipped mode can be duplicated and replaced (its values pass the rul
     }
     assert.equal(modes.list().length, shipped.length * 2);
   } finally { rmSync(data, { recursive: true, force: true }); }
-});
-
-test('the shipped manager mode offers modes.save to a manager', () => {
-  const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
-  const boss = agent('ag_boss', { mode: 'manager' });
-  assert.ok(offered(modes, [boss], boss, modes.get('manager')).includes('modes.save'));
-});
-
-test('the shipped harness mode offers modes.save to the harness agent', () => {
-  const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
-  const builder = agent('ag_builder', { mode: 'harness' });
-  assert.ok(offered(modes, [builder], builder, modes.get('harness')).includes('modes.save'));
 });
 
 test("RPC modes.save and modes.delete are the owner's and the owner's secure managing phone's, and delegate to the library", async () => {

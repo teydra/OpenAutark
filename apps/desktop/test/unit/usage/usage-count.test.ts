@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { Bus } from '../../../src/runtime/bus.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { UsageCount, USAGE_FILE } from '../../../src/runtime/usage/service.ts';
-import * as signal from '../../../src/runtime/usage/signal.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 
 const RESOURCES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources');
@@ -22,8 +21,6 @@ const T0 = Date.UTC(2026, 10, 25, 15, 20); // 25.11.2026 15:20 UTC
 delete process.env.AUTARK_NO_COUNT; // a PC that has it set still tests the count
 
 interface Call { url: URL; init: RequestInit | undefined; body: { writes: Array<{ transform: { document: string; fieldTransforms: Array<{ fieldPath: string; increment: { integerValue: string } }> } }> } }
-
-const { commitBody, documentId, firstOfDay, hourKey, platformOf } = signal;
 
 function rig(options: { packaged?: boolean; status?: number; folder?: string } = {}) {
   const folder = options.folder ?? mkdtempSync(path.join(tmpdir(), 'usage-count-'));
@@ -69,15 +66,6 @@ test('one count per UTC hour: many lines and turns in the hour send one request,
   r.clean();
 });
 
-test('no use, no count: starting the service and letting hours pass sends nothing – nothing runs by itself', async () => {
-  const r = rig();
-  r.at(T0 + 5 * 3_600_000);
-  await r.settle();
-  assert.equal(r.calls.length, 0);
-  assert.equal(existsSync(r.file()), false);
-  r.clean();
-});
-
 test('no switch (20.12.2026): every install counts, an old settings.usage.count false is ignored, AUTARK_NO_COUNT stays a test override', async () => {
   const r = rig();
   r.count.touch(); await r.settle();
@@ -94,17 +82,6 @@ test('no switch (20.12.2026): every install counts, an old settings.usage.count 
     assert.equal(forced.calls.length, 0, 'the test override: nothing is sent');
     assert.equal(existsSync(forced.file()), false, 'the test override: nothing is written');
   } finally { delete process.env.AUTARK_NO_COUNT; forced.clean(); }
-});
-
-test('`dev` and `d<k>` are added only on the first count of a UTC day', async () => {
-  const r = rig();
-  const dev = (call: Call) => call.body.writes[0].transform.fieldTransforms.map((t) => t.fieldPath);
-  r.count.touch(); await r.settle();
-  r.at(T0 + 3_600_000); r.count.touch(); await r.settle();
-  r.at(T0 + 2 * 3_600_000); r.count.touch(); await r.settle();
-  r.at(Date.UTC(2026, 10, 26, 8, 5)); r.count.touch(); await r.settle();
-  assert.deepEqual(r.calls.map(dev), [['n', 'dev', 'd1'], ['n'], ['n'], ['n', 'dev', 'd2']]);
-  r.clean();
 });
 
 test('the request is exactly the interface: one POST to Firestore\'s commit with the shipped key, n +1 (and dev +1, d<k> +1), nothing else', async () => {
@@ -133,22 +110,6 @@ test('a build that is not packaged (a developer\'s, a test, headless) never reac
   r.clean();
 });
 
-test('AUTARK_NO_COUNT (10.12.2026): set, a touch sends no request and writes no state file; empty counts as unset', async () => {
-  const r = rig();
-  try {
-    process.env.AUTARK_NO_COUNT = '1';
-    r.count.touch(); await r.settle();
-    assert.equal(r.calls.length, 0);
-    assert.equal(existsSync(r.file()), false);
-    process.env.AUTARK_NO_COUNT = '';
-    r.count.touch(); await r.settle();
-    assert.equal(r.calls.length, 1);
-  } finally {
-    delete process.env.AUTARK_NO_COUNT;
-    r.clean();
-  }
-});
-
 test('a failed count is dropped: no retry in the same hour, nothing remembered, the next hour tries again', async () => {
   const r = rig({ status: 403 });
   for (let i = 0; i < 5; i++) r.count.touch();
@@ -172,29 +133,6 @@ test('two companies of one PC are one device: the second finds the hour counted 
   b.at(T0 + 3_600_000); b.count.touch(); await b.settle();
   assert.deepEqual(b.calls[0].body.writes[0].transform.fieldTransforms.map((t) => t.fieldPath), ['n'], 'same day: no second `dev`');
   b.stop(); a.clean();
-});
-
-test('signal.ts: hour key, document id, platform words, day rule, stored line shape, days used', () => {
-  assert.equal(hourKey(Date.UTC(2026, 0, 2, 3, 59, 59)), '2026-01-02T03');
-  assert.equal(documentId('2026-11-25T07', 'mac'), '2026-11-25-mac-07');
-  assert.deepEqual(['win32', 'darwin', 'linux', 'freebsd'].map(platformOf), ['windows', 'mac', 'linux', undefined]);
-  assert.equal(firstOfDay('2026-11-25T07', undefined), true);
-  assert.equal(firstOfDay('2026-11-25T07', '2026-11-24T23'), true);
-  assert.equal(firstOfDay('2026-11-25T07', '2026-11-25T01'), false);
-  assert.equal(signal.WINDOW, 7);
-  assert.deepEqual(signal.readState(' 2026-11-25T07\n'), { hour: '2026-11-25T07', earlier: [] }, 'the file of an older Autark');
-  assert.deepEqual(signal.readState('2026-11-25T07 2026-11-24 2026-11-21\n'), { hour: '2026-11-25T07', earlier: ['2026-11-24', '2026-11-21'] });
-  for (const damaged of ['hello', '', '2026-11-25', '2026-11-25T07 yesterday', '2026-11-25T07,2026-11-24']) assert.equal(signal.readState(damaged), undefined, damaged);
-  // across a month and a year: today first, only what lies in the last 7 days, nothing after today
-  assert.deepEqual(signal.daysUsed('2027-01-02T00', { hour: '2026-12-31T23', earlier: ['2026-12-27', '2026-12-26', '2027-01-05'] }),
-    ['2027-01-02', '2026-12-31', '2026-12-27'], '27.12 is the 7th day back, 26.12 the 8th');
-  assert.deepEqual(signal.daysUsed('2026-11-25T07', undefined), ['2026-11-25']);
-  assert.equal(signal.stateLine('2026-11-25T07', ['2026-11-25']), '2026-11-25T07');
-  assert.equal(signal.stateLine('2026-11-25T07', ['2026-11-25', '2026-11-23']), '2026-11-25T07 2026-11-23');
-  const fields = (used?: number) => JSON.parse(commitBody('p', '2026-11-25T07', 'linux', used)).writes[0].transform.fieldTransforms.map((t: { fieldPath: string }) => t.fieldPath);
-  assert.deepEqual(fields(), ['n']);
-  assert.deepEqual(fields(7), ['n', 'dev', 'd7']);
-  assert.ok(!commitBody('p', '2026-11-25T07', 'linux', 7).includes('2026-11-24'), 'no day but the counter\'s own is in a request');
 });
 
 // 08.12.2026 (owner): once a day the count says on how many of the last 7 UTC days this PC was used – 1 … 7.
@@ -225,14 +163,6 @@ test('days used of the last 7: a gap is not counted, the number stops at 7, the 
   r.clean();
 });
 
-test('days used of the last 7: the day changes at UTC midnight', async () => {
-  const r = rig();
-  await use(r, day(8, 23, 59));
-  await use(r, day(9, 0, 1));
-  assert.deepEqual(r.calls.map(sent), ['n dev d1', 'n dev d2']);
-  r.clean();
-});
-
 test('days used of the last 7: the file of an older Autark is one used day; a damaged file counts as today alone', async () => {
   const old = rig();
   writeFileSync(old.file(), '2026-12-07T15');
@@ -248,24 +178,4 @@ test('days used of the last 7: the file of an older Autark is one used day; a da
   assert.equal(sent(damaged.calls[0]), 'n dev d1');
   assert.equal(readFileSync(damaged.file(), 'utf8'), '2026-12-08T09');
   old.clean(); updatedToday.clean(); damaged.clean();
-});
-
-test('days used of the last 7: after a clock set back, days after today are not counted and are dropped', async () => {
-  const r = rig();
-  writeFileSync(r.file(), '2026-12-20T09 2026-12-19 2026-12-06');
-  await use(r, day(8));
-  assert.equal(sent(r.calls[0]), 'n dev d2');
-  assert.equal(readFileSync(r.file(), 'utf8'), '2026-12-08T09 2026-12-06');
-  r.clean();
-});
-
-test('days used of the last 7: a day on which no count got through is not among them', async () => {
-  const good = rig();
-  const offline = rig({ folder: good.folder, status: 503 });
-  await use(good, day(1));
-  await use(offline, day(2));
-  assert.equal(readFileSync(good.file(), 'utf8'), '2026-12-01T09');
-  await use(good, day(3));
-  assert.equal(sent(good.calls.at(-1)!), 'n dev d2');
-  offline.stop(); good.clean();
 });

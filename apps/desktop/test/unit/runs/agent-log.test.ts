@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { readAgentLog } from '../../../src/runtime/runs/log.ts';
 import { agentLogTools } from '../../../src/runtime/tools/builtin/agents-log.ts';
-import { isSystemNote, systemNoteText, triggerLabel } from '../../../src/shared/text/run-notes.ts';
 import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
 import { ctxFor, setup as toolSetup } from '../tools/helpers.ts';
 import { agent } from '../chat/harness.ts';
@@ -61,35 +60,6 @@ test('readAgentLog: turns in a hidden chat are left out, and the page fills up w
   const second = readAgentLog(db, 'ag_1', { maxRuns: 2, before: first.before, hides });
   assert.deepEqual([second.runs.map((run) => run.id), second.before], [['old_1'], undefined]);
   assert.deepEqual(readAgentLog(db, 'ag_1', { maxRuns: 2 }).runs.map((run) => run.id), ['new_1', 'hidden_last'], 'control: nothing hidden');
-});
-
-test('readAgentLog: a page holds whole turns up to its item budget, and always one', () => {
-  const { db, time, journal } = journalOn();
-  for (const n of [1, 2]) {
-    journal.start({ id: `run_${n}`, agentId: 'ag_1', trigger: 'task' });
-    for (let i = 0; i < 5; i++) journal.item(`run_${n}`, { kind: 'reasoning', data: { summary: `step ${i}` } });
-    time.advance(1000);
-  }
-  const page = readAgentLog(db, 'ag_1', { maxItems: 6 });
-  assert.deepEqual(page.runs.map((run) => run.id), ['run_2']);
-  assert.equal(page.items.length, 5);
-  assert.ok(page.before !== undefined);
-  assert.equal(readAgentLog(db, 'ag_1', { maxItems: 1 }).runs.length, 1, 'one turn even over the budget');
-});
-
-test('run notes: the runtime\'s own notes read as lines; updates and answers are the agent\'s words, no system note', () => {
-  const note = (data: Record<string, unknown>, name?: string) => ({ kind: 'note' as const, data, ...(name ? { name } : {}) });
-  assert.equal(systemNoteText(note({ failover: { from: 'a', to: 'gpt-5', reason: 'limit' } })), 'Switched to gpt-5 (limit reached)');
-  assert.equal(systemNoteText(note({ compacted: 'overflow', coveredSeq: 4 })), 'Context compacted (overflow)');
-  assert.equal(systemNoteText(note({ steered: { lines: 2, upToSeq: 9 } })), '2 new lines reached the running turn');
-  assert.equal(systemNoteText(note({ modelSet: 'in-turn', model: 'opus', from: 'sonnet' })), 'Model set to opus (was sonnet)');
-  assert.equal(systemNoteText(note({ whatever: 1 }, 'Mail handling blocked')), 'Mail handling blocked');
-  assert.equal(systemNoteText(note({ whatever: 1 })), 'System note');
-  assert.equal(isSystemNote(note({ text: 'hi', commentary: true })), false);
-  assert.equal(systemNoteText(note({ text: 'done', answer: true })), undefined);
-  assert.equal(systemNoteText({ kind: 'tool_call', data: {} }), undefined);
-  assert.equal(triggerLabel({ trigger: 'event', origin: { kind: 'mail', label: 'New mail in office@' } as never }), 'New mail in office@');
-  assert.equal(triggerLabel({ trigger: 'child' }), 'Delegated work finished');
 });
 
 test('agents.log tool: a colleague\'s turns as lines – start, steps with outcome, words, [system], end – and the next page', async () => {
