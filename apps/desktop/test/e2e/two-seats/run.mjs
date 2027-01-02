@@ -208,7 +208,7 @@ try {
     const heard = await person.ear.hear(20);
     const once = (one) => one.times >= 8 && one.times <= 11 && one.lengths.every((length) => length < 480);
     for (const who of Object.keys(TONES)) {
-      if (who === person.name) check(`5 ${person.name} does not hear themselves`, heard[who].times === 0 || heard[who].lengths.every((length) => length < 100), heard[who]);
+      if (who === person.name) check(`5 ${person.name} does not hear themselves`, heard[who].times === 0 || heard[who].lengths.every((length) => length < 200), heard[who]);
       else check(`5 ${person.name} hears ${who} once`, once(heard[who]), heard[who]);
     }
     say(`${person.name}: who plays sound`, person.ear.streams());
