@@ -17,7 +17,7 @@ import { Node, tinyDocument } from './dom-node.ts';
 import { build } from '../../scripts/esbuild-api.mjs';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginDiscover|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginAdd|PluginMore|PluginCode|PluginSettings|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { const all = globalThis.heard[topic] ??= new Set(); all.add(run); return () => all.delete(run); }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -32,6 +32,11 @@ const STUBS: Record<string, string> = {
   'toasts.ts': 'export const NOTICE_ONLY_MS = 20_000; export const pushToast = (toast, ms) => globalThis.answer("toast", ms === undefined ? toast : { ...toast, ms }); export const toastError = () => undefined;',
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
+  // a menu that a button opens: what stands in it, as buttons of their own kind
+  'popover.tsx': `import { h } from 'preact';
+    export const Menu = ({ label, sections, onClose }) => h('div', { role: 'menu', 'aria-label': label }, sections.flatMap((one) => one.items).map((item) =>
+      h('button', { key: item.label, role: 'menuitem', 'aria-checked': item.checked === undefined ? undefined : String(item.checked), disabled: item.disabled, onClick: () => { onClose(); item.onSelect(); } }, item.label)));
+    export const Popover = () => null, MenuRows = () => null, endPressHere = () => undefined, useBackStep = () => undefined;`,
   // a list to choose from, and a row's menu: what a person can choose there, without how it opens
   'select.tsx': `import { h } from 'preact';
     export const Select = ({ label, value, options, onChange }) => h('select', { 'aria-label': label, onChange: (event) => onChange(event.currentTarget.value) },
@@ -127,7 +132,7 @@ export async function page(setup: Setup = {}) {
   /** An element as the switch's button, a picture, the search field and the address need it. */
   const element = (name: string): Node => {
     const node = new Node(name);
-    return Object.assign(node, { style: {}, closest: () => null, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
+    return Object.assign(node, { style: {}, closest: () => null, querySelector: (name: string) => node.all(name)[0] ?? null, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
   };
   const body = new Node('body');
   const context: Record<string, unknown> = {
@@ -175,7 +180,7 @@ export async function page(setup: Setup = {}) {
   // Until the first search is sent there is no "Looking…" and nothing of a store: it might not be open yet.
   // Wait for that call even on a slow PC and let an immediate answer draw. A test can also leave it unanswered.
   const waitForStore = async (before: number) => {
-    if (!setup.store || setup.offline || setup.not?.includes('plugins.find') || !groupOf('settings-plugins-discover')) return;
+    if (!setup.store || setup.offline || setup.not?.includes('plugins.find') ) return;
     for (let tries = 0; calls.filter(([method]) => method === 'plugins.find').length === before && tries < 50; tries += 1) await settle();
     await settle();
   };
@@ -184,8 +189,8 @@ export async function page(setup: Setup = {}) {
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
-  /** Actions on the whole page or in one group, without the two tabs. */
-  const acts = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').filter((one) => one.attributes.role !== 'radio') ?? [];
+  /** Actions on the whole page or in one group, without the ⋯ and what stands in an open menu. */
+  const acts = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').filter((one) => one.attributes.role !== 'menuitem' && !one.attributes.class?.includes('plugin-more')) ?? [];
   const buttons = (group?: string) => acts(group).map(nameOf);
   const find = (label: string) => {
     const button = acts().find((one) => nameOf(one) === label);
@@ -197,12 +202,24 @@ export async function page(setup: Setup = {}) {
     await settle();
     await answered();
   };
-  /** The list at the top of the page, and its lines: the devices the page can be about. */
-  const chooser = () => root.all('select').find((one) => one.attributes['aria-label'] === 'Device');
-  const lines = () => chooser()?.all('option') ?? [];
-  /** The menu of the row with this switch. */
+  const named = (label: string) => root.all('button').find((one) => one.attributes['aria-label'] === label);
+  /** What the ⋯ with this name offers, read and closed again, or with one of it chosen. */
+  const behind = async (label: string, choice?: string) => {
+    const more = named(label);
+    if (!more) return [];
+    await press(more);
+    const items = root.all('button').filter((one) => one.attributes.role === 'menuitem');
+    const names = items.map((one) => `${one.attributes['aria-checked'] === 'true' ? '> ' : ''}${nameOf(one)}`);
+    const chosen = items.find((one) => nameOf(one) === choice);
+    if (choice !== undefined) assert.ok(chosen, `"${choice}" among: ${names.join(', ')}`);
+    await press(chosen ?? more);
+    return names;
+  };
+  const WAYS = 'More ways and devices', FOLDER = 'Add a folder…';
+  /** The menu of the row with this button or ⋯; a plugin by its name, also in a row that offers nothing. */
   const openMenu = (label: string): MenuItem[] => {
-    let node = everything(root).find((one) => one.attributes['aria-label'] === label) ?? null;
+    let node = everything(root).find((one) => one.attributes['aria-label'] === label || one.attributes['aria-label'] === `More for ${label}`)
+      ?? root.all('span').find((one) => one.textContent === label) ?? null;
     while (node && !node.attributes.class?.startsWith('set-row ') && node.attributes.class !== 'set-row') node = node.parentNode;
     assert.ok(node, `a row with "${label}"`);
     opened = [];
@@ -211,16 +228,13 @@ export async function page(setup: Setup = {}) {
   };
   return {
     root, buttons, loading, landed,
-    /** Their names; the chosen one has "> " before it. */
-    devices: () => lines().map((one) => `${one.attributes['aria-selected'] === 'true' ? '> ' : ''}${one.textContent}`),
-    async pick(device: string) {
-      const line = lines().find((one) => one.textContent === device);
-      assert.ok(line, `a device "${device}" among: ${lines().map((one) => one.textContent).join(', ')}`);
-      const value = line.attributes.value;
-      chooser()!.fire('Change', { currentTarget: { value }, target: { value } });
-      await settle();
-    },
-    /** The menu of a row, by its switch; a line that cannot be chosen has "(off)" behind it. */
+    /** The devices the page can be about, by their names; the chosen one has "> " before it. */
+    devices: async () => (await behind(WAYS)).filter((name) => name !== FOLDER),
+    pick: (device: string) => behind(WAYS, device),
+    /** The ⋯ beside the search, and in it the way to a plugin that is a folder. */
+    more: () => behind(WAYS),
+    folder: () => behind(WAYS, FOLDER),
+    /** The menu of a row, by its plugin; a line that cannot be chosen has "(off)" behind it. */
     menu: (label: string) => openMenu(label).map((item) => `${String(item.label)}${item.disabled ? ' (off)' : ''}`),
     async fromMenu(label: string, choice: string) {
       const item = openMenu(label).find((one) => one.label === choice);
@@ -262,8 +276,8 @@ export async function page(setup: Setup = {}) {
       assert.ok(link, `a link "${name}"`);
       await press(link);
     },
-    /** The search field at the top: of the installed plugins, or on Discover of new ones. */
-    search: () => root.all('input').find((one) => /^Search (installed|new) plugins$/.test(one.attributes['aria-label'] ?? '')) as (Node & { value?: string }) | undefined,
+    /** The search field at the top. */
+    search: () => root.all('input').find((one) => one.attributes['aria-label'] === 'Search plugins') as (Node & { value?: string }) | undefined,
     /** Types into the search without waiting for anything. */
     type(text: string) { this.search()!.fire('input', { currentTarget: { value: text }, target: { value: text } }); },
     /** The typing rests: what waited for it goes on. */
@@ -290,15 +304,6 @@ export async function page(setup: Setup = {}) {
     },
     /** An order or a report changed: the page reads the devices again. */
     async hearDevices(list: PluginDeviceList) { setup.devices = list; for (const run of [...(context.heard as Record<string, Set<(event: object) => void>>)['plugins.devices']!]) run({}); await settle(); },
-    /** The choice between the two pages, as a person clicks it. */
-    async tab(label: 'Installed' | 'Discover') {
-      const button = root.all('button').find((one) => one.attributes.role === 'radio' && one.textContent.trim() === label);
-      assert.ok(button, `the page "${label}"`);
-      const before = calls.filter(([method]) => method === 'plugins.find').length;
-      const opening = label === 'Discover' && !groupOf('settings-plugins-discover');
-      await press(button);
-      if (opening) await waitForStore(before);
-    },
     /** Where the page sent the person, in order. */
     went: () => JSON.parse(JSON.stringify(went)) as { entry?: string }[],
     /** Types into the search and lets the page draw. */

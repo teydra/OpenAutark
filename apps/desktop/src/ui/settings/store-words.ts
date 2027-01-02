@@ -13,12 +13,11 @@ import { thePc } from './place.ts';
 type Grew = NonNullable<StoreLook['update']>['grew'];
 type Out = NonNullable<PluginStoreInfo['out']>;
 
-export const STORE_HINT = 'Plugins other people made. A program lets them in by fixed rules, and no person reads their code. What you install goes onto the PC this company runs on. Each install and each star rating is added to a public list, without your name: the plugin, the time and a key that is the same for everything this Autark adds there.';
+export const STORE_HINT = 'Made by other people, and nobody has read their code. Before you install one, you see what it can access.';
 /** Of that, what a yes has to rest on: said again in the question, since in a search the explanation stands under what was found. */
 export const NOT_READ = 'A program let it into the store by fixed rules. No person read its code.';
 /** An update is not added (runtime/plugins/store/service.ts). `elsewhere`: it goes to other PCs too, and each adds with its own key. */
 export const listedText = (elsewhere: boolean): string => `Each new install is added to a public list, without your name: the plugin, the time and a key${elsewhere ? '. Each PC has its own key, the same for everything its Autark adds there.' : ' that is the same for everything this Autark adds there.'}`;
-export const FROM_STORE_HINT = 'If a plugin is taken out of the store, Autark switches it off here. Autark looks for this once a day while it runs. It cannot undo what a plugin did before.';
 export const ENDED = 'No longer in the store. It keeps working here and gets no updates.';
 /** The version moved between the two steps. */
 export const MOVED = 'A new version came out in the meantime, so nothing was installed. Here is the new one.';

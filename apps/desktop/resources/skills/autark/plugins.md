@@ -3,7 +3,7 @@ description: "I open this when somebody wants a dashboard, start page, widget, e
 ---
 
 <!--
-minApp: 0.3.76-beta.10
+minApp: 0.3.79-beta.4
 -->
 
 # Plugins and dashboards
@@ -261,9 +261,9 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
 A new dashboard stands in the bar by itself, after those that are there, with its own icon. One without an `icon` shows
 the first letter of its title, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
 it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
-phone) or in Settings › Plugins.
+phone) or in Settings › Plugins, in the ⋯ of its row. The bar of another device: the ⋯ beside the search there, then that device.
 Then one line to them: what it shows, where the icon is, what they fill in, and that they can tell me what to change. A plugin somebody gave
-them comes in with "Add a folder" on that page's "Discover" side, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
+them comes in with "Add a folder…" in the ⋯ beside the search there, in Autark's own window on the PC, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
 person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
 `internet` without a click, so I look at what it sends before it runs here.

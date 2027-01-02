@@ -1,8 +1,7 @@
-// Settings › Plugins on a phone, on the real headless runtime: the search field stands at the top of Installed and of Discover
-// with no plugin, three or fifty, stays in view while they scroll, and it searches. While the public store is not open, a
-// search on Discover still answers: what is installed and matches, one sentence about the store, and the ways to a new plugin.
-// With an open store it searches the store. With the keyboard open and several devices, the first match shows at once, whether
-// the store is open or not and whichever device is chosen.
+// Settings › Plugins on a phone, on the real headless runtime: the search field stands at the top of the page with no plugin, three
+// or fifty, stays in view while they scroll, and it searches. While the public store is not open, the page says nothing of a
+// store; a search without a hit says where it looked and offers to build the plugin. With an open store it searches the store too.
+// With the keyboard open the first match shows at once, whether it is installed or in the store and whichever device is chosen.
 // The store is a small server on this PC (test/ui/lib/plugin-shop.mjs). 360 and 412 px, light and dark.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
 // SCREENSHOTS=<folder> keeps the pictures.
@@ -25,7 +24,6 @@ const channel = executablePath ? undefined : process.env.WORKFORCE_PWA_CHANNEL |
 const shots = process.env.SCREENSHOTS;
 
 const SIZES = [{ width: 360, height: 780 }, { width: 412, height: 915 }];
-const CLOSED = 'The public plugin store is not open yet.';
 /** What Android's keyboard leaves of a page of 360 × 800, measured in the emulator: to the page it is a shorter window. */
 const KEYBOARD_LEAVES = 468;
 
@@ -95,40 +93,38 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   };
   const go = async ({ page }, hash) => {
     await page.evaluate((to) => { location.hash = to; }, hash);
-    await page.locator(hash.endsWith('/discover') ? '#settings-plugins-discover' : '#settings-plugins, #settings-device-plugins').waitFor();
+    await page.locator('#settings-plugins, #settings-device-plugins').waitFor();
     await page.waitForTimeout(700); // the store's first answer
   };
-  const installed = (page) => page.getByRole('searchbox', { name: 'Search installed plugins' });
-  const discover = (page) => page.getByRole('searchbox', { name: 'Search new plugins' });
+  const search = (page) => page.getByRole('searchbox', { name: 'Search plugins', exact: true });
   const fits = async ({ page }, where) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `nothing sticks out: ${where}`);
   const pages = async (phones, name) => {
     for (const phone of phones) {
       await go(phone, '#/settings/plugins');
-      await shoot(phone, `installed-${name}`);
-      await go(phone, '#/settings/plugins/discover');
-      await shoot(phone, `discover-${name}`);
+      await shoot(phone, `page-${name}`);
     }
   };
 
   /**
-   * Several devices, the keyboard opens and one types: right after it the first match is whole in view, and the device choice,
-   * above all else until then, comes after it. `first`: the group under that choice; `group`: the one with the match; `gone`: a
-   * plugin that stood there and does not match.
+   * The keyboard opens and one types: right after it the first match is whole in view. `group`: the one with the match; `gone`: a
+   * plugin that stood on the page and does not match. `other`: the page is about another device, and the line that says so, above
+   * all else until then, comes after the match.
    */
-  const keyboard = async (phone, name, hash, { first, group = first, title, gone }) => {
+  const keyboard = async (phone, name, { group, title, gone, words = 'water', other = false }) => {
     const { page, width } = phone;
     const whole = page.viewportSize();
-    const field = hash.endsWith('/discover') ? discover(page) : installed(page);
+    const field = search(page);
+    const device = page.locator('#settings-plugin-device');
     const top = async (selector) => (await page.locator(selector).boundingBox()).y;
-    await go(phone, hash);
-    await field.fill('');
-    assert.ok(await top('#settings-plugin-device') < await top(first), `${name} ${width}: without words the device comes first`);
-    const other = page.locator(group).getByText(gone ?? '', { exact: true });
-    if (gone) await other.waitFor();
+    await go(phone, '#/settings/plugins');
+    assert.equal(await device.count(), other ? 1 : 0, `${name} ${width}: only another device is named`);
+    if (other) assert.ok(await top('#settings-plugin-device') < await top(group), `${name} ${width}: without words the device comes first`);
+    const unlike = page.locator('.settings-content').getByText(gone, { exact: true });
+    await unlike.waitFor();
     await field.tap();
     await page.setViewportSize({ width, height: KEYBOARD_LEAVES });
-    await page.keyboard.type('water');
-    if (gone) await other.waitFor({ state: 'detached' });
+    await page.keyboard.type(words);
+    await unlike.waitFor({ state: 'detached' });
     const row = page.locator(`${group} .set-row`).filter({ has: page.getByText(title, { exact: true }) });
     await row.waitFor();
     await shoot(phone, `keyboard-${name}`);
@@ -138,12 +134,14 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
       return hides;
     });
     assert.deepEqual(hidden, [], `${name} ${width}: the first match is whole in view above the keyboard`);
-    assert.ok(await top('#settings-plugin-device') > (await row.boundingBox()).y, `${name} ${width}: the device comes after the matches`);
+    if (other) assert.ok(await top('#settings-plugin-device') > (await row.boundingBox()).y, `${name} ${width}: the device comes after the matches`);
     await fits(phone, `the keyboard, ${name}`);
     await page.setViewportSize(whole);
+    await field.fill('');
+    await unlike.waitFor();
   };
 
-  // ---- the pictures of the two pages, before anything is asked of them
+  // ---- the pictures of the page, before anything is asked of it
   const { runtime, phones, put } = await start({});
   await pages(phones, 'none');
   await put('garden', 'Garden', 'What to water, and when');
@@ -153,67 +151,44 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   await phones[0].page.locator('#settings-plugins').getByText('Garden', { exact: true }).waitFor();
   await pages(phones, 'three');
 
-  // ---- the field stands at the top of both pages, and searches
+  // ---- the field stands at the top, and searches
   for (const phone of phones) {
     const { page } = phone;
     await go(phone, '#/settings/plugins');
-    const field = installed(page);
+    const field = search(page);
     await field.waitFor();
     const top = await field.boundingBox();
     assert.ok(top.y + top.height < (await page.locator('#settings-plugins').boundingBox()).y, 'above the list');
     assert.equal(await field.getAttribute('enterkeyhint'), 'search');
     assert.ok(Number.parseFloat(await field.evaluate((input) => getComputedStyle(input).fontSize)) >= 16, 'the phone does not zoom in on it');
+    const content = page.locator('.settings-content');
+    assert.doesNotMatch(await content.innerText(), /store|Looking/i, 'nothing of a store that is not open');
 
     await field.tap();
     await page.keyboard.type('water');
     const list = page.locator('#settings-plugins');
+    await list.getByText('Hours', { exact: true }).waitFor({ state: 'detached' });
     await list.getByText('Garden', { exact: true }).waitFor();
-    assert.equal(await list.getByText('Hours', { exact: true }).count(), 0);
-    assert.equal(await page.locator('#settings-dashboard').count(), 0, 'while one searches, the matches come first');
     assert.deepEqual(await field.boundingBox(), top, 'the field stays where it is');
     await fits(phone, 'a match');
-    await shoot(phone, 'installed-search');
+    await shoot(phone, 'search');
     await page.keyboard.press('Enter');
     assert.equal(await field.evaluate((input) => document.activeElement === input), false, 'the search key puts the keyboard away');
 
+    // no hit: where it looked, and the way to a plugin of that kind
     await field.fill('zebra');
-    await list.getByText('No installed plugin matches “zebra”').waitFor();
-    await shoot(phone, 'installed-nothing');
+    await content.getByText('No plugin found for “zebra”', { exact: true }).waitFor();
+    assert.equal(await list.count(), 0, 'no empty list beside it');
+    const build = page.locator('#settings-plugins-build');
+    await build.getByText('Your AI can make a page for “zebra”').waitFor();
+    await build.getByRole('button', { name: 'Build', exact: true }).waitFor();
+    assert.doesNotMatch(await content.innerText(), /store|Looking/i);
+    assert.deepEqual(await field.boundingBox(), top);
+    await fits(phone, 'no match');
+    await shoot(phone, 'search-nothing');
     await field.fill('');
     await list.getByText('Hours', { exact: true }).waitFor();
-    assert.equal(await page.locator('#settings-dashboard').count(), 1);
     assert.deepEqual(await field.boundingBox(), top);
-
-    // Discover: nothing typed says nothing of a store; a search does, and finds what is here
-    await go(phone, '#/settings/plugins/discover');
-    const find = discover(page);
-    await find.waitFor();
-    assert.deepEqual(await find.boundingBox(), top, 'at the same place on both pages');
-    assert.doesNotMatch(await page.locator('.settings-content').innerText(), /store is not|Looking/i);
-    await find.fill('water');
-    const hits = page.locator('#settings-plugin-hits');
-    await hits.getByText(CLOSED).waitFor();
-    await hits.getByText('Garden', { exact: true }).waitFor();
-    await page.locator('#settings-plugins-discover').getByRole('button', { name: 'Build', exact: true }).waitFor();
-    assert.deepEqual(await find.boundingBox(), top);
-    await fits(phone, 'a match on Discover');
-    await shoot(phone, 'discover-search');
-    await find.fill('zebra');
-    await hits.getByText(/None of your installed plugins matches/).waitFor();
-    await shoot(phone, 'discover-nothing');
-
-    // what was typed goes over to the other page, and a found plugin leads to its row
-    await page.getByRole('radio', { name: 'Installed', exact: true }).tap();
-    await installed(page).waitFor();
-    assert.equal(await installed(page).inputValue(), 'zebra');
-    await page.locator('#settings-plugins').getByRole('button', { name: 'Look in Discover', exact: true }).tap();
-    await discover(page).waitFor();
-    assert.equal(await discover(page).inputValue(), 'zebra');
-    await discover(page).fill('offers');
-    await hits.getByRole('button', { name: 'Show Sales board', exact: true }).tap();
-    await installed(page).waitFor();
-    assert.equal(await installed(page).inputValue(), '', 'the whole list again, at that plugin');
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Sales board');
   }
 
   // ---- fifty plugins, on both phones and in a wide window: the field stays in view while they scroll under it, and finds the one
@@ -228,7 +203,7 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
     const list = page.locator('#settings-plugins');
     await go(one, '#/settings/plugins');
     await list.getByText('Extra 47', { exact: true }).waitFor({ state: 'attached' });
-    await shoot(one, 'installed-fifty');
+    await shoot(one, 'page-fifty');
     for (const part of [0.5, 1]) {
       const now = await page.evaluate((share) => {
         const body = document.querySelector('.settings-body'), field = document.querySelector('.plugin-find input');
@@ -243,7 +218,7 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
       assert.ok(now.down >= 0 && now.down <= 12, `${width}: the field is at the top edge of the page, ${now.down} px below it`);
       assert.equal(now.seen, true, `${width}: nothing lies over the field`);
       assert.deepEqual(now.above, [], `${width}: no row shows above the field`);
-      if (part < 1) await shoot(one, 'installed-fifty-scrolled');
+      if (part < 1) await shoot(one, 'page-fifty-scrolled');
     }
     // a button that the keyboard reaches is not left under the field
     const hidden = await list.getByRole('button', { name: /Extra 20$/ }).first().evaluate((button) => {
@@ -273,9 +248,9 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
     await go(one, '#/settings/plugins');
     // a search begun far down starts at the first match
     assert.ok(await page.evaluate(() => { const body = document.querySelector('.settings-body'); body.scrollTop = body.scrollHeight; return body.scrollTop; }) > 400, `${width}: far down`);
-    await installed(page).pressSequentially('one of');
+    await search(page).pressSequentially('one of');
     await page.waitForFunction(() => document.querySelector('.settings-body').scrollTop === 0);
-    await installed(page).fill('garden');
+    await search(page).fill('garden');
     await list.getByText('Extra 47', { exact: true }).waitFor({ state: 'detached' });
     await list.getByText('Garden', { exact: true }).waitFor();
   }
@@ -283,13 +258,16 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   // ---- the keyboard open while the store is not: this device's plugins, then those of another one
   for (const phone of await phonesOn(runtime, withLaptop)) {
     const { page } = phone;
-    const hits = { first: '#settings-plugins-discover', group: '#settings-plugin-hits' };
-    await keyboard(phone, 'closed-discover', '#/settings/plugins/discover', { ...hits, title: 'Garden' });
-    await discover(page).fill('');
-    await page.getByRole('combobox', { name: 'Device', exact: true }).tap();
-    await page.getByRole('option', { name: 'Laptop' }).tap();
-    await keyboard(phone, 'laptop-discover', '#/settings/plugins/discover', { ...hits, title: 'Watering cans' });
-    await keyboard(phone, 'laptop-installed', '#/settings/plugins', { first: '#settings-device-plugins', title: 'Watering cans', gone: 'Wall clock' });
+    await keyboard(phone, 'here', { group: '#settings-plugins', title: 'Garden', gone: 'Hours' });
+    await page.getByRole('button', { name: 'More ways and devices', exact: true }).tap();
+    await page.getByRole('menuitemcheckbox', { name: 'Laptop', exact: true }).waitFor();
+    await shoot(phone, 'devices');
+    await page.getByRole('menuitemcheckbox', { name: 'Laptop', exact: true }).tap();
+    await page.locator('#settings-plugin-device').getByText('You see “Laptop”', { exact: true }).waitFor();
+    await shoot(phone, 'laptop');
+    await keyboard(phone, 'laptop', { group: '#settings-device-plugins', title: 'Watering cans', gone: 'Wall clock', other: true });
+    await page.getByRole('button', { name: 'Back to this device', exact: true }).tap();
+    await page.locator('#settings-plugins').getByText('Garden', { exact: true }).waitFor();
   }
 
   // ---- an open store: the same field searches it
@@ -300,20 +278,21 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   await open.put('garden', 'Garden', 'What to water, and when');
   await open.put('hours', 'Hours', 'Who worked how long this week');
   for (const other of open.phones) {
-    await go(other, '#/settings/plugins/discover');
+    await go(other, '#/settings/plugins');
     const store = other.page.locator('#settings-plugin-search');
     await store.getByText('World clock', { exact: true }).waitFor();
-    await discover(other.page).fill('water');
+    await search(other.page).fill('water');
     await store.getByText('1 found', { exact: true }).waitFor();
     assert.equal(await store.getByText('World clock', { exact: true }).count(), 0);
     await fits(other, 'the open store');
-    await shoot(other, 'discover-open-search');
+    await shoot(other, 'open-search');
+    await search(other.page).fill('');
   }
 
-  // ---- the keyboard open with the store open
+  // ---- the keyboard open with the store open: what is installed comes first, and what only the store has where nothing installed matches
   for (const phone of open.phones) {
-    await keyboard(phone, 'discover', '#/settings/plugins/discover', { first: '#settings-plugin-search', title: 'Watering plan', gone: 'World clock' });
-    await keyboard(phone, 'installed', '#/settings/plugins', { first: '#settings-plugins', title: 'Garden', gone: 'Hours' });
+    await keyboard(phone, 'open-installed', { group: '#settings-plugins', title: 'Garden', gone: 'Hours' });
+    await keyboard(phone, 'open-store', { group: '#settings-plugin-search', title: 'World clock', gone: 'Watering plan', words: 'clock' });
   }
 
   assert.deepEqual(errors, []);

@@ -12,7 +12,7 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 
 const here = plugin('tides', { store: { id: ID, owner: 'maria-k', url: REPO, since: '2027-01-05' } });
 /** The page keeps the very setup it is given, so an answer may change what the page reads next. */
-const begin = async (setup: Setup) => { const at = await page(Object.assign(setup, { discover: true, list: [], store, ...setup })); await at.click('Install Tides'); return at; };
+const begin = async (setup: Setup) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); await at.click('Install Tides'); return at; };
 /** What the question says, from its title on. */
 const asked = (text: string) => text.slice(text.search(/(Install|Update) Tides by/));
 
@@ -23,13 +23,10 @@ test('with one device nothing is new: no choice, no word about devices, and no b
   assert.doesNotMatch(at.text(), /This device|Install on|other devices/);
   const had = await page({ list: [here], store, devices: having([desk]) });
   assert.doesNotMatch(had.buttons().join(), /other devices/);
-  await had.tab('Discover');
-  assert.doesNotMatch(had.buttons().join(), /other devices/);
 });
 
 test('with several devices plain Install still means this one, and the yes sends no devices', async () => {
   const at = await begin({ devices: having([desk, laptop]), install: [look(), { step: 'done', plugin: 'tides' }] });
-  assert.match(at.group('settings-plugin-search'), /You can also install one on other devices\. Choose them before you confirm\./);
   assert.deepEqual(at.ways(), ['This device', 'Chosen devices', 'All my devices'], 'the company is for a CEO alone');
   assert.doesNotMatch(asked(at.text()), /Laptop/, 'no list where nothing is to be chosen');
   await at.click('Install');
@@ -172,7 +169,7 @@ test('a plugin that is here goes to other devices from its own row; "This device
   const at = await page({ list: [here], store, devices: having([desk, laptop]), install: [look(), { step: 'ordered' }] });
   await at.click('Tides on other devices');
   assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }], 'it only asks what the store has now');
-  assert.match(at.group('settings-plugins-store'), /Install Tides by maria-k on other devices\?/);
+  assert.match(at.group('settings-plugins'), /Install Tides by maria-k on other devices\?/);
   assert.deepEqual(at.ways(), ['Chosen devices', 'All my devices', 'Desk (this device)', 'Laptop']);
   assert.equal(at.off('Install'), true, 'none is chosen yet');
   await at.choose('Laptop');
@@ -199,7 +196,6 @@ test('what was ordered for all devices goes there again with a new version; an o
 
 test('who may not install sees how far the devices are, and no button', async () => {
   const at = await page({ list: [here], store, not: ['plugins.install'], devices: having([desk, ordered(laptop, 'done')]) });
-  assert.match(at.group('settings-plugins-store'), /Laptop: installed/);
+  assert.match(at.group('settings-plugins'), /Laptop: installed/);
   assert.doesNotMatch(at.buttons().join(), /other devices|Install/);
-  assert.doesNotMatch(at.text(), /You can also install one on other devices/);
 });

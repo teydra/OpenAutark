@@ -220,7 +220,7 @@ How-to: [What the person fills in](../apps/desktop/resources/skills/autark/plugi
 
 ### On a second PC or a phone
 
-Choose the devices in Settings › Plugins when installing from the store. Each PC gets the same version from the store itself, even if it has to wait until it is back online. In Secure mode the person there confirms it. For a plugin outside the store, add a copy of its folder on each PC instead.
+Choose the devices in Settings › Plugins when installing from the store. Each PC gets the same version from the store itself, even if it has to wait until it is back online. In Secure mode the person there confirms it. For a plugin outside the store, add a copy of its folder on each PC instead: in Settings › Plugins, open the ⋯ beside the search and choose "Add a folder…". The same menu shows the plugins and the bar of your other devices.
 
 The order sends no answers or keys. Each PC has its own form, saved state and data folder. Fill in the form on each PC. If your key is already in Settings › Secrets on a linked PC, you can choose it there.
 

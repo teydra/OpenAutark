@@ -89,7 +89,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'listed' | 'icon' | 'requires
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
   { id: 'plugins', icon: 'plus', requires: ['plugins.list'], keywords: [
-    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
+    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'build', 'folder', 'plus icon', 'tools for agents', 'code',
   ] },
   // All devices
   { id: 'devices', listed: 'All devices', icon: 'monitor', requires: [], keywords: [

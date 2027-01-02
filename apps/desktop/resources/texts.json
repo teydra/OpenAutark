@@ -387,18 +387,18 @@
    ]
   },
   "skills/autark/plugins-store.md": {
-   "v": 10,
-   "sha256": "c9049e37f1b25eee9db30a59209e3395def060b764369ebfaad8217497403743",
-   "minApp": "0.3.76",
+   "v": 11,
+   "sha256": "1dbfc2b5744e293a07ce3f15a60d1b841823f0a1c902341eedd85fa69b72dcf0",
+   "minApp": "0.3.79-beta.4",
    "uses": [
     "plugins.find",
     "plugins.install"
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 16,
-   "sha256": "15e49f2a05452dbc981a19fccb1a0419d05768352262142b1392e62f43b42fc8",
-   "minApp": "0.3.76-beta.10",
+   "v": 17,
+   "sha256": "72c532d97159bb6d8cd084afc6a370cb1eda02568043e4d3393f20c8721bb42e",
+   "minApp": "0.3.79-beta.4",
    "uses": [
     "agents.list",
     "calendar.list",
@@ -1133,9 +1133,9 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 8,
-   "sha256": "07bb089d4ed2970eced38937e8b07a6b4dc0afc22d86ee089fcadd26a5d636d9",
-   "minApp": "0.3.76",
+   "v": 9,
+   "sha256": "9e8dc7424ec698bdb6a008ef7b0e5e0ffb30f2b66291a8c963e8d8f8da0105ca",
+   "minApp": "0.3.79-beta.4",
    "uses": [
     "app.status",
     "apps.catalog",
