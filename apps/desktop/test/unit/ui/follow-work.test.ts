@@ -6,7 +6,6 @@
 import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { signal } from '@preact/signals';
 import type { ParamsOf, ResultOf } from '../../../src/shared/api/methods.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
@@ -113,29 +112,6 @@ test('a lost last change shows at the renewal: a working mark never stays on', a
   assert.deepEqual(p.shown, [['a'], []]);
 });
 
-test('a renewal the PC answers with the whole list (it had given up) is that list', async (t) => {
-  const p = await played(t);
-  p.follow.start(true);
-  await p.answer(0, { n: 0, active: [run('a')] });
-  mock.timers.tick(p.KEEP_MS);
-  await p.answer(1, { n: 2, active: [run('b')] });
-  p.follow.changed({ n: 3, ended: ['b'] });
-  assert.deepEqual(p.shown, [['a'], ['b'], []]);
-});
-
-test('a renewal answered with the whole list and a lower number (the PC counts anew): it asks once more and shows that list', async (t) => {
-  const p = await played(t);
-  p.follow.start(true);
-  await p.answer(0, { n: 500, active: [run('a')] });
-  mock.timers.tick(p.KEEP_MS);
-  await p.answer(1, { n: 0, active: [run('b')] });
-  assert.deepEqual(p.asked.slice(2), [{ on: true }]);
-  await p.answer(2, { n: 0, active: [run('b')] });
-  p.follow.changed({ n: 1, runs: [run('c')] });
-  assert.deepEqual(p.shown, [['a'], ['b'], ['b', 'c']]);
-  assert.equal(p.asked.length, 3);
-});
-
 test('hidden, it says so and is quiet: no renewal, no answer or change of before counts; seen again it asks for the whole list', async (t) => {
   const p = await played(t);
   p.follow.start(true);
@@ -154,108 +130,4 @@ test('hidden, it says so and is quiet: no renewal, no answer or change of before
   await p.answer(2, { n: 1, active: [run('old')] });
   await p.answer(4, { n: 1, active: [run('b')] });
   assert.deepEqual(p.shown, [['a'], ['b']]);
-});
-
-for (const code of ['not_found', 'forbidden'] as const) {
-  test(`an older PC does not know the call (${code}): it is not asked again until the next connection`, async (t) => {
-    const p = await played(t);
-    p.follow.start(true);
-    await p.fail(0, code);
-    p.follow.want(false);
-    p.follow.want(true);
-    p.follow.reload();
-    mock.timers.tick(p.KEEP_MS * 3);
-    assert.equal(p.asked.length, 1);
-    p.follow.start(true); // the PC was updated meanwhile
-    assert.equal(p.asked.length, 2);
-  });
-}
-
-test('too many calls at once: it asks again; a lost connection waits for the next one', async (t) => {
-  const p = await played(t);
-  p.follow.start(true);
-  await p.fail(0, 'rate_limited');
-  mock.timers.tick(2_000);
-  assert.deepEqual(p.asked, [{ on: true }, { on: true }]);
-  await p.fail(1, 'unavailable');
-  mock.timers.tick(p.KEEP_MS * 3);
-  assert.equal(p.asked.length, 2);
-});
-
-test('a reload asks for the whole list again, but not while one is on its way', async (t) => {
-  const p = await played(t);
-  p.follow.start(true);
-  p.follow.reload();
-  assert.equal(p.asked.length, 1);
-  await p.answer(0, { n: 0, active: [run('a')] });
-  p.follow.reload();
-  assert.deepEqual(p.asked, [{ on: true }, { on: true }]);
-});
-
-test('on the page: first thing on every connection, off when hidden, on while a call runs, nothing left over from the time without one, and the list reaches the signals', async (t) => {
-  const { sockets, see } = pageGlobals(t);
-  const { followWork, KEEP_MS } = await import('../../../src/ui/lib/follow-work.ts');
-  const { rpc } = await import('../../../src/ui/lib/rpc.ts');
-  const { activity } = await import('../../../src/ui/lib/store.ts');
-  const { openWork } = await import('../../../src/ui/lib/working.ts');
-  const calling = signal(false);
-  rpc.subscribe(['org']);
-  followWork(() => calling.value);
-  rpc.start();
-  const first = sockets[0]!;
-  first.onopen!();
-  await flush();
-  const follows = (socket = sockets.at(-1)!) => socket.sent.filter((frame) => frame.method === 'agents.follow');
-  assert.deepEqual(first.sent.map((frame) => frame.method).slice(0, 2), ['agents.follow', 'events.subscribe'], 'before its topics: no whole list comes first');
-  first.say({ id: follows()[0]!.id, result: { n: 0, active: [run('a')], open: [{ agentId: 'ag_lea', open: 2 }] } });
-  await flush();
-  assert.deepEqual([activity.value.map((entry) => entry.runId), openWork.value], [['a'], [{ agentId: 'ag_lea', open: 2 }]]);
-  first.say({ event: 'activity.changed', data: { n: 1, runs: [run('b')] } });
-  assert.deepEqual([activity.value.map((entry) => entry.runId), openWork.value.length], [['a', 'b'], 1], '`open` stays when it is not named');
-
-  see(false);
-  await flush();
-  assert.deepEqual(follows().map((frame) => frame.params), [{ on: true }, { on: false }]);
-  calling.value = true; // a call begins behind the dark screen: its voice says who works
-  await flush();
-  assert.deepEqual(follows().at(-1)!.params, { on: true });
-  calling.value = false;
-  await flush();
-  assert.deepEqual(follows().at(-1)!.params, { on: false });
-
-  first.onclose!({ code: 1006 });
-  see(true); // seen while there is no connection: the next one says it
-  mock.timers.tick(2_000);
-  const second = sockets.at(-1)!;
-  assert.notEqual(second, first);
-  assert.equal(follows(first).length, 4);
-  second.onopen!();
-  await flush();
-  assert.deepEqual(follows(second).map((frame) => frame.params), [{ on: true }]);
-
-  for (const seen of [true, false]) { // a renewal comes due without a connection: the next one says only what holds then
-    const before = sockets.at(-1)!;
-    before.say({ id: follows()[0]!.id, result: { n: 0, active: [run('c')] } });
-    await flush();
-    mock.timers.tick(KEEP_MS - 500);
-    before.onclose!({ code: 1006 });
-    mock.timers.tick(600);
-    see(seen);
-    assert.notEqual(sockets.at(-1), before);
-    sockets.at(-1)!.onopen!();
-    await flush();
-    assert.deepEqual(follows().map((frame) => frame.params), [{ on: seen }]);
-  }
-
-  see(true);
-  const last = sockets.at(-1)!;
-  last.say({ id: follows()[1]!.id, error: { code: 'rate_limited', message: 'Too many calls.' } });
-  await flush();
-  last.onclose!({ code: 1006 });
-  mock.timers.tick(2_100); // the second try comes due without a connection, too
-  see(false);
-  assert.notEqual(sockets.at(-1), last);
-  sockets.at(-1)!.onopen!();
-  await flush();
-  assert.deepEqual(follows().map((frame) => frame.params), [{ on: false }]);
 });

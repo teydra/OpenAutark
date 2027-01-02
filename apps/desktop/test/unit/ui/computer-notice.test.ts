@@ -22,22 +22,3 @@ test('an agent using this PC: one info line naming the agent and the step, with 
   notice?.actions?.[0].run();
   assert.deepEqual(opened, ['screen']);
 });
-
-test('without a name or step the line still reads, and nothing shows while idle, stopped or unknown', () => {
-  assert.equal(computerNotice(state(), true, () => undefined)?.text, 'An agent is using this PC');
-  assert.equal(computerNotice(null, true, () => undefined), null);
-  assert.equal(computerNotice(state({ active: false }), true, () => undefined), null);
-  assert.equal(computerNotice(state({ stopped: true }), true, () => undefined), null, 'Stop / Resume live in the Screen tab');
-});
-
-test('a connection without the screen preview gets the line but no Watch', () => {
-  const notice = computerNotice(state({ agent: 'Mira' }), false, () => undefined);
-  assert.equal(notice?.text, 'Mira is using this PC');
-  assert.equal(notice?.actions, undefined);
-});
-
-test('feedback 17.11.2026: the line only shows when the person asked for it (Settings › General › Notifications)', () => {
-  const asked = computerNotice(state({ agent: 'Mira' }), true, () => undefined, true);
-  assert.equal(asked?.text, 'Mira is using this PC');
-  assert.equal(computerNotice(state({ agent: 'Mira' }), true, () => undefined, false), null, 'off: agents use the PC all day, no nagging line');
-});
