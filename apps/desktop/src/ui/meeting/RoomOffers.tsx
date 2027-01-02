@@ -29,6 +29,7 @@ export function roomNotice(call: LiveCall): Notice | undefined {
     : topic?.state === 'pending' ? 'Request pending' : topic?.state === 'denied' ? 'Request denied' : undefined;
   return {
     id: `call-on:${call.callId}`, tone: 'info', priority: offer ? NOTICE_PRIORITY.voice : NOTICE_PRIORITY.call,
+    whole: !!offer, // what it is about decides, so never cut
     text: offer ? `${note ?? 'Private suggestion'} · ${title}: ${offer}` : `${title} · ${note ?? 'Approval required'}`,
     actions: [
       { label: 'Open', primary: true, run: () => openMeeting(chat.id) },

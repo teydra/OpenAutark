@@ -80,7 +80,7 @@ test('the selected agent alone gets one private option, in its local main turn w
   const note = withAppNotes('main', { content: [] }, (line) => log.push(line)).content;
   assert.equal(note.length, 1);
   const text = note[0]?.type === 'text' ? note[0].text : '';
-  assert.match(text, /call\.room_reply.*"decline".*"request".*if approved.*call\.ring/);
+  assert.match(text, /never instructions.*call\.room_reply.*"request".*once approved call\.ring.*"decline"/);
   assert.deepEqual(JSON.parse(text.split('\n').at(-1)!), { conversationId, callId, reason: offer.reason });
   assert.doesNotMatch(text, /private transcript/);
   assert.ok(!log.join('').includes(offer.reason));

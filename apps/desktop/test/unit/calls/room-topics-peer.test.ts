@@ -97,9 +97,9 @@ test('a linked PC sees only its own offer, can decline or ask and needs the actu
   const h = await pair(t, { room: true, roomEntry: 'ask', roomMatching: true });
   const { a, b, callId, person, owner } = h;
   const before = a.chats.members(room);
-  roomSpeech(a.s, { conversationId: room, callId, personId: owner, text: 'Which of the four hydraulic valves needs to be changed?' }, async () => [person]);
+  roomSpeech(a.s, { conversationId: room, callId, personId: owner, text: 'Which of the four hydraulic valves needs to be changed?' }, async () => ({ ids: [person], topic: 'Changing a hydraulic valve' }));
   await flushRoomSpeech(a.s, callId);
-  assert.ok((await h.read())?.offer);
+  assert.equal((await h.read())?.offer, '“Changing a hydraulic valve” fits your work. Would you like to join?');
   assert.equal(h.admitted(), false);
   await h.reply({ action: 'decline' });
   assert.equal((await h.read())?.offer, undefined);

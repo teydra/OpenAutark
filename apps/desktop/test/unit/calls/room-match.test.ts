@@ -31,8 +31,9 @@ async function fixture(t: TestContext) {
     runs.push(input);
     return fake.reply(input);
   };
-  const ask = (text = words, candidates = team, signal = new AbortController().signal, allowed?: () => boolean) => matchRoom(s, text, candidates, signal, allowed);
-  return { ...h, ask, fake, runs };
+  const full = (text = words, candidates = team, signal = new AbortController().signal, allowed?: () => boolean) => matchRoom(s, text, candidates, signal, allowed);
+  const ask = async (...args: Parameters<typeof full>) => (await full(...args)).ids;
+  return { ...h, ask, full, fake, runs };
 }
 
 test('one tool-free, low effort helper sees bounded data, no IDs, private context or instructions in the system prompt', async (t) => {
@@ -50,7 +51,7 @@ test('one tool-free, low effort helper sees bounded data, no IDs, private contex
   assert.equal(turn.session, undefined);
   assert.equal(turn.system.volatile, '');
   assert.ok(!turn.system.stable.includes(hostile));
-  assert.deepEqual(turn.outputSchema?.required, ['matches']);
+  assert.deepEqual(turn.outputSchema?.required, ['topic', 'matches']);
   assert.equal(turn.input.length, 1);
   const [item] = turn.input;
   assert.ok(item.type === 'text');
@@ -143,6 +144,19 @@ test('accept only the exact answer shape and one or two distinct, in-range numbe
   assert.deepEqual(await ask(), ['hidden-b']);
   fake.reply = () => done([1, 2]);
   assert.deepEqual(await ask(words, [team[0], team[0]]), []);
+});
+
+test('the topic comes back as one short plain line for the invitation, or not at all', async (t) => {
+  const { full, fake } = await fixture(t);
+  const named = async (topic: unknown) => {
+    fake.reply = () => ({ ...done([2]), structured: { topic, matches: [2] } });
+    const match = await full();
+    assert.deepEqual(match.ids, ['hidden-b'], 'a poor topic costs nobody their invitation');
+    return match.topic;
+  };
+  assert.equal(await named('Load test for the bridge'), 'Load test for the bridge');
+  assert.equal(await named('  “Load\n\ttest\u202e for <b>the</b> bridge”. '), 'Load test for b the /b bridge');
+  for (const poor of ['', ' \n ', '...', 'x'.repeat(101), 7, null, ['Load test']]) assert.equal(await named(poor), undefined);
 });
 
 test('no work for silence, empty shortlist, secrets or cancellation; ignore a late answer too', async (t) => {

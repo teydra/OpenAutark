@@ -47,7 +47,7 @@ async function meeting(t: TestContext, count = 3) {
     const rounds: string[][] = [];
     roomSpeech(s, speech, async (_s, _text, candidates) => {
       rounds.push(candidates.map(c => c.id));
-      return selected;
+      return { ids: selected };
     });
     await flushRoomSpeech(s, callId);
     assert.equal(rounds.length, 1, 'one match per speech window');
@@ -127,7 +127,7 @@ test('refused queue and paused unread note back off, then allow a new match', as
 test('a topic during a match or its rate limit reaches the next window, not a second model or a stale turn', async t => {
   const { s, callId, clock, speech } = await meeting(t);
   const sent: string[] = [];
-  const match = async (_s: typeof s, words: string) => { sent.push(words); return []; };
+  const match = async (_s: typeof s, words: string) => { sent.push(words); return { ids: [] }; };
   const emit = (text: string, signal?: AbortSignal) => roomSpeech(s, { ...speech, text, signal }, match);
   emit('Planning the next bridge replacement.');
   const first = flushRoomSpeech(s, callId);
@@ -231,7 +231,7 @@ test('words that do not stand when they are due invite nobody, nor do those take
   const h = await meeting(t);
   const { s, callId, clock, speech, ids: [first] } = h;
   let stands = false, during = true, rounds = 0;
-  const emit = () => roomSpeech(s, { ...speech, still: () => stands }, async () => { rounds++; stands = during; return [first]; });
+  const emit = () => roomSpeech(s, { ...speech, still: () => stands }, async () => { rounds++; stands = during; return { ids: [first] }; });
   h.working(first);
   emit();
   await flushRoomSpeech(s, callId);
@@ -259,7 +259,7 @@ test('right before a match each page is asked anew: a gone one\'s words reach no
   const { s, callId, clock, speech, ids: [first] } = h;
   const sent: string[] = [];
   const emit = (text: string, again: () => Promise<boolean>) =>
-    roomSpeech(s, { ...speech, text, still: () => true, again }, async (_s, words) => { sent.push(words); return [first]; });
+    roomSpeech(s, { ...speech, text, still: () => true, again }, async (_s, words) => { sent.push(words); return { ids: [first] }; });
   h.working(first);
   emit('The old gate needs a new water sensor.', async () => false);
   await flushRoomSpeech(s, callId);
@@ -289,7 +289,7 @@ test('the room is looked at after the pages have answered, and words stay allowe
     seen.push(allowed!());
     stands = false;
     seen.push(allowed!());
-    return [];
+    return { ids: [] };
   });
   emit(async () => { stands = false; return true; });
   await flushRoomSpeech(s, callId);
@@ -303,4 +303,18 @@ test('the room is looked at after the pages have answered, and words stay allowe
   await flushRoomSpeech(s, callId);
   assert.equal(rounds, 1);
   assert.deepEqual(seen, [true, false]);
+});
+
+test('an invitation says what the talk is about; without a topic it still goes out', async t => {
+  for (const [topic, expected] of [['New water sensor', '“New water sensor” fits your work. Would you like to join?'],
+    [undefined, 'The discussion matches your area of work. Would you like to join?']] as const) {
+    const h = await meeting(t);
+    const { s, callId, speech, ids: [first] } = h;
+    h.working(first);
+    roomSpeech(s, speech, async () => ({ ids: [first], topic }));
+    await flushRoomSpeech(s, callId);
+    const note = JSON.stringify(h.read());
+    assert.ok(note.includes(expected), note);
+    assert.ok(!note.includes(speech.text), 'never the words themselves');
+  }
 });

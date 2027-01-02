@@ -195,7 +195,7 @@ test('matching does not suggest entry to someone the host has already turned awa
   const seen: string[] = [];
   roomSpeech(s, speech, async (_s, _text, candidates) => {
     seen.push(...candidates.map(c => c.id));
-    return [];
+    return { ids: [] };
   });
   await flushRoomSpeech(s, callId);
   assert.ok(seen.length > 0);
@@ -212,7 +212,7 @@ test('a knock during matching withdraws that candidate without losing the other 
   f.dispatcher.active = [{ agentId: DAX, runId, startedAt: s.clock.now(), note: '' }];
   roomSpeech(s, speech, async () => {
     requestRoom(s, conversationId, callId, DAX);
-    return [DAX, 'user:' + ben.user];
+    return { ids: [DAX, 'user:' + ben.user] };
   });
   await flushRoomSpeech(s, callId);
   assert.deepEqual(takeAppNotes(runId), []);
@@ -227,7 +227,7 @@ test('a Company Room offer is private, not membership or a call; declining it st
   const before = h.members(), choices: string[][] = [];
   roomSpeech(s, speech, async (_s, _text, candidates) => {
     choices.push(candidates.map((c) => c.id));
-    return ['user:' + ben.user];
+    return { ids: ['user:' + ben.user] };
   });
   await flushRoomSpeech(s, target.callId);
   assert.equal(choices.length, 1);
@@ -249,7 +249,7 @@ test('a Company Room offer is private, not membership or a call; declining it st
   h.f.clock.advance(61_000);
   roomSpeech(s, speech, async (_s, _text, candidates) => {
     choices.push(candidates.map(c => c.id));
-    return ['user:' + ben.user]; // stale or invalid answer
+    return { ids: ['user:' + ben.user] }; // stale or invalid answer
   });
   await flushRoomSpeech(s, target.callId);
   assert.equal(choices.length, 2);
@@ -263,7 +263,7 @@ test('a Company Room offer is private, not membership or a call; declining it st
 test('ask: a human request is explicit; only a participant can approve, and approval is not joining', async (t) => {
   const h = await meeting(t, { room: true, roomEntry: 'ask', roomMatching: true });
   const { ada, ben, eve, s, target, speech } = h;
-  roomSpeech(s, speech, async () => ['user:' + ben.user]);
+  roomSpeech(s, speech, async () => ({ ids: ['user:' + ben.user] }));
   await flushRoomSpeech(s, target.callId);
   const offered = await h.view(ben);
   assert.equal(offered.entry, 'ask');
@@ -299,7 +299,7 @@ test('private meeting: no matching, only invitees can ask, and denial survives a
   const { ada, ben, eve, s, target, speech } = h;
   const before = h.members();
   let matched = false;
-  roomSpeech(s, speech, async () => { matched = true; return [DAX]; });
+  roomSpeech(s, speech, async () => { matched = true; return { ids: [DAX] }; });
   await flushRoomSpeech(s, target.callId);
   assert.equal(matched, false);
   assert.equal((await h.view(ben)).entry, 'ask');
@@ -350,7 +350,7 @@ test('an ordinary room matches from the start, only speech from an attendee, unt
   const h = await meeting(t, { room: true });
   const { ada, eve, s, speech, target } = h;
   const seen: string[] = [];
-  const match = async (_s: typeof s, text: string) => { seen.push(text); return []; };
+  const match = async (_s: typeof s, text: string) => { seen.push(text); return { ids: [] }; };
   const set = (roomMatching: boolean) => h.as(ada).call('chats.update', { id: target.conversationId, settings: { roomMatching } });
   roomSpeech(s, { ...speech, personId: 'user:' + eve.user }, match);
   await flushRoomSpeech(s, target.callId);
