@@ -48,8 +48,6 @@ export interface Relay {
   stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean; ringsOn?: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
-  /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` and `page` as seen there. */
-  adopt(ws: WebSocket, ip: string, challenge: string, hello: Buffer, page?: boolean): void;
   close(): Promise<void>;
 }
 
@@ -595,10 +593,6 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const conn = connect(ws, clientIp(request), newChallenge(), request.headers.origin !== undefined);
     if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}), ...(rings ? { rings: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
-  const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer, page = false) => {
-    const conn = connect(ws, ip, challenge, page);
-    if (conn) control(conn, hello);
-  };
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets
   // the beat, which it echoes (a client from before only answers the ping – that keeps it here as before).
@@ -633,14 +627,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     rings?.close();
     if (!options.counts) await counts.close();
   };
-  if (!server) return { port: 0, stats, handleUpgrade, adopt, close };
+  if (!server) return { port: 0, stats, handleUpgrade, close };
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(options.port ?? 0, options.host ?? '0.0.0.0', () => {
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : 0;
       log('meeting server listening', { port });
-      resolve({ port, stats, handleUpgrade, adopt, close });
+      resolve({ port, stats, handleUpgrade, close });
     });
   });
 }

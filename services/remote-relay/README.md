@@ -92,18 +92,18 @@ version and kind, amounts only – no address, ID, meeting code, key or name.
 
 | Kind | One is counted when |
 |---|---|
-| `link` | one device reaches another: an introduction is passed on, or (old apps) a tunnel opens |
+| `link` | one device reaches another: an introduction is passed on |
 | `typed-number` | a program searches by a nine-digit number |
 | `guest` | a meeting page, or an app's meeting window, reaches its host |
 | `courier` | a link where one end signs in as the courier that carries a removal does: a company certificate, no user named, not to be found, no linked device |
 | `sign-in` | a connection registers. No use in itself: it shows which versions are still there, also those that reach each other by the address the server told them |
 
-Not counted: answers, the search of a meeting page on its way to its host, pairing and join requests, TURN logins.
+Not counted: answers, the search of a meeting page on its way to its host, and whatever is refused, such as an old app's tunnel, pairing or join request.
 
 The version is the `app` of the `hello`, if it has the form `1.2.3` or `1.2.3-beta.4`. A hello without one counts as
-`unknown` when it says `directOnly` (0.3.77-beta.6 and later), else as `before-0.3.77-beta.6`. **No app up to now sends
-`app` here**, so an app has to start sending it before its use can be told from that of those versions. Past 32 versions
-on one day the rest is `other`, so check that one too.
+`unknown` when it says `directOnly` (0.3.77-beta.6 and later), else as `before-0.3.77-beta.6`. The PC app, its wake
+helper, the Android app and the meeting page send `app` from 0.3.77-beta.7 on. Past 32 versions on one day the rest is
+`other`, so check that one too.
 
 **Where.** With numbers on, the same database keeps one document per day, `counts/YYYY-MM-DD`, with a field per version
 and kind (`0.3.80 link`). `minutes` is how long the counter ran that day (about 1440 for a whole day, more when two
@@ -152,12 +152,11 @@ Cloudflare address, not the PC's.
 to `relay.handleUpgrade(request, socket, head)`; `numbersFromEnv(process.env, log)` as `numbers`
 turns numbers on, `ringsFromEnv(process.env, log)` as `rings` the iPhone ring. Updating this folder alone does not change a running host.
 
-**While old apps are in use.** Apps before 0.3.77-beta.6 need the tunnels this server no longer has.
-`createBoth` (`src/both.ts`, same options) serves both on one address: a hello with `directOnly` goes
-to the server described here, every other to the one from before (`src/legacy/`, its limits in
-`src/legacy/limits.ts`). A new and an old app do not see each other. The TeleCoding `/autark` copy
-(`apps/relay/src/autark/`) runs this one: copy all of `src/` but `main.ts` there before apps that
-need it go out. Once no old app is in use, delete `src/legacy/`, `test/legacy/` and `src/both.ts`.
+**Old apps.** Apps before 0.3.77-beta.6 reach each other through a tunnel, which this server does not
+have. They can still register and search, but an introduction to or from one is answered
+`update_required` and every old way to send data `direct_only`; a binary frame closes the connection
+(1003). The TeleCoding `/autark` copy (`apps/relay/src/autark/`) runs `createRelay` too: copy all of
+`src/` but `main.ts` there.
 
 ## Limits (environment, defaults)
 

@@ -7,9 +7,10 @@ import { connect, device, type Client } from './clients.ts';
 import { ask, online, person, server } from './people.ts';
 import { answer, offer, sdp } from './sdp.ts';
 
-async function pinned(port: number) {
+/** Two devices that name each other. `old`: the caller is an app from before 0.3.77-beta.6 (no `directOnly` in its hello). */
+async function pinned(port: number, old = false) {
   const b = device();
-  const caller = await connect(port, { peers: [b.fp] });
+  const caller = await connect(port, { peers: [b.fp], extra: old ? { directOnly: undefined } : {} });
   assert.equal((await caller.next('ready')).directOnly, true);
   const target = await connect(port, { me: b, peers: [caller.fp] });
   await target.next('ready');
@@ -38,23 +39,32 @@ test('only an eligible peer learns an older client needs an update; no SDP is fo
   assert.equal(relay.stats().introductions, 0);
 });
 
-test('even mutually pinned clients have no tunnel, TURN, sealed forwarding or binary path', async (t) => {
+test('no data passes, for a current and an old app: no tunnel, TURN, sealed forwarding or binary path', async (t) => {
   const legacy = { tunnels: true, turn: async () => { throw Error('obsolete'); } };
   const relay = await createRelay({ ...legacy, host: '127.0.0.1' });
   t.after(() => relay.close());
-  const { caller, target } = await pinned(relay.port);
-  for (const kind of ['open', 'turn', 'close', 'pair', 'pairReply', 'ask', 'say', 'end']) {
-    caller.send({ t: kind, ref: 9, to: target.fp, c: 'YQ', e: 'eg', scanned: true });
-    assert.deepEqual(await caller.next('error'), { t: 'error', ref: 9, code: 'direct_only' });
+  for (const old of [false, true]) {
+    const { caller, target } = await pinned(relay.port, old);
+    for (const kind of ['open', 'turn', 'close', 'pair', 'pairReply', 'ask', 'say', 'end']) {
+      caller.send({ t: kind, ref: 9, to: target.fp, c: 'YQ', e: 'eg', scanned: true });
+      assert.deepEqual(await caller.next('error'), { t: 'error', ref: 9, code: 'direct_only' });
+    }
+    caller.ws.send(Buffer.alloc(6));
+    assert.equal(await caller.closed, 1003);
+    assert.equal((await target.next('presence')).online, false);
+    assert.deepEqual(target.binary, []);
+    assert.deepEqual(target.frames, []);
+    target.ws.send(Buffer.alloc(65_536));
+    assert.equal(await target.closed, 1009);
   }
-  caller.ws.send(Buffer.alloc(6));
-  assert.equal(await caller.closed, 1003);
-  assert.equal((await target.next('presence')).online, false);
-  assert.deepEqual(target.binary, []);
-  assert.deepEqual(target.frames, []);
-  target.ws.send(Buffer.alloc(65_536));
-  assert.equal(await target.closed, 1009);
   assert.equal(relay.stats().introductions, 0);
+  // The same server still introduces two current devices.
+  const { caller, target } = await pinned(relay.port);
+  caller.send(offer(target.fp));
+  const { ref, op } = await target.next('intro');
+  assert.equal(op, 'offer');
+  target.send(answer(ref));
+  assert.equal((await caller.next('intro')).op, 'answer');
 });
 
 test('one response, only from the registered target, with verified sender keys; unpin ends pending', async (t) => {
