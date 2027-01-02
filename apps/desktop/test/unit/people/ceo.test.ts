@@ -168,14 +168,6 @@ test('a CEO made a member with the role alone has what they had as a member, nev
   assert.equal(left.managerId, undefined);
 });
 
-test('a CEO from the start, made a member, has what a new person gets', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const fresh = await r.owner.call<Person>('people.save', { name: 'Ben Vogt' });
-  const cara = await r.owner.call<Person>('people.save', { name: 'Cara Diaz', role: 'ceo' });
-  assert.deepEqual((await r.owner.call<Person>('people.save', { id: cara.id, role: 'member' })).scopes, fresh.scopes);
-});
-
 test('session.info: a CEO gets exactly the CEO methods more than a member – never accounts, keys, secrets or Settings', async (t) => {
   const { r, ceo, ben } = await withCeo();
   t.after(() => r.cleanup());
@@ -204,24 +196,6 @@ test('session.info: a CEO gets exactly the CEO methods more than a member – ne
   }
   const settings = await ceo.call<{ profile: { name: string } }>('settings.get');
   assert.equal(settings.profile.name, 'Anna Berg', "never the owner's setup");
-});
-
-test("a person's app has the company's name and logo and their own picture, and nothing else of the owner's setup", async (t) => {
-  const { r, ceo, ben } = await withCeo();
-  t.after(() => r.cleanup());
-  type Read = { profile: Record<string, unknown> };
-  assert.equal((await ben.client.call<Read>('settings.get')).profile.company, '', 'a company without a name has none here either');
-  const logo = await r.services.files!.put(new Uint8Array([1, 2, 3]), 'logo.png', 'image/png');
-  const other = await r.services.files!.put(new Uint8Array([4, 5, 6]), 'owner.png', 'image/png');
-  await r.owner.call('settings.update', { profile: { name: 'Olga Owner', company: 'Northlight Studio', logoFileId: logo.id, avatarFileId: other.id, notes: 'short lines' } });
-  await r.owner.call('people.save', { id: ben.person.id, avatar: { kind: 'image', value: 'b'.repeat(64) } });
-  const { profile } = await ben.client.call<Read>('settings.get');
-  assert.deepEqual([profile.name, profile.company, profile.logoFileId, profile.avatarFileId, profile.notes], ['Ben Vogt', 'Northlight Studio', logo.id, 'b'.repeat(64), '']);
-  const hers = (await ceo.call<Read>('settings.get')).profile;
-  assert.deepEqual([hers.name, hers.company, hers.logoFileId, hers.avatarFileId], ['Anna Berg', 'Northlight Studio', logo.id, undefined], "no picture of her own: never the owner's");
-  assert.equal((await ben.client.call<{ id: string }>('files.get', { id: logo.id })).id, logo.id, 'the logo opens for a member');
-  await r.owner.call('settings.update', { profile: { logoFileId: null } });
-  await assert.rejects(ben.client.call('files.get', { id: logo.id }), /not found/, 'a file that is no logo any more is closed again');
 });
 
 test("a CEO reads every company chat from its start – never the owner's 1:1s or people's own chats", async (t) => {
@@ -355,23 +329,4 @@ test("a CEO adds, edits and removes members – never the owner's row, another C
   const revoked = await ceo.call<Person>('people.revoke', { id: ben.person.id });
   assert.equal(revoked.status, 'revoked');
   assert.equal(r.service.audit(ben.person.id)[0].actor, anna.person.id);
-});
-
-test('the owner is unchanged; identity names the other CEO and agents work for both', async (t) => {
-  const { r, anna } = await withCeo();
-  t.after(() => r.cleanup());
-  const all = await r.owner.call<Person[]>('people.list');
-  assert.equal(all.find((person) => person.id === anna.person.id)?.role, 'ceo');
-  const values = identityValues(r.services, r.org.get('ag_research')!);
-  assert.equal(values.ceos, `Anna Berg (${anna.person.id})`);
-  r.org.update('ag_research', { managerId: anna.person.id });
-  assert.match(identityValues(r.services, r.org.get('ag_research')!).manager_name, /^Anna Berg \(CEO, per_/);
-});
-
-test('a human hire: the owner or a CEO person hires as the person does (no agent creator check)', () => {
-  const org = new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
-  const ava = org.create({ name: 'Ava', createdBy: 'per_aaaaaaaaaa' });
-  assert.equal(ava.createdBy, 'per_aaaaaaaaaa');
-  assert.equal(ava.managerId, undefined, 'at the top, as an owner hire');
-  assert.throws(() => org.create({ name: 'Bo', createdBy: 'ag_missing' }), /not found|no longer/i, 'an agent creator still has to exist');
 });

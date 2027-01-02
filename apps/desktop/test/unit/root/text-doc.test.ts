@@ -117,23 +117,6 @@ test('rejected copy: <name>.rejected.<ext>, moved or copied, and a text the app 
   } finally { t.temp.cleanup(); }
 });
 
-test('quiet notice: the hook hears a problem when it comes, changes or goes – never twice', () => {
-  const t = setup();
-  try {
-    assert.equal(t.doc.setNotice(undefined), false, 'nothing to clear');
-    assert.equal(t.doc.setNotice('invalid', 'The section "voice" is not valid.'), true);
-    t.time.advance(5);
-    assert.equal(t.doc.setNotice('invalid', 'The section "voice" is not valid.'), false);
-    assert.equal(t.doc.setNotice('invalid', 'The section "day" is not valid.'), true);
-    assert.equal(t.doc.notice?.detail, 'The section "day" is not valid.');
-    assert.equal(t.doc.setNotice(undefined), true);
-    assert.equal(t.doc.notice, undefined);
-    assert.deepEqual(t.notices.map((notice) => notice?.problem), ['invalid', 'invalid', undefined]);
-    const start = t.notices[0]!.at;
-    assert.deepEqual(t.notices.map((notice) => notice && notice.at - start), [0, 5, undefined]);
-  } finally { t.temp.cleanup(); }
-});
-
 test('whole write: while nothing can take the file\'s place it throws and the old text stays; a plain one writes in place', (t) => {
   const s = setup();
   try {

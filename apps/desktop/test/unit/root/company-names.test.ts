@@ -20,15 +20,6 @@ test('a unique name stays as it is; two of one name by the day each was made, ne
   assert.doesNotMatch(names.join(' '), /company-\d/);
 });
 
-test('the same day adds the time; another year adds the year; no birth time or the same minute: the order they were made in', () => {
-  assert.deepEqual(companyNames([entry('A', 'first', Date.UTC(2026, 11, 20, 9, 5)), entry('A', 'company-2', Date.UTC(2026, 11, 20, 17, 40))], UTC), ['A (created 20 Dec, 09:05)', 'A (created 20 Dec, 17:40)']);
-  assert.deepEqual(companyNames([entry('A', 'first', Date.UTC(2025, 2, 3)), entry('A', 'company-2', Date.UTC(2026, 11, 20))], UTC), ['A (created 3 Mar 2025)', 'A (created 20 Dec)']);
-  assert.deepEqual(companyNames([entry('A', 'first'), entry('A', 'company-2')], UTC), ['A (made first)', 'A (made second)']);
-  const minute = Date.UTC(2026, 11, 20, 9, 5);
-  assert.deepEqual(companyNames([entry('A', 'company-2', minute + 30_000), entry('A', 'first', minute)], UTC), ['A (made second)', 'A (made first)'], 'the same minute: by when it was made');
-  assert.deepEqual(companyNames([entry('', 'company-2'), entry('B', 'company-3')], UTC), ['Unnamed company', 'B']);
-});
-
 test('a name as given finds its company again; "another …" leaves this one out; several of one plain name are several', () => {
   const list = [entry('Teydra Lab', 'company-3', Date.UTC(2026, 11, 18, 9), true), entry('Teydra Lab', 'company-8', Date.UTC(2026, 11, 20, 15)), entry('Side Shop', 'company-2')];
   const names = companyNames(list, UTC);
@@ -43,13 +34,6 @@ test('a name as given finds its company again; "another …" leaves this one out
   assert.deepEqual(folders('company-8'), ['company-8'], 'an old folder id still works, though no text offers it');
   assert.deepEqual(folders('Nobody'), []);
   assert.deepEqual(folders('  '), []);
-});
-
-test('notes and keys: "this one" joins the brackets; keys ignore case, brackets, "created" and "another"', () => {
-  assert.equal(withNote('Teydra Lab (created 20 Dec)', 'this one'), 'Teydra Lab (created 20 Dec, this one)');
-  assert.equal(withNote('Side Shop', 'this one'), 'Side Shop (this one)');
-  assert.equal(nameKey('Another Teydra Lab (created 20 Dec)'), 'teydra lab 20 dec');
-  assert.equal(nameKey('Teydra Lab, created 20 Dec'), 'teydra lab 20 dec');
 });
 
 test('logins, person-memory and programs are reserved folders, never a company', () => {

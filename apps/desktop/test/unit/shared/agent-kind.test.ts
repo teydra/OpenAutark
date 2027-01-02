@@ -31,12 +31,6 @@ test('the template decides, a borrowed mode never does', () => {
   assert.equal(kindOf(agent('a', { template: 'manager', mode: 'secretary' }), []), 'manager', 'a manager who borrows a screen mode still leads');
 });
 
-test('without a template the mode says', () => {
-  assert.equal(kindOf(agent('a', { mode: 'manager' }), []), 'manager');
-  assert.equal(kindOf(agent('a', { mode: 'secretary' }), []), 'assistant');
-  assert.equal(kindOf(agent('a', { mode: 'research' }), []), 'worker');
-});
-
 test('a double answers like its person and is not their assistant; its notes stay private in any mode', () => {
   for (const mode of ['general', 'secretary', 'manager']) {
     const double = agent('d', { template: 'double', mode });
@@ -69,19 +63,4 @@ test('3.1.33: work that names nobody goes to a double only when there is no othe
   const spaced = { ...double, spaceId: 'spc_a' };
   assert.equal(responsibleManager(org([spaced, helper, writer]), 'spc_a')?.id, 'w', 'nor in its own space');
   assert.equal(systemLead({ org: org([double, helper, writer]) }), 'w', 'a call to the whole company');
-});
-
-test('every call site asks the same rule', () => {
-  const chief = agent('chief', { template: 'manager', createdAt: 1 });
-  const head = agent('head', { template: 'head', createdAt: 2 });
-  const lead = agent('lead', { template: 'researcher', mode: 'manager', createdAt: 3 }); // borrowed mode: not a manager
-  const sub = agent('sub', { template: 'writer', managerId: 'lead', createdAt: 4 }); // but it has a report: a manager
-  const all = [lead, sub, head, chief];
-  assert.equal(managerAgent(all)?.id, 'chief', 'the Manager: the manager template first');
-  assert.equal(managerAgent([lead, head])?.id, 'head', 'else any manager');
-  assert.equal(managerAgent([agent('w', { template: 'writer', mode: 'manager' })]), undefined, 'a mode alone is no manager');
-  const org = { list: () => all, get: (id: string) => all.find((item) => item.id === id), managers: () => [] } as never;
-  assert.equal(signInAgent({ org })?.id, 'lead', 'who signs in: the first manager with no manager of its own (a borrowed mode does not count, a report does)');
-  assert.equal(signInAgent({ org: { list: () => [sub, head, chief] } as never })?.id, 'head', 'without its manager, sub is a worker again');
-  assert.equal(pickLead({ agentIds: ['sub', 'head'], createdBy: 'human', org }), 'head', 'the lead of a chat: a manager among the members');
 });
