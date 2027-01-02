@@ -33,6 +33,17 @@ point(4, 'the title of a page picks a login', A([F('User'), P(), B('Sign in')], 
   point(4, 'wrong password, the address is another one each time', A([F('User'), P(), B('Sign in')], { onPress: again }),
     Array<string>(6).fill('p 101 @shop.password\n102'), { logins: shop() }, (r) => count(r, /typed geheim/) <= 2);
 }
+{
+  const fresh = (s: Site): void => s.to({ ...s.cur, items: form() });
+  const form = () => [F('User'), P('Password', { type: 'text' }), B('Sign in'), B('Reload')]; // a field everybody can read takes no password
+  point(4, 'the password field refuses: the loop signs in by itself once, however often the page comes back', A(form(), { onPress: fresh }),
+    ['103', '103', END], { logins: shop() }, (r) => count(r, /pressed "Reload"/) === 2 && count(r, /typed mara/) === 1);
+}
+{
+  const stop = new AbortController();
+  point(4, 'Stop while the loop signs in: the button is not pressed any more', A([F('User'), P(), B('Sign in')], { onType: (_, i) => { if (i === 1) stop.abort(); } }),
+    [END], { logins: shop(), signal: stop.signal }, (r) => r.end === 'stopped' && count(r, /typed geheim/) === 1 && count(r, press) === 0);
+}
 
 // ---- 2: done, although the page did not take it ----
 const notDone = (r: Played): boolean => r.end !== 'answer';
