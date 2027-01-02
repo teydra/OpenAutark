@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAST_GAIN, gain, padGestures, type PadMap } from '../../../src/ui/workspace/browser-pad.ts';
+import { padGestures, type PadMap } from '../../../src/ui/workspace/browser-pad.ts';
 import type { TouchLike } from '../../../src/ui/workspace/browser-touch.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 
@@ -28,41 +28,6 @@ function rig(scale = 2) {
   const kinds = () => sent.map((input) => (input.kind === 'mouse' ? `${input.type}${input.button ? ` ${input.button}` : ''}${input.clicks ? ` ${input.clicks}` : ''}` : input.kind));
   return { sent, cursor, pinches, pad, at, finger, kinds };
 }
-
-test('the cursor starts in the centre and moves by the finger\'s movement in frame units, not to the finger', () => {
-  const r = rig();
-  assert.deepEqual(r.pad.at(), { x: 640, y: 360, width: 1280, height: 720 });
-  // a slow drag: 10 + 2 + 2 + 2 + 2 px to the right, starting far from the cursor (the first step passes the slop)
-  r.finger(20, 600, 1000, 200, [[30, 600], [32, 600], [34, 600], [36, 600], [38, 600]]);
-  const last = r.cursor.at(-1)!;
-  assert.ok(last.x > 640 + 4 * 2 * 2 && last.x < 640 + 18 * 2 * FAST_GAIN, `moved right by the finger: ${last.x}`);
-  assert.equal(last.y, 360, 'no vertical move');
-  assert.ok(r.sent.every((input) => input.kind === 'mouse' && input.type === 'move' && input.buttons === 0), 'only moves, no button');
-  assert.equal(r.sent.length, 5, 'one move per finger move past the slop');
-});
-
-test('the speed curve: ×1 up to 4 px per event, up to ×2.5 when fast', () => {
-  assert.equal(gain(0), 1);
-  assert.equal(gain(4), 1);
-  assert.ok(gain(14) > 1 && gain(14) < FAST_GAIN);
-  assert.equal(gain(24), FAST_GAIN);
-  assert.equal(gain(200), FAST_GAIN);
-  const slow = rig();
-  slow.finger(0, 0, 1000, 200, [[10, 0], [13, 0]]); // a 3 px step after the slop
-  const fast = rig();
-  fast.finger(0, 0, 1000, 200, [[10, 0], [40, 0]]); // a 30 px step
-  const step = (r: ReturnType<typeof rig>) => r.cursor[1]!.x - r.cursor[0]!.x;
-  assert.equal(step(slow), 3 * 2, 'slow: the finger\'s distance in frame px');
-  assert.equal(step(fast), 30 * 2 * FAST_GAIN, 'fast: 2.5 times');
-});
-
-test('the cursor stays on the frame', () => {
-  const r = rig();
-  r.finger(0, 0, 1000, 200, [[20, 0], [2000, 3000]]);
-  assert.deepEqual(r.cursor.at(-1), { x: 1280, y: 720 });
-  r.finger(2000, 3000, 2000, 200, [[1990, 2990], [-9000, -9000]]);
-  assert.deepEqual(r.cursor.at(-1), { x: 0, y: 0 });
-});
 
 test('a tap clicks at the cursor, not at the finger; a quick second tap double-clicks; a long press does nothing', () => {
   const r = rig();

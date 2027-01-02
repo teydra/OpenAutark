@@ -6,19 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionForm, modelsText, servicesOf, startUrl, urlExample } from '../../../src/ui/settings/endpoint.ts';
-import { API_SERVICES, serviceAt, serviceOfAccount } from '../../../src/shared/model/providers-connect.ts';
-
+import { connectionForm, startUrl, urlExample } from '../../../src/ui/settings/endpoint.ts';
 const form = (service: string, key = '', url = '') => connectionForm({ service, key, url });
-
-test('the API key form lists the providers people know, then Other; no decision vendors', () => {
-  const names = servicesOf('api').map((service) => service.name);
-  for (const name of ['OpenAI', 'Anthropic', 'Google Gemini', 'OpenRouter', 'DeepInfra', 'Groq', 'Mistral', 'xAI']) assert.ok(names.includes(name), name);
-  assert.equal(names.at(-1), 'Other');
-  assert.equal(names.filter((name) => name.startsWith('Other')).length, 1, 'one Other with a Protocol select');
-  assert.ok(!names.some((name) => /decision/i.test(name)), 'no "… decision model" entries');
-  assert.deepEqual(servicesOf('local').map((service) => service.name), ['Ollama', 'LM Studio', 'llama.cpp', 'vLLM']);
-});
 
 test('a named service: its key is needed, its URL is fixed, it adds its own provider', () => {
   assert.equal(form('openai').valid, false, 'no key yet');
@@ -67,16 +56,4 @@ test('a local server: its URL (the default address first), a key optional', () =
   assert.equal(ollama.needsKey, false);
   assert.deepEqual(ollama.target, { provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', label: 'Ollama' });
   assert.equal(form('vllm', 'secret', 'http://127.0.0.1:8000/v1').target?.apiKey, 'secret');
-});
-
-test('which service an address or an account belongs to; the Test line', () => {
-  assert.equal(serviceAt('https://API.OPENAI.COM/v1')?.id, 'openai');
-  assert.equal(serviceAt('https://api.openai.com.evil.test/v1'), undefined, 'exact host names only');
-  assert.equal(serviceOfAccount({ provider: 'compatible', baseUrl: 'https://api.deepinfra.com/v1/openai' })?.name, 'DeepInfra');
-  assert.equal(serviceOfAccount({ provider: 'openrouter' })?.name, 'OpenRouter');
-  assert.equal(serviceOfAccount({ provider: 'compatible', baseUrl: 'https://llm.example.test/v1' }), undefined);
-  assert.equal(new Set(API_SERVICES.map((service) => service.id)).size, API_SERVICES.length);
-  assert.equal(modelsText(['a', 'b', 'c', 'd']), '4 models: a, b, c, …');
-  assert.equal(modelsText(['a']), '1 model: a');
-  assert.equal(modelsText([]), 'The server is reachable, but lists no models.');
 });

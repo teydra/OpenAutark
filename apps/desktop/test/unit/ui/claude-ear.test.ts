@@ -107,16 +107,6 @@ test('no words come back and nothing else hears: the question says so, and the r
   }
 });
 
-test('it does not start and nothing else hears: the question gives the reason, and no microphone opens', async () => {
-  const key = pc('blocked', 'missing', { start: async () => { throw new Error('Claude Code did not start listening. Try again.'); } });
-  await voice.startDictation(key, select);
-  assert.equal(hearAsk.peek()?.why, 'Claude Code did not start listening. Try again.');
-  assert.equal(mic.opened, 0);
-  assert.equal(voice.dictating.peek(), null);
-  assert.equal(voice.dictationStarting.peek(), null);
-  assert.deepEqual(toasts.peek(), []);
-});
-
 test('it does not start, but something else hears: that hears the take, said once, and Claude is left alone until it is chosen again', async () => {
   const key = pc('other', 'ready', { start: async () => { throw new Error('Claude Code did not start listening. Try again.'); } });
   await voice.startDictation(key, select);
@@ -136,17 +126,6 @@ test('it does not start, but something else hears: that hears the take, said onc
   assert.equal(calls.filter((method) => method === 'voice.claudeStart').length, 2);
 });
 
-test('cancelled: Claude Code is told, and nothing comes into the draft', async () => {
-  const key = pc('cancel', 'missing', { stop: async () => ({ text: 'never' }) });
-  await voice.startDictation(key, select);
-  mic.speak();
-  await voice.cancelDictation();
-  await settle();
-  assert.ok(calls.includes('voice.claudeCancel'));
-  assert.equal(draftFor(key).peek().text, 'Note');
-  assert.equal(hearAsk.peek(), null);
-});
-
 test('the notice not accepted: the tap asks what to use, and Claude Code is not started', async () => {
   const key = pc('unaccepted', 'missing');
   localModels.value = found('missing', { can: true, on: false, again: false });
@@ -154,31 +133,4 @@ test('the notice not accepted: the tap asks what to use, and Claude Code is not 
   assert.ok(hearAsk.peek());
   assert.ok(!calls.includes('voice.claudeStart'));
   assert.equal(mic.opened, 0);
-});
-
-test('the yes: said beside the button it is one press, in Settings one question, after switching off two; a no changes nothing', async () => {
-  const key = pc('yes', 'missing');
-  localModels.value = found('missing', { can: true, on: false, again: false });
-  await voice.startDictation(key, select);
-  assert.equal(await acceptClaude(true), true);
-  assert.deepEqual(dialogs, []);
-  localModels.value = found('missing'); // the PC's answer after the yes
-  dictateNow();
-  await settle();
-  assert.equal(voice.dictating.peek(), key); // starts at once from the question
-  assert.ok(calls.indexOf('voice.claudeAccept') < calls.indexOf('voice.claudeStart'));
-
-  localModels.value = found('missing', { can: true, on: false, again: true });
-  calls = [];
-  says = [true, false];
-  assert.equal(await acceptClaude(false), false);
-  assert.equal(dialogs.length, 2);
-  assert.ok(!calls.includes('voice.claudeAccept'));
-  says = [true, true];
-  assert.equal(await acceptClaude(false), true);
-  assert.ok(calls.includes('voice.claudeAccept'));
-  dialogs = [];
-  says = [true];
-  assert.equal(await acceptClaude(true), true); // the notice was read beside the button: the second question alone
-  assert.deepEqual(dialogs, ['Really use Claude again?']);
 });

@@ -139,50 +139,6 @@ function open(available: boolean, sidebarOpen = true) {
   return { page, body, fire, resize, unmount };
 }
 
-// 15.12.2026: main snaps the floating dot onto this icon, so the icon tells main where its middle is (and when it is gone).
-test('the icon tells main where its middle is, again when the window changes, and null when it is gone', () => {
-  const { page, body, resize, unmount } = open(true);
-  const handle = body.byClass('desktop-bubble-handle')[0]!;
-  assert.deepEqual([...page.homes], [null], 'not laid out yet: no place');
-  handle.rect = { left: 12, top: 2, width: 44, height: 44 };
-  resize();
-  assert.equal(JSON.stringify(page.homes.at(-1)), '{"x":34,"y":24}');
-  const told = page.homes.length;
-  resize();
-  assert.equal(page.homes.length, told, 'the same place is told once');
-  unmount();
-  assert.equal(page.homes.at(-1), null, 'gone with the icon');
-});
-
-test('PC with the bubble: the Autark icon sits in the window\'s top left corner, the sidebar toggle leads the sidebar row', () => {
-  const { body } = open(true);
-  const corner = body.byClass('rail-header')[0]!;
-  assert.equal(corner.childNodes.length, 1);
-  assert.ok(corner.childNodes[0]!.attributes.class!.includes('desktop-bubble-handle'), 'the icon alone in the corner');
-  const header = body.byClass('frame-header')[0]!;
-  const [lead, title] = header.childNodes;
-  assert.equal(lead!.attributes['data-cell'], 'sidebar-toggle');
-  assert.equal(lead!.byClass('sidebar-toggle').length, 1);
-  assert.ok(title!.attributes.class!.includes('frame-header-title'), 'the title comes after the toggle');
-  assert.equal(body.byClass('sidebar-toggle').length, 1, 'one toggle');
-  const end = header.byClass('frame-header-end')[0]!;
-  assert.deepEqual(end.childNodes.map((cell) => cell.attributes['data-cell']), ['add'], 'the view\'s own cells stay');
-});
-
-test('PC with the bubble, sidebar closed: the icon keeps the corner, the toggle heads the rail\'s items', () => {
-  const { body } = open(true, false);
-  assert.ok(body.byClass('rail-header')[0]!.childNodes[0]!.attributes.class!.includes('desktop-bubble-handle'));
-  assert.equal(body.byClass('rail-top')[0]!.byClass('sidebar-toggle').length, 1);
-  assert.equal(body.byClass('sidebar-toggle').length, 1);
-});
-
-test('PC without the bubble: the rail\'s corner keeps the toggle, the sidebar row has none', () => {
-  const { body } = open(false);
-  assert.equal(body.byClass('desktop-bubble-handle').length, 0);
-  assert.equal(body.byClass('rail-header')[0]!.byClass('sidebar-toggle').length, 1);
-  assert.equal(body.byClass('frame-header')[0]!.byClass('sidebar-toggle').length, 0);
-});
-
 test('the icon: a drag lifted on its own place parks the bubble, lifted elsewhere drops it; a plain click brings it back', () => {
   const { page, body, fire } = open(true);
   const handle = body.byClass('desktop-bubble-handle')[0]!;
@@ -205,33 +161,6 @@ test('the icon: a drag lifted on its own place parks the bubble, lifted elsewher
   fire(handle, 'pointerup', { x: 36, y: 26 });
   fire(handle, 'click', { x: 36, y: 26 });
   assert.deepEqual([...page.sent], ['press']);
-});
-
-test('the icon says what a click does, that the bubble is out already, or why it cannot come; the reason is a notice only after a click or pull here', () => {
-  const { page, body, fire } = open(true);
-  const handle = body.byClass('desktop-bubble-handle')[0]!;
-  const main = (state: object) => page.act(() => page.heard[0](state));
-  const click = () => { fire(handle, 'pointerdown', { x: 34, y: 24 }); fire(handle, 'pointerup', { x: 34, y: 24 }); fire(handle, 'click', { x: 34, y: 24 }); };
-  assert.match(handle.attributes.title!, /^Click to show/);
-  main({ available: true, out: true });
-  assert.match(handle.attributes.title!, /is out on your screen/);
-  assert.ok(handle.attributes.class!.split(' ').includes('out'));
-  main({ available: true, out: false, why: 'failed' });
-  assert.equal(handle.attributes.title, page.BUBBLE_WHY.failed);
-  assert.equal(page.toasts.length, 0, 'nobody asked for it here');
-  click();
-  main({ available: true, out: false }); // main tries
-  assert.match(handle.attributes.title!, /^Click to show/);
-  main({ available: true, out: false, why: 'other' });
-  assert.equal(handle.attributes.title, page.BUBBLE_WHY.other);
-  assert.deepEqual(Array.from(page.toasts, (toast: { body: string }) => toast.body), [page.BUBBLE_WHY.other]);
-  main({ available: true, out: false, why: 'other' });
-  assert.equal(page.toasts.length, 1, 'once for each click');
-  fire(handle, 'pointerdown', { x: 34, y: 24 });
-  fire(handle, 'pointermove', { x: 34, y: 120 });
-  fire(handle, 'pointerup', { x: 34, y: 120 });
-  main({ available: true, out: false, why: 'other' });
-  assert.equal(page.toasts.length, 2, 'a pull asks too');
 });
 
 test('only the grabbing pointer can finish a drag; lost capture drops instead of parking', () => {

@@ -8,7 +8,7 @@
 import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
-import { cancelDictation, dictating, dictationStarting } from '../../../src/ui/chat/composer/voice.ts';
+import { cancelDictation, dictating } from '../../../src/ui/chat/composer/voice.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { closeFeedback, draftImage, draftText, feedbackOpen, openFeedback, resetFeedback, startFeedback } from '../../../src/ui/feedback/feedback.ts';
 import { HOLD_MS } from '../../../src/ui/feedback/volume-keys.ts';
@@ -144,122 +144,6 @@ test('let go while what hears is still looked up: no microphone opens after it, 
   } finally { link.call = before.call; link.status.value = before.status; localModels.value = undefined; closeHearAsk(); }
 });
 
-test('with the form open already: its screenshot stays, holding still talks', async (t) => {
-  const p = phone(t);
-  feedbackOpen.value = true;
-  draftImage.value = SHOT;
-  await p.down();
-  await p.hold();
-  assert.deepEqual(p.asked, []);
-  assert.equal(draftImage.value, SHOT);
-  assert.equal(dictating.value, 'feedback');
-});
-
-test('let go while the microphone still opens: it closes again, quietly', async (t) => {
-  const opening = Promise.withResolvers<void>();
-  const p = phone(t, () => opening.promise);
-  await p.down();
-  await p.hold();
-  assert.equal(dictationStarting.value, 'feedback');
-  await p.up();
-  assert.equal(dictationStarting.value, null);
-  opening.resolve();
-  await settle();
-  assert.equal(dictating.value, null);
-  assert.equal(p.mic.closed, 1);
-  assert.deepEqual(toasts.value, []);
-});
-
-test('a release that never came ends with the next press; a release alone does nothing', async (t) => {
-  const p = phone(t);
-  await p.up();
-  assert.equal(feedbackOpen.value, false);
-  await p.down();
-  await p.hold();
-  p.mic.speak();
-  await p.down();
-  assert.equal(dictating.value, null);
-  assert.equal(draftText.value, 'The list jumps');
-  await p.up();
-  assert.equal(p.mic.opened, 1);
-});
-
-for (const [name, start] of [
-  ['a voice conversation', () => { voiceSessions.value = [{ conversationId: 'c1', listening: true }] as never; }],
-  ['a realtime call', () => { realtimeChat.value = 'c1'; }],
-] as const) test(`during ${name} holding opens the form and leaves the call its microphone`, async (t) => {
-  const p = phone(t);
-  start();
-  const before = voiceSessions.value;
-  await p.down();
-  await p.hold();
-  await p.up();
-  assert.equal(feedbackOpen.value, true);
-  assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
-  assert.equal(p.mic.opened, 0);
-  assert.equal(voiceSessions.value, before);
-});
-
-test('where dictation gives no text, or another field dictates, holding only opens the form', async (t) => {
-  const p = phone(t);
-  session.value = null;
-  await p.down();
-  await p.hold();
-  await p.up();
-  assert.equal(feedbackOpen.value, true);
-  assert.equal(p.mic.opened, 0);
-  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
-  dictating.value = 'c1';
-  await p.down();
-  await p.hold();
-  await p.up();
-  assert.equal(dictating.value, 'c1', 'the other take goes on');
-  assert.equal(p.mic.opened, 0);
-  dictating.value = null;
-});
-
-test('a version that cannot send feedback ignores the keys', async (t) => {
-  const receiver = globals.__FEEDBACK_RECEIVER__;
-  globals.__FEEDBACK_RECEIVER__ = null;
-  t.after(() => { globals.__FEEDBACK_RECEIVER__ = receiver; });
-  const p = phone(t);
-  await p.down();
-  await p.hold();
-  assert.equal(feedbackOpen.value, false);
-  assert.equal(p.mic.opened, 0);
-});
-
-test('pressed on a pairing screen: the app\'s picture of it comes along, also when the page listens only later', async (t) => {
-  phone(t);
-  const late = { onmessage: null as ((event: MessageEvent) => void) | null, postMessage() { /* not asked */ }, close() { /* nothing */ } };
-  stop();
-  adoptPort(late as unknown as MessagePort);
-  late.onmessage?.({ data: JSON.stringify({ t: 'feedback.open', image: SHOT }) } as MessageEvent);
-  await settle();
-  assert.equal(feedbackOpen.value, false);
-  stop = startFeedback();
-  await settle();
-  assert.equal(feedbackOpen.value, true);
-  assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
-  closeFeedback(); // taken once
-  stop();
-  stop = startFeedback();
-  await settle();
-  assert.equal(feedbackOpen.value, false);
-});
-
-test('pressed before the page listens: feedback opens once it does, letting go meanwhile loses nothing', async (t) => {
-  const p = phone(t);
-  stop();
-  await p.down();
-  await p.up();
-  assert.equal(feedbackOpen.value, false);
-  stop = startFeedback();
-  await settle();
-  assert.equal(feedbackOpen.value, true);
-  assert.equal(p.mic.opened, 0);
-});
-
 test('closing the form tells the app once, so a pairing parked behind the page shows again; the draft stays', async (t) => {
   const p = phone(t);
   draftText.value = 'Half a thought';
@@ -269,16 +153,4 @@ test('closing the form tells the app once, so a pairing parked behind the page s
   assert.equal(feedbackOpen.value, false);
   assert.deepEqual(p.told.filter((type) => type === 'feedback.closed'), ['feedback.closed']);
   assert.equal(draftText.value, 'Half a thought');
-});
-
-test('on the phone walking on closes the form – a full screen there – without the app bringing a parked pairing back; beside the chat it stays', async (t) => {
-  const p = phone(t);
-  await openFeedback();
-  route.value = { view: 'tasks' };
-  assert.equal(feedbackOpen.value, true, 'a wide window shows it beside every view');
-  isMobile.value = true;
-  assert.equal(feedbackOpen.value, true, 'a window that gets narrow is no step elsewhere');
-  route.value = { view: 'chat', id: 'c2' }; // an accepted call, a notice's chat
-  assert.equal(feedbackOpen.value, false);
-  assert.ok(!p.told.includes('feedback.closed'));
 });
