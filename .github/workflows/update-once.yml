@@ -1,0 +1,104 @@
+# Throwaway, on branch ci/update-once only: an update that has loaded installs from the button without a second download.
+name: Update once (throwaway)
+on:
+  push:
+    branches: [ci/update-once]
+permissions:
+  contents: read
+concurrency:
+  group: update-once
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1'
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The app's own interface
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only ui
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
+          restore-keys: phonepc-gradle-
+      - name: Three APKs with one key, old code, new code and the next version; their feed is this machine
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          src=apps/android/app/src
+          here() { # the feed and the file come from this machine
+            sed -i 's#BASE = "https://github.com/teydra/OpenAutark/"#BASE = "http://127.0.0.1:8099/"#' $src/main/java/com/teydralab/autark/android/UpdateRelease.java
+            sed -i 's#BASE = "https://github.com/teydra/OpenAutark/releases/latest/download/"#BASE = "http://127.0.0.1:8099/releases/latest/download/"#' $src/main/java/com/teydralab/autark/android/relay/UiUpdate.java
+            test "$(grep -rl 'BASE = "http://127.0.0.1:8099/' $src | wc -l)" = 2
+          }
+          name() { sed -i "s/versionCode = [0-9]*/versionCode = $1/; s/versionName = '[^']*'/versionName = '$2'/" apps/android/app/build.gradle; grep -q "versionCode = $1" apps/android/app/build.gradle; }
+          mkdir -p "$RUNNER_TEMP/out"
+          make() {
+            for wait in 30 90 0; do
+              (cd apps/android && sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc) && break
+              [ "$wait" != 0 ] || exit 1; sleep "$wait"
+            done
+            cp "$(find apps/android/app/build/outputs/apk -name '*.apk')" "$RUNNER_TEMP/out/$1.apk"
+          }
+          here; name 900 0.3.78; make new
+          name 901 0.3.79; make next
+          rm -rf apps/android && git checkout v0.3.78 -- apps/android
+          ui=apps/android/app/build/generated/ui; mkdir -p "$ui" && cp -r apps/desktop/app/ui "$ui/ui" && node apps/desktop/scripts/ui-list.mjs "$ui/ui"
+          here; name 900 0.3.78; make old
+          ls -l "$RUNNER_TEMP/out"; sha256sum "$RUNNER_TEMP"/out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apks
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+          if-no-files-found: error
+  phone:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        verifier: ['on', 'off']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apks
+          path: ${{ runner.temp }}/apks
+      - run: bash apps/android/tools/first-scan/start-phone.sh
+      - name: Old and new, pressed and closed in between
+        env:
+          VERIFIER: ${{ matrix.verifier }}
+        run: node apps/android/tools/update-once/run.mjs --old "$RUNNER_TEMP/apks/old.apk" --new "$RUNNER_TEMP/apks/new.apk" --next "$RUNNER_TEMP/apks/next.apk" --code 901 --out "$RUNNER_TEMP/screens"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screens-${{ matrix.verifier }}
+          path: |
+            ${{ runner.temp }}/screens
+            ${{ runner.temp }}/emulator.log
+          retention-days: 7
+          if-no-files-found: ignore
