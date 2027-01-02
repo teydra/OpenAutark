@@ -25,8 +25,8 @@ import { globalIpv6, lanAddresses } from '../../pwa/urls.ts';
 import type { RelayEvents, RelayPort } from './relay-process.ts';
 import type { Word } from './turn.ts';
 
-/** Beside the peer listener's 47812 and the search in the home network, 47813; the next free one when it is taken. */
-export const RELAY_PORT = 47_814;
+/** Above the app's other ports: 47811, the peer listener's 47812, the searches in the home network, 47813 and 47814 (person/near.ts); the next free one when it is taken. */
+export const RELAY_PORT = 47_815;
 /** Seconds the router is asked for at a time (renewed at half): a PC that loses its power leaves no open port for long. */
 export const RELAY_LEASE_S = 600;
 /** A meeting nobody renews ends after this. */
