@@ -46,7 +46,8 @@ test('a helper that fails is left alone for a while, and one that has no words l
   assert.equal(f.prompts.length, 2);
 });
 
-test('words count only where they are short, plain and hold no number the question does not', () => {
+test('words count only where they are short, plain, in the letters of the question and hold no number the question does not', () => {
   assert.equal(askWordsFrom(' Publish  beta.8? ', LONG), 'Publish beta.8?');
-  for (const bad of ['Publish beta.9?', 'Shall I publish it today or not?', 'https://a.example', '<b>Publish</b>', '', null, 7]) assert.equal(askWordsFrom(bad, LONG), undefined, String(bad));
+  for (const bad of ['Publish beta.9?', 'Shall I publish it today or not?', 'https://a.example', '<b>Publish</b>', '公開しますか？', '', null, 7]) assert.equal(askWordsFrom(bad, LONG), undefined, String(bad));
+  assert.equal(askWordsFrom('ロゴはどれ？', 'パン屋のロゴは三つのうちどれが一番好きですか？'), 'ロゴはどれ？');
 });
