@@ -104,7 +104,8 @@ async function arrived(old, fresh) {
 
 // ---------------------------------------------------------------- what host and guest must have of each other
 
-const GUEST_PAGE = 'https://openautark.com/meet/3/';
+const GUEST_LINK = 'https://openautark.com/meet/#3-'; // LINK_START in src/shared/link/find/links.ts
+const GUEST_PAGE = 'https://openautark.com/meet/3/'; // where the page behind it sends this kind of link
 const CONTROL = 'api.github.com';
 
 /** The guest's browser finds names its own way, so it is asked itself whether the block holds for it. */
@@ -162,9 +163,10 @@ async function play(story) {
   try {
     network(story);
     if (story.meeting) result.lines.push(await guestBrowser(fresh));
-    await story.run({ old, fresh, link: (link) => {
-      if (!link.startsWith(`${GUEST_PAGE}#`)) throw new Error('the guest link does not open the page on our website');
-      result.lines.push(`host: its screen gave out a link to ${GUEST_PAGE}`);
+    await story.run({ old, fresh, opened: (link, page) => {
+      if (!link.startsWith(GUEST_LINK)) throw new Error('the guest link is not one to the page on our website');
+      if (page !== GUEST_PAGE) throw new Error('the guest link opened another page than the one for guests');
+      result.lines.push(`guest: the link from the host's screen opened ${GUEST_PAGE}`);
     } });
     if (story.meeting) {
       const state = await met(old, fresh, story);

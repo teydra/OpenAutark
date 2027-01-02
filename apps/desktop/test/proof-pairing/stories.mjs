@@ -298,7 +298,7 @@ async function joinByCode({ old: company, fresh }) {
 // ---------------------------------------------------------------- a guest in a meeting
 
 /** A guest without the app: the link from the host's own screen, opened in a browser on the live page. */
-async function guestJoins({ old: host, fresh: guest, link: checkLink }) {
+async function guestJoins({ old: host, fresh: guest, opened }) {
   await openAndSetUp(host, { media: true });
   await host.click('meetings');
   await host.shot('meetings');
@@ -311,7 +311,6 @@ async function guestJoins({ old: host, fresh: guest, link: checkLink }) {
   await host.click('guestLinkCopy', 60_000);
   await host.shot('guest-link');
   const link = await host.until('copied link', async () => { const text = await host.clipboard(); return text.startsWith('https://') && text; }, 10_000);
-  checkLink(link);
   await host.click('guestSheetClose');
   await host.click('meetingJoin');
   await host.see('hostInMeeting', 60_000);
@@ -321,6 +320,7 @@ async function guestJoins({ old: host, fresh: guest, link: checkLink }) {
 
   await guest.open(link);
   await guest.see('guestName', 60_000);
+  opened(link, await guest.where());
   await guest.shot('opened-the-link');
   await guest.type('guestName', GUEST);
   await guest.click('cameraOn');

@@ -107,10 +107,8 @@ const ops = {
     const answers = (host) => page.evaluate((url) => fetch(url, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then(() => true, () => false), `https://${host}/`);
     return { server: await answers(server), other: await answers(other), version: browser.version() };
   },
-  async open({ link }) {
-    const response = await page.goto(link, { timeout: 60_000 });
-    return { status: response?.status(), at: page.url().split('#')[0] };
-  },
+  async open({ link }) { await page.goto(link, { timeout: 60_000 }); },
+  async where() { return page.url().split('#')[0]; },
   async sockets() { return [...sockets].map(([host, times]) => ({ host, times })); },
 
   /** What arrived over the peer connections that stand now, and by which kind of way. No address leaves the page. */

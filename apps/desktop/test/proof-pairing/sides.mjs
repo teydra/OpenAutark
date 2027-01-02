@@ -110,6 +110,8 @@ export class Side {
   }
 
   async open(link) { this.say('opens the link'); return this.call('open', { link }); }
+  /** The page's address, without what stands behind its #. */
+  async where() { return this.call('where'); }
   /** What arrived so far; `key`: the other one's picture on this screen. */
   async media(key) { return this.call('media', { video: selector(key) }); }
   async sockets() { return this.call('sockets'); }
