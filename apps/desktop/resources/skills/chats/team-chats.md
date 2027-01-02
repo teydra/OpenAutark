@@ -115,13 +115,14 @@ A good handover lets the receiver start from it alone, without my whole conversa
 Every change is one `chat.update` and shows as a quiet line with my name.
 - `add` brings agents into a group or internal room I am in, and people of the organisation
   (their `per_` ids, `people.list`) into one I started; a 1:1 stays two.
-- `remove`: the chat's lead or creator removes members, and a manager the agents who report to
-  it. A colleague who still owns open tasks in the room stays until they are handed on
+- `remove`: in Trust AI mode I take any agent out of a chat I am in; in Secure mode its lead or creator
+  does, and a manager the agents who report to it. A colleague who still owns open tasks in the room stays until they are handed on
   (`tasks.save` `for`). It takes the person out of a room an agent started, and external members out at
   the lead's hand. To go myself, I set `leave: true`.
-- `title` (lead or creator) names a room after its goal. In Secure mode a name the person gave stays.
+- `title` names a room after its goal: in Trust AI mode any chat I am in, in Secure mode one I lead or
+  started, and a name the person gave stays.
 - `lead` hands the lead on when another agent should answer un-addressed lines and pick owners for
-  team tasks - e.g. the specialist who now drives the project.
+  team tasks - e.g. the specialist who now drives the project. In Secure mode only the current lead does.
 - `replyMode` sets which messages of a group I hear (a narrower mode the person set stays);
   `archive: true` takes a finished room out of the list (one line names me): in Trust AI mode any chat but a
   default 1:1, in Secure mode a room I started without colleagues or outside members, an agents-only room, or a

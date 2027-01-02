@@ -476,8 +476,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 6,
-   "sha256": "0f200f85d7302a7700b0fde1506d860cdcbfa542e8221af723f07ac6e0528900",
+   "v": 7,
+   "sha256": "eb6f744c70151b00f2bff4fe86533d58a231cc0895850b243ecb43148f6b24d5",
    "minApp": "0.3.76",
    "uses": [
     "agents.list",
