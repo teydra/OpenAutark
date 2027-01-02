@@ -4,13 +4,14 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { isOutsideLeg } from '../../../src/shared/model/call.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { isOutsideLeg, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { MeetingAsk, MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { callRowId } from '../../../src/runtime/calls/call-row.ts';
+import { applyNote, callRowId, notedDevice } from '../../../src/runtime/calls/call-row.ts';
 import { Bridges, seatName } from '../../../src/runtime/calls/outside/bridge.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const MEET = 'https://meet.google.com/abc-defg-hij';
@@ -53,7 +54,7 @@ test('a call of a meeting with a link brings one seat along, with its names; it 
   f.h.chats.update(f.chat.id, { title: 'Design' }, 'human');
   await f.idle();
   assert.equal(f.opened().length, 1, 'one per call, whoever joins');
-  assert.deepEqual(f.opened()[0], { seat: f.opened()[0].seat, do: 'open', link: `${MEET}?hl=en`, name: 'Ben (Autark)', camera: true });
+  assert.deepEqual(f.opened()[0], { seat: f.opened()[0].seat, do: 'open', link: `${MEET}?hl=en`, name: 'Ben', camera: true });
   assert.deepEqual(f.alone, [callId], "the agents' own seats give way");
   const last = f.asked.findLast((one) => one.do === 'people')!;
   assert.ok(last.do === 'people' && last.names.includes('Ben') && !last.names.includes('Google Meet'), 'names of the call, never of the service');
@@ -211,6 +212,7 @@ test('a lost window ends the seat and says so; shared sound is refused, a pictur
 test("the seat's name holds who is there, cut where a name field ends", () => {
   assert.equal(seatName(['Ben', 'Cleo']), 'Ben, Cleo (Autark)');
   assert.equal(seatName([]), 'Autark call');
+  assert.deepEqual([seatName(['Ben'], true), seatName(['Ben'])], ['Ben', 'Ben (Autark)'], 'one person alone under their own name');
   const long = seatName(Array.from({ length: 12 }, (_, at) => `Person number ${at}`));
   assert.ok(long.length <= 60 && / \+\d+ \(Autark\)$/.test(long), long);
 });
@@ -220,4 +222,69 @@ test('an invite-only meeting gets no seat: whoever the other service admitted do
   const callId = f.log.start(f.chat.id, PC);
   await f.idle();
   assert.deepEqual([f.opened().length, f.outside(callId).length], [0, 0]);
+});
+
+/** Anna's PC holds the call, this one is Ben's: her row is in the chat as the sync brings it, and her PC writes into it who joins and leaves. */
+function elsewhere(t: Parameters<typeof setup>[0], look?: Parameters<typeof setup>[1]) {
+  const f = setup(t, look);
+  new DevicesRepo(f.h.db).upsert({ id: 'dev_ben', name: 'laptop', kind: 'pc', role: 'home', fingerprint: 'fp_ben', addresses: [], caps: {}, status: 'online', self: true });
+  const call: CallRecord = { id: 'call_anna', participant: 'device:pc', name: 'office', person: 'Anna', pc: 'dev_anna', startedAt: f.h.clock.now(), lines: [], present: ['ag_ava'] };
+  f.h.chats.send({ conversationId: f.chat.id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call } });
+  f.h.bus.on('message.created', (message) => {
+    const noted = notedDevice(message);
+    if (noted) setImmediate(() => { writeCallRow(f.services, callRowId(f.services, f.chat.id, noted.callId)!, (record) => applyNote(record, noted)); });
+  });
+  return { ...f, callId: call.id, window: { key: 'pc', name: 'laptop', signs: true as const }, rowId: callRowId(f.services, f.chat.id, call.id)! };
+}
+
+test("in a call another PC holds, this PC's person gets a seat of their own, under their name and without the agents; it goes with them", async (t) => {
+  const f = elsewhere(t);
+  await f.idle();
+  assert.equal(f.opened().length, 0, 'nobody of this PC is in');
+  const here = new AbortController();
+  f.log.joinDevice(f.chat.id, f.callId, f.window, here.signal);
+  await f.until(() => f.outside(f.callId).length === 1, 'the seat is in');
+  assert.equal(f.opened().length, 1);
+  assert.equal(f.opened()[0]!.do === 'open' && f.opened()[0]!.name, 'Ben');
+  assert.equal(f.outside(f.callId)[0]!.pc, 'dev_ben');
+  const card = () => { const last = f.asked.findLast((one) => one.do === 'people'); return last?.do === 'people' ? last.names.join() : ''; };
+  await f.until(() => card() === 'Anna,Ben,Ava (AI)', 'as long as it is the only one there, it brings everyone');
+  writeCallRow(f.services, f.rowId, (record) => ({ ...record, joined: [...record.joined!, { pc: 'dev_anna', participant: 'device:outside', name: 'Google Meet' }] }));
+  await f.until(() => card() === 'Ben', "Anna's own seat came: each their own");
+  assert.match(f.bridges.state(f.callId)!.text, /^Ben is in the Google Meet meeting now/);
+  here.abort();
+  await f.until(() => f.closed() === 1, 'gone with them');
+  await f.until(() => f.outside(f.callId).map((leg) => leg.pc).join() === 'dev_anna', 'its leg too');
+  assert.equal(f.log.record(f.chat.id, f.callId)?.endedAt, undefined, 'the call goes on');
+});
+
+test('a phone alone in a call another PC holds brings no seat along', async (t) => {
+  const f = elsewhere(t);
+  f.log.joinDevice(f.chat.id, f.callId, { key: 'dev_phone', name: 'phone' }, new AbortController().signal);
+  await f.idle();
+  assert.equal(f.opened().length, 0);
+});
+
+test('an own seat that is refused says that the call still brings them', async (t) => {
+  const f = elsewhere(t, () => ({ phase: 'refused' }));
+  f.log.joinDevice(f.chat.id, f.callId, f.window, new AbortController().signal);
+  await f.until(() => f.closed() === 1, 'closed');
+  const line = f.h.chats.messages(f.chat.id).map((one) => one.body).find((body) => /Google Meet/.test(body));
+  assert.match(line!, /^Ben has no place of their own in Google Meet\. While this call is in there, the people there still hear and see them through it\./);
+  assert.deepEqual(f.outside(f.callId), []);
+});
+
+test('the call goes over to another PC while this one stays in: the same seat goes on there', async (t) => {
+  const f = elsewhere(t);
+  const mine = f.log.start(f.h.chats.create({ title: 'Other', agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava', settings: { room: true, outsideLink: MEET } }).id, f.window);
+  const chat = f.log.running().find((one) => one.callId === mine)!.conversationId;
+  const seats = () => (f.log.record(chat, mine)?.joined ?? []).filter((leg) => isOutsideLeg(leg)).map((leg) => leg.pc);
+  f.log.joinDevice(chat, mine, { key: 'dev_phone', name: 'phone' }, new AbortController().signal);
+  await f.until(() => seats().length === 1, 'in');
+  f.log.attach(chat, mine, { key: 'dev_phone', name: 'phone' }, { handoff: true });
+  await f.idle();
+  assert.deepEqual([seats(), f.opened().length, f.closed()], [['dev_ben'], 1, 0], 'another device of this PC: nothing changes');
+  writeCallRow(f.services, callRowId(f.services, chat, mine)!, (record) => ({ ...record, participant: 'device:pc', name: 'office', person: 'Anna', pc: 'dev_anna', joined: [] }));
+  await f.until(() => f.closed() === 1, 'nobody of this PC is in any more');
+  assert.equal(f.log.record(chat, mine)?.endedAt, undefined);
 });

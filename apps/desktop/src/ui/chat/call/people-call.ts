@@ -24,7 +24,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { can, session } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
 import { choiceNow, devices, goneFrom } from './audio-devices.ts';
-import { soundArrived, tabPlaying } from './call-sound.ts';
+import { soundArrived, soundsAway, tabPlaying } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
@@ -222,7 +222,7 @@ export interface CircleInput {
 /** The connections of a circle with this window's microphone, camera or screen and the agents' voice on them, and their sound played here. */
 export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId, person } = input;
-  const players = new Players();
+  const players = new Players(callId);
   const tabs = new Map<string, MediaStream>();
   const phone = handheld();
   let microphone: ChosenMicrophone | undefined;
@@ -332,6 +332,7 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
   let again = false;
   const apply = (me: string, peers: CallPeer[], retry = false) => {
     for (const peer of peers) known.set(peer.id, peer);
+    soundsAway(callId, peers.filter((peer) => peer.away).map((peer) => peer.id)); // first: a new one is silent from its first sound
     people.audio.update(me, peers.filter((peer) => !peer.agent), retry);
     pictures.audio.update(me, peers.filter((peer) => peer.agent), retry);
     // Keep names through drop (including the side line's open(null)), not into the next refresh.
@@ -366,7 +367,7 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
   };
   const reopened = rpc.onOpen(() => refresh(true));
   refresh();
-  return { refresh, stop: () => { stopped = true; leaveSeat(callId); off(); reopened(); people.stop(); pictures.stop(); } };
+  return { refresh, stop: () => { stopped = true; leaveSeat(callId); off(); reopened(); people.stop(); pictures.stop(); soundsAway(callId, []); } };
 }
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */

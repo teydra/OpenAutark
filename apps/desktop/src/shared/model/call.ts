@@ -328,6 +328,8 @@ export interface CallPeer {
   own?: true;
   /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
   audio?: boolean;
+  /** Both are in the same outside meeting, each with their own seat: its sound comes from there, so none of it plays here. */
+  away?: true;
   /** This peer is the picture of the agent with this id: it only sends – what the agent shows, with a video's own sound. */
   agent?: string;
 }

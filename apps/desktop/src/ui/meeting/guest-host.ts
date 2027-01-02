@@ -25,6 +25,7 @@ import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
 import { guestReadingSide } from '../chat/call/guest-reading.ts';
+import { awaySounds } from '../chat/call/call-sound.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
 import { platform } from '../lib/platform.ts';
@@ -127,6 +128,7 @@ interface Wire {
   send(text: string): boolean;
   /** The id its person (or the agent whose picture it is) has for our guests. */
   seat: string;
+  away?: boolean;
   told?: string;
   /** The guests of that window's link. */
   theirs?: { you: string; guests: GuestPerson[]; circle: GuestCircle };
@@ -356,6 +358,7 @@ function follow(own: Own, call: LiveCall | undefined): void {
   if (own.direct !== direct) { own.direct = direct; host.direct(direct); }
   if (!call) return;
   const open = wiresOf(own.conversationId, call.callId);
+  for (const wire of open) wire.away = awaySounds.value.has(wireKey(wire.line)); // our guests are heard through this PC's seat there, and hear them from it
   const speaking = new Set(liveInChat(own.conversationId)?.agents.filter((agent) => agent.speaking).map((agent) => agent.agentId));
   host.people(guestRoster({ id: own.me, name: ownName() }, selfIdentity(settings.value?.profile).name, call.members ?? [], open, own.ids, speaking));
   host.recording(cleanGuestName(call.recording?.name ?? '') || (call.recording ? 'Somebody' : ''));
@@ -363,7 +366,7 @@ function follow(own: Own, call: LiveCall | undefined): void {
   untracked(() => {
     own.circle?.update(own.me, inside);
     for (const wire of open) {
-      const told = JSON.stringify({ people: inside, ...(wire.line.agent || wire.line.own || wire.line.name ? { you: wire.seat } : {}) });
+      const told = JSON.stringify({ people: wire.away ? inside.map(({ media: _, ...guest }) => guest) : inside, ...(wire.line.agent || wire.line.own || wire.line.name ? { you: wire.seat } : {}) });
       if ((inside.length || wire.told) && wire.told !== told && wire.send(told)) wire.told = told;
     }
     for (const id of [...own.wanted]) { own.wanted.delete(id); host.admit(id); }
