@@ -33,6 +33,8 @@ export interface Wait {
   note: string;
   /** When it rings; beside a source the latest moment. */
   at?: number;
+  /** The time it was set for, when rounds without any effect moved `at` later (service.ts notBefore). */
+  wished?: number;
   /** An alarm that comes again: "daily", "weekdays", "30m" (shared/model/repeat.ts). */
   every?: string;
   source?: WaitSource;
@@ -70,6 +72,9 @@ export const waitById = (db: Db, id: string): Wait | undefined => new KvRepo(db)
 export const keepWait = (db: Db, wait: Wait, now: number): void => new KvRepo(db).set(WAITS_NS, wait.id, wait, now);
 
 export const dropWait = (db: Db, id: string): boolean => new KvRepo(db).delete(WAITS_NS, id);
+
+/** Every so many minutes or hours: a look again and again, not a habit such as "daily". */
+export const comesOften = (every: string): boolean => /^\d+\s*[mh]$/.test(every);
 
 /** The end of a long text. */
 export const clipEnd = (value: string, max: number): string => (value.length > max ? `…${value.slice(1 - max)}` : value);

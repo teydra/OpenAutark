@@ -10,6 +10,7 @@ import { isPaused } from '../../../src/shared/model/tasks.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
 import { BRAKE_SAME, BRAKE_TURNS, NUDGES, QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
 import { beginStay, dropStay, stayIn } from '../../../src/runtime/splits/stays.ts';
+import { dropWait, keepWait } from '../../../src/runtime/waits/record.ts';
 import { setup } from './fixture.ts';
 
 function world() {
@@ -73,6 +74,18 @@ test('no nudge when something will wake the task: a time, a wait, a queued wake 
   h.state.script = async () => { h.tasks.finish(h.task.id, { summary: 'Notes written.' } as never, h.tom.id); return { text: 'Done.', stop: 'done' }; };
   await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_done', taskId: h.task.id, reason: 'retry' }));
   assert.equal(h.nudges().length, 0, 'done');
+});
+
+test('no nudge while the agent waits for something for this task (wake.me); one for another task changes nothing', async () => {
+  const h = world();
+  const set = (taskId: string) => keepWait(h.db, { id: 'wait_1', agentId: h.tom.id, taskId, mode: 'general', note: 'look again', at: h.clock.now() + 3_600_000, made: h.clock.now() }, h.clock.now());
+  set(h.task.id);
+  await h.turn('task', 'I sleep until then.');
+  assert.equal(h.nudges().length, 0);
+  dropWait(h.db, 'wait_1');
+  set('task_other');
+  await h.turn('task', 'Later.');
+  assert.equal(h.nudges().length, 1);
 });
 
 test('the brake: the same turn without progress BRAKE_SAME times in a row pauses the task with one line; the person resumes it', async () => {

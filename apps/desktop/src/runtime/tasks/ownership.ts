@@ -28,9 +28,8 @@ import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { cutKey, forgetCuts } from '../agents/turn-cuts.ts';
 import { KvRepo } from '../store/kv.ts';
-import { stayIn } from '../splits/stays.ts';
 import { HELD_AT } from '../wakes/queue.ts';
-import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
+import { recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
 import { workEnded } from '../tools/work-task.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
@@ -42,6 +41,7 @@ import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { settleNotices } from './stop-notices.ts';
 import { roomOf } from './thread.ts';
+import { hasWaker } from './waker.ts';
 import { BURN_PASS_MS, burnPass } from './burn.ts';
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
@@ -170,16 +170,12 @@ export class TaskOwnership implements OwnershipService {
     this.brake(task, `the app stopped in the middle of its turn ${times} times in a row`);
   }
 
-  /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background
-   *  command, or a part of it stays with this task or its whole quest (splits/stays.ts): it rests until a line comes, and a reminder would bring the main turn into its place. */
+  /** Something will wake the owner of an agent's task: what is set or runs for it (waker.ts), a wake (as `wake` takes it) or a run (as `run` takes it). */
   private willWake(task: Task, now: number, wake: (w: Wake) => boolean, run: (activity: AgentActivity) => boolean): boolean {
     const agentId = task.assigneeId!;
-    const stays = stayIn(this.s.db, agentId, roomOf(task))?.taskId;
-    return task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
+    return task.status !== 'open' || hasWaker(this.s, task, now)
       || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && w.dueAt < HELD_AT && wake(w))
-      || this.t.repo.children(task.id).some((step) => !isFinished(step.status))
-      || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity))
-      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true || stays === task.id || stays === roomOf(task);
+      || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity));
   }
 
   /**

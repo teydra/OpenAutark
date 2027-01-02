@@ -58,7 +58,7 @@ import { chatRunOf, plainText } from './chat-tool.ts';
 import { todos, withoutWord } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
-import { writtenCall } from '../engines/call-rules.ts';
+import { isShellCall, writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, onTask, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
@@ -331,12 +331,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status, { had, readTo, answer }); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  try { // Full Autark: a manager's next turn begins by itself (go-on.ts)
+  try { // Full Autark: open work that nothing will wake a manager for (go-on.ts). An alarm's turn that only ran commands was a look, as far as anyone can tell
     goOn(services, {
       agentId, conversationId, stop, stopped: request.control.stopKind === 'human', idle: ended.idle, aside: !!plan.split || !!plan.callId,
-      effect: (attempt.tools ?? []).some(effectful), asked,
+      effect: (attempt.tools ?? []).some((use) => effectful(use) && !(request.reason === 'schedule' && isShellCall(use.name))), asked,
     });
-  } catch (error) { services.log.warn('full autark: next turn not sent', { agentId, error: String(error) }); }
+  } catch (error) { services.log.warn('full autark: open work not looked at', { agentId, error: String(error) }); }
   // A busy or lost session can recover once. Other known errors without a wait need a person.
   const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {

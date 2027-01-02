@@ -9,6 +9,7 @@
 // Owns: which waits run now, and what each new value means. Never: calls a source itself (look.ts) or words a message (words.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { nextRepeat } from '../../shared/model/repeat.ts';
 import { workStopSignal } from '../agents/work-stop.ts';
@@ -18,7 +19,7 @@ import type { ToolContext } from '../tools/types.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
 import { deliver } from './deliver.ts';
 import { look, type Looked } from './look.ts';
-import { clipEnd, dropWait, keepWait, waitById, waits, waitsOf, type Wait } from './record.ts';
+import { clipEnd, comesOften, dropWait, keepWait, waitById, waits, waitsOf, type Wait } from './record.ts';
 import { aboutSteps, holds, readsCode, whichHold, type Seen } from './when.ts';
 import { alarmText, brokenText, cameText, endedText, lateText, sourceLabel } from './words.ts';
 
@@ -175,8 +176,23 @@ export class Waits implements ClockSource {
     const zone = dayZone(this.s);
     if (wait.source) { this.tell(wait, lateText(wait, now, zone), undefined); return; }
     // However many times it was missed, it rings once.
-    const next = wait.every ? { ...wait, at: nextRepeat(wait.every, wait.at!, now, zone), rang: now } : undefined;
-    this.tell(wait, alarmText(next ?? wait, now, zone), next);
+    const { wished: _wished, ...rest } = wait;
+    const next = wait.every ? { ...rest, at: nextRepeat(wait.every, wait.at!, now, zone), rang: now } : undefined;
+    this.tell(wait, alarmText({ ...wait, at: next?.at }, now, zone), next);
+  }
+
+  /** The shortest sleep of an agent whose turns changed nothing (agents/go-on.ts): what it set since `since`, and what rings again
+   *  and again, rings not before `earliest`; without one every alarm is back at its own time. A source is looked at as before, and
+   *  what came of it is told at once. */
+  notBefore(agentId: string, since: number | undefined, earliest: number | undefined): void {
+    const now = this.s.clock.now();
+    for (const wait of this.list(agentId)) {
+      if (wait.at === undefined) continue;
+      const { wished, ...rest } = wait;
+      if (earliest === undefined) { if (wished !== undefined) this.keep({ ...rest, at: Math.max(wished, now) }); }
+      else if (wait.at < earliest && ((since !== undefined && wait.made >= since) || (wait.every !== undefined && comesOften(wait.every)))) this.keep({ ...rest, at: earliest, wished: wished ?? wait.at });
+    }
+    this.clock?.arm();
   }
 
   // ---- which sources are at work ------------------------------------------------------------------------------------
@@ -199,10 +215,12 @@ export class Waits implements ClockSource {
     this.clock?.arm();
   }
 
-  /** A paused task rests with everything it waits for, and only one PC rings for an agent. */
+  /** A paused task and a paused or stopped agent rest with everything they wait for: an alarm that came due meanwhile rings once
+   *  when a person lets them go on. Only one PC rings for an agent. */
   private heldBack(wait: Wait): boolean {
     const task = wait.taskId ? this.s.tasks.get(wait.taskId) : undefined;
-    return (task !== undefined && isPaused(task)) || !firesHere(this.s, wait.agentId);
+    const agent = this.s.org.get(wait.agentId);
+    return (task !== undefined && isPaused(task)) || (agent !== undefined && restsNow(agent)) || !firesHere(this.s, wait.agentId);
   }
 
   // ---- reading again and again -------------------------------------------------------------------------------------
