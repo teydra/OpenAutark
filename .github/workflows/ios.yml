@@ -56,6 +56,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: The test vectors and the list of public relays are the desktop's
+        run: node Tools/embed-vectors.mjs --check
+
       - name: The app's own phone interface (apps/desktop's UI build and its ui.json go into the app)
         run: |
           case "$IOS_CONFIGURATION" in
