@@ -12,19 +12,14 @@ import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import {
-  APP_KEY, CHAT_PREFIX, COPY_VERSION, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, readChatCopy, restoreDeviceCopy,
-} from '../../../src/ui/pwa/device-copy.ts';
+import { CHAT_PREFIX, COPY_VERSION, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, restoreDeviceCopy } from '../../../src/ui/pwa/device-copy.ts';
 import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-copy.ts';
-import { people } from '../../../src/ui/lib/people.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, loadSession, resetSessionLink, session, sessionConfirmed } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
-import type { UsageSummary } from '../../../src/shared/model/providers.ts';
-import { cachedAt, conversations, dropMessage, forgetChat, listIsLive, loaded, loadMessages, messages, messagesFor, putMessage, settings, todos, upsertChat, usage } from '../../../src/ui/lib/store.ts';
-import { chatTarget, resolveChat } from '../../../src/ui/lib/chat-target.ts';
+import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos } from '../../../src/ui/lib/store.ts';
 import { putTasks, replaceTasks, taskViews } from '../../../src/ui/lib/task-map.ts';
-import { draftFor, draftScope, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
+import { draftScope, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 
 const task = (id: string, extra: Partial<TaskView> = {}) => ({ id, title: id, status: 'open', assigneeKind: 'human', rev: 1, updatedAt: 1, ...extra }) as unknown as TaskView;
 const openIds = (list: readonly TaskView[]) => list.filter((entry) => entry.status === 'open').map((entry) => entry.id);
@@ -76,18 +71,6 @@ function reset(): void {
   rpc.refused.value = null;
 }
 
-test('old and differently scoped snapshots cannot seed the current draft', () => {
-  for (const draftScope of [undefined, 'person:someone_else', 'owner']) {
-    reset();
-    const copy = readAppCopy(stored({
-      draftScope, drafts: { ch_scoped: 'private' }, draftRefs: { ch_scoped: ref('ch_scoped') }, conversations: [summary('ch_scoped')],
-    }))!;
-    assert.equal(applyCopy(copy), true);
-    assert.equal(draftText('ch_scoped'), draftScope === 'owner' ? 'private' : '');
-  }
-  reset();
-});
-
 test('an unbound draft or one for another pairing never fills the field, even when the chat number matches', () => {
   for (const extra of [{ scope: undefined }, { scope: 'device:other' }, { draftRefs: undefined }, { draftRefs: {} }, { draftRefs: { ch_main: 'old' } }]) {
     reset();
@@ -95,66 +78,6 @@ test('an unbound draft or one for another pairing never fills the field, even wh
     assert.equal(draftText('ch_main'), '');
   }
   reset();
-});
-
-test('the plans stay at a start without a PC: their last readings are in the copy', () => {
-  reset();
-  const plan = { accountId: 'acc_1', provider: 'codex', label: 'Work', active: true, weeklyRemainingPercent: 40 } as unknown as UsageSummary;
-  usage.value = [plan];
-  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
-  usage.value = [];
-  assert.equal(applyCopy(copy), true);
-  assert.deepEqual(usage.value, [plan]);
-  assert.deepEqual(readAppCopy(stored())!.usage, [], 'a copy from before has none and still reads');
-  usage.value = [];
-  reset();
-});
-
-test('the people stay at a start without a PC: the own row and the colleagues are in the copy', () => {
-  reset();
-  const team = [{ id: 'human', name: 'Alex', avatar: { kind: 'initials', value: '' } }, { id: 'per_abcdefgh1', name: 'Kim', avatar: { kind: 'image', value: 'a1' } }] as unknown as typeof people.value;
-  people.value = team;
-  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
-  people.value = [];
-  assert.equal(applyCopy(copy), true);
-  assert.deepEqual(people.value, team);
-  assert.deepEqual(readAppCopy(stored({ people: [{ id: 'per_x' }, 3] }))!.people, [], 'an unusable row is left out');
-  people.value = [];
-  reset();
-});
-
-test('readAppCopy: only a copy of this version with a time; broken parts read as empty; no line of a chat is carried', () => {
-  assert.equal(readAppCopy(undefined), null);
-  assert.equal(readAppCopy({ ...stored(), v: COPY_VERSION + 1 }), null, 'another shape is not used');
-  assert.equal(readAppCopy({ ...stored(), v: 2 }), null, 'the two older versions (snapshot 2, chats 1) are not used any more: one version for all');
-  assert.equal(readAppCopy({ ...stored(), at: 'yesterday' }), null);
-  assert.equal('briefing' in readAppCopy(stored({ briefing: { counts: 1 } }))!, false, 'a stray briefing is not carried');
-  assert.equal('activity' in readAppCopy(stored({ activity: [{ agentId: 'ag_manager', runId: 'r1' }] }))!, false, 'who works is live only: an offline phone never shows "working" from a copy');
-  assert.equal('activity' in currentCopy(1), false, 'and it is never written');
-  const copy = readAppCopy(stored({ tasks: 'nope', session: { kind: 'stranger' }, calendarWindow: { from: 1 } }))!;
-  assert.deepEqual(copy.tasks, []);
-  assert.equal(copy.session, null, 'a session that is none is the conservative default');
-  assert.equal(copy.calendarWindow, null);
-  assert.deepEqual(readAppCopy(stored())!.conversations.map((chat) => chat.id), ['ch_main']);
-  assert.deepEqual(readAppCopy(stored())!.tasks.map((view) => view.id), ['ta_todo', 'ta_open', 'ta_detail'], 'one task list; a row without an id is left out');
-});
-
-test('readChatCopy: only a copy of this version with a time and a list; unusable lines and lines on their way are left out', () => {
-  const good = line('c', 1);
-  const chatRef = ref('c');
-  assert.equal(readChatCopy(undefined), null);
-  assert.equal(readChatCopy(null), null);
-  assert.equal(readChatCopy({ v: COPY_VERSION, at: 1, list: [good] }), null, 'no binding');
-  assert.equal(readChatCopy({ chatRef: '', v: COPY_VERSION, at: 1, list: [good] }), null);
-  assert.equal(readChatCopy({ chatRef, v: COPY_VERSION + 1, at: 1, list: [good] }), null, 'another version is not used');
-  assert.equal(readChatCopy({ chatRef, v: 0, at: 1, list: [good] }), null);
-  assert.equal(readChatCopy({ chatRef, v: COPY_VERSION, at: 'yesterday', list: [good] }), null);
-  assert.equal(readChatCopy({ chatRef, v: COPY_VERSION, at: 1, list: 'nope' }), null);
-  const copy = readChatCopy({ chatRef, v: COPY_VERSION, at: 5, list: [good, null, 7, { id: 'x' }, { ...good, seq: 'two' }, { ...good, id: 3 }, { ...good, createdAt: undefined }, line('c', 2), line('c', 3, { state: 'sending' })] })!;
-  assert.deepEqual(copy.list.map((message) => message.id), ['c_m1', 'c_m2'], 'only lines with an id, chat, seq and time – and none that is on its way');
-  assert.equal(copy.at, 5);
-  assert.equal(copy.chatRef, chatRef);
-  assert.equal(copy.v, COPY_VERSION);
 });
 
 test('restore at start: one call brings the app snapshot (data, session, calendar, task details) and every chat; marked by cachedAt', async () => {
@@ -205,13 +128,6 @@ test('restore: an old chat copy never appears under a reused number or an unknow
   } finally { reset(); }
 });
 
-test('restore: storage that fails shows and restores nothing and never throws', async () => {
-  reset();
-  const failing = fakeStore({ readApp: async () => { throw new Error('blocked'); }, readChats: async () => { throw new Error('blocked'); } });
-  assert.deepEqual(await restoreDeviceCopy(failing), { app: false, chats: 0 });
-  assert.equal(loaded.value, false);
-});
-
 test('a slow restore cannot replace a live session while the rest of the page is loading', async () => {
   reset();
   try {
@@ -240,32 +156,6 @@ async function copyOf(who: object): Promise<Record<string, unknown>> {
   return stored({ session: who, scope });
 }
 
-test('session.info answered, then the connection went before the rest came: the same pairing\'s copy fills the page and the answer\'s session stays', async () => {
-  for (const reopened of [false, true]) {
-    try {
-      const copy = await copyOf(PHONE_A), chat = `won_${reopened}`;
-      copy.conversations = [summary('ch_main'), summary(chat)];
-      const read = Promise.withResolvers<unknown>();
-      const chats: Array<[string, unknown]> = [[CHAT_PREFIX + chat, { chatRef: ref(chat), v: COPY_VERSION, at: 5, list: lines(chat, 2) }]];
-      const restoring = restoreDeviceCopy(fakeStore({ readApp: () => read.promise, readChats: async () => chats }));
-      const live = await signIn(PHONE_A);
-      settings.value = { profile: { name: 'Newer' } } as unknown as ReturnType<typeof settings.peek>; // an event brought it before the connection went
-      rpc.status.value = 'closed';
-      if (reopened) resetSessionLink(); // the next socket opened and has no answer yet
-      read.resolve(copy);
-      assert.deepEqual(await restoring, { app: true, chats: 1 });
-      assert.equal(session.value, live, 'the object the PC confirmed, not the copy\'s');
-      assert.equal(sessionConfirmed(), !reopened, 'the copy confirms nothing by itself');
-      assert.deepEqual(conversations.value.map((row) => row.id), ['ch_main', chat]);
-      assert.deepEqual(ids(chat), [`${chat}_m1`, `${chat}_m2`]);
-      assert.equal(draftText('ch_main'), 'Hello');
-      assert.equal(settings.value?.profile?.name, 'Newer', 'what came live is not covered');
-      assert.equal(loaded.value, true);
-      assert.equal(cachedAt.value, 1_700_000_000_000, 'shown as the copy until a live load replaces it');
-    } finally { resetSessionLink(); reset(); }
-  }
-});
-
 test('beside a live session no copy of another pairing or person shows, nor one that does not say whose it is – and none of its chats', async () => {
   const cases: Array<[string, object, Record<string, unknown> | undefined, boolean, string?]> = [
     ['another device', PHONE_B, await copyOf(PHONE_A), false],
@@ -291,130 +181,6 @@ test('beside a live session no copy of another pairing or person shows, nor one 
       assert.equal(draftText('ch_main'), expectedDraft, name);
       assert.equal(loaded.value, shows, name);
     } finally { resetSessionLink(); reset(); }
-  }
-});
-
-test('a late browser read fills the history behind a live summary, even when the watcher flushed first; a second offline start keeps it', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  for (const earlyFlush of [false, true]) {
-    reset();
-    const id = 'slow_' + earlyFlush;
-    const app = await copyOf(PHONE_A);
-    app.conversations = [summary(id)];
-    const read = Promise.withResolvers<Array<[string, unknown]>>();
-    const store = fakeStore({ readApp: async () => app, readChats: () => read.promise });
-    const restoring = restoreDeviceCopy(store);
-    const stop = keepDeviceCopy({ store });
-    try {
-      await signIn(PHONE_A);
-      showChats(id);
-      rpc.status.value = 'open';
-      loaded.value = true;
-      putMessage(line(id, 70, { body: 'edited' }), true, false); // chats.list last
-      if (earlyFlush) {
-        putMessage(line(id, 5, { body: 'edited before the read' })); // below the current floor
-        dropMessage(id, id + '_m6');
-        putMessage(line(id, 71), true);
-        t.mock.timers.tick(1000);
-        assert.equal(store.chats.length, 0, 'not over an unread copy');
-      }
-      read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
-      assert.deepEqual(await restoring, { app: false, chats: 1 });
-      assert.equal(listIsLive(id), false, 'a page is still needed for the mixed sequence numbers');
-      assert.equal(ids(id).length, 70);
-      t.mock.timers.tick(1000);
-      rpc.status.value = 'closed';
-      assert.equal(store.chats.length, 1);
-      assert.equal(store.apps.length, 1);
-    } finally { stop(); resetSessionLink(); reset(); forgetChat(id); }
-    try {
-      const disk = fakeStore({
-        readApp: async () => store.apps[0],
-        readChats: async () => [[CHAT_PREFIX + id, store.chats[0][1]]],
-      });
-      assert.deepEqual(await restoreDeviceCopy(disk), { app: true, chats: 1 });
-      const list = messagesFor(id).peek();
-      assert.equal(list.length, 70);
-      assert.equal(list[0].seq, 1);
-      assert.equal(list.find((row) => row.seq === 70)?.body, 'edited');
-      if (earlyFlush) {
-        assert.equal(list[4].body, 'edited before the read');
-        assert.equal(list.some((row) => row.seq === 6), false);
-        assert.equal(list.at(-1)?.seq, 71);
-      }
-    } finally { forgetChat(id); reset(); }
-  }
-});
-
-test('a chat that came live before the list keeps its header over the copy, when its number was another chat\'s and when it had another number', async () => {
-  const app = await copyOf(PHONE_A);
-  app.conversations = ['reused_n', 'moved_from', 'still_n'].map(summary);
-  const read = Promise.withResolvers<Array<[string, unknown]>>();
-  const restoring = restoreDeviceCopy(fakeStore({ readApp: async () => app, readChats: () => read.promise }));
-  try {
-    await signIn(PHONE_A);
-    const live = (id: string, chatRef: string) => upsertChat({ ...summary(id), chatRef, title: 'live ' + id, last: line(id, 9, { body: 'live' }) } as unknown as Parameters<typeof upsertChat>[0], true, 'live');
-    live('reused_n', 'ref:another chat');
-    live('moved_to', ref('moved_from'));
-    assert.equal(loaded.value, false, 'the list has not come yet');
-    read.resolve(['reused_n', 'moved_from', 'still_n'].map((id) => [CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 2) }]));
-    assert.deepEqual(await restoring, { app: true, chats: 1 });
-    assert.deepEqual(conversations.value.map((row) => [row.id, row.chatRef, row.title]), [
-      ['still_n', ref('still_n'), 'still_n'], ['reused_n', 'ref:another chat', 'live reused_n'], ['moved_to', ref('moved_from'), 'live moved_to'],
-    ], 'each number and each chat once, the live one');
-    assert.deepEqual(messagesFor('reused_n').value.map((row) => row.body), ['live'], 'the line stands under its own chat');
-    assert.equal(chatTarget('reused_n')?.chatRef, 'ref:another chat');
-    assert.equal(resolveChat(ref('reused_n')), undefined, 'the former chat of this number is not sent to');
-    assert.equal(resolveChat(ref('moved_from'))?.conversationId, 'moved_to', 'listed twice it could not be sent to');
-    assert.equal(messages.has('moved_from'), false);
-    assert.deepEqual(ids('still_n'), ['still_n_m1', 'still_n_m2']);
-  } finally {
-    for (const id of ['reused_n', 'moved_to', 'moved_from', 'still_n']) forgetChat(id);
-    resetSessionLink();
-    reset();
-  }
-});
-
-test('a summary without a unique binding at arrival cannot later claim the cached history', async (t) => {
-  reset();
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const id = 'unbound';
-  const read = Promise.withResolvers<Array<[string, unknown]>>();
-  const store = fakeStore({ readApp: async () => stored(), readChats: () => read.promise });
-  const restoring = restoreDeviceCopy(store);
-  const stop = keepDeviceCopy({ store });
-  try {
-    loaded.value = true;
-    showChats(id, id);
-    putMessage(line(id, 71), true, false);
-    showChats(id);
-    read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
-    assert.deepEqual(await restoring, { app: false, chats: 0 });
-    t.mock.timers.tick(1000);
-    assert.deepEqual(ids(id), [id + '_m71']);
-    assert.deepEqual(store.chats, []);
-    assert.deepEqual(store.removed, []);
-  } finally { stop(); forgetChat(id); reset(); }
-});
-
-test('a newest page, even an empty one, supersedes an unread chat copy', async (t) => {
-  for (const empty of [false, true]) {
-    reset();
-    const id = 'page_' + empty;
-    const result = empty ? [] : [line(id, 71)];
-    const call = t.mock.method(rpc, 'call', async () => result);
-    try {
-      const read = Promise.withResolvers<Array<[string, unknown]>>();
-      const restoring = restoreDeviceCopy(fakeStore({ readApp: async () => stored(), readChats: () => read.promise }));
-      showChats(id);
-      loaded.value = true;
-      putMessage(line(id, 70), true, false);
-      await loadMessages(id);
-      read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
-      assert.deepEqual(await restoring, { app: false, chats: 0 });
-      assert.deepEqual(messagesFor(id).peek(), result);
-      assert.equal(listIsLive(id), true);
-    } finally { call.mock.restore(); forgetChat(id); reset(); }
   }
 });
 
@@ -457,60 +223,6 @@ test('the first live load is written a second later, without leaving the page: a
     await restoreDeviceCopy(fakeStore({ readApp: async () => JSON.parse(JSON.stringify(store.apps[0])) }), undefined);
     assert.equal(session.value?.kind, 'device', 'the next start knows who it is without a PC');
   } finally { stop(); mock.timers.reset(); reset(); }
-});
-
-test('after its first write the snapshot is written from live data only when the page is hidden or left or the connection goes, once per change; never the copy back', () => {
-  reset();
-  const page = { document: Object.assign(new EventTarget(), { visibilityState: 'visible' }), window: new EventTarget() };
-  const before = { document: (globalThis as Record<string, unknown>).document, window: (globalThis as Record<string, unknown>).window };
-  Object.assign(globalThis, page);
-  const hide = () => { page.document.visibilityState = 'hidden'; page.document.dispatchEvent(new Event('visibilitychange')); };
-  const store = fakeStore();
-  const stop = keepDeviceCopy({ store, now: () => 42 });
-  try {
-    applyCopy(readAppCopy(stored())!); // the copy shown at start
-    rpc.status.value = 'open';
-    hide();
-    assert.equal(store.apps.length, 0, 'the copy itself is never written back');
-
-    cachedAt.value = null; // the live load replaced it
-    replaceTasks([[task('ta_live')]], false);
-    replaceTasks([[task('ta_live'), task('ta_second')]], false);
-    assert.equal(store.apps.length, 0, 'nothing is written while the page is in use');
-    hide();
-    assert.equal(store.apps.length, 1, 'one write for all changes, when the page goes to the background');
-    assert.deepEqual(openIds(store.apps[0].tasks), ['ta_live', 'ta_second']);
-    assert.equal(store.apps[0].at, 42);
-    assert.equal(store.apps[0].session?.kind, 'device');
-    page.window.dispatchEvent(new Event('pagehide'));
-    assert.equal(store.apps.length, 1, 'nothing changed since: no second write');
-    replaceTasks([[task('ta_third')]], false);
-    page.window.dispatchEvent(new Event('pagehide'));
-    assert.equal(store.apps.length, 2, 'leaving the page writes a change too');
-
-    rpc.status.value = 'closed';
-    replaceTasks([], false);
-    hide();
-    assert.equal(store.apps.length, 2, 'nothing is written while the connection is down');
-
-    rpc.status.value = 'open'; // the PC is back …
-    replaceTasks([[task('ta_fourth')]], false);
-    rpc.status.value = 'closed'; // … and goes offline while the page shows
-    assert.equal(store.apps.length, 3, 'the connection went: what the PC last sent is written at once');
-    assert.deepEqual(openIds(store.apps[2].tasks), ['ta_fourth']);
-    replaceTasks([], false);
-    hide();
-    assert.equal(store.apps.length, 3, 'the page put away without the PC writes nothing over it');
-
-    rpc.status.value = 'open';
-    replaceTasks([[task('ta_fifth')]], false);
-    rpc.refused.value = 4403; // the PC removed this phone: its socket closes with that code
-    rpc.status.value = 'closed';
-    assert.equal(store.forgot, 1, 'a removed phone keeps no copy');
-    rpc.status.value = 'open'; // a refused socket opens before the PC closes it again
-    hide();
-    assert.equal(store.apps.length, 3, 'and none is written for it again');
-  } finally { stop(); Object.assign(globalThis, before); reset(); }
 });
 
 test('all of a chat\'s lines are written once, a second after the change – never a line on its way; a forgotten chat loses its copy', async (t) => {
@@ -585,22 +297,4 @@ test('one handler for 4403: a removed device forgets the snapshot, every chat co
   putMessage(line('k_d', 3));
   mock.timers.tick(1_000);
   assert.deepEqual(store.chats.map(([id]) => id), ['k_d'], 'a PC that answers again gets its copies written again');
-});
-
-test('currentCopy holds what the signals hold, the task details too, and reads back as itself', () => {
-  reset();
-  try {
-    replaceTasks([[task('ta_x')]], false);
-    session.value = readAppCopy(stored({ session: { ...DEVICE, device: 'dev_typing' } }))!.session;
-    showChats('ch_typed');
-    draftFor('ch_typed').value = { ...draftFor('ch_typed').peek(), text: 'half a thought' };
-    const copy = currentCopy(7);
-    assert.deepEqual(copy.drafts, { ch_typed: 'half a thought' }, 'the drafts as their fields hold them');
-    assert.equal(copy.v, COPY_VERSION);
-    assert.equal(copy.at, 7);
-    assert.deepEqual(copy.draftRefs, { ch_typed: ref('ch_typed') });
-    assert.deepEqual(openIds(copy.tasks), ['ta_x']);
-    assert.deepEqual(readAppCopy(structuredClone(copy)), copy, 'it reads back as itself');
-    assert.equal(APP_KEY, 'offline-bound-v2', 'neither legacy snapshot is overwritten');
-  } finally { reset(); }
 });

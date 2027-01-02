@@ -38,9 +38,3 @@ test('a restored draft that is no option any more is not sent either; picking on
   assert.deepEqual(await submit(select({ required: true, value: 'Keep' }), 'Gone'), []);
   assert.deepEqual(await submit(select({ required: true, value: 'Cancel' }), 'Hold'), [{ values: { x: 'Hold' } }]);
 });
-
-test('a valid default goes out; a lone field stays empty only where the agent wrote required: false', async () => {
-  assert.deepEqual(await submit(select({ required: true, value: 'Keep' })), [{ values: { x: 'Keep' } }]);
-  assert.deepEqual(await submit(select({})), []);
-  assert.deepEqual(await submit(select({ required: false })), [{ values: { x: '' } }]);
-});

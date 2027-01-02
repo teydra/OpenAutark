@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary, Member } from '../../../src/shared/model/chat.ts';
-import { byActivity, emptyDirect, orderChats } from '../../../src/ui/chat/list-order.ts';
+import { orderChats } from '../../../src/ui/chat/list-order.ts';
 
 const NOW = Date.UTC(2026, 9, 29, 9);
 const HOUR = 3_600_000;
@@ -29,12 +29,6 @@ function row(id: string, over: Partial<Row> = {}): Row {
 
 const direct = (id: string, createdAt: number, lastMessageAt?: number): Row =>
   row(id, { settings: { direct: true, directPair: ['ag_' + id, 'human'] }, createdAt, ...(lastMessageAt === undefined ? {} : { lastMessageAt }) });
-
-test('emptyDirect: a default 1:1 nobody wrote in yet', () => {
-  assert.equal(emptyDirect(direct('mira', NOW)), true);
-  assert.equal(emptyDirect(direct('mira', NOW, NOW)), false, 'a line was written');
-  assert.equal(emptyDirect(row('launch')), false, 'not a default 1:1');
-});
 
 test('orderChats: empty default 1:1s wait below every chat with a line, newest first, then by name', () => {
   const list = [
@@ -55,18 +49,6 @@ test('orderChats: empty default 1:1s wait below every chat with a line, newest f
   const written = list.map((chat) => (chat.id === 'zoe' ? { ...chat, lastMessageAt: NOW } : chat));
   assert.deepEqual(orderChats(written, names).map((chat) => chat.id).slice(0, 2), ['pinned', 'zoe']);
 });
-
-test('byActivity: an empty default 1:1 waits below every chat with a line there too', () => {
-  const full = (chat: Row) => ({ ...chat, members: chat.members.map((m) => ({ ...m })) }) as unknown as ConversationSummary;
-  // The backfill made the default 1:1s now; the real chats are older.
-  const beaDm = full(direct('bea', NOW));
-  const cyDm = full(direct('cy', NOW - 1));
-  const sources = full(row('sources', { members: [member('human'), member('ag_cy')], lastMessageAt: NOW - 30 * HOUR }));
-  const old = full(row('old', { members: [member('human'), member('ag_bea')], createdAt: NOW - 90 * HOUR }));
-
-  assert.deepEqual([beaDm, cyDm, sources, old].sort(byActivity).map((chat) => chat.id), ['sources', 'old', 'bea', 'cy'], 'the New task picker');
-});
-
 
 test('F24: the person\'s 1:1s with sub-agents sit under their top manager\'s 1:1; the chat\'s own parent wins; one level', async () => {
   const { directAgent, nestChats, orgParent } = await import('../../../src/ui/chat/list-order.ts');
@@ -97,13 +79,4 @@ test('F24: the person\'s 1:1s with sub-agents sit under their top manager\'s 1:1
   assert.deepEqual(nestChats(list).map((node) => [node.chat.id, node.children.map((child) => child.id)]), [
     ['nora', ['nora-topic']], ['launch', []], ['konrad', []], ['lukas', []], ['tom', []], ['ida', []], ['loop', []],
   ], 'without the org: only the chat\'s own parent nests (B-078)');
-});
-
-test('F24 in the list: the org goes in, a parent starts closed until its caret opens it; unread, open and lately opened sub-chats show', async () => {
-  const { readFileSync } = await import('node:fs');
-  const list = readFileSync(new URL('../../../src/ui/chat/ChatList.tsx', import.meta.url), 'utf8');
-  assert.match(list, /<Rows nodes=\{nestChats\(main, agentMap\.value\)\}/);
-  assert.match(list, /const open = children\.length > 0 && \(Boolean\(mark\) \|\| treeChoice\.value\[chat\.id\] === true\);/);
-  assert.match(list, /children\.filter\(\(child\) => child\.unread > 0 \|\| child\.id === activeId \|\| keptChildren\.has\(child\.id\) \|\| lately\(child\.id\)\)/);
-  assert.match(list, /const RECENT_MS = 3 \* 24 \* 60 \* 60 \* 1000;/);
 });

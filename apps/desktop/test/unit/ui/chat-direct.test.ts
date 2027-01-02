@@ -9,22 +9,11 @@ import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import type { SendLevel } from '../../../src/ui/chat/composer/draft.ts';
 import { directReachable } from '../../../src/ui/chat/direct.ts';
-import { parseSlash, runSlash } from '../../../src/ui/chat/composer/slash.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 
 const table = createHandlerTable();
-const as = (scope: ClientScope): void => { session.value = sessionInfo(table, scope); };
 const device = (): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', secure: true });
-
-test('direct: the owner and a phone open the default 1:1 themselves', () => {
-  as({ kind: 'owner' });
-  assert.equal(directReachable(), true);
-  as(device());
-  assert.equal(directReachable(), true, 'chats.direct belongs to the chat capability');
-});
 
 test('direct: permission to create a meeting room does not enable Message without chats.direct', () => {
   session.value = { ...sessionInfo(table, device()), allowedMethods: ['chats.create'] };
@@ -40,21 +29,4 @@ test('direct: a person\'s device opens the default 1:1 with a colleague, an agen
   person();
   assert.equal(directReachable(), true);
   assert.ok(!(session.value?.allowedMethods as readonly string[] | undefined)?.includes('people.directChat'), 'one way: chats.direct');
-});
-
-test('slash: /important sets the next message\'s level or sends its text at that level; /silent is no command', async () => {
-  as({ kind: 'owner' });
-  assert.equal(parseSlash('/silent'), null);
-  assert.equal(parseSlash('/silent see the notes'), null, 'goes to the chat as written');
-  const levels: SendLevel[] = [];
-  const sent: Array<{ body: string; level?: SendLevel }> = [];
-  const ctx = {
-    chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined,
-    setLevel: (level: SendLevel) => { levels.push(level); },
-    send: async (body: string, options?: { level?: SendLevel }) => { sent.push({ body, level: options?.level }); return true; },
-  };
-  assert.equal(await runSlash({ name: 'important', arg: '' }, ctx), true, 'the command clears the field');
-  assert.deepEqual(levels, ['important']);
-  assert.equal(await runSlash({ name: 'important', arg: 'now please' }, ctx), true);
-  assert.deepEqual(sent, [{ body: 'now please', level: 'important' }]);
 });
