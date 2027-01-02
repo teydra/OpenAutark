@@ -105,7 +105,7 @@ export function liveSetup(opener?: ChatOpener) {
   const call = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: 'human', title: 'Release' }).id;
   const work = h.chats.create({ agentIds: ['ag_ava'], createdBy: 'human', title: 'Build' }).id;
   const cut: string[] = [];
-  h.services.mcp = { cutWaits: (runId: string) => { cut.push(runId); return 1; } } as unknown as McpHub;
+  h.services.mcp = { cutWaits: (runId: string) => { cut.push(runId); return 1; }, letGo: (runId: string) => { cut.push(runId); } } as unknown as McpHub;
   const timers = new ClockTimers(h.clock);
   const log = new FakeCallLog();
   // Without an opener of the test's own, the end's closing model answers nothing.

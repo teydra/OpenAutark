@@ -22,7 +22,7 @@ import { demo, liveInChat } from '../calls/call-live-store.ts';
 import { VoiceSwitch } from '../calls/EngineLine.tsx';
 import { fakePictures } from '../calls/fake-live.ts';
 import { FloorQueue } from '../calls/FloorQueue.tsx';
-import { captionView, knockingAgents, titleLine } from '../calls/in-call-model.ts';
+import { captionView, hungUpLines, knockingAgents, titleLine } from '../calls/in-call-model.ts';
 import { useNow } from '../calls/InCall.tsx';
 import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
@@ -200,6 +200,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           {joined && !quiet && callId && roomMatching(chat) && <RoomInviteQuestion conversationId={conversationId} callId={callId} />}
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
+          {joined && state && hungUpLines(state, now).map((line) => <p key={line} class="meeting-notice hung-up" role="status">{line}</p>)}
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
           {outside?.open && chat && callId && (
             <div class="meeting-outside-row">

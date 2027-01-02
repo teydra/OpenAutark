@@ -120,6 +120,8 @@ export interface McpHub {
   close?(): void;
   /** A live call's "now": aborts the run's in-flight calls of tools that only wait (ToolDef.waits); returns how many. */
   cutWaits?(runId: string): number;
+  /** A person calls the agent: cutWaits, and a command the run waits on goes on by itself (ToolContext.letGo). */
+  letGo?(runId: string): void;
 }
 
 export interface FileStore {

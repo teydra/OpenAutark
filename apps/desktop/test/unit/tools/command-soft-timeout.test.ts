@@ -29,12 +29,13 @@ function fixture(agentId = 'ag_ada') {
   };
   const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
   const turn = new AbortController();
+  let go = new AbortController(); // of the newest call (McpHub.letGo)
   const ctx = (id = agentId) => ({
-    agent: { id, name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {},
+    agent: { id, name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, letGo: (go = new AbortController()).signal, status() {},
     services: { paths: { workspace: process.cwd() }, secrets: { redact: (value: string) => value } },
   }) as unknown as ToolContext;
   const run = (args: Record<string, unknown>, id?: string) => tool.run(args as never, ctx(id));
-  return { run, children, turn, ctx };
+  return { run, children, turn, called: () => go.abort(), ctx };
 }
 const idIn = (text: string) => /wait: "(run_\w+)"/.exec(text)?.[1] ?? '';
 
@@ -112,6 +113,40 @@ test('wait with seconds waits that long, wait alone the same soft wait again; th
   assert.match(textOf(await same), new RegExp(`still runs after ${2 * SOFT_SECONDS.build + 45} s`));
   assert.equal(f.children[0].signal()?.aborted, false);
   f.children[0].close(0); await flush();
+});
+
+for (const [kind, args] of [['its usual limits', {}], ['a hard limit before its soft wait', { timeoutSeconds: 20 }]] as const) {
+  test(`somebody calls its agent: the wait ends at once, the command runs on and its end is read later – ${kind}`, LIMIT, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const f = fixture();
+    const pending = f.run({ command: 'npm test', ...args });
+    await flush();
+    t.mock.timers.tick(3000); await flush();
+    f.called(); await flush();
+    const text = textOf(await pending);
+    assert.match(text, /^Somebody calls me, so this wait ended early: the command still runs after 3 s, and nothing was stopped\. I answer the call first\.\n/);
+    assert.equal(f.children[0].signal()?.aborted, false, 'the command was not stopped');
+    f.children[0].stdout.emit('data', 'all green\n');
+    f.children[0].close(0); await flush();
+    assert.equal(textOf(await f.run({ wait: idIn(text) })), `${idIn(text)} ended after 3 s.\nexit 0\nall green\n`);
+  });
+}
+
+test('somebody calls its agent while it waits again on a held command: that wait ends too; the end of the turn still stops it', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const pending = f.run({ command: 'rg -n needle src' });
+  await flush();
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000); await flush();
+  const id = idIn(textOf(await pending));
+  const waiting = f.run({ wait: id });
+  await flush();
+  f.called(); await flush();
+  const text = textOf(await waiting);
+  assert.match(text, /^Somebody calls me, so this wait ended early/);
+  assert.equal(idIn(text), id, 'it can be waited for again');
+  f.turn.abort(); await flush();
+  assert.equal(f.children[0].signal()?.aborted, true);
 });
 
 test('stop ends a held command; another agent can neither wait on it nor stop it', LIMIT, async (t) => {

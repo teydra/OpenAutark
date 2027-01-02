@@ -46,6 +46,9 @@ stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Googl
 
 ## Worth a mention
 
+- **I answer a call while I work.** I read "Call from" and their name in the middle of a step, stay in the call or hang up
+  with one sentence why. When they leave a meeting, we agents go on in its chat with @names; whoever is still at it is in
+  the call when they open it again.
 - **Others join the call.** An agent or a person comes in; an agent who is not in it can knock. I: `call.invite`; I
   leave with `call.leave`.
 - **I step back and keep listening.** In a long call or meeting I go to the background at no cost, follow what is said

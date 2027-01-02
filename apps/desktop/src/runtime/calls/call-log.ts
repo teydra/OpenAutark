@@ -14,6 +14,7 @@ import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, ty
 import { admittedNote, requireRoom } from './topics/admission.ts';
 import { prepareTransfer, sendTransfer } from './topics/transfer.ts';
 import { claimMeeting, companyMeeting } from './meeting-start.ts';
+import { stillTalking } from './live/still-talking.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, lose, uncounted, writeNoted, putOut, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
@@ -86,7 +87,7 @@ export class CallLog {
     if (running) return this.attach(conversationId, running, device, { signal, ...(how.handoff !== undefined ? { handoff: how.handoff } : {}), ...(how.phoneAudio ? { phoneAudio: true } : {}) }).callId;
     admit(s, conversationId, how.phoneAudio);
     if (companyMeeting(s, conversationId)) throw new WorkforceError('unavailable', 'Join the meeting on the company PC first.');
-    const call = startRow(s, conversationId, this.member, device, signal);
+    const call = startRow(s, conversationId, this.member, device, signal, stillTalking(s, conversationId));
     this.open(call, signal);
     how.opened?.();
     return call.id;
@@ -98,7 +99,7 @@ export class CallLog {
   reserve(conversationId: string): string {
     const running = runningCall(this.s, conversationId, this.listed, this.calls.values());
     if (running) return running;
-    const call = startRow(this.s, conversationId, this.member);
+    const call = startRow(this.s, conversationId, this.member, undefined, undefined, stillTalking(this.s, conversationId));
     this.open({ ...call, reserved: true });
     return call.id;
   }

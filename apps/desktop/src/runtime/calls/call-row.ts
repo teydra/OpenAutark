@@ -19,8 +19,9 @@ import { MessageRepo } from '../chat/message-repo.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 
 /** Create the row here. Without a local device this PC writes for a linked member: the holder is out from the
- * first write, so no local person or microphone is announced. Every real leg, including a later local one, joins. */
-export function startRow(s: RuntimeServices, conversationId: string, member: (id: string, device: CallDevice, signal?: AbortSignal) => Member, local?: CallDevice, signal?: AbortSignal): OpenCall {
+ * first write, so no local person or microphone is announced. Every real leg, including a later local one, joins.
+ * `agents`: who is in it from the first moment (live/still-talking.ts). */
+export function startRow(s: RuntimeServices, conversationId: string, member: (id: string, device: CallDevice, signal?: AbortSignal) => Member, local?: CallDevice, signal?: AbortSignal, agents?: readonly string[]): OpenCall {
   const device = local ?? { key: 'meeting', name: 'Meeting' };
   const now = s.clock.now(), id = syncedId(s.db, 'call', now), text = local ? `Call from ${local.name}` : 'Meeting started';
   const pc = thisPc(s);
@@ -28,6 +29,7 @@ export function startRow(s: RuntimeServices, conversationId: string, member: (id
   const record: CallRecord = {
     id, ...leg, startedAt: now, lines: [],
     ...(local ? personHere(s) : { holderOut: true as const }),
+    ...(agents?.length ? { agents: [...agents] } : {}),
     ...(local?.personId ? { personId: local.personId } : {}),
     ...(local?.signs ? { signs: callHolder(leg) } : {}),
     ...(local?.stay ? { stays: { [callHolder(leg)]: local.stay } } : {}),

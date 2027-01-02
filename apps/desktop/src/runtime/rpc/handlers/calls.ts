@@ -19,6 +19,7 @@ import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { comesHere } from '../../calls/phone-legs.ts';
 import { STAY_MAX, stayIn } from '../../calls/stay.ts';
+import { callAgents } from '../../calls/live/agent-call.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
@@ -170,6 +171,7 @@ export function register(table: HandlerTable): void {
       const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
       if (opened) {
         const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
+        callAgents(ctx.services, callId); // 3.1.157: one at work decides itself
         for (const person of place.people) {
           const state = hub?.state(callId);
           if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
