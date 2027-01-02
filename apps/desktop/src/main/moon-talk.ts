@@ -15,6 +15,8 @@ export interface MoonTalkDeps {
   changed(): void;
   /** A job came to its end; `mine`: it began in this session. */
   ended(turn: MoonTurn, mine: boolean): void;
+  /** A job that began in this session asks the person something and waits: once per question. */
+  asks(): void;
   /** "Stop", and nothing runs: they are done here. */
   over(): void;
   later(then: () => void, ms: number): void;
@@ -67,6 +69,7 @@ export function moonTalk(deps: MoonTalkDeps) {
       else turn = orderOf(now); // begun in the browser's own panel or by "Hey Autark"
     }
     if (now?.step !== job?.step) problem = now ? undefined : problem;
+    const asked = job?.id === now?.id ? job?.ask?.text : undefined;
     job = now;
     if (begun && running()) mine.add(job!.id);
     if (job && !job.end) {
@@ -82,6 +85,7 @@ export function moonTalk(deps: MoonTalkDeps) {
       deps.ended(done, mine.delete(job.id));
     }
     deps.changed();
+    if (running() && job!.ask && job!.ask.text !== asked && mine.has(job!.id)) deps.asks();
     pump();
   }
 

@@ -18,3 +18,15 @@ test('a running job says its step and can be shown in the panel and stopped; an 
   assert.deepEqual(did, ['panel', 'stop mw_1']);
   assert.deepEqual(moonNotice(running, { stop })!.actions?.map((action) => action.label), ['Stop'], 'no panel, no Show');
 });
+
+test('a job that asks says its whole question with Answer, and elsewhere where it is answered', () => {
+  const stop = () => {};
+  const asks = { ...running, ask: { text: 'The white lamp or the black one?' } } as MoonwalkJob;
+  const here = moonNotice(asks, { show: () => {}, stop })!;
+  assert.equal(here.text, 'Moonwalk asks: The white lamp or the black one?');
+  assert.equal(here.whole, true);
+  assert.deepEqual(here.actions?.map((action) => action.label), ['Answer', 'Stop']);
+  const there = moonNotice({ ...asks, phone: 'Pixel', device: 'd1' }, { stop })!;
+  assert.equal(there.text, 'Moonwalk asks on Pixel: The white lamp or the black one?');
+  assert.deepEqual(there.actions?.map((action) => action.label), ['Stop']);
+});

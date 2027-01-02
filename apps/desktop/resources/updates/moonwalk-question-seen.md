@@ -1,0 +1,1 @@
+- **When Moonwalk asks you something, you see it.** Until now the small line in the app went on with "choosing the next step" while Moonwalk waited for you. Now it shows the whole question with an **Answer** button. If you had closed the Moonwalk panel on your PC, it comes back with the question.

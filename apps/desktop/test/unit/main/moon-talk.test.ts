@@ -10,18 +10,19 @@ const tick = () => new Promise<void>((done) => setImmediate(done));
 
 function session() {
   const calls: string[] = [], ended: Array<[MoonTurn, boolean]> = [], waits: Array<() => void> = [], told: MoonwalkHeard[] = [];
-  const own = { now: 1, at: 0, over: 0, jobs: [] as MoonwalkJob[], refuse: 0, error: Object.assign(new Error('Busy.'), { code: 'conflict' }) as Error };
+  const own = { now: 1, at: 0, over: 0, asks: 0, jobs: [] as MoonwalkJob[], refuse: 0, error: Object.assign(new Error('Busy.'), { code: 'conflict' }) as Error };
   const state = (): MoonwalkState => ({ at: ++own.at, jobs: structuredClone(own.jobs) });
   const refused = () => { if (own.refuse > 0) { own.refuse--; throw own.error; } };
   const talk = moonTalk({
     async start(job) { calls.push('start ' + job); await tick(); refused(); own.jobs = [{ id: 'j' + calls.length, job, step: 'Reading', startedAt: 1 } as unknown as MoonwalkJob]; return state(); },
     async say(id, words) { calls.push('say ' + words); await tick(); refused(); return state(); },
     async stop(id) { calls.push('stop'); own.jobs = own.jobs.map((job) => ({ ...job, end: { kind: 'stopped', text: 'Stopped.' } }) as MoonwalkJob); return state(); },
-    changed() {}, ended: (turn, mine) => ended.push([turn, mine]), over: () => { own.over++; }, later: (then) => waits.push(then), now: () => own.now, heard: (one) => told.push(one),
+    asks: () => { own.asks++; }, changed() {}, ended: (turn, mine) => ended.push([turn, mine]), over: () => { own.over++; }, later: (then) => waits.push(then), now: () => own.now, heard: (one) => told.push(one),
   });
   const end = (text: string) => { own.jobs = own.jobs.map((job) => ({ ...job, end: { kind: 'answer', text } }) as MoonwalkJob); talk.state(state()); };
+  const ask = (text?: string) => { own.jobs = own.jobs.map(({ ask: _, ...job }) => ({ ...job, ...(text ? { ask: { text } } : {}) }) as MoonwalkJob); talk.state(state()); };
   const settle = async () => { for (let i = 0; i < 12; i++) { await tick(); waits.splice(0).forEach((then) => then()); } };
-  return { talk, calls, ended, own, end, settle, told };
+  return { talk, calls, ended, own, end, ask, settle, told };
 }
 
 test('first words start the job, later ones go into it, and the next job knows the earlier order', async () => {
@@ -81,6 +82,21 @@ test('"stop" alone ends the job, also one that has no id yet, and with nothing r
   assert.equal(own.over, 0);
   talk.words('stop it');
   assert.equal(own.over, 1);
+});
+
+test('a question of this session\'s job is told once, the next one again, and another\'s job never', async () => {
+  const { talk, own, ask, settle } = session();
+  talk.words('Order a lamp');
+  await settle();
+  ask('The white one?');
+  ask('The white one?');
+  assert.equal(own.asks, 1);
+  ask();
+  ask('The white one?');
+  assert.equal(own.asks, 2);
+  own.jobs = [{ id: 'other', job: 'Read the page', step: 'Reading', startedAt: 1 } as unknown as MoonwalkJob];
+  ask('Which page?');
+  assert.equal(own.asks, 2);
 });
 
 /** Sound that knows its words: each word is half a second of voice with its number in one sample, so a reading gives exactly the words whose sound it got. */

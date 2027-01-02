@@ -77,6 +77,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     changed: draw,
     // closed meanwhile, but the answer was asked for
     ended: (turn, mine) => { if (mine && !win && turn.kind !== 'stopped') open({ focus: false, listen: false }); },
+    asks: () => { if (!win) open({ focus: false, listen: false }); }, // closed meanwhile, and the job waits for them
     over: () => win?.destroy(),
     later: (then, ms) => { setTimeout(then, ms).unref?.(); },
     now: Date.now,
@@ -188,9 +189,11 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     } else win.showInactive();
   }
 
-  /** The shortcut opens the panel and it listens; pressed again, the same keys stop its job from any program, or put the panel away. */
+  /** The shortcut opens the panel and it listens, also for the answer to a question of its job; pressed again, the same keys
+   *  stop its job from any program, or put the panel away. */
   function pressed(): void {
-    if (win && talk.running()) { run('window.halt()'); talk.stop(); }
+    if (win && !listening && talk.running() && talk.view().job?.ask) open();
+    else if (win && talk.running()) { run('window.halt()'); talk.stop(); }
     else if (win && listening) win.destroy();
     else open();
   }
