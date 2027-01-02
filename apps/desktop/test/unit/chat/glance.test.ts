@@ -354,3 +354,25 @@ test('if the helper fails, an app tally still works and no new request is sent i
   assert.equal(await f.look(), false);
   assert.equal(f.asked.length, 1);
 });
+
+test('words in letters the chat does not use never reach the line or the next question; a chat in those letters keeps them', async () => {
+  const f = setup();
+  f.h.chats.send({ conversationId: f.chat.id, authorId: 'human', authorKind: 'human', body: 'Please build the booking page for 田中, und danach die Preise.' });
+  f.work('run_a');
+  f.says('run_a', 'The calendar is in, the form is next.');
+  f.jobs({ show: 'steps', label: '予約ページ', stage: 'フォームを作成中', names: ['カレンダー', 'フォーム', '確認'], at: 2, percent: 40 });
+  assert.equal(await f.look(), true);
+  assert.doesNotMatch(JSON.stringify(f.glance('run_a') ?? []), /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u);
+  f.says('run_a', 'The form is done.');
+  f.h.clock.advance(4 * MIN);
+  await f.look();
+  assert.equal(f.asked.length, 2);
+  assert.doesNotMatch(f.asked[1]!.prompt, /予約|フォーム|カレンダー/u, 'what was dropped is not its last answer');
+
+  const stage = (words: string, chat: string) => accepted({ show: 'stage', stage: words }, { notes: [], chat })?.stage;
+  assert.equal(stage('フォームを作成中', '予約ページを作ってください。'), 'フォームを作成中');
+  assert.equal(stage('Тестирую форму', 'Сделай, пожалуйста, страницу.'), 'Тестирую форму');
+  assert.equal(stage('测试表单', 'Сделай, пожалуйста, страницу.'), undefined);
+  assert.equal(stage('Prüfe das Formular', 'Please build the page.'), 'Prüfe das Formular', 'Latin letters are everywhere');
+  assert.equal(stage('测试表单', ''), '测试表单', 'a chat without a word says nothing about its letters');
+});
