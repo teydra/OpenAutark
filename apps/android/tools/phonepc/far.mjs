@@ -1,15 +1,17 @@
 // The proof that a phone and its PC find each other from two networks when our meeting server is out of reach for both (phone-far.yml):
 // 1 the app on the phone is the one that ships; 2 a PC with a company, as it is packaged; 3 the phone is paired by the PC's My ID and its
 // four digits; 4 the company comes onto the phone and opens; 5 a line each way, and a picture, which waits for a real link; 6 the app ended
-// and opened again, already linked: the PC shows it online and by which way, and a line and a picture cross once more.
-// A line alone proves no link: the public relays carry it without one (runtime/devices/rendezvous/text-chats.ts). A picture needs one.
+// and opened again, already linked: the PC shows it online, and a line and a picture cross once more.
+// A line alone proves no link: the public relays carry it without one (runtime/devices/rendezvous/text-chats.ts). A picture needs one,
+// and its bytes are counted on their way: out of the PC's network to the address the internet sees, none over this machine (far-net.sh way).
 // Owns: the order of the steps and what must hold after each. Never: the networks and the block (far-net.sh), a real company or account;
 // prints no number, digit or address, and keeps no picture while one is on a screen.
 // Run inside the phone's network: far-net.sh in node far.mjs --apk <apk> --pc <linux-unpacked/autark> --out <empty folder>
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateSync, crc32 } from 'node:zlib';
 import { PERSON, scrub, Side } from '../../../desktop/test/proof-pairing/sides.mjs';
 import { arg, proof, until } from './company.mjs';
@@ -37,6 +39,10 @@ const knowsMeeting = () => new Promise((resolve, reject) => {
   child.on('close', (code) => (code ? reject(new Error(`unzip ended with ${code}`)) : resolve(found)));
   child.stdout.on('data', (chunk) => { const text = rest + chunk.toString('latin1'); found ||= text.includes(MEETING); rest = text.slice(-64); });
 });
+
+/** What the PC sent so far, and by which way. */
+const way = () => JSON.parse(execFileSync('bash', [fileURLToPath(new URL('far-net.sh', import.meta.url)), 'way'], { encoding: 'utf8' }));
+const kb = (bytes) => `${Math.round(bytes / 1024)} KB`;
 
 /** A picture nobody has: noise, so its bytes are as many as they look. */
 function png(width, height) {
@@ -82,8 +88,8 @@ async function main() {
   cleanup.push(() => pc.stop());
   let chat;
   const openProfile = async () => { if (!await pc.has('profileMenu', 500)) { await pc.click('profileButton'); await pc.see('profileMenu'); } };
-  /** The phone as the PC lists it: whether it is there, and by which way. */
-  const listed = async () => (await pc.rpc('devices.list')).filter((one) => one.kind === 'phone' && one.status !== 'revoked').map(({ status, via }) => ({ status, via }));
+  /** The phone as the PC lists it. Its row names no way (model/devices.ts `via` is a linked PC's): picture() measures it. */
+  const listed = async () => (await pc.rpc('devices.list')).filter((one) => one.kind === 'phone' && one.status !== 'revoked').map(({ status }) => status);
   const ways = async () => ((await pc.call('ways')).lines ?? []).map((line) => withoutAddresses(scrub(line)));
   const report = async (when) => {
     fact(`${when}: the PC lists the phone as ${JSON.stringify(await listed())}`);
@@ -121,14 +127,16 @@ async function main() {
   const picture = async (name, ms = 180_000) => {
     const [w, h] = [640, 420], bytes = png(w, h);
     const { id, fileId } = await pc.rpc('files.upload', { name, mime: 'image/png', dataBase64: bytes.toString('base64') });
-    const from = Date.now();
+    const before = way(), from = Date.now();
     await pc.rpc('messages.send', { conversationId: chat, body: `Here is ${name}`, attachments: [{ fileId: fileId ?? id, name, mime: 'image/png', size: bytes.length, width: w, height: h }] });
     const shown = `document.querySelector('button.attachment-image[title=${JSON.stringify(name)}] img')`;
     await yes(async () => { await page(`${shown}?.scrollIntoView({ block: 'center' })`); return await page(`(${shown}?.naturalWidth ?? 0) > 0`); }, `${name} to open on the phone`, ms);
-    return `${Math.round(bytes.length / 1024)} KB in ${Math.round((Date.now() - from) / 1000)} s`;
+    const took = Math.round((Date.now() - from) / 1000), after = way(), sent = after.byInternet - before.byInternet, here = after.here - before.here;
+    if (here > 0) throw new Error(`${here} bytes were answered by an address of this machine, so the two are not in networks of their own`);
+    if (sent < bytes.length) throw new Error(`the picture has ${kb(bytes.length)}, but only ${kb(sent)} went to the address the internet sees`);
+    return `${kb(bytes.length)} in ${took} s; meanwhile the PC sent ${kb(sent)} to the address the internet sees and 0 KB by this machine's own`;
   };
-  /** The PC has the phone online by a way that is no server of ours. */
-  const online = (ms = 120_000) => until(listed, (rows) => Array.isArray(rows) && rows.some((one) => one.status === 'online' && one.via && one.via !== 'tunnel'), 'the PC to show the phone online, not by our server', ms, 1000);
+  const online = (ms = 120_000) => until(listed, (rows) => Array.isArray(rows) && rows.includes('online'), 'the PC to show the phone online', ms, 1000);
 
   await step('3 Paired by My ID with four digits', async () => {
     await openProfile();
@@ -189,7 +197,7 @@ async function main() {
   await step('6 Ended and opened again, already linked', async () => {
     phone.page?.close(); phone.page = undefined;
     await shell(`am force-stop ${APP}`);
-    await until(listed, (rows) => Array.isArray(rows) && !rows.some((one) => one.status === 'online'), 'the PC to see that the phone is gone', 180_000, 1000);
+    await until(listed, (rows) => Array.isArray(rows) && !rows.includes('online'), 'the PC to see that the phone is gone', 180_000, 1000);
     const from = Date.now();
     await phone.open();
     await online();

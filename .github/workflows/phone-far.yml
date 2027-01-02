@@ -120,7 +120,7 @@ jobs:
           mkdir "$RUNNER_TEMP/pc" && tar -xf far-pc.tar -C "$RUNNER_TEMP/pc"
           sudo chown root:root "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox" && sudo chmod 4755 "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb gnome-keyring libsecret-tools >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb gnome-keyring libsecret-tools conntrack >/dev/null
           cd apps/desktop && npm ci --ignore-scripts --no-fund --no-audit
       - name: Two networks, our meeting server refused in both
         run: bash apps/android/tools/phonepc/far-net.sh up
@@ -141,9 +141,6 @@ jobs:
           bash apps/android/tools/phonepc/far-net.sh emulator
       - name: What the phone reaches
         run: bash apps/android/tools/phonepc/far-net.sh check
-      - name: Whether the network passes a packet between phone and PC
-        continue-on-error: true # it explains a red proof, it decides nothing
-        run: bash apps/android/tools/phonepc/far-net.sh udp
       - name: Phone and PC
         run: |
           before=$(bash apps/desktop/test/proof-pairing/net.sh refused)

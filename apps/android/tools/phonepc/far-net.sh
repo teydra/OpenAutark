@@ -7,7 +7,8 @@
 #   far-net.sh up         both networks, apart, our meeting server refused on both sides
 #   far-net.sh emulator   the AVD "phone" starts in there, until Android is up
 #   far-net.sh check      the phone: internet yes, meeting server no, its PC by any address of this machine no
-#   far-net.sh udp        does a packet of the phone reach the PC's side by the address the internet sees, and back? (yes, no, not known)
+#   far-net.sh way        what the PC's side sent and by which way, as JSON: bytes to the address the internet sees this machine at
+#                         (byInternet), and bytes that an address of this machine or its network answered (here; 0 while apart)
 #   far-net.sh in CMD...  runs CMD where the phone's adb is
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -31,8 +32,25 @@ up() {
   net refuse "$MEETING"
   net apart
   net check apart
+  # The kernel counts the bytes of each connection from here on, and way() knows the address by this file; it is never printed.
+  sudo sysctl -qw net.netfilter.nf_conntrack_acct=1
+  curl -4 -s --max-time 20 https://api.ipify.org > "$RUNNER_TEMP/public-address"
+  [[ $(< "$RUNNER_TEMP/public-address") =~ ^[0-9.]{7,15}$ ]] || fail "the machine's public address is not known"
   echo "both sides leave by the same public address: $(net exit)"
-  echo "one side reaches the other by that address: $(net passes)"
+  local passes listener counted
+  passes=$(net passes)
+  echo "one side reaches the other by that address: $passes"
+  # The count has to be able to say both: the packets of that question, and a door of this machine the PC's side is answered by.
+  python3 -I -m http.server "$PORT" --bind 10.213.7.1 --directory "$(mktemp -d)" > /dev/null 2>&1 &
+  listener=$!
+  sleep 2
+  in_pc curl -s -o /dev/null --max-time 10 "http://10.213.7.1:$PORT/" || fail "the PC's side does not reach a door of this machine"
+  counted=$(way)
+  kill "$listener"
+  echo "what the count says after both questions: $counted"
+  [[ $counted =~ \"byInternet\":([0-9]+),\"here\":([0-9]+) ]] || fail "the count says nothing"
+  ((BASH_REMATCH[2] > 0)) || fail "the count does not see an answer of this machine"
+  [[ $passes != yes ]] || ((BASH_REMATCH[1] > 0)) || fail "the count does not see what went to the public address"
 }
 
 emulator() {
@@ -93,35 +111,29 @@ check() {
   wait "$listener" 2> /dev/null || true
 }
 
-# The phone's half of passes.py with what Android brings: one UDP port for the question to a STUN server and for the other side.
-udp() {
-  local folder stun answer address port
-  folder=$(mktemp -d)
-  stun=$(getent ahostsv4 stun.cloudflare.com | awk 'NR == 1 { print $1 }')
-  # a binding request; the answer's XOR-MAPPED-ADDRESS (0020 0008 0001) holds port and address, xored with the cookie
-  answer=$(phone "printf '\\000\\001\\000\\000\\041\\022\\244\\102proofofphone' | timeout 6 nc -u -p 40000 -w 3 $stun 3478 | xxd -p | tr -d '\\n'; true")
-  if [[ $answer =~ 002000080001([0-9a-f]{4})([0-9a-f]{8}) ]]; then
-    port=$((16#${BASH_REMATCH[1]} ^ 0x2112))
-    address=$((16#${BASH_REMATCH[2]} ^ 0x2112A442))
-    echo "$((address >> 24 & 255)).$((address >> 16 & 255)).$((address >> 8 & 255)).$((address & 255)) $port" > "$folder/ppb"
-  else
-    echo "not known (no STUN answer, ${#answer} characters came)"
-    return
-  fi
-  in_pc python3 -I "$pairing/passes.py" "$folder" ppa ppb > "$folder/pc" &
-  for _ in $(seq 100); do [[ -s $folder/ppa ]] && break; sleep 0.1; done
-  read -r address port < "$folder/ppa" || true # passes.py ends its line without a newline, which read calls a failure
-  [[ -n ${port:-} ]] || { wait; echo "not known (the PC's side got no STUN answer)"; return; }
-  answer=$(phone "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf proof-ppb; sleep 0.5; done | timeout 12 nc -u -p 40000 -w 4 $address $port; true")
-  wait
-  echo "the PC's side hears the phone: $(cat "$folder/pc"); the phone hears the PC's side: $([[ $answer == *proof-ppa* ]] && echo yes || echo no)"
+# Read from the machine's own network, wherever it is called. Each packet of the PC counts once, in the entry it opened.
+way() {
+  sudo nsenter -t 1 -n conntrack -L 2> /dev/null | awk -v pc="$PC" -v public="$(< "$RUNNER_TEMP/public-address")" '
+    {
+      n = 0; split("", src); split("", dst); split("", port); split("", bytes)
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^src=/) src[++n] = substr($i, 5)
+        else if ($i ~ /^dst=/) dst[n] = substr($i, 5)
+        else if ($i ~ /^dport=/) port[n] = substr($i, 7)
+        else if ($i ~ /^bytes=/) bytes[n] = substr($i, 7)
+      }
+      if (src[1] != pc && dst[1] != pc) next
+      if (src[1] == pc && dst[1] == public) net += bytes[1]
+      else if (port[1] != 53 && (src[1] == pc ? dst[1] : src[1]) ~ /^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\./) here += bytes[2]
+    }
+    END { printf "{\"byInternet\":%d,\"here\":%d}\n", net, here }'
 }
 
 case "${1:-}" in
   up) up ;;
   emulator) emulator ;;
   check) check ;;
-  udp) udp ;;
+  way) way ;;
   in) shift; inside "$@" ;;
-  *) echo "usage: far-net.sh up|emulator|check|udp|in CMD..." >&2; exit 2 ;;
+  *) echo "usage: far-net.sh up|emulator|check|way|in CMD..." >&2; exit 2 ;;
 esac
