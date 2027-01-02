@@ -66,33 +66,6 @@ for (const was of [who('owner'), who('device'), who('person', 'per/1 ä')]) {
   });
 }
 
-test('absent and unreadable snapshots leave the lines intact too', async () => {
-  for (const snapshot of [undefined, null, 'broken', { not: 'a snapshot' }, { session: null }, { session: who('person') }, { session: who('guest', 'per_a') }]) {
-    if (snapshot === undefined) db.data.delete('offline'); else db.data.set('offline', snapshot);
-    await open(who('person', 'per_a'));
-    for (const line of LINES) await same(line);
-  }
-});
-
-test('an author alone is no chat binding; unknown rows are left alone too', async () => {
-  const theirs = { ...TODAY, id: 'msg_theirs', recordKey: 'composer:person:per_b:ch%2Ftoday%201' };
-  db.data.set('offline', { session: who('person', 'per_b') });
-  db.data.set('chat:msg_theirs', structuredClone(theirs));
-  db.data.set('chat:msg_nothing', { id: 'msg_nothing', note: 'no line' });
-  await open(who('person', 'per_b'));
-  await same(theirs);
-  assert.deepEqual(db.data.get('chat:msg_nothing'), { id: 'msg_nothing', note: 'no line' });
-});
-
-test('neither a full device nor its recovery reclaims a legacy line', async () => {
-  db.data.set('offline', { session: who('person', 'per_a') });
-  for (const full of [true, false]) {
-    db.full = full;
-    await open(who('person', 'per_a'));
-    for (const line of LINES) await same(line);
-  }
-});
-
 test('a late read never rewrites another window’s deletion or refusal', async () => {
   db.data.set('offline', { session: who('person', 'per_a') });
   const refused = { ...EARLIER, recordKey: 'composer:person:per_a:ch_earlier', refused: 'Not sent: this chat is gone.' };

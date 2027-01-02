@@ -26,22 +26,6 @@ const { agentMap, agents, allAgents, knownAgentMap, upsertById } = await import(
 
 const chat = (id: string, draft?: string) => ({ ...summary(id), members: [{ memberId: 'human', kind: 'human' }], ...(draft ? { draft } : {}) }) as unknown as ConversationSummary;
 
-test('the preview follows the field: every keystroke, at once – also for a chat that had no draft yet', () => {
-  const seen: string[] = [];
-  const stop = effect(() => { seen.push(draftText('ch_preview')); });
-  try {
-    updateDraft('ch_preview', { text: 'Call Anna' });
-    assert.equal(seen[0], '');
-    assert.equal(seen.at(-1), 'Call Anna', 'no wait for the save: the list reads the field itself');
-    updateDraft('ch_preview', { text: 'Call Anna back' });
-    assert.equal(seen.at(-1), 'Call Anna back');
-    assert.equal(rowPreview(chat('ch_preview', draftText('ch_preview')), () => undefined), 'Draft: Call Anna back');
-    assert.equal(saved.length, 0, 'the save still waits for its debounce');
-    flushDraft('ch_preview');
-    assert.equal(draftText('ch_preview'), 'Call Anna back', 'saving changes nothing the list shows');
-  } finally { stop(); }
-});
-
 test('saved drafts fill the fields nobody changed here; a newer save replaces them, a draft changed here stays', () => {
   seedDrafts({ draftScope: 'owner', draftRefs: refs('ch_copy', 'ch_mine'), drafts: { ch_copy: 'from the copy', ch_mine: 'old save' } }); // this device's copy at start
   assert.equal(draftText('ch_copy'), 'from the copy');

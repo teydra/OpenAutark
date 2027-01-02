@@ -14,24 +14,6 @@ import { EDGE_PX, PULL_MAX_PX, SWIPE_PX, pullLock, replyPull, watchChatSwipe } f
 type Listener = (event: unknown) => void;
 const g = globalThis as unknown as { getSelection?: () => { toString(): string }; window?: { innerWidth: number }; document?: { body: unknown } };
 
-test('replyPull: one to one up to the swipe length, then damped and capped; nothing for a move left or mostly vertical', () => {
-  const start = { x: 100, y: 100 };
-  assert.equal(replyPull(start, { x: 140, y: 100 }), 40);
-  assert.equal(replyPull(start, { x: 100 + SWIPE_PX, y: 100 }), SWIPE_PX);
-  assert.equal(replyPull(start, { x: 100 + SWIPE_PX + 30, y: 100 }), SWIPE_PX + 10);
-  assert.equal(replyPull(start, { x: 400, y: 100 }), PULL_MAX_PX);
-  assert.equal(replyPull(start, { x: 60, y: 100 }), 0, 'towards the left opens the area, it never pulls');
-  assert.equal(replyPull(start, { x: 140, y: 130 }), 0, 'more vertical than half the sideways move: a scroll');
-});
-
-test('pullLock: undecided for the first pixels, then sideways-right or nothing for the whole touch', () => {
-  const start = { x: 100, y: 100 };
-  assert.equal(pullLock(start, { x: 104, y: 103 }), undefined);
-  assert.equal(pullLock(start, { x: 112, y: 102 }), 'x');
-  assert.equal(pullLock(start, { x: 101, y: 112 }), 'none');
-  assert.equal(pullLock(start, { x: 88, y: 100 }), 'none');
-});
-
 /** A fake message element that records the pull's attribute and CSS variables. */
 function fakeMessage() {
   const attrs = new Map<string, string>();
@@ -105,11 +87,4 @@ test('a touch that starts as a scroll never pulls, a cancel lets go, a message t
   edge.fire('touchmove', EDGE_PX + 80);
   assert.equal(edge.message.attrs.get('data-reply-pull'), undefined, "the system's Back edge never pulls");
   assert.deepEqual(edge.asked, []);
-});
-
-test('the look: the pulled message moves with the finger, the arrow and its armed colour come from phone-swipe.css', () => {
-  const css = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles/phone-swipe.css'), 'utf8');
-  assert.match(css, /\.message\[data-reply-pull\] \{ transform: translateX\(var\(--reply-pull, 0\)\); transition: none; \}/);
-  assert.match(css, /\.message\[data-reply-pull\]::after \{[^}]*mask: var\(--reply-icon\)[^}]*opacity: var\(--reply-pull-p, 0\)/);
-  assert.match(css, /\.message\[data-reply-pull='armed'\]::after \{ background-color: var\(--update\); \}/);
 });

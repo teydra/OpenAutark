@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {}; // makes lib/outbox.ts build its page adapter, replaced by a map below
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');

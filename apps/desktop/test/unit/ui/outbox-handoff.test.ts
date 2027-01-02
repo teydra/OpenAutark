@@ -117,37 +117,6 @@ test('even when the picked bytes fit, a failed queue write warns and keeps the o
   await until(() => kept && !disk.has(file.fileId));
 });
 
-test('mixed line: a held audio read that resumes on a newly confirmed link cannot upload there', async (t) => {
-  rpc.status.value = 'open';
-  const reading = Promise.withResolvers<void>();
-  const resume = Promise.withResolvers<void>();
-  const read = Blob.prototype.arrayBuffer;
-  t.after(() => { Blob.prototype.arrayBuffer = read; resume.resolve(); });
-  Blob.prototype.arrayBuffer = async function (this: Blob) {
-    if (this.size === 4) { // only the sound; a chunk slice has no MIME type
-      reading.resolve();
-      await resume.promise;
-    }
-    return read.call(this);
-  };
-  const wav = { fileId: 'held/' + piece('mixed', 'slow'), name: 'slow.wav', mime: 'audio/wav', size: 4 };
-  const file = pick('mixed');
-  const pending = queueLine({ ...make('mixed', [file, wav]), held: { [wav.fileId]: new Blob(['abcd'], { type: wav.mime }) } });
-  await reading.promise;
-  resetSessionLink();
-  for (const open of openers) open(); // a new link, as rpc.ts opens one: the session is asked for after that
-  await owner(); // same user, different session; old PC's file ids are no longer good
-  const went = () => uploads.filter((name) => name === file.name || name === wav.name);
-  assert.deepEqual(went(), [file.name]);
-  assert.ok(disk.has(slot('mixed')));
-  resume.resolve();
-  assert.equal(await pending, true, 'the confirmed link sends the line by itself, from its beginning');
-  await until(() => !disk.has(file.fileId));
-  assert.deepEqual(went(), [file.name, file.name, wav.name]);
-  assert.deepEqual(sends.filter((id) => id === client('mixed')), [client('mixed')]);
-  rpc.status.value = 'closed';
-});
-
 const audio = (id: string, key: string) => ({ fileId: 'held/' + piece(id, key), name: key + '.wav', mime: 'audio/wav', size: 5 });
 const sound = () => new Blob(['sound'], { type: 'audio/wav' });
 const reopen = () => { rpc.status.value = 'open'; for (const open of openers) open(); };

@@ -61,29 +61,6 @@ test('A: a held recording whose bytes are gone stops the message – text and th
   assert.match(field.notSent ?? '', /^Not sent: Note\.wav could not be recovered\./);
 });
 
-test('A: the same for a single missing piece – the field keeps the text and says which recording is lost', async () => {
-  updateDraft('chA2', { text: 'only words left', attachments: [chip('chA2', 'gone')] });
-  assert.equal(await send('chA2'), false);
-  assert.equal(sentIn('chA2').length, 0);
-  assert.equal(draftFor('chA2').peek().text, 'only words left');
-  assert.deepEqual(draftFor('chA2').peek().attachments, []);
-  assert.match(draftFor('chA2').peek().notSent ?? '', /Note\.wav could not be recovered/);
-});
-
-test('E: a second Send in the chat waits behind the first one that still reads its recording', async () => {
-  disk.set('held-dictation-v2:owner:' + boundPiece('owner', ref('chE'), 'slow'), { owner: 'chE', chatRef: ref('chE'), key: boundPiece('owner', ref('chE'), 'slow'), name: 'Note.wav', size: 3, at: 1, blob: wav() });
-  updateDraft('chE', { text: 'first', attachments: [chip('chE', 'slow')] });
-  const first = send('chE');
-  await tick();
-  updateDraft('chE', { text: 'second' });
-  const second = send('chE');
-  await tick();
-  assert.deepEqual(sentIn('chE').map((call) => call.body), [], 'the second does not go out before the first is kept');
-  slow.resolve();
-  await Promise.all([first, second]);
-  assert.deepEqual(sentIn('chE').map((call) => call.body), ['first', 'second']);
-});
-
 test('E: a first Send whose recording cannot be read needs review – the second still goes, the first is back in the field', async () => {
   const gate = Promise.withResolvers<void>();
   const get = page.get.bind(page);

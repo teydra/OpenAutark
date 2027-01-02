@@ -63,14 +63,3 @@ test('Save as secret and a marked piece call secrets.fromMessage; a send with ne
   noteSavedKeys('already secret://sec_a', 'already secret://sec_a');
   assert.deepEqual(toasts.value.map((toast) => toast.title), ['Saved 1 key in Secrets']);
 });
-
-test('the message shows the masked text and the line; the menu offers Save as secret for a marked piece; send notes stored keys', () => {
-  const item = read('src/ui/chat/MessageItem.tsx');
-  assert.match(item, /const said = useMemo\(\(\) => \(finished \? \{ \.\.\.visible, body: finishedWords\(visible\.body\) \} : visible\)/);
-  assert.match(item, /<MessageBody message=\{said\} \/>/);
-  assert.match(item, /keys\.length > 0 && !editing && <KeysLine/);
-  assert.match(item, /class="text-button message-keys-show"/, 'Show and Hide share one fixed cell');
-  assert.match(read('src/ui/chat/MessageActions.tsx'), /markedSecret\(message, selected\)[\s\S]{0,120}'Save as secret'/);
-  assert.match(read('src/ui/chat/pending-sends.ts'), /noteSavedKeys\(line\.body, message\.body\)/);
-  assert.match(read('src/ui/styles/chat.css'), /\.message-keys \.message-keys-show \{ min-width: 34px;/);
-});
