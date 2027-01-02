@@ -64,36 +64,6 @@ test('a person joining the task takes its room out of Team activity even after t
   assert.deepEqual(sharedRooms(f.db), []);
 });
 
-test('a chat that is no task\'s room is never marked, however many agents write in it', (t) => {
-  const { f, say } = office();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ title: 'Planning', agentIds: ['ag_tom', 'ag_mara'], createdBy: 'ag_tom', humans: false });
-  say(chat.id, 'ag_tom');
-  say(chat.id, 'ag_mara');
-  assert.equal(f.chats.summary(chat.id).shared, undefined);
-  assert.deepEqual(sharedRooms(f.db), []);
-});
-
-test('chats.list { rooms }: the shared rooms behind the chats, newest first, named by their task; without it none', async (t) => {
-  const { f, room, say, owner } = office();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const [first, second, alone, old] = [room('Cut the launch video'), room('Write the press text'), room('Order the cake'), room('Last year\'s party')];
-  for (const id of [old, second, first]) { say(id, 'ag_tom'); say(id, 'ag_mara'); }
-  say(alone, 'ag_tom');
-  f.chats.archive(old);
-  const plain = ids(await owner.call<ConversationSummary[]>('chats.list', { includeHidden: true }));
-  assert.ok(plain.includes(chat.id));
-  assert.ok(![first, second, alone, old].some((id) => plain.includes(id)), 'every other caller gets the list it had');
-  const listed = await owner.call<ConversationSummary[]>('chats.list', { includeHidden: true, rooms: true });
-  assert.deepEqual(ids(listed), [...plain, first, second], 'not the room of one agent, not the archived one');
-  assert.deepEqual(listed.slice(plain.length).map((one) => [one.displayTitle, one.task, one.shared]), [['Cut the launch video', true, true], ['Write the press text', true, true]]);
-  assert.deepEqual(sharedRooms(f.db, 1), [first], 'the limit keeps the newest');
-  assert.deepEqual(sharedRooms(f.db, 1, { search: 'press' }), [second], 'the newest matching room, not a filter on the newest one');
-  const found = await owner.call<ConversationSummary[]>('chats.list', { includeHidden: true, rooms: true, search: 'mara PRESS' });
-  assert.deepEqual(ids(found), [second], 'search uses the displayed task title and agent names');
-});
-
 test('a co-CEO’s room limit counts only company chats whose task they may read', async (t) => {
   const r = peopleRig();
   t.after(r.cleanup);

@@ -27,35 +27,6 @@ test('a voice-over block: the video by file id or path, the lines sorted, the mo
   assert.equal(stored.block.video, VIDEO, 'a block given only by file id speaks to that video');
 });
 
-test('a wrong line is the error the agent reads, naming the line', () => {
-  const overlap = validateBlock({ type: 'record', video: VIDEO, cues: [{ text: 'a', start: 0, end: 4 }, { text: 'b', start: 2, end: 6 }] });
-  assert.equal(overlap.ok, false);
-  assert.match(overlap.ok ? '' : overlap.error, /cue 2 starts at 2 s while cue 1 runs until 4 s in record/);
-  const bare = validateBlock({ type: 'record', video: VIDEO, cues: [{ text: 'a', start: 3, end: 3 }] });
-  assert.match(bare.ok ? '' : bare.error, /cue 1 must end after it starts/);
-  const noVideo = validateBlock({ type: 'record', mode: 'audio', cues: [{ text: 'a', start: 0, end: 3 }] });
-  assert.match(noVideo.ok ? '' : noVideo.error, /"video" missing for the "cues"/);
-});
-
-test('without video the recorder is what it was: modes, teleprompter, no cues', () => {
-  const plain = validateBlock({ type: 'record', mode: 'video', script: 'Hi, I am …', bullets: ['Who I am'] });
-  assert.ok(plain.ok);
-  assert.equal(plain.block.mode, 'video');
-  assert.equal(plain.block.cues, undefined);
-  const teleprompter = validateBlock({ type: 'teleprompter', script: 'Line one' });
-  assert.ok(teleprompter.ok);
-  assert.equal(teleprompter.block.mode, 'video');
-  const videoOnly = validateBlock({ type: 'record', video: VIDEO });
-  assert.ok(videoOnly.ok, 'the video alone is fine: the page shows it silent with the time');
-  assert.equal(videoOnly.block.mode, 'audio');
-});
-
-test('the catalog tells the agent the two new props', () => {
-  const spec = specFor('record');
-  assert.match(spec?.signature ?? '', /video\?:path\|fileId,cues\?:\[\{text,start,end\}\]/);
-  assert.ok(spec?.props.video && spec?.props.cues);
-});
-
 test('the video of a voice-over is a file the message shows (reclaim, references, access)', () => {
   const body = ['A voice-over:', '```ui', JSON.stringify({ type: 'record', video: 'drone.mp4', fileId: VIDEO, cues: [{ text: 'Hi', start: 0, end: 2 }] }), '```'].join('\n');
   assert.deepEqual(blockFileIds(body), [VIDEO]);

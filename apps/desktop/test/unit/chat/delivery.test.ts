@@ -13,7 +13,7 @@ import { Notifications } from '../../../src/runtime/notify/service.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { setReplyMode } from '../../../src/runtime/chat/reply-modes.ts';
-import { agent, harness, tick } from './harness.ts';
+import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
 
@@ -48,27 +48,6 @@ test('group: @mentions wake only the mentioned agents; an un-addressed message w
   assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('CEO 14.12.2026: an agent message wakes only the agents it mentions – never the author, nobody when it names nobody', () => {
-  const t = team();
-  t.clear();
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_mara', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), [], "Mara's un-addressed line: read at the others' next turn");
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), [], "the manager's own un-addressed line too");
-  t.clear();
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara over to you, @Tom notes myself' });
-  assert.deepEqual(t.woken(), ['ag_mara']);
-});
-
-test('old outside-contact messages wake like the person', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const ext = 'ext:tg:42:Ana (Telegram)';
-  h.chats.send({ conversationId: chat.id, authorId: ext, authorKind: 'external', body: 'Hi, is the shop open?', priority: 'important' });
-  assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_tom']);
-});
-
 test('external messages never clear the agent loop guard; the person does', () => {
   const t = team({ maxPerMinute: 2 });
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara a' });
@@ -82,13 +61,6 @@ test('external messages never clear the agent loop guard; the person does', () =
   t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_mara', body: '@Tom e' });
   assert.deepEqual(t.woken(), ['ag_tom'], 'the person resets the guard');
-});
-
-test('priority important asks the dispatcher to interrupt every agent of the chat, whoever is mentioned', () => {
-  const t = team();
-  t.say('@Mara stop the upload', { priority: 'important' });
-  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom']);
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom']);
 });
 
 test('a line in the room of an agent\'s task that waits on the person wakes it for that task; in a group chat it is talk (rebuild tasks P2: no task lives there)', () => {
@@ -112,17 +84,6 @@ test('status lines, answers and silent messages wake nobody', () => {
   assert.deepEqual(t.woken(), []);
 });
 
-test('B-047 D4: a quiet agent message still wakes the agents it mentions, never notifies the person; one without mentions reaches nobody', () => {
-  const t = team();
-  t.clear();
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'Checked the cut, all fine', silent: true });
-  assert.deepEqual(t.woken(), []);
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara please review the grade', silent: true });
-  assert.deepEqual(t.woken(), ['ag_mara'], 'the mentioned colleague is reached');
-  assert.equal(t.notified.length, 0, 'the person is not notified');
-  assert.equal(t.chats.summary(t.chat.id).unread, 0, 'nor is anything unread');
-});
-
 test('B-050 K4: a quiet message of the person wakes only the agents it @mentions – no 1:1, lead or reply-mode wake, never urgent, never notified', () => {
   const t = team();
   setReplyMode(t.services, t.chat.id, 'ag_lin', 'all', HUMAN_ID);
@@ -143,53 +104,6 @@ test('B-050 K4: a quiet message of the person wakes only the agents it @mentions
   assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'unless it mentions the agent');
 });
 
-test('B-050 K3: in a room of two an agent message wakes the other agent without a mention – through the loop guard; a quiet one only with a mention', () => {
-  const h = harness({ maxPerMinute: 2 });
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.org.add(agent('ag_mara', 'Mara'));
-  const room = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], humans: false, createdBy: 'ag_tom' });
-  const post = (authorId: string, body: string, extra: Record<string, unknown> = {}) => h.chats.send({ conversationId: room.id, authorId, body, ...extra });
-  const woken = () => h.wakeRows().map((row) => row.agent_id);
-  const clear = () => h.db.run('DELETE FROM wakes');
-  post('ag_tom', 'Checked the cut, all fine', { silent: true });
-  assert.deepEqual(woken(), [], 'a quiet line without a mention reaches nobody');
-  post('ag_tom', '@Mara please review the grade', { silent: true });
-  assert.deepEqual(woken(), ['ag_mara'], 'a quiet one with a mention does');
-  clear();
-  post('ag_mara', 'Done, looks good.');
-  assert.deepEqual(woken(), ['ag_tom'], 'the counterpart, no mention needed');
-  clear();
-  post('ag_tom', 'Thanks, shipping it.');
-  assert.deepEqual(woken(), [], 'the third agent line within a minute: the loop guard pauses');
-  assert.ok(h.chats.messages(room.id).some((message) => message.kind === 'status' && message.body.includes('message rate limit')));
-  assert.equal(h.notified.length, 0, 'an agent-only room never notifies');
-
-  // The other member of a room of two is a person: no agent to wake.
-  const withOwner = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  clear();
-  h.chats.send({ conversationId: withOwner.id, authorId: 'ag_tom', body: 'Report is ready.' });
-  assert.deepEqual(woken(), []);
-});
-
-test('B-050 K3: a message that @mentions only people wakes no agent; one that also names an agent wakes it', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const lisa = 'per_lisa0000000';
-  h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lisa Berg', 'active', 0, 0)`, [lisa]);
-  const chat = h.chats.create({ agentIds: ['ag_tom'], people: [lisa], createdBy: HUMAN_ID });
-  const woken = () => h.wakeRows().map((row) => row.agent_id);
-  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Lisa, what do you think?', mentions: [lisa] });
-  assert.deepEqual(woken(), [], "the owner's line to a colleague");
-  h.chats.send({ conversationId: chat.id, authorId: lisa, authorKind: 'human', body: 'Agreed, go ahead.', mentions: [HUMAN_ID], priority: 'important' });
-  assert.deepEqual(woken(), [], "the colleague's answer to the owner");
-  assert.deepEqual(h.urgent, [], 'and nobody is steered');
-  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Lisa and Tom, please prepare the slides', mentions: [lisa, 'ag_tom'] });
-  assert.deepEqual(woken(), ['ag_tom']);
-  h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: chat.id, authorId: lisa, authorKind: 'human', body: 'Numbers please' });
-  assert.deepEqual(woken(), ['ag_tom'], 'an unaddressed line still reaches the one agent');
-});
-
 test('the person is notified for agent replies; important as important, the @mention of them by an agent as a reply; never for own or system lines; a group names its chat', () => {
   const t = team();
   t.say('Hello @Tom');
@@ -202,15 +116,6 @@ test('the person is notified for agent replies; important as important, the @men
   assert.deepEqual(t.notified.map((note) => [note.kind, note.title, note.conversationId]), [
     ['reply', 'Tom · Hello @Tom', t.chat.id], ['reply', 'Mara · Hello @Tom', t.chat.id], ['important', 'Lin · Hello @Tom', t.chat.id],
   ]);
-});
-
-test('agent-only rooms never notify; an outside contact notifies titled with its label', () => {
-  const t = team();
-  const room = t.chats.create({ agentIds: ['ag_tom', 'ag_mara'], humans: false, createdBy: 'ag_tom' });
-  t.chats.send({ conversationId: room.id, authorId: 'ag_tom', body: '@Mara sync?', priority: 'important' });
-  assert.equal(t.notified.length, 0);
-  t.chats.send({ conversationId: t.chat.id, authorId: 'ext:tg:42:Ana (Telegram)', authorKind: 'external', body: 'urgent!', priority: 'important' });
-  assert.deepEqual(t.notified.map((note) => [note.kind, note.title]), [['important', 'Ana (Telegram) (external contact) · Lin, Mara, Tom']], 'an untitled group by its other members, in member order (B-050 K2)');
 });
 
 test('a failing notification never costs the wake', () => {

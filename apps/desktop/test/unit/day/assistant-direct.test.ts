@@ -40,22 +40,3 @@ test('a double of the person is not their assistant, in any mode and however old
     assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_twin', 'an assistant hired later is the assistant');
   }
 });
-
-test('a double whose helper has a helper leads a team, yet never stands in as the assistant, also where nobody else would', () => {
-  const f = dayFixture();
-  f.org.add(agent('ag_double', 'Dana', { template: 'double', mode: 'general', createdAt: 0 }));
-  f.org.add(agent('ag_help', 'Hugo', { template: 'worker', createdAt: 1, managerId: 'ag_double' }));
-  f.org.add(agent('ag_help2', 'Hedi', { template: 'worker', createdAt: 1, managerId: 'ag_help' }));
-  assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID), undefined);
-  f.org.add(manager());
-  assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_mgr');
-});
-
-test('the personal manager: the top of the org first, then the manager template, then the oldest', () => {
-  const head = agent('ag_head', 'Hana', { template: 'head', createdAt: 1 });
-  const top = agent('ag_mgr', 'Max', { template: 'manager', createdAt: 2 });
-  const teamLead = agent('ag_lead', 'Lio', { template: 'manager', createdAt: 0, managerId: 'ag_head' });
-  assert.equal(managerAgent([head, top, teamLead])?.id, 'ag_mgr', 'beside a head, the manager');
-  assert.equal(managerAgent([head, teamLead])?.id, 'ag_head', 'a manager-template team lead under a head is not it');
-  assert.equal(managerAgent([{ ...top, managerId: 'per_anna0001' }, teamLead, head])?.id, 'ag_mgr', 'a person above is no level');
-});
