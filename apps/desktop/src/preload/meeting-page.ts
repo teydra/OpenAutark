@@ -251,7 +251,8 @@ export function meetingPage(camera = false, pictures = false): void {
 
   const about = { deviceId: 'default', groupId: 'autark', kind: 'audioinput' as const, label: 'Autark' };
   const refuse = (name: string, text: string): Promise<never> => Promise.reject(new DOMException(text, name));
-  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
+  const ear = { ...about, kind: 'audiooutput' as const }; // without one Meet says "Speaker not found"
+  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }, ear] : [about, ear];
   // Replaced on the prototype: a page calling MediaDevices.prototype.…call(…) would else reach this PC's real devices.
   const give = (on: object, name: string, value: unknown): void => { Object.defineProperty(on, name, { configurable: true, writable: true, value }); };
   const media = typeof MediaDevices === 'function' ? MediaDevices.prototype : devices;
