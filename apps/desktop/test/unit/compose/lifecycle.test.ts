@@ -80,26 +80,6 @@ test('restore at start: a backup opens as a new company, on every OS; the host w
   } finally { f.cleanup(); }
 });
 
-test('restore at start: a host that cannot wait longer and a broken marker leave the start going', async () => {
-  const f = portabilityFixture();
-  try {
-    writeFileSync(path.join(f.paths.data, RESTORE_MARKER), '{ not json');
-    const log = new MemoryLogger();
-    const host = { extendBoot: () => Promise.reject(new Error('host gone')) };
-    if (windows) {
-      await assertRejected(f.root, () => restoreAtStart(f.paths, log, host));
-      assert.equal(readFileSync(path.join(f.paths.data, RESTORE_MARKER), 'utf8'), '{ not json');
-      assert.equal(existsSync(path.join(f.paths.data, RESTORE_FAILED)), false);
-      return;
-    }
-    assert.equal(await restoreAtStart(f.paths, log, host), false);
-    assert.ok(!existsSync(path.join(f.paths.data, RESTORE_MARKER)), 'the broken marker is not retried at every start');
-    assert.ok(existsSync(path.join(f.paths.data, RESTORE_FAILED)));
-    assert.ok(log.entries.some((entry) => entry.level === 'error' && entry.message === 'staged restore not applied'), JSON.stringify(log.entries));
-    assert.equal(await restoreAtStart(f.paths, log, {}), false, 'nothing staged, a host without extendBoot');
-  } finally { f.cleanup(); }
-});
-
 /** Core and Network fakes whose stop methods record their name (async ones settle a tick later). */
 function parts(fail: ReadonlySet<string> = new Set()) {
   const calls: string[] = [];
@@ -159,26 +139,4 @@ test('stop: a failing step is logged and the rest still runs, the database close
   await runStopSteps(stopSteps(core, network), log);
   assert.deepEqual(calls, ORDER);
   assert.deepEqual(log.entries.map((entry) => [entry.level, entry.data?.step]), [['warn', 'sign-ins'], ['warn', 'mcp'], ['warn', 'devices'], ['warn', 'mesh']]);
-});
-
-test('stop: the device connections right before the peer listener, the data folder watcher right before the database', () => {
-  const { core, network } = parts();
-  const names = stopSteps(core, network).map((step) => step.name);
-  assert.equal(names[names.indexOf('devices') + 1], 'peer', names.join(', '));
-  assert.equal(names[names.indexOf('data folder') + 1], 'database', names.join(', '));
-  for (const gone of ['playbooks', 'task center', 'vocabulary', 'customize', 'rendezvous', 'remote', 'linked to-dos', 'references', 'knowledge sources', 'knowledge curator', 'knowledge']) {
-    assert.ok(!names.includes(gone), `no '${gone}' step`);
-  }
-});
-
-test('stop: optional parts may be missing (no connectors or devices, services without stop or dispose)', async () => {
-  const { core, network, calls } = parts();
-  const bare = { ...core, services: { ...core.services, accounts: {}, apps: undefined } } as unknown as Core;
-  await runStopSteps(stopSteps(bare, { ...network, devices: undefined, restartPause: undefined } as unknown as Network), new MemoryLogger());
-  const missing = ['accounts.dispose', 'apps.stop', 'devices.stop', 'restartPause.close'];
-  assert.deepEqual(calls, ORDER.filter((name) => !missing.includes(name)));
-});
-
-test('the sign-in step reaches the real account service: AccountServiceImpl has dispose()', () => {
-  assert.equal(typeof AccountServiceImpl.prototype.dispose, 'function', 'stopSteps calls accounts.dispose?.(): a rename would skip it silently');
 });

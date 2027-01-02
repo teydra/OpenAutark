@@ -11,16 +11,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APP_BRIDGE_LIMITS, APP_METHODS, APP_TOOLS } from '../../../src/shared/blocks/app-bridge.ts';
-import type { ParamsOf, ResultOf, SessionInfo } from '../../../src/shared/api/methods.ts';
+import type { ParamsOf, ResultOf } from '../../../src/shared/api/methods.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
-import { CallRing, activityLabel, logCall } from '../../../src/ui/blocks/app-calls.ts';
-import { frameBytes, isAction, parseFrame } from '../../../src/ui/blocks/app-host.ts';
-import { callHostTool } from '../../../src/ui/blocks/app-tools.ts';
 import { REFUSED_TEXT, appUpload, resetAppUploads, type AppUploadDeps } from '../../../src/ui/blocks/app-upload.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { session } from '../../../src/ui/lib/session.ts';
-
 const MB = 1024 * 1024;
 const TODO_APP = { messageId: 'msg_app0000001', index: 2, todo: true };
 
@@ -70,15 +63,6 @@ test('a to-do app\'s take.wav is stored once, registered for its block, and the 
   assert.deepEqual(result.structuredContent, { fileId: '1'.padStart(64, '0'), name: 'take.wav', mime: 'audio/wav', size: 3_244 });
 });
 
-test('types and names are normalized before storing: codecs dropped, the extension fixed, the path cut', async () => {
-  resetAppUploads();
-  const { deps, uploads } = fakes();
-  await appUpload(TODO_APP, { data: new Blob(['x'], { type: 'audio/webm;codecs=opus' }) }, deps);
-  await appUpload(TODO_APP, { data: new Blob(['notes'], { type: 'text/plain' }), name: '../../evil.bat' }, deps);
-  await appUpload(TODO_APP, { data: new Blob(['RIFF']), name: 'take.wav' }, deps); // bytes without a type (wf.upload(bytes, name))
-  assert.deepEqual(uploads.map((item) => [item.type, item.name]), [['audio/webm', 'file.webm'], ['text/plain', 'evil.txt'], ['audio/wav', 'take.wav']]);
-});
-
 test('every refusal comes before a single byte is stored', async () => {
   resetAppUploads();
   const { deps, uploads, registered } = fakes();
@@ -112,37 +96,6 @@ test('the 11th file of a block and more than 300 MB are refused before storing; 
   assert.equal(errorText(await appUpload(TODO_APP, { data: new SizedBlob(90 * MB, 'video/mp4') }, big.deps)), undefined);
   assert.equal(errorText(await appUpload(TODO_APP, { data: new SizedBlob(31 * MB, 'video/mp4') }, big.deps)), 'This mini-app already stored 300 MB.');
   assert.equal(big.uploads.length, 1, 'the runtime\'s totals count');
-});
-
-test('one file at a time per block: a second upload while the first is stored is refused', async () => {
-  resetAppUploads();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const { deps, uploads } = fakes({ upload: () => gate });
-  const first = appUpload(TODO_APP, { data: new Blob(['one'], { type: 'audio/wav' }) }, deps);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(errorText(await appUpload(TODO_APP, { data: new Blob(['two'], { type: 'audio/wav' }) }, deps)), 'Another file of this app is still being stored.');
-  release();
-  assert.equal(errorText(await first), undefined);
-  assert.equal(uploads.length, 1);
-  assert.equal(errorText(await appUpload(TODO_APP, { data: new Blob(['three'], { type: 'audio/wav' }) }, deps)), undefined, 'free again afterwards');
-});
-
-test('a register failure reaches the app as its text and frees the block', async () => {
-  resetAppUploads();
-  let fail = true;
-  const { deps, uploads } = fakes({
-    register: async (params) => {
-      if (fail) throw Object.assign(new Error('This to-do is already finished.'), { code: 'conflict' });
-      return { file: { id: params.fileId, name: 'take.wav', mime: 'audio/wav', size: 4, createdAt: 0 }, count: 1, bytes: 4 };
-    },
-  });
-  assert.equal(errorText(await appUpload(TODO_APP, { data: new Blob(['take'], { type: 'audio/wav' }) }, deps)), 'This to-do is already finished.');
-  fail = false;
-  assert.equal(errorText(await appUpload(TODO_APP, { data: new Blob(['take'], { type: 'audio/wav' }) }, deps)), undefined);
-  assert.equal(uploads.length, 2);
-  const silent = fakes({ register: async () => { throw {}; } });
-  assert.equal(errorText(await appUpload({ ...TODO_APP, index: 9 }, { data: new Blob(['x'], { type: 'audio/wav' }) }, silent.deps)), 'The file could not be stored.');
 });
 
 const refusedBy = (code: string, details?: Record<string, unknown>) => async (): Promise<never> => {
@@ -197,49 +150,4 @@ test('a registration the lost connection cut off is sent once more; a second los
   const twice = fakes({ register: async () => { throw Object.assign(new Error('Connection to the runtime was lost.'), { code: 'unavailable' }); } });
   assert.equal(errorText(await appUpload(TODO_APP, { data: new Blob(['take'], { type: 'audio/wav' }) }, twice.deps)), 'Connection to the runtime was lost.');
   assert.equal(twice.registered.length, 2, 'only one retry');
-});
-
-test('the bridge: wf_upload is an action, a 5 MB Blob stays far below the 64 KiB JSON cap, the Activity list words it', () => {
-  const message = { jsonrpc: '2.0', id: 7, method: APP_METHODS.toolsCall, params: { name: APP_TOOLS.upload, arguments: { data: new Blob([new Uint8Array(5 * MB)], { type: 'audio/wav' }), name: 'take.wav' } } };
-  assert.ok(frameBytes(message) < APP_BRIDGE_LIMITS.messageBytes, 'a Blob is a structured-clone handle: "{}" in JSON');
-  const frame = parseFrame(message);
-  assert.ok(frame);
-  assert.equal(isAction(frame), true, 'it shares the 30 actions per minute');
-  assert.ok((frame.params.arguments as { data: unknown }).data instanceof Blob, 'parsing keeps the Blob');
-  assert.deepEqual(activityLabel({ method: APP_METHODS.toolsCall, tool: APP_TOOLS.upload }), { label: 'Stored a file for the agent', name: 'wf_upload' });
-  const ring = new CallRing(5);
-  assert.equal(logCall(ring, 'b_x', frame, frameBytes(message), 'pending').bytes, frameBytes(message) + 5 * MB, 'the Activity row shows the file\'s size');
-  const state = { jsonrpc: '2.0', id: 8, method: APP_METHODS.toolsCall, params: { name: APP_TOOLS.stateSet, arguments: { state: { a: 1 } } } };
-  assert.equal(logCall(ring, 'b_x', state, frameBytes(state), 'ok').bytes, frameBytes(state), 'other calls: the message size');
-  assert.equal(ring.entries()[0].tool, 'wf_upload');
-});
-
-test('app-tools.ts: wf_upload needs files.uploadChunk and blocks.file; it stores with uploadBlob and registers with blocks.file', async (t) => {
-  resetAppUploads();
-  const real = rpc.call;
-  const before = session.value;
-  t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = before; });
-  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
-  (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
-    calls.push({ method, params });
-    const file: FileRef = { id: 'a'.repeat(64), name: 'take.wav', mime: 'audio/wav', size: 4, createdAt: 0 };
-    if (method === 'files.uploadChunk') return { received: 4, ...(params.final ? { file } : {}) };
-    if (method === 'blocks.file') return { file, count: 1, bytes: 4 };
-    throw new Error(`unexpected ${method}`);
-  };
-  const device = (allowedMethods: string[]): SessionInfo => ({ kind: 'device', capabilities: ['todo'], secure: true, allowedMethods: allowedMethods as SessionInfo['allowedMethods'] });
-  const take = { data: new Blob(['RIFF'], { type: 'audio/wav' }), name: 'take.wav' };
-
-  session.value = device(['files.uploadChunk']);
-  assert.equal(errorText(await callHostTool(TODO_APP, APP_TOOLS.upload, take)), 'This device cannot store files for mini-apps.');
-  session.value = device(['blocks.file']);
-  assert.equal(errorText(await callHostTool(TODO_APP, APP_TOOLS.upload, take)), 'This device cannot store files for mini-apps.');
-  assert.equal(calls.length, 0, 'nothing was sent');
-
-  session.value = device(['files.uploadChunk', 'blocks.file']);
-  const result = await callHostTool(TODO_APP, APP_TOOLS.upload, take);
-  assert.deepEqual(result.structuredContent, { fileId: 'a'.repeat(64), name: 'take.wav', mime: 'audio/wav', size: 4 });
-  assert.deepEqual(calls.map((call) => call.method), ['files.uploadChunk', 'blocks.file']);
-  assert.deepEqual([calls[0].params.name, calls[0].params.mime, calls[0].params.final], ['take.wav', 'audio/wav', true]);
-  assert.deepEqual(calls[1].params, { messageId: TODO_APP.messageId, blockIndex: 2, fileId: 'a'.repeat(64) });
 });

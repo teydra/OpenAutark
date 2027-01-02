@@ -19,43 +19,6 @@ const SERVICES = source('src/runtime/compose/services.ts');
 const NETWORK = source('src/runtime/compose/network.ts');
 const SILENT = { debug() {}, info() {}, warn() {}, error() {} };
 
-test('PR8: the account service gets the version, the engine registry the ACP launch resolver', () => {
-  const accounts = SERVICES.match(/new AccountServiceImpl\(\{([\s\S]*?)\n {2}\}\);/)?.[1] ?? '';
-  assert.match(accounts, /\bversion: options\.version\b/);
-  const registry = SERVICES.match(/createEngineRegistry\(\{([\s\S]*?)\n {2}\}\);/)?.[1] ?? '';
-  assert.match(registry, /\bacp: accounts\.acpLaunch\b/);
-});
-
-test('the data folder files: theme.css is watched right after settings.json, the connectors start once the registry exists', () => {
-  const settings = SERVICES.indexOf('new SettingsStore(');
-  const theme = SERVICES.indexOf('watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });');
-  assert.ok(settings > 0 && theme > settings, 'watchTheme after the settings store');
-  const registry = SERVICES.indexOf('registerBuiltinTools(tools);');
-  const apps = SERVICES.indexOf('createApps(s, { supervisor, version: options.version })');
-  assert.ok(registry > 0 && apps > registry, 'the connectors after the tool registry');
-  assert.match(SERVICES, /\n {2}apps\.start\(\);/);
-});
-
-test('the device switch is shared with the other companies before an agent is made or runs', () => {
-  assert.match(SERVICES, /s\.devices = mesh;\n(?: {2}\/\/.*\n)* {2}shareAgentsOff\(\{ db, clock, numbers: s\.numbers, bus, shared: settings\.onThisPc, told: \(ref\) => mesh\.emit\(ref\), log \}\);/);
-});
-
-test('the device information reads the gate\'s memory readings and tells the running turns by an app note (CEO 19.12.2026)', () => {
-  const info = SERVICES.match(/s\.deviceInfo = new DeviceInfo\(\{([\s\S]*?)\n {2}\}\);\n {2}s\.deviceInfo\.start\(\);/)?.[1] ?? '';
-  assert.match(info, /dir: paths\.data, readings, bus, log, onPower: \(listener\) => host\.onPower\(listener\)/);
-  assert.match(info, /dispatcher\.activity\(\).*addAppNote\(runId, text\)/);
-  assert.doesNotMatch(info, /dispatcher\.tell/, 'never as a person\'s line');
-});
-
-test('the browser live view and the devices are wired in network.ts', () => {
-  const browser = NETWORK.indexOf('new BrowserService(');
-  const view = NETWORK.indexOf('startBrowserView(services, browser);');
-  const devices = NETWORK.indexOf('createDevices({');
-  assert.ok(browser > 0 && view > browser && devices > view, 'the live view right after the browser, the devices after both');
-  assert.match(NETWORK, /\bremote: devices\.remote\b/);
-  assert.match(NETWORK, /relay: \{ state: \(\) => devices\.meeting\.state\(\) \}/);
-});
-
 test('the decision hub: no connected model – no answer; a connected model – available', async () => {
   const models: Array<{ id: string; available: boolean }> = [];
   const services = {

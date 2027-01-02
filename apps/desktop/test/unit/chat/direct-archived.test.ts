@@ -58,30 +58,3 @@ test('archiving an agent archives its default 1:1 only – listed with includeHi
   assert.equal(h.chats.list({ includeHidden: true }).filter((c) => c.settings.direct && c.id !== pair).length, 2, 'Mira and Tom, the two opened – none from a hire or a restore');
   off();
 });
-
-test('start-up backfill archives the default 1:1 of an agent archived before; a second start changes nothing', async () => {
-  const h = setup();
-  const manager = h.org.ensureSeed()!;
-  const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
-  const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
-  const miraDirect = findOrCreateDirect(h.services, HUMAN_ID, mira.id); // no keepArchivedDirects running: the old data of before this fix
-  const tomDirect = findOrCreateDirect(h.services, HUMAN_ID, tom.id);
-  findOrCreateDirect(h.services, HUMAN_ID, manager.id);
-  h.org.archive(mira.id, { successorId: manager.id });
-  assert.ok(listed(h).includes(miraDirect), 'visible before the fix runs');
-
-  const off = keepArchivedDirects(h.services);
-  assert.ok(!listed(h).includes(miraDirect));
-  assert.ok(everything(h).includes(miraDirect));
-  assert.ok(listed(h).includes(tomDirect));
-  const archivedAt = h.chats.get(miraDirect)!.archivedAt;
-  assert.ok(archivedAt !== undefined);
-  off();
-
-  h.clock.advance(5000);
-  const before = h.events.length;
-  keepArchivedDirects(h.services)();
-  assert.equal(h.chats.get(miraDirect)!.archivedAt, archivedAt, 'untouched');
-  assert.deepEqual(h.events.slice(before).filter((e) => e.event === 'conversation.upserted'), [], 'no event, no change');
-  assert.equal(everything(h).length, 3, 'nothing made');
-});

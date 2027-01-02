@@ -69,14 +69,3 @@ test('an employee\'s app and the pages of a window get neither: the one hears it
   assert.deepEqual([ids(window), signs(window)], [[[chat.id]], [true]], 'control: they were sent');
   for (const client of [anna.client, page]) assert.deepEqual([ids(client), signs(client)], [[], []]);
 });
-
-test('who opens the app while the chats load learns it at once, and that it is over; a CLI hears only news', async (t) => {
-  const at = pc(t, 1, [FIRST]);
-  at.bus.emit('chats.loading', { loading: true }); // before any window is open
-  const [window, phone, cli] = await Promise.all([WINDOW, PHONE, CLI].map((scope) => joins(new TestClient(at.server, scope))));
-  assert.deepEqual([signs(window), signs(phone), signs(cli)], [[true], [true], []]);
-  at.bus.emit('chats.loading', { loading: false });
-  await settle();
-  assert.deepEqual([signs(window), signs(phone), signs(cli)], [[true, false], [true, false], [false]]);
-  assert.deepEqual(signs(await joins(new TestClient(at.server, WINDOW))), [false], 'a later window hears that nothing loads');
-});

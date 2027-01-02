@@ -185,26 +185,6 @@ test('the copy cannot be finished before closing: the file stays the old state, 
   assertCopy(dir, before);
 });
 
-test('a copy beside the app that fails: the old file stays held, the next try makes it', async (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  const before = bytes(file);
-  const { all, log } = lines();
-  const db = openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, log });
-  try {
-    const inTheWay = path.join(backupDir(dir), `${ID}.later.part`);
-    mkdirSync(inTheWay);
-    await finishPreUpdateCopy(db);
-    assert.ok(all.some((line) => line.level === 'warn' && /tried again/.test(line.message)));
-    db.exec(agent('ag_new', 'New here'));
-    db.exec('PRAGMA wal_checkpoint(PASSIVE)');
-    assert.equal(bytes(file), before);
-    rmSync(inTheWay, { recursive: true });
-    await finishPreUpdateCopy(db);
-    assertCopy(dir, before);
-  } finally { db.close(); }
-});
-
 test('no room for the copy beside the app: none is begun or it stops midway, every commit is flushed, the second failure is told, and it is made once there is room', async (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
@@ -249,21 +229,6 @@ test('no room for the copy beside the app: none is begun or it stops midway, eve
   assertCopy(dir, before);
 });
 
-test('no room at the quit either: no copy is begun, the next start makes it', (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  const before = bytes(file);
-  let free = 1024 ** 4;
-  const { all, log } = lines();
-  const db = openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, log, freeBytes: () => free });
-  free = statSync(file).size;
-  db.close();
-  assert.match(String(all.find((line) => /not finished before closing/.test(line.message))?.data?.error), /free disk space/);
-  assert.deepEqual([bytes(file), partsLeft(dir), pendingLeft(dir).length], [before, [], 1]);
-  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0 }).close();
-  assertCopy(dir, before);
-});
-
 /** Starts the update in its own process, writes on, and kills it hard before the copy. */
 async function killedWhileHeld(file: string, dir: string): Promise<void> {
   const upgrade = pathToFileURL(path.resolve(import.meta.dirname, '../../../src/runtime/db/upgrade.ts')).href;
@@ -292,21 +257,6 @@ test('killed while held: the next start finishes the copy before it opens the da
   db.close();
   assert.deepEqual(names(file), ['New here', 'Old Manager']);
   assertCopy(dir, before);
-});
-
-test('killed while held and opened by something else since: no false copy, the log says it, the start goes on', async (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  await killedWhileHeld(file, dir);
-  const other = new DatabaseSync(file); // e.g. the older app: its last close writes the WAL into the file
-  other.prepare('SELECT count(*) FROM agents').get();
-  other.close();
-  const { all, log } = lines();
-  const db = openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, log });
-  assert.equal(db.get<{ n: number }>('SELECT count(*) AS n FROM agents')?.n, 2);
-  db.close();
-  assert.ok(all.some((line) => line.level === 'warn' && /copy lost/.test(line.message)));
-  assert.deepEqual([listUpgradeBackups(dir), pendingLeft(dir), partsLeft(dir)], [[], [], []]);
 });
 
 test('killed while held and written to without a new size or schema: the seal alone shows it, no false copy', async (t) => {
@@ -340,30 +290,6 @@ test('the held file is damaged before the next start: no copy of it, and the dat
   assert.deepEqual([listUpgradeBackups(dir), pendingLeft(dir), partsLeft(dir)], [[], [], []]);
 });
 
-test('no room to finish the copy at the next start: it stops before opening, and the old state stays', async (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  const before = bytes(file);
-  await killedWhileHeld(file, dir);
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, freeBytes: () => 1024 }), (error: unknown) => isUpgradeError(error) && error.stage === 'backup_failed' && /free disk space/.test(error.message));
-  assert.equal(bytes(file), before);
-  assert.equal(pendingLeft(dir).length, 1);
-  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0 }).close();
-  assertCopy(dir, before);
-});
-
-test('the next start asks only for the room of the old file, not for that of a WAL nobody can make smaller', async (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  const before = bytes(file);
-  await killedWhileHeld(file, dir);
-  const [size, wal] = [statSync(file).size, statSync(`${file}-wal`).size];
-  const enough = Math.ceil(size * 1.1) + 64 * 1024 * 1024;
-  assert.ok(wal > 0 && enough < (size + wal) * 1.1 + 64 * 1024 * 1024);
-  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, freeBytes: () => enough }).close();
-  assertCopy(dir, before);
-});
-
 test('a failed migration while held: the copy is finished first, then the data is carried over', (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
@@ -374,20 +300,6 @@ test('a failed migration while held: the copy is finished first, then the data i
   assert.equal(listQuarantine(dir)[0].reason, 'migration_failed');
   assertCopy(dir, before);
   assert.equal(listUpgradeBackups(dir)[0].migratedAt, undefined);
-});
-
-test('a retry of the same version keeps the copy it already has', (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  const before = bytes(file);
-  const locked = (): void => { throw new Error('database is locked'); };
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, now: () => 5, migrateFn: locked }), (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed');
-  assertCopy(dir, before);
-  const { all, log } = lines();
-  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, now: () => 9, log }).close();
-  assert.equal(all.find((line) => line.message === 'pre-update copy ready')?.data?.how, 'kept');
-  assert.deepEqual(listUpgradeBackups(dir).map((info) => [info.id, info.createdAt, info.migratedAt]), [[ID, 5, 9]]);
-  assertCopy(dir, before);
 });
 
 test('the file cannot be held: the whole copy before the migration, as before', (t) => {

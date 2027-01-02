@@ -6,6 +6,7 @@
 
 import { effect } from '@preact/signals';
 import { choiceNow, chosenAudio, rememberAudio } from './audio-devices.ts';
+import { awaySounds } from './call-sound.ts';
 import { followCallVolume } from './call-volume.ts';
 
 /** `on`: the speaker its element was last sent to ('': the default). `moving`: until it is where it should be. */
@@ -31,17 +32,26 @@ function route(out: Out): Promise<void> | undefined {
 
 export class Players {
   private readonly all = new Map<string, Out>();
-  private readonly off: () => void;
+  private readonly offs: Array<() => void>;
+  private readonly callId: string;
   private silent = false;
 
-  constructor() {
-    this.off = effect(() => { void chosenAudio.value; for (const out of this.all.values()) void route(out); });
+  constructor(callId: string) {
+    this.callId = callId;
+    this.offs = [
+      effect(() => { void chosenAudio.value; for (const out of this.all.values()) void route(out); }),
+      effect(() => { void awaySounds.value; this.mute(); }),
+    ];
   }
+
+  /** Not heard here: all of it while silent, and who is heard through an outside meeting (`id` begins with the peer's). */
+  private muted(id: string): boolean { return this.silent || awaySounds.peek().has(`${this.callId} ${id.split(' ')[0]}`); }
+  private mute(): void { for (const [id, { player }] of this.all) player.muted = this.muted(id); }
 
   /** Nothing of it is heard here while `on` (quiet-here.ts); the streams stay, for who speaks and for a recording. */
   silence(on: boolean): void {
     this.silent = on;
-    for (const { player } of this.all.values()) player.muted = on;
+    this.mute();
   }
 
   /** Plays `stream` as `id` from now (null: no longer). */
@@ -54,7 +64,7 @@ export class Players {
     }
     const out: Out = had ?? { player: new Audio(), stream, on: '' };
     out.player.autoplay = true;
-    out.player.muted = this.silent;
+    out.player.muted = this.muted(id);
     out.stream = stream;
     this.all.set(id, out);
     const start = () => {
@@ -68,7 +78,7 @@ export class Players {
   }
 
   stop(): void {
-    this.off();
+    for (const off of this.offs) off();
     for (const { player } of this.all.values()) player.srcObject = null;
     this.all.clear();
   }

@@ -32,8 +32,6 @@ export function lists(patterns: LevelOf[][], all: ListOf[]): Tables {
 
 /** Which list a paragraph or a style stands in, as Word writes it: from 1; 0 none; -1 the first one, with an indent of its own. */
 export const inList = (at: number, depth = 0): Bytes[] => [entry(0x260a, depth), entry(0x460b, word(at & 0xffff))];
-export const indent = (left: number, first: number): Bytes[] => [entry(0x840f, word(left & 0xffff)), entry(0x8411, word(first & 0xffff))];
-
 /** Styles by their place; an empty place is left out. `base`: the place of the one it is made from. `list`: what it says about its
  *  paragraphs, `letters` about their letters. `forLetters`: a style that letters have of their own (0x4a30 names its place). */
 export interface StyleOf { base?: number; list?: Bytes[]; letters?: Bytes[]; forLetters?: boolean }

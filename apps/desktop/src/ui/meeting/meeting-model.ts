@@ -266,20 +266,25 @@ export function invitedLine(names: readonly string[]): string {
 /**
  * What the call's seat in an outside meeting said last (runtime calls/outside/bridge.ts): at its door, or why it is not there.
  * Nothing once it came in or left. `open`: it is not there and will not be by itself, so the person gets the link and
- * `act`, what the button beside it does (calls.outsideJoin).
+ * `act`, what the button beside it does (calls.outsideJoin). A line with a `pc` is about that PC's person alone, so only its windows
+ * (`here`) count it, also once another seat brings the call.
  */
-export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined, service?: string): { text: string; open: boolean; act?: 'Finish joining' | 'Try again' } | undefined {
+export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined, service?: string, here?: string): { text: string; open: boolean; act?: 'Finish joining' | 'Try again' } | undefined {
+  let shared = false; // the call itself is in there
   for (let i = lines.length - 1; callId && i >= 0; i--) {
     const status = lines[i].meta?.status;
-    const details = status?.details as { callId?: string; outside?: MeetingPhase; service?: string; device?: CallJoin } | undefined;
+    const details = status?.details as { callId?: string; outside?: MeetingPhase; service?: string; pc?: string; device?: CallJoin } | undefined;
     if (details?.callId !== callId) continue;
     if (details.outside && details.service && details.service !== service) return undefined;
     if (details.outside) {
-      if (!status?.text) return undefined;
+      if (details.pc && details.pc !== here) continue;
+      if (!status?.text || (shared && !details.pc)) return undefined;
       const open = details.outside !== 'waiting' && details.outside !== 'joining';
       return { text: status.text, open, ...(open ? { act: needsPerson(details.outside) ? 'Finish joining' as const : 'Try again' as const } : {}) };
     }
-    if (details.device && isOutsideLeg(details.device)) return undefined;
+    if (!details.device || !isOutsideLeg(details.device)) continue;
+    if (!here || details.device.pc === here) return undefined;
+    shared = true;
   }
   return undefined;
 }

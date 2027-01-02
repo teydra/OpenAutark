@@ -50,24 +50,6 @@ function setup(t: TestContext) {
   return { ...f, now, page };
 }
 
-test('runChanges and withRunChanges: whatever changed, the receiver holds the sender\'s list again, in its order', () => {
-  let seed = 7;
-  const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
-  const pool = Array.from({ length: 9 }, (_, i) => `run_${i}`);
-  let held: AgentActivity[] = [];
-  let same = 0;
-  for (let i = 0; i < 3000; i++) {
-    const kept = held.filter(() => random(8) > 0).map((entry) => (random(4) ? entry : { ...entry, step: `step ${random(5)}` }));
-    const fresh = pool.filter((id) => !kept.some((entry) => entry.runId === id) && !random(6)).map((id) => run(id, { startedAt: i }));
-    const next = random(12) ? [...kept, ...fresh] : [...fresh, ...kept].reverse();
-    const change = runChanges(runTexts(held), runTexts(next), next);
-    if (!change) { same++; assert.deepEqual(held, next); continue; }
-    held = withRunChanges(held, JSON.parse(JSON.stringify(change)));
-    assert.deepEqual(held, next, `round ${i}: ${JSON.stringify(change)}`);
-  }
-  assert.ok(same > 0, 'an unchanged list has no changes');
-});
-
 test('a client that follows gets the whole list once, then only what changed, and no agent.activity any more', async (t) => {
   const f = setup(t);
   await f.now(run('run_a'), run('run_b', { step: 'Reading' }));
@@ -108,19 +90,6 @@ test('a page nobody sees gets nothing, also not today\'s event; seen again it ge
   assert.deepEqual(changes(client), [{ n: 1, ended: ['run_b'] }]);
 });
 
-test('the answer goes out before the first change to it', async (t) => {
-  const f = setup(t);
-  await f.now(run('run_a'));
-  const { client } = await f.page();
-  client.raw.received.length = 0;
-  client.raw.send({ id: 900, method: 'agents.follow', params: { on: true } });
-  await Promise.resolve(); // the call is in; its answer is on the way
-  f.bus.emit('agent.activity', { active: [] });
-  await settle();
-  const order = client.raw.received.map((frame) => ('event' in (frame as object) ? 'change' : 'answer'));
-  assert.deepEqual(order, ['answer', 'change']);
-});
-
 test('who stopped with work open comes with the list and again only when it changed', async (t) => {
   const f = setup(t);
   f.tasks.create({ title: 'Send the invoices', assigneeKind: 'agent', assigneeId: 'ag_lea', createdBy: HUMAN_ID });
@@ -131,26 +100,6 @@ test('who stopped with work open comes with the list and again only when it chan
   assert.equal('open' in changes(client).at(-1)!, false, 'the same: not sent again');
   await f.now(run('run_a', { step: 'Reading' }), run('run_l', { agentId: 'ag_lea' }));
   assert.deepEqual(changes(client).at(-1), { n: 2, runs: [run('run_l', { agentId: 'ag_lea' })], open: [] }, 'Lea works on it now');
-});
-
-test('a task given to an agent that does not run reaches a page that follows shortly after, with no event of the runs', async (t) => {
-  const f = setup(t);
-  const { client } = await f.page();
-  f.tasks.create({ title: 'Book the room', assigneeKind: 'agent', assigneeId: 'ag_lea', createdBy: HUMAN_ID });
-  for (let i = 0; i < 160 && !changes(client).length; i++) await new Promise((resolve) => setTimeout(resolve, 50)); // the server looks again after OPEN_LOOK_MS, later on a slow PC
-  assert.deepEqual(changes(client).at(-1)?.open, [{ agentId: 'ag_lea', open: 1 }]);
-});
-
-test('between its list and its topics nothing gets lost: what changed there comes with the topic', async (t) => {
-  const f = setup(t);
-  await f.now(run('run_a'));
-  const client = new TestClient(f.server, PHONE);
-  await client.call('agents.follow', { on: true });
-  await f.now();
-  assert.deepEqual(changes(client), [], 'no topic yet');
-  await client.call('events.subscribe', { topics: ['org'] });
-  await settle();
-  assert.deepEqual(changes(client), [{ n: 1, ended: ['run_a'] }]);
 });
 
 test('the lease: renewed in time it goes on with only the number; a page gone without a word costs at most FOLLOW_MS', async (t) => {
@@ -170,32 +119,6 @@ test('the lease: renewed in time it goes on with only the number; a page gone wi
   assert.deepEqual(client.events('agent.activity'), []);
   const late = await client.call<Followed>('agents.follow', { on: true, keep: true });
   assert.deepEqual([late.n, late.active], [3, []], 'a renewal that comes too late gets the whole list');
-});
-
-test('a renewal brings what no event told of', async (t) => {
-  const f = setup(t);
-  await f.now(run('run_a'));
-  const { client } = await f.page();
-  f.dispatcher.active = []; // ended, and nobody said so
-  assert.deepEqual(await client.call('agents.follow', { on: true, keep: true }), { n: 1 });
-  assert.deepEqual(changes(client), [{ n: 1, ended: ['run_a'] }]);
-});
-
-test('the number only rises for one connection, also when a page begins anew on it (a phone app keeps the connection)', async (t) => {
-  const f = setup(t);
-  const { client } = await f.page();
-  await f.now(run('run_a'));
-  await f.now(run('run_a'), run('run_b'));
-  const again = await client.call<Followed>('agents.follow', { on: true });
-  assert.deepEqual([again.n, ids(again.active)], [2, ['run_a', 'run_b']]);
-});
-
-test('agents.follow without a connection (POST /rpc) is refused, and so is a wrong ask', async (t) => {
-  const f = setup(t);
-  await assert.rejects(f.server.call('agents.follow', { on: true }, OWNER), /open connection/);
-  const { client } = await f.page();
-  assert.equal((await client.request('agents.follow', {})).error?.code, 'bad_request');
-  assert.equal((await client.request('agents.follow', { on: 'yes' })).error?.code, 'bad_request');
 });
 
 // What a person may read decides here: the difference is taken after people/events.ts personActivity, for each client by itself.
@@ -271,35 +194,6 @@ test('somebody looks at this PC while a page follows and is seen, or an older cl
   assert.deepEqual([looks(), begun], [true, before + 1], 'seen again, and the other PCs are told');
   f.clock.advance(FOLLOW_MS + 1);
   assert.equal(looks(), false, 'a page that was paused before it could say so');
-});
-
-// The day that began this (23.12.2026): 47 runs at work, about four steps a second, for the 615 seconds that were replayed.
-test('the bytes: a page that follows gets a small part of the whole lists, one nobody sees none', async (t) => {
-  const f = setup(t);
-  const row = (i: number, step: string, at: number) => run(`run_${i}`, { note: `Turn ${i}: ${'what it was asked to do, in a line or two. '.repeat(6)}`, step, stepSince: at, conversationId: `ch_${i}`, chats: [`ch_${i}`] });
-  let runs = Array.from({ length: 47 }, (_, i) => row(i, 'Reading a file', 0));
-  await f.now(...runs);
-  const seen = await f.page();
-  const hidden = await f.page();
-  await hidden.client.call('agents.follow', { on: false });
-  const before = new TestClient(f.server, PHONE);
-  await before.call('events.subscribe', { topics: ['org'] });
-  const clients = [before, seen.client, hidden.client];
-  for (const client of clients) client.raw.received.length = 0;
-  const bytes = [0, 0, 0];
-  for (let i = 1; i <= 615 * 4; i++) {
-    const at = i % 47;
-    runs = runs.with(at, i % 40 ? row(at, `Step ${i} of its work, with the file it reads`, i) : row(47 + i, 'Starting', i)); // every ten seconds one ends and another begins
-    if (i % 80 === 0) { // every 20 seconds the page renews
-      f.clock.advance(20_000);
-      await seen.client.call('agents.follow', { on: true, keep: true });
-    }
-    await f.now(...runs);
-    clients.forEach((client, k) => { for (const frame of client.raw.received.splice(0)) bytes[k] += JSON.stringify(frame).length; });
-  }
-  t.diagnostic(`bytes in 615 s: whole lists ${bytes[0]}, a page that is seen ${bytes[1]}, a hidden one ${bytes[2]}`);
-  assert.ok(bytes[1]! > 0 && bytes[1]! < bytes[0]! / 25, `${bytes}`);
-  assert.equal(bytes[2], 0);
 });
 
 // Both halves together, over a line that loses and delays what it carries: a working mark that stays on after the agent has

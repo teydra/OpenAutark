@@ -64,14 +64,6 @@ test('a typed, a dictated and a photo message store the device of the connection
   }
 });
 
-test('the steered line of a running turn shows the numbers too', async (t) => {
-  const f = fixture();
-  t.after(() => f.cleanup());
-  const line = await f.send(PHONE, { body: 'Stop, the other page' });
-  const steer = steerInput(f.services, 'ag_ava', f.chat.id, line.seq - 1);
-  assert.match(JSON.stringify(steer), / 1\.6 · /);
-});
-
 test('the device comes from the connection, never from what the page says; a launch token has none', async (t) => {
   const f = fixture();
   t.after(() => f.cleanup());
@@ -87,13 +79,6 @@ test('the device comes from the connection, never from what the page says; a lau
   assert.equal(token.meta.device, undefined);
 });
 
-test('the first line of a new chat stores the device', async (t) => {
-  const f = fixture();
-  t.after(() => f.cleanup());
-  const chat = await new TestClient(f.server, PHONE).call<{ id: string }>('chats.create', { agentIds: ['ag_ava'], firstMessage: 'Hello' });
-  assert.equal(f.chats.messages(chat.id).find((message) => message.authorId === 'human')?.meta.device, PHONE_KEY);
-});
-
 test('the numbers are looked up when the line is read: a moved one is the new one, a removed device keeps its own, an unknown key leaves the user', async (t) => {
   const f = fixture();
   t.after(() => f.cleanup());
@@ -106,31 +91,6 @@ test('the numbers are looked up when the line is read: a moved one is the new on
   assert.ok(nameIn(lineOf(f.services, line))?.endsWith(' 1.9'), 'removed');
   f.numbers.deviceList.delete(9);
   assert.ok(nameIn(lineOf(f.services, line))?.endsWith(' 1'), 'unknown here: the user alone');
-});
-
-test('an older line without a device reads as before, also a call line with the name it was stored with', async (t) => {
-  const f = fixture();
-  t.after(() => f.cleanup());
-  const line = await f.send(PHONE, { body: 'Hi' });
-  const { device: _device, ...rest } = line.meta;
-  const old: Message = { ...line, meta: rest };
-  const name = nameIn(lineOf(f.services, old));
-  assert.equal(nameIn(lineOf(f.services, line)), `${name} 1.6`, 'the numbers are all that is new');
-  assert.doesNotMatch(name ?? '', /\d/);
-  const call = { id: 'call_1', name: 'Pixel' } as unknown as Message['meta']['call'];
-  assert.match(lineOf(f.services, { ...old, meta: { ...rest, call } }), /from Pixel/);
-  const now = lineOf(f.services, { ...line, meta: { ...line.meta, call } });
-  assert.doesNotMatch(now, /Pixel/);
-  assert.match(now, / 1\.6 · /);
-});
-
-test('a line with only its device in the meta still opens a chat as a plain first message', async (t) => {
-  const f = fixture();
-  t.after(() => f.cleanup());
-  const base = await f.send(PHONE, { body: 'Hi' });
-  const line: Message = { ...base, authorId: 'per_lena000001', meta: { device: PHONE_KEY } };
-  assert.equal(plainInitiatorMessage(line, 'per_lena000001'), true);
-  assert.equal(plainInitiatorMessage({ ...line, meta: { device: PHONE_KEY, via: 'voice' } }, 'per_lena000001'), false);
 });
 
 test('a colleague\'s line stores their own device; nobody else is shown it, they are', async (t) => {

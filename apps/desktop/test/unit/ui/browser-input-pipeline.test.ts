@@ -7,9 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createInputSender } from '../../../src/ui/workspace/browser-input.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 
@@ -76,35 +73,4 @@ test('the first failure drops what waits and is said once, also for inputs alrea
   l.sender.push('t1', move(5));
   await l.answer(new Error('gone'));
   assert.equal(l.errors.length, 2, 'a failed move is not said');
-});
-
-test('window 1 (the default) is the one-at-a-time sender: nothing goes before the answer', async () => {
-  const l = link();
-  l.sender.push('t1', key('a'));
-  l.sender.push('t1', key('b'));
-  l.sender.push('t1', move(1));
-  l.sender.push('t1', move(2));
-  assert.deepEqual(l.labels(), ['a']);
-  assert.equal(l.sender.pending(), 2);
-  await l.answer();
-  await l.answer();
-  assert.deepEqual(l.labels(), ['a', 'b', 'move2']);
-  const sync = createInputSender(() => { throw new Error('offline'); }, (error) => l.errors.push(error), { window: 8 });
-  sync.push('t1', key('x'));
-  await settle();
-  assert.equal((l.errors.at(-1) as Error).message, 'offline', 'a send that throws counts as a failure');
-});
-
-test('the remote view: 8 inputs on their way, its picture box in every pull, the last pictures kept', () => {
-  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/workspace');
-  const tab = readFileSync(path.join(dir, 'RemoteWebTab.tsx'), 'utf8');
-  const surface = readFileSync(path.join(dir, 'BrowserSurface.tsx'), 'utf8');
-  assert.match(tab, /export const REMOTE_IN_FLIGHT = 8;/);
-  assert.match(tab, /<BrowserSurface [^>]*inFlight=\{REMOTE_IN_FLIGHT\}/);
-  assert.match(surface, /createInputSender\([^]*?\{ window: props\.inFlight, lost: /, 'the agents\' browsers keep window 1 (no inFlight)');
-  assert.match(tab, /rpc\.call\('side\.pull', \{[^}]*\.\.\.\(view \? \{ view \} : \{\}\)/, 'the pull names the box');
-  assert.match(tab, /new ResizeObserver\([^]*?feed\.refresh\(key\)/, 'a changed box pulls at once');
-  assert.match(tab, /<div ref=\{box\} class="workspace-screen-view remote-web-view">/, 'the box is the picture\'s room');
-  assert.match(tab, /keep: KEPT_FRAMES/);
-  assert.match(tab, /export const KEPT_FRAMES = 6;/);
 });

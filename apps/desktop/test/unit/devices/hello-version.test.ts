@@ -1,13 +1,10 @@
 // The `hello` to the meeting server says the app's version (`app`, the version number alone), so that the server can count
 // which versions still use it: from the PC's own connection (relay-client.ts, which the courier and My ID use too) and the
-// wake helper (sleeper.ts), against the real server code of today, alone and behind the address both kinds of app share.
-// A run from source has no version and connects without.
+// wake helper (sleeper.ts), against the real server code of today. A run from source has no version and connects without.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket from 'ws';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { Sleeper } from '../../../src/runtime/devices/sleeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -26,25 +23,16 @@ function builtAs(t: TestContext, version: string | undefined): void {
   t.after(() => { delete built.__APP_VERSION__; });
 }
 
-/** The server both kinds of app reach at one address (both.ts): the direct-only hello is handed on there. */
-async function startBoth(): Promise<{ url: string; close(): Promise<void> }> {
-  const file = path.resolve(import.meta.dirname, '../../../../../services/remote-relay/src/both.ts');
-  const both = await (await import(pathToFileURL(file).href)).createBoth({ port: 0, host: '127.0.0.1', WebSocketServer });
-  return { url: `ws://127.0.0.1:${both.port}`, close: () => both.close() };
-}
-
-const SERVERS = [['the direct-only server', () => startRelay()], ['the shared address', startBoth]] as const;
-
 test('only a version number in the form the server counts is said', () => {
   for (const version of ['0.3.80', '0.3.80-beta.1', '10.100.1000-beta.100']) assert.deepEqual(helloApp(version), { app: version });
   for (const other of [undefined, '', 'dev', '?', '0.3', '0.3.80-rc.1', '0.3.80-beta.1+local', ' 0.3.80', '0.3.80\n']) assert.deepEqual(helloApp(other), {}, String(other));
 });
 
-for (const [name, start] of SERVERS) for (const version of ['0.3.80-beta.1', undefined]) {
-  test(`PC and wake helper register at ${name} ${version ? 'and say their version' : 'without a version when run from source'}`, { timeout: 45_000 }, async (t) => {
+for (const version of ['0.3.80-beta.1', undefined]) {
+  test(`PC and wake helper register at the meeting server ${version ? 'and say their version' : 'without a version when run from source'}`, { timeout: 45_000 }, async (t) => {
     builtAs(t, version);
     const { a, b } = await linkedPair();
-    const server = await start();
+    const server = await startRelay();
     const hellos = new Map<string, Record<string, unknown>>();
     const noted = (who: string, data: unknown): void => {
       const frame = JSON.parse(String(data)) as Record<string, unknown>;

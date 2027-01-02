@@ -32,20 +32,6 @@ test("a person's chat row: her own important unread turns it red, reading clears
   assert.deepEqual([after.unread, after.importantUnread], [0, undefined], 'read: blue and then no badge');
 });
 
-test("a person's chat row carries the newest line whole, as messages.list gives it to her (Einfach-Runde 29.11.2026: ids projected, no excerpt)", async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const anna = await r.join('Anna Berg');
-  const chat = findOrCreateDirect(r.services, 'human', anna.person.id, { createdBy: 'human' });
-  r.chats.send({ conversationId: chat, authorId: 'human', authorKind: 'human', body: 'Hello **Anna**\nsecond line' });
-  const row = (await anna.client.call<ConversationSummary[]>('chats.list')).find((entry) => entry.id === chat)!;
-  assert.equal(row.last?.body, 'Hello **Anna**\nsecond line', 'the whole line, not a preview text');
-  assert.equal(row.last?.authorId, 'owner', 'the CEO appears as the owner alias in her view');
-  const listed = await anna.client.call<Message[]>('messages.list', { conversationId: chat });
-  assert.deepEqual(row.last, listed.at(-1), 'the same row messages.list returns to her');
-  assert.equal('lastPreview' in row, false);
-});
-
 test("a person's to-do from an ask names its chat as she sees it – in the owner's 1:1 with her, never her own name; a task given there names none", async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());

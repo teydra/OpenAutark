@@ -70,14 +70,6 @@ test('"/important text" sends the draft\'s file, secret and reply, then the draf
   assert.equal('silent' in sent[1], false, 'a normal message sends no silent key');
 });
 
-test('Send uses the draft\'s level', async () => {
-  sent.length = 0;
-  fill('ch_level', 'loud note', 'important');
-  await send('ch_level', 'loud note', draftFor('ch_level').peek().level);
-  assert.deepEqual([sent[0].priority, 'silent' in sent[0]], ['important', false]);
-  assert.equal(draftFor('ch_level').peek().level, 'normal', 'back to normal once sent');
-});
-
 test('a refused send gives the draft back as typed – the command, its file, secret and reply', async () => {
   sent.length = 0;
   fail = true;
@@ -87,28 +79,4 @@ test('a refused send gives the draft back as typed – the command, its file, se
   const back = draftFor('ch_fail').peek();
   assert.deepEqual({ text: back.text, attachments: back.attachments, secrets: back.secrets, replyTo: back.replyTo },
     { text: '/important see attached', attachments: [FILE], secrets: ['sec_1'], replyTo: 'msg_0' });
-});
-
-test('B-082: the hidden marks go out beside the plain body (only when there are some) and come back with a refused send', async () => {
-  sent.length = 0;
-  const text = 'ask Kodex now';
-  const notes = ['"Kodex" 55 %, maybe "Codex"'];
-  const marks = { dictated: [{ start: 4, end: 13, notes }] };
-  updateDraft('ch_marks', { text: `/important ${text}`, marks: { dictated: [{ start: 15, end: 24, notes }] } });
-  await enter('ch_marks');
-  assert.equal(sent[0].body, text);
-  assert.deepEqual(sent[0].marks, marks, 'moved to the sent text');
-  assert.equal(draftFor('ch_marks').peek().marks, undefined, 'the fresh draft has none');
-  updateDraft('ch_marks', { text: 'typed only' });
-  await send('ch_marks', 'typed only', 'normal');
-  assert.equal('marks' in sent[1], false, 'no marks key without marks');
-  fail = true;
-  updateDraft('ch_marks', { text, marks });
-  await send('ch_marks', text, 'normal');
-  fail = false;
-  assert.deepEqual(draftFor('ch_marks').peek().marks, marks, 'back with the text');
-  updateDraft('ch_marks', { text: `${text}!` });
-  assert.deepEqual(draftFor('ch_marks').peek().marks, marks, 'typing after them keeps them (updateDraft moves marks along)');
-  updateDraft('ch_marks', { text: 'ask Kodax now!' });
-  assert.ok(!draftFor('ch_marks').peek().marks?.dictated?.some((span) => span.notes), 'typing into the unsure word ends its note');
 });

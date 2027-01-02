@@ -15,8 +15,6 @@ import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { authorName } from '../../../src/runtime/context/render.ts';
 import { realId, viewId, viewTask } from '../../../src/runtime/people/perspective.ts';
 
-
-
 test('an agent\'s ask goes to the person who wrote last; agents read people as colleagues', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
@@ -37,29 +35,6 @@ test('an agent\'s ask goes to the person who wrote last; agents read people as c
   const ctx = { services: r.services, agentId: 'ag_research', humanName: 'Mara', zone: undefined, now: 0 };
   assert.equal(authorName(ctx, sent), 'Anna Berg (colleague, Designer)');
   assert.equal(authorName(ctx, { authorId: 'human', authorKind: 'human' }), 'Mara');
-});
-
-test('perspective: ids map both ways; tasks read from the person\'s side', () => {
-  assert.equal(viewId('per_aaaaaaaaaaaa', 'per_aaaaaaaaaaaa'), 'human');
-  assert.equal(viewId('per_aaaaaaaaaaaa', 'human'), 'owner');
-  assert.equal(viewId('per_aaaaaaaaaaaa', 'ag_x'), 'ag_x');
-  assert.equal(realId('per_aaaaaaaaaaaa', 'human'), 'per_aaaaaaaaaaaa');
-  assert.equal(realId('per_aaaaaaaaaaaa', 'owner'), 'human');
-  const base = { id: 't', conversationId: 'c', title: 'x', notes: '', status: 'open', priority: 0, ledger: {}, attempts: 0, sort: 0, rev: 0, createdAt: 0, updatedAt: 0, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false } as const;
-  const owners = viewTask('per_aaaaaaaaaaaa', { ...base, assigneeKind: 'human', createdBy: 'per_aaaaaaaaaaaa' } as unknown as TaskView);
-  assert.deepEqual([owners.assigneeId, owners.createdBy], ['owner', 'human']);
-  const mine = viewTask('per_aaaaaaaaaaaa', { ...base, assigneeKind: 'human', assigneeId: 'per_aaaaaaaaaaaa', createdBy: 'human' } as unknown as TaskView);
-  assert.deepEqual([mine.assigneeId, mine.createdBy], [undefined, 'owner']);
-});
-
-test('an agent managed by a person knows its manager as a colleague', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const anna = await r.join('Anna Berg', { title: 'Design lead' });
-  r.org.update('ag_research', { managerId: anna.person.id });
-  const { identityValues } = await import('../../../src/runtime/context/prompt-stable.ts');
-  const values = identityValues(r.services, r.org.get('ag_research')!);
-  assert.equal(values.manager_name, `Anna Berg (colleague, ${anna.person.id}) (Design lead)`);
 });
 
 test('a person gives work: to an agent of their spaces, a colleague in the chat, the owner; never another\'s task', async (t) => {

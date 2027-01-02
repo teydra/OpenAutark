@@ -251,7 +251,8 @@ export function meetingPage(camera = false, pictures = false): void {
 
   const about = { deviceId: 'default', groupId: 'autark', kind: 'audioinput' as const, label: 'Autark' };
   const refuse = (name: string, text: string): Promise<never> => Promise.reject(new DOMException(text, name));
-  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
+  const ear = { ...about, kind: 'audiooutput' as const }; // without one Meet says "Speaker not found"
+  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }, ear] : [about, ear];
   // Replaced on the prototype: a page calling MediaDevices.prototype.…call(…) would else reach this PC's real devices.
   const give = (on: object, name: string, value: unknown): void => { Object.defineProperty(on, name, { configurable: true, writable: true, value }); };
   const media = typeof MediaDevices === 'function' ? MediaDevices.prototype : devices;
@@ -266,9 +267,10 @@ export function meetingPage(camera = false, pictures = false): void {
     if (name in Navigator.prototype) give(Navigator.prototype, name, (wanted: MediaStreamConstraints, done: (stream: MediaStream) => void, failed: (error: unknown) => void) => { void devices.getUserMedia(wanted).then(done, failed); });
   }
   if (!seat) return;
-  // Zoom's web client plays the others through Web Audio, with no track a connection would show: there the seat also hears
-  // what the page sends to the speaker. Only there – elsewhere a voice would be heard twice.
-  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$/.test(top!.location.hostname ?? '')) {
+  // Zoom's web client plays the others through Web Audio, with no track a connection would show, and so does Meet in a group
+  // call: it decodes them itself, and its tracks stay silent (2 Jan 2027). There the seat also hears what the page sends to
+  // the speaker. Only there – elsewhere a voice would be heard twice.
+  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$|^meet\.google\.com$/.test(top!.location.hostname ?? '')) {
     type Wire = (this: AudioNode, ...to: unknown[]) => unknown;
     const connect = AudioNode.prototype.connect as unknown as Wire;
     const disconnect = AudioNode.prototype.disconnect as unknown as Wire;

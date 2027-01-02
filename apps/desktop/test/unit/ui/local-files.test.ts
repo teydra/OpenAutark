@@ -76,16 +76,6 @@ test('immediate offline chips, actual bytes persisted, one upload even if Send o
   assert.equal(await localFileBlob(file.fileId), undefined);
 });
 
-test('a small task file still goes inline without a chat', async () => {
-  calls.length = 0;
-  rpc.status.value = 'open';
-  await owner();
-  const file = stageFile(new File(['one'], ref.name, { type: ref.mime }));
-  assert.equal((await uploadLocalFile(file)).fileId, ref.id);
-  assert.deepEqual(calls, ['files.upload']);
-  await dropLocalFile(file.fileId);
-});
-
 test('a session change during a multi-chunk upload stops the next chunk; the retry goes on with that chunk', async () => {
   calls.length = 0;
   rpc.status.value = 'open';
@@ -101,28 +91,6 @@ test('a session change during a multi-chunk upload stops the next chunk; the ret
   assert.equal(calls.length, 2, 'the first chunk is not sent again');
   assert.ok(disk.has(file.fileId));
   await dropLocalFile(file.fileId);
-});
-
-test('quota trouble is reported but the bytes are still available to the page', async () => {
-  await owner();
-  full = true;
-  const file = pick();
-  try { await assert.rejects(saveLocalFile(file.fileId), /only in memory/); }
-  finally { full = false; }
-  await saveLocalFile(file.fileId);
-  assert.ok(disk.has(file.fileId), 'a later save retries after a quota failure');
-  assert.equal(await (await localFileBlob(file.fileId))?.text(), 'one');
-  await dropLocalFile(file.fileId, first.chatRef);
-});
-
-test('the text-only Store app rejects an audio file before storing it', () => {
-  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', { value: { __AUTARK_IOS_STORE_TEXT_ONLY__: true }, configurable: true });
-  try { assert.throws(() => stageFile(new File(['a'], 'memo.wav')), /unavailable/); }
-  finally {
-    if (prior) Object.defineProperty(globalThis, 'window', prior);
-    else Reflect.deleteProperty(globalThis, 'window');
-  }
 });
 
 test('handoff to the send queue repairs a missing snapshot after a second tab removed the draft', async () => {

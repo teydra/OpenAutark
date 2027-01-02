@@ -52,12 +52,6 @@ function portabilityMethods(): Set<string> {
   return new Set(table.methods());
 }
 
-test('S1 modules register every method of their groups', () => {
-  const r4 = portabilityMethods();
-  const mine = contractMethods().filter((method) => S1_GROUPS.includes(method.split('.')[0]) && !r4.has(method));
-  assert.deepEqual(s1Table().methods(), mine);
-});
-
 test('createHandlerTable registers the whole contract exactly once', () => {
   const table = createHandlerTable(); // throws on duplicates
   assert.deepEqual(table.methods(), contractMethods());

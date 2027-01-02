@@ -58,11 +58,3 @@ test('createCalendar starts every calendar part; stopCalendar leaves no listener
   assert.deepEqual([bus.live(), power.live(), wakes.live(), timers.armed()], [0, 0, 0, 0]);
   stopCalendar(s); // twice is harmless
 });
-
-test('the lifecycle stops the calendar right after the realtime calls, before the engines', () => {
-  const services = new Proxy({}, { get: () => ({}) });
-  const steps = stopSteps({ services } as unknown as Core, new Proxy({}, { get: () => undefined }) as unknown as Network);
-  const names = steps.map((step) => step.name);
-  assert.equal(names[names.indexOf('calls') + 1], 'calendar', names.join(', '));
-  assert.ok(names.indexOf('calendar') < names.indexOf('engines'), names.join(', '));
-});

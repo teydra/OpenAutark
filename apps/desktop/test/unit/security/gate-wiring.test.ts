@@ -83,7 +83,7 @@ const OTHER_MEET = 'https://meet.google.com/zzz-zzzz-zzz';
 /** This runtime's seats in outside meetings, with the one I sit in as the test sets it (none: undefined). */
 function sittingIn(h: ReturnType<typeof secured>, t: TestContext) {
   Object.assign(h.services, { host: { meeting: async () => ({}) } });
-  wireOutside(h.services, { log: { onStart: () => () => {}, onEnd: () => () => {}, running: () => [] } } as never);
+  wireOutside(h.services, { log: { onStart: () => () => {}, onEnd: () => () => {}, running: () => [], here: () => [] } } as never);
   t.after(() => stopOutside(h.services));
   const seat = { url: undefined as string | undefined };
   outsideSeatsOf(h.services)!.meetingOf = () => seat.url;

@@ -306,6 +306,9 @@ export abstract class HttpEngine implements Engine {
           }
           results.push({ id: call.id, name: call.name, output });
         }
+        // The time ends the last result, as app notes begin one: a line beside the results would be a person's (agents/app-notes.ts).
+        const last = results.at(-1);
+        if (last && input.clock) last.output = { ...last.output, content: [...last.output.content, { type: 'text', text: `Time: ${input.clock()}` }] };
         convo.addResults(results);
         // Beta: a chat.send with done: true ends the turn after its round; the model reads the results at its next wake.
         if (input.ends?.()) return { text: hide(texts.join('\n\n')).trim(), stop: 'done', usage: usage.result() };

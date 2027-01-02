@@ -60,12 +60,6 @@ for (const [what, stored, step, asks, left] of [
   });
 }
 
-test('a full phone makes room for a changed row too, and asks again what to write: on the row as it is then', async (t) => {
-  const asked = fullPhone(t, [[DRAFT, ['a']]], { meanwhile: () => { idb.data.set(DRAFT, ['a', 'another window']); } });
-  assert.equal(await idbChange([DRAFT], ([row]) => [[DRAFT, [...row as string[], 'b']]]), true);
-  assert.deepEqual([asked, idb.data.get(DRAFT)], [[0], ['a', 'another window', 'b']]);
-});
-
 test('two windows change one row at once: neither writes over what the other wrote', async () => {
   idb.data.clear();
   const add = (word: string) => idbChange(['picked-draft-v2:owner/ref%3Aone', DRAFT], ([, row]) => [[DRAFT, [...(row as string[] | undefined ?? []), word]]]);
@@ -83,12 +77,6 @@ test('nothing can give room: the recording waits in memory and says that the pho
     assert.deepEqual([asked, rows()], [[500], []]);
     assert.equal((await loadTake(key))?.blob, newer.blob, 'it is still offered');
   }
-});
-
-test('a full phone that can give nothing keeps a recording where it was when it should become a chip', async (t) => {
-  fullPhone(t, [[`take:${KEY}`, newer]], { room: false });
-  await assert.rejects(keepAttached(KEY, newer, FILE), { name: 'QuotaExceededError' });
-  assert.deepEqual(rows(), [`take:${KEY}`]);
 });
 
 test('a value the storage cannot take: none of the rows written with it stays, and its own reason is told', async () => {

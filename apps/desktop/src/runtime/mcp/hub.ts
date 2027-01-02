@@ -57,6 +57,7 @@ interface LeaseState {
   specs?: ToolSpec[]; // offered tools, computed once per lease (mode is fixed for a run)
   tools?: readonly string[]; // the names the turn offers (S2: a resumed session's own)
   engine?: string; // the engine's id: how it writes a tool's name (tools.find's description)
+  clock?: () => string; // the time as a part of its own behind each result, for an engine that cannot give it itself (EngineCaps.clock)
 }
 
 type Reply = { response?: RpcResponse; sessionId?: string; invalid?: boolean } | undefined;
@@ -73,9 +74,9 @@ export class Mcp implements McpHub {
     this.deps = deps;
   }
 
-  lease(ctx: LeaseContext, tools?: readonly string[], engine?: string): { url: string; token: string; release(): void } {
+  lease(ctx: LeaseContext, tools?: readonly string[], engine?: string, clock?: () => string): { url: string; token: string; release(): void } {
     const token = randomBytes(32).toString('base64url');
-    const state: LeaseState = { ctx: { ...ctx }, controller: new AbortController(), inflight: new Map(), ...(tools ? { tools } : {}), ...(engine ? { engine } : {}) };
+    const state: LeaseState = { ctx: { ...ctx }, controller: new AbortController(), inflight: new Map(), ...(tools ? { tools } : {}), ...(engine ? { engine } : {}), ...(clock ? { clock } : {}) };
     this.leases.set(token, state);
     return {
       url: `${this.base()}/mcp/${token}`,
@@ -272,7 +273,9 @@ export class Mcp implements McpHub {
       // What the app tells the running turn comes with this result (agents/app-notes.ts), never as a person's line.
       const runId = lease.ctx.runId;
       const taken = (line: string) => { if (runId) try { services.runs.item(runId, { kind: 'note', data: { appNote: safeRedact(services.secrets, line) }, effectStatus: 'none' }); } catch { /* the run log only */ } };
-      return rpcResult(id, toCallResult(withAppNotes(runId, output, taken)));
+      const result = toCallResult(withAppNotes(runId, output, taken));
+      if (lease.clock) result.content.push({ type: 'text', text: lease.clock() });
+      return rpcResult(id, result);
     } catch (error) {
       // Tool failures are results the model can read, not protocol errors.
       services.log.warn('mcp tool call failed', { tool: name, runId: lease.ctx.runId, error: clip(error instanceof Error ? error.message : String(error), 300) });

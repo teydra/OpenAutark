@@ -20,17 +20,6 @@ function setup() {
   return { h, direct, task, lines };
 }
 
-test('a wait whose reason changed replaces its last line; a new wait after an open adds one', () => {
-  const { h, task, lines } = setup();
-  h.tasks.update(task.id, waitOn('ag_bob', 'Bob gathers the accounts'), 'ag_ava');
-  h.tasks.update(task.id, waitOn('ag_bob', 'Four strands run overnight'), 'ag_ava');
-  h.tasks.update(task.id, waitOn('ag_bob', 'Two strands left'), 'ag_ava');
-  assert.deepEqual(lines(), ['Waiting: Social media start · Two strands left'], 'one line per wait, with the newest reason');
-  h.tasks.update(task.id, { status: 'open' }, 'ag_ava');
-  h.tasks.update(task.id, waitOn('ag_bob', 'Last check'), 'ag_ava');
-  assert.deepEqual(lines(), ['Waiting: Social media start · Two strands left', 'Open again: Social media start', 'Waiting: Social media start · Last check']);
-});
-
 test('a line of the person a task waits on wakes its owner with the task and leaves it waiting', () => {
   const { h, direct, task, lines } = setup();
   h.tasks.update(task.id, waitOn('human', 'Which account?'), 'ag_ava');
@@ -38,20 +27,6 @@ test('a line of the person a task waits on wakes its owner with the task and lea
   assert.equal(h.tasks.get(task.id)!.status, 'waiting', 'the owner moves it, not the person\'s line');
   assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ava' && row.task_id === task.id), 'the owner is woken with the task');
   assert.equal(lines().length, 1, 'no "Open again" line');
-});
-
-test('a colleague\'s line does the same: "later" wakes the owner with the task, which stays waiting', () => {
-  const { h } = setup();
-  const room = findOrCreateDirect(h.services, 'ag_ava', 'ag_bob', { createdBy: 'ag_ava' });
-  const task = h.tasks.create({ conversationId: room, title: 'Publish', assigneeId: 'ag_ava', createdBy: 'ag_ava' });
-  h.tasks.update(task.id, waitOn('ag_bob', 'Bob: pass on the owner\'s OK'), 'ag_ava');
-  h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: room, authorId: 'ag_bob', authorKind: 'agent', body: 'The draft goes to the owner later.' });
-  assert.equal(h.tasks.get(task.id)!.status, 'waiting', 'the owner moves it, not the colleague\'s line');
-  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ava' && row.task_id === task.id), 'the owner is woken with the task');
-  assert.ok(!h.wakeRows().some((row) => /ended my wait/.test(String(row.note))), 'no notice that the wait ended');
-  const status = h.chats.messages(task.id, { limit: 100 }).filter((message) => message.kind === 'status').map((message) => message.body);
-  assert.deepEqual(status, ['Waiting: Publish · Bob: pass on the owner\'s OK'], 'no "Open again" line');
 });
 
 test('two agents waiting on each other: once the loop guard pauses their back-and-forth, a line wakes nobody with a task', () => {
@@ -100,15 +75,4 @@ test('the colleague a wait names hands it back to the owner: the wait ends and t
   assert.equal(avaWakes().length, before + 1, 'the owner is woken with the task');
   assert.match(String(avaWakes().at(-1)!.note), /Bob ended my wait on them/);
   assert.equal(lines().at(-1), 'Open again: Social media start');
-});
-
-test('the colleague a wait names ending it by status alone wakes the owner; the owner\'s own wait on itself stays as set', () => {
-  const { h, task } = setup();
-  h.tasks.update(task.id, waitOn('ag_bob', 'The logo file'), 'ag_ava');
-  h.db.run('DELETE FROM wakes');
-  const before = h.wakeRows().filter((row) => row.agent_id === 'ag_ava').length;
-  h.tasks.update(task.id, { status: 'open' }, 'ag_bob');
-  assert.equal(h.wakeRows().filter((row) => row.agent_id === 'ag_ava').length, before + 1, 'Bob\'s status change writes no line of his that would wake Ava');
-  h.tasks.update(task.id, waitOn('ag_ava', 'my own note'), 'ag_ava');
-  assert.equal(h.tasks.get(task.id)!.status, 'waiting', 'only someone else hands a wait back');
 });

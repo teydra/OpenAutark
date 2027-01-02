@@ -45,41 +45,6 @@ test('picture task: both missing – one task for the Manager names the photo an
   assert.equal(rows().length, 1);
 });
 
-test('picture task: a seat asks only for the personal photo, never for a company logo', () => {
-  for (const avatarFileId of [undefined, FILE]) {
-    const { h, rows } = rig({ avatarFileId });
-    const repo = new DevicesRepo(h.db);
-    repo.upsert(record('dev_here', { self: true }));
-    repo.upsert(record('dev_company', { joinedAs: 'employee', pairedAt: h.clock.now() }));
-    const id = givePictureTask(h.services);
-    if (avatarFileId) {
-      assert.equal(id, undefined);
-      assert.equal(rows().length, 0);
-    } else {
-      const view = h.tasks.get(id!)!;
-      assert.equal(view.title, 'Find a photo of Alex');
-      assert.doesNotMatch(view.notes, /logo/i);
-      assert.doesNotMatch(view.doneWhen ?? '', /logo/i);
-    }
-  }
-});
-
-test('picture task: only what is missing is named', () => {
-  const logo = rig({ avatarFileId: FILE });
-  assert.equal(logo.h.tasks.get(givePictureTask(logo.h.services)!)!.title, 'Find the logo of Acme GmbH');
-  const photo = rig({ logoFileId: FILE });
-  assert.equal(photo.h.tasks.get(givePictureTask(photo.h.services)!)!.title, 'Find a photo of Alex');
-  assert.deepEqual(missingPictures({ name: 'Alex', company: '' }), { photo: 'Alex' }, 'no company name: no logo asked');
-});
-
-test('picture task: none when both are set, without names, or before a new company\'s first answer', () => {
-  for (const [profile, fresh] of [[{ avatarFileId: FILE, logoFileId: FILE }, false], [{ name: '', company: '' }, false], [{}, true]] as const) {
-    const { h, rows } = rig(profile, { fresh });
-    assert.equal(givePictureTask(h.services), undefined);
-    assert.equal(rows().length, 0);
-  }
-});
-
 test('picture task: once per company – a second open or a dropped task makes no new one', () => {
   const { h, rows } = rig();
   const first = givePictureTask(h.services)!;

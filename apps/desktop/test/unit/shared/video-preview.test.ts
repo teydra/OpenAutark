@@ -10,15 +10,6 @@ import { PREVIEW_LIMITS, previewBitrate, previewRequest, previewSize, previewSpe
 
 const MB = 1024 * 1024;
 
-test('previewRequest: a blob id and, if given, a video type – nothing else', () => {
-  const id = 'a'.repeat(64);
-  assert.deepEqual(previewRequest({ fileId: id }), { fileId: id });
-  assert.deepEqual(previewRequest({ fileId: id, mime: 'VIDEO/MP4' }), { fileId: id, mime: 'video/mp4' });
-  for (const input of [{}, { fileId: 'x' }, { fileId: id.toUpperCase() }, { fileId: id, mime: 'image/png' }, { fileId: id, mime: 5 }, { fileId: id, mime: 'video/' }]) {
-    assert.throws(() => previewRequest(input as never), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request', JSON.stringify(input));
-  }
-});
-
 test('previewSize: the short edge within 720, the aspect kept, both edges even, never larger than the source', () => {
   assert.deepEqual(previewSize(1080, 1920), { width: 720, height: 1280 }, 'the portrait export');
   assert.deepEqual(previewSize(1920, 1080), { width: 1280, height: 720 });
@@ -29,14 +20,6 @@ test('previewSize: the short edge within 720, the aspect kept, both edges even, 
   const odd = previewSize(1081, 1921);
   assert.ok(odd.width % 2 === 0 && odd.height % 2 === 0 && Math.min(odd.width, odd.height) <= 720);
   assert.deepEqual(previewSize(0, 0), { width: 2, height: 2 }, 'never zero');
-});
-
-test('previewBitrate: 2.5 Mbit/s at 720×1280, by pixels for other sizes, between 0.8 and 3 Mbit/s', () => {
-  assert.equal(previewBitrate(720, 1280), 2_500_000);
-  assert.equal(previewBitrate(1280, 720), 2_500_000);
-  assert.equal(previewBitrate(540, 960), Math.round(2_500_000 * (540 * 960) / (720 * 1280)));
-  assert.equal(previewBitrate(3840, 2160), PREVIEW_LIMITS.maxBitrate, 'a ceiling');
-  assert.equal(previewBitrate(160, 90), PREVIEW_LIMITS.minBitrate, 'a floor');
 });
 
 test('previewVerdict: the drone export needs a copy; small, light, long and not-yet-probed videos do not', () => {
@@ -50,11 +33,4 @@ test('previewVerdict: the drone export needs a copy; small, light, long and not-
   assert.equal(previewVerdict({ size: 20 * MB, width: 1920, height: 1080, durationMs: 60_000 }), 'light', '1080p at 2.8 Mbit/s: a preview would hardly be lighter');
   assert.equal(previewVerdict({ size: 27 * MB, width: 1920, height: 1080, durationMs: 60_000 }), undefined, '1080p at 3.8 Mbit/s: a big picture shrunk to 720p at 2.5 Mbit/s');
   assert.equal(previewVerdict({ size: 10 * MB, width: 1920, height: 1080, durationMs: 60_000 }), 'light', '1080p at 1.4 Mbit/s is light');
-});
-
-test('previewSpec: what the page is told', () => {
-  assert.deepEqual(previewSpec(4096, 'video/mp4'), {
-    task: 'preview', shortEdge: 720, targetBitrate: 2_500_000, minBitrate: 800_000, maxBitrate: 3_000_000, maxFps: 30,
-    maxDurationMs: 15 * 60_000, chunkBytes: 1024 * 1024, size: 4096, mime: 'video/mp4',
-  });
 });

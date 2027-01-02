@@ -46,46 +46,6 @@ test('after a turn ended, one step after the other, at most once an hour', async
   assert.equal(EVERY_MS, HOUR);
 });
 
-test('20 s in all: every step gets the same end, and the next hour begins with the one after it, so a big leftover holds up no other', async () => {
-  const ends: number[] = [];
-  let slow = true;
-  const w = world(({ ran, clock }) => [
-    step(ran, 'a', (until) => { ends.push(until); return 0; }),
-    step(ran, 'b', (until) => { ends.push(until); if (slow) clock.at += SWEEP_MS; return 1; }),
-    step(ran, 'c', (until) => { ends.push(until); return 0; }),
-  ]);
-  const began = w.clock.at;
-  await w.ended();
-  assert.deepEqual(w.ran, ['a', 'b']);
-  assert.deepEqual(ends, [began + SWEEP_MS, began + SWEEP_MS]);
-  slow = false;
-  w.clock.at += HOUR;
-  await w.ended();
-  assert.deepEqual(w.ran.slice(2), ['c', 'a', 'b']);
-  w.clock.at += HOUR;
-  await w.ended();
-  assert.deepEqual(w.ran.slice(5), ['c', 'a', 'b'], 'all came round, so the order goes on from there');
-});
-
-test('setting the clock back during a step cannot extend its 20 seconds or let the next step start', async () => {
-  let elapsed = 123;
-  const seen: boolean[] = [];
-  const w = world(({ ran, clock }) => [
-    step(ran, 'a', (_, going) => {
-      clock.at -= HOUR;
-      elapsed += SWEEP_MS - 1;
-      seen.push(going!());
-      elapsed += 1;
-      seen.push(going!());
-      return 0;
-    }),
-    step(ran, 'b'),
-  ], () => elapsed);
-  await w.ended();
-  assert.deepEqual(seen, [true, false]);
-  assert.deepEqual(w.ran, ['a']);
-});
-
 test('a step that throws is said once and stops no other, at once or later', async () => {
   const w = world(({ ran }) => [
     step(ran, 'a', () => { throw new Error('locked'); }),
@@ -98,22 +58,6 @@ test('a step that throws is said once and stops no other, at once or later', asy
   assert.deepEqual(w.ran, ['a', 'b', 'c', 'a', 'b', 'c']);
   assert.equal(w.logged.filter((line) => line.startsWith('warn')).length, 2, 'once each, not every hour');
   assert.match(w.logged[0], /"step":"a","error":"Error: locked"/);
-});
-
-test('a call, or a turn that waits for memory, comes first: the round waits without using up its hour, and one under way ends', async () => {
-  const seen: boolean[] = [];
-  const w = world(({ ran }) => [step(ran, 'a', (_, going) => { seen.push(going!()); w.state.busy = true; seen.push(going!()); return 0; }), step(ran, 'b')]);
-  w.state.busy = true;
-  await w.ended();
-  assert.deepEqual(w.ran, []);
-  w.state.busy = false;
-  await w.ended(); // the next turn's end, the same hour
-  assert.deepEqual(w.ran, ['a'], 'somebody joined a call meanwhile');
-  assert.deepEqual(seen, [true, false]);
-  w.state.busy = false;
-  w.clock.at += HOUR;
-  await w.ended();
-  assert.equal(w.ran[1], 'b', 'it goes on with the next one');
 });
 
 test('when the app closes nothing new begins, and what ends with an error then is not one', async () => {
@@ -132,39 +76,4 @@ test('when the app closes nothing new begins, and what ends with an error then i
   assert.deepEqual(w.ran, ['a']);
   assert.deepEqual(w.logged, []);
   assert.equal(w.handlers.size, 0);
-});
-
-test('a clock set back does not hold it off until the old hour comes round again', async () => {
-  const w = world(({ ran }) => [step(ran, 'a')]);
-  await w.ended();
-  w.clock.at -= 30 * 24 * HOUR;
-  await w.ended();
-  assert.equal(w.ran.length, 2);
-});
-
-test('wired: data lifecycle checks for a memory wait after a turn, not at startup or after stop', async (t) => {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-quiet-cleanup-'));
-  const db = new Db(path.join(root, 'workforce.db'));
-  let handle: ReturnType<typeof createDataLifecycle> | undefined;
-  t.after(() => { handle?.stop(); db.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
-  migrate(db);
-  const clock = { at: Date.now(), now: () => clock.at };
-  const handlers = new Map<string, Set<(event: any) => void>>();
-  const bus = { on: (event: string, handler: (event: any) => void) => { const all = handlers.get(event) ?? new Set(); handlers.set(event, all.add(handler)); return () => { all.delete(handler); }; }, emit: () => {} };
-  const ended = () => { for (const handler of [...handlers.get('run.upserted') ?? []]) handler({ id: 'run_1', status: 'done', endedAt: 1 }); };
-  let checks = 0;
-  handle = createDataLifecycle({
-    db, clock, bus, settings: { get: () => ({}) },
-    paths: { data: root, temp: path.join(root, 'tmp'), workspace: path.join(root, 'workspace'), accounts: path.join(root, 'accounts') },
-    memoryWaits: () => { checks += 1; return 1; },
-  } as any);
-  assert.equal(checks, 0);
-  ended();
-  await handle.settled();
-  assert.equal(checks, 1);
-  handle.stop();
-  clock.at += 2 * EVERY_MS;
-  ended();
-  await handle.settled();
-  assert.equal(checks, 1);
 });

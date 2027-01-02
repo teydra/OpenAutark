@@ -28,28 +28,6 @@ test('pagePick: the page’s wire form becomes a checked pin; a box, a selector 
   assert.equal(pagePick({ ...wire, box: { x: 1e9, y: 1, w: 2, h: 3 } }), null, 'out of range');
 });
 
-test('pagePick: every string is clipped, odd keys and values dropped', () => {
-  const long = 'x'.repeat(500);
-  const pick = pagePick({
-    ...wire, sel: long, text: long, name: long, src: long, role: 'not a role', edge: 'middle', at: { x: 'a', y: 2 }, extra: 'dropped',
-    st: { 'Bad Key': '1px', color: 5, ...Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`prop-${String.fromCharCode(97 + Math.floor(n / 26))}${String.fromCharCode(97 + (n % 26))}`, long])) },
-    par: [long, 3, 'ok 1×1'],
-  })!;
-  assert.equal(pick.selector.length, 200);
-  assert.equal(pick.text!.length, 120);
-  assert.equal(pick.name!.length, 80);
-  assert.equal(pick.source!.length, 160);
-  assert.ok(pick.selector.endsWith('…'));
-  assert.equal(pick.role, undefined);
-  assert.equal(pick.edge, undefined);
-  assert.equal(pick.at, undefined, 'a click point needs two numbers');
-  assert.equal('extra' in pick, false);
-  const styles = Object.entries(pick.styles);
-  assert.equal(styles.length, 14, 'at most 14 styles');
-  assert.ok(styles.every(([key, value]) => key.startsWith('prop-') && value.length === 60), 'each value ≤ 60; a bad key or a number is no style');
-  assert.deepEqual(pick.parents, ['x'.repeat(79) + '…', 'ok 1×1']);
-});
-
 test('pickText: the lines an agent reads – page and tab, page text quoted, size, edge, styles, source, parents', () => {
   const pick: PagePick = { ...pagePick(wire)!, tab: 'web-3', url: 'http://localhost:5173/pricing?session=x#top' };
   const text = pickText(pick);

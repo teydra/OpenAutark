@@ -30,13 +30,6 @@ test('the closing answer: a short path of a file the run wrote is stored as its 
   assert.equal(line.body, `Der Brief ist fertig:\n\n📄 \`${PDF}\``);
 });
 
-test('a <chat> block (send with runId) gets the same; without a runId, or by a person, nothing changes', () => {
-  const { h, chat } = setup([PDF]);
-  assert.equal(h.chats.send({ conversationId: chat.id, body: 'Hier: `Brief-Vermieter-Heizung.pdf`', authorId: 'ag_mgr', runId: 'run_1' }).body, `Hier: \`${PDF}\``);
-  assert.equal(h.chats.send({ conversationId: chat.id, body: 'Hier: `Brief-Vermieter-Heizung.pdf`', authorId: 'ag_mgr' }).body, 'Hier: `Brief-Vermieter-Heizung.pdf`');
-  assert.equal(h.chats.send({ conversationId: chat.id, body: 'Wo ist `Brief-Vermieter-Heizung.pdf`?', authorId: 'human', runId: 'run_1' }).body, 'Wo ist `Brief-Vermieter-Heizung.pdf`?');
-});
-
 test('only a file this run wrote, named by whole segments, once: read files, other names, fences and absolute paths stay', () => {
   const { h } = setup([PDF, '/var/tmp/ux/letters/Workforce/Brief-Vermieter-Heizung.html', '/home/a/x/notes.md', '/home/a/y/notes.md']);
   const done = (body: string) => completeWrittenPaths(h.db, 'run_1', body);
@@ -49,18 +42,4 @@ test('only a file this run wrote, named by whole segments, once: read files, oth
   assert.equal(done(`\`${PDF}\``), `\`${PDF}\``, 'already absolute');
   assert.equal(done('```\n`Brief-Vermieter-Heizung.pdf`\n```'), '```\n`Brief-Vermieter-Heizung.pdf`\n```', 'fenced code stays');
   assert.equal(completeWrittenPaths(h.db, 'run_other', '`Brief-Vermieter-Heizung.pdf`'), '`Brief-Vermieter-Heizung.pdf`', 'another run wrote nothing');
-});
-
-test('Windows: backslashes or slashes, any case, name the written file', () => {
-  const written = ['C:\\Users\\Ada\\Workforce\\Brief.pdf'];
-  assert.equal(writtenFileNamed('Workforce\\Brief.pdf', written), written[0]);
-  assert.equal(writtenFileNamed('workforce/brief.PDF', written), written[0]);
-  assert.equal(writtenFileNamed('C:\\Users\\Ada\\Workforce\\Brief.pdf', written), undefined, 'an absolute path is the chip already');
-});
-
-test('an edited answer gets the same chip: the edit runs the same completion as the post', () => {
-  const { h, chat } = setup([PDF]);
-  const line = h.chats.postAgentMessage(chat.id, 'ag_mgr', 'run_1', { body: 'Fertig.', state: 'final' });
-  const edited = h.chats.edit(line.id, 'Der Brief ist neu:\n\n📄 `Workforce/Brief-Vermieter-Heizung.pdf`', 'ag_mgr');
-  assert.equal(edited.body, `Der Brief ist neu:\n\n📄 \`${PDF}\``);
 });

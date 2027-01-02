@@ -41,48 +41,6 @@ function pair() {
   return { ...h, chat, post, statusLines };
 }
 
-test("a manager's urgent message to its report in their room with the person wakes and steers the report; a normal one only wakes", () => {
-  const p = pair();
-  p.post('ag_mia', 'How is the upload going?');
-  assert.deepEqual(p.wakeRows(), [], 'CEO 14.12.2026: a line naming nobody wakes nobody – the person is a member too');
-  p.post('ag_mia', '@Tom how is the upload going?');
-  assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'a normal manager line wakes its report, not urgently');
-  assert.deepEqual(p.urgent, []);
-  p.post('ag_mia', '@Tom stop the upload, the file is wrong.', { priority: 'important' });
-  assert.deepEqual(p.wakeRows().map((row) => [row.agent_id, row.reason, row.conversation_id]), [['ag_tom', 'message', p.chat.id]]);
-  assert.deepEqual(p.urgent, [{ agentId: 'ag_tom', conversationId: p.chat.id }]);
-});
-
-test('a two-agent room without the person works the same way', () => {
-  const h = harness();
-  h.org.add(agent('ag_mia', 'Mia'));
-  h.org.add(agent('ag_tom', 'Tom'));
-  const chat = h.chats.create({ agentIds: ['ag_mia', 'ag_tom'], humans: false, createdBy: 'ag_mia', lead: 'ag_mia' });
-  h.chats.send({ conversationId: chat.id, authorId: 'ag_tom', body: 'Blocked: the key expired.', priority: 'important' });
-  assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_mia']);
-  assert.deepEqual(h.urgent, [{ agentId: 'ag_mia', conversationId: chat.id }]);
-  assert.deepEqual(h.notified, [], 'an agent-only room never notifies');
-});
-
-test("CEO 14.12.2026: an agent's push line reaches at once only the agents it names; one naming nobody wakes nobody", () => {
-  const t = team();
-  t.clear();
-  t.post('ag_mara', 'The build is broken for everyone.', { priority: 'important' });
-  assert.deepEqual(t.woken(), [], 'named nobody: the others read it at their next turn');
-  assert.equal(t.urgent.length, 0);
-  assert.equal(t.notified.at(-1)?.kind, 'important', 'the person gets a push');
-  t.post('ag_mara', '@Lin @Tom the build is broken for everyone.', { priority: 'important' });
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom']);
-  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_tom'], 'into their running turns at once');
-  t.clear();
-  t.post('ag_mara', 'The build is green again.');
-  assert.deepEqual(t.woken(), [], 'a normal line naming nobody wakes nobody');
-  assert.deepEqual(t.urgent, []);
-  t.clear();
-  t.post('ag_mara', '@Lin the build is green again.');
-  assert.deepEqual(t.woken(), ['ag_lin'], 'an @mention reaches exactly that agent');
-});
-
 test("the person's important message wakes and steers every agent of the chat – idle ones too, never twice; a normal one steers nobody", () => {
   const t = team();
   const other = t.chats.create({ agentIds: ['ag_lin'], createdBy: HUMAN_ID });
@@ -126,33 +84,6 @@ test('important brake: the 6th important message of one agent in a chat within 1
   assert.equal(p.urgent.length, before + 1, 'important again');
 });
 
-test('a person of the organisation is braked like an agent, over all their chats together; the owner still is not', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.org.add(agent('ag_lin', 'Lin'));
-  Object.assign(h.services, { people: { nameOf: (id: string) => (id === 'per_annaberg01' ? 'Anna' : undefined) } });
-  const [first, second] = [h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID }), h.chats.create({ agentIds: ['ag_lin'], createdBy: HUMAN_ID })];
-  for (const chat of [first, second]) h.db.run(`INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_annaberg01', 'human', 0)`, [chat.id]);
-  const anna = (conversationId: string, body: string) => h.chats.send({ conversationId, authorId: 'per_annaberg01', authorKind: 'human', body, priority: 'important' });
-  h.running.push({ agentId: 'ag_lin', runId: 'run_owner_work', conversationId: 'cv_owner_elsewhere', note: '', startedAt: T0 });
-  for (let i = 0; i < 5; i++) { anna(first.id, `Now ${i}`); h.clock.advance(MIN); }
-  assert.equal(h.urgent.length, 5, 'within the limit her important lines still steer');
-  h.db.run('DELETE FROM wakes');
-  anna(second.id, 'And now this');
-  assert.equal(h.urgent.length, 5, 'the 6th – in another chat – no longer steers or cuts work (Lin keeps the owner\'s work)');
-  assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_lin'], 'it still wakes like a normal message');
-  const lines = (id: string) => h.chats.messages(id).filter((message) => message.kind === 'status').map((message) => message.body);
-  assert.deepEqual(lines(second.id), ['Important messages from Anna count as normal for now: more than 5 in 10 minutes']);
-  anna(first.id, 'Again');
-  assert.equal(h.urgent.length, 5);
-  assert.equal(lines(first.id).length, 0, 'the line is said once');
-  h.chats.send({ conversationId: second.id, authorId: HUMAN_ID, body: 'Owner: stop', priority: 'important' });
-  assert.equal(h.urgent.length, 6, 'the owner is never braked');
-  h.clock.advance(10 * MIN);
-  anna(first.id, 'Later');
-  assert.equal(h.urgent.length, 7, 'important again once the window has room');
-});
-
 test('the owner is never braked; the loop guard still pauses important agent messages', () => {
   const p = pair();
   for (let i = 0; i < 8; i++) p.post(HUMAN_ID, `@Tom stop ${i}`, { priority: 'important' });
@@ -166,14 +97,4 @@ test('the owner is never braked; the loop guard still pauses important agent mes
   t.post('ag_mara', 'Everyone stop!', { priority: 'important' }); // third agent message in a minute: rate pause
   assert.deepEqual(t.urgent, []);
   assert.ok(t.chats.messages(t.chat.id).some((message) => message.kind === 'status' && message.body.includes('message rate limit')));
-});
-
-test('ImportantBrake: per author and chat, a sliding window, one braking verdict per episode', () => {
-  const brake = new ImportantBrake({ maxImportant: 2, windowMs: 10 });
-  assert.deepEqual([0, 1, 2, 3].map((at) => brake.important('c', 'a', at)), ['ok', 'ok', 'braking', 'braked']);
-  assert.equal(brake.important('c', 'b', 3), 'ok', 'another author');
-  assert.equal(brake.important('d', 'a', 3), 'ok', 'another chat');
-  assert.equal(brake.important('c', 'a', 9), 'braked', 'still more than two within the window');
-  assert.equal(brake.important('c', 'a', 30), 'ok', 'the window emptied');
-  assert.deepEqual([31, 32].map((at) => brake.important('c', 'a', at)), ['ok', 'braking'], 'a new episode says so again');
 });

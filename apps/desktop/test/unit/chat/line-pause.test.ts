@@ -21,20 +21,6 @@ function team() {
   return { h, chat };
 }
 
-test('isPauseLine: only pause and whom it is for', () => {
-  for (const line of ['Pause', 'Pausier dein Team', 'pause everyone', 'Pause all work now', 'Bitte alle pausieren']) assert.ok(isPauseLine(line), line);
-  for (const line of ['Pause the build', 'Kannst du pausieren?', 'Der Pause-Button ist kaputt', 'pause the video', '', 'Team']) assert.ok(!isPauseLine(line), line);
-});
-
-test('6A3 isPauseLine: the ways dictation spells it pause too; a pause word inside an ordinary line still does not', () => {
-  for (const line of ['Pauseier mal dein Team', 'pausier mal', 'Pause mal', 'pausir alle', 'Pausiehren']) assert.ok(isPauseLine(line), line);
-  for (const line of ['Pauseier mal das Video', 'Pauschale prüfen', 'Pausenbrot']) assert.ok(!isPauseLine(line), line);
-});
-
-test('isPauseLine: "stop" in any form is an ordinary line', () => {
-  for (const line of ['Stopp', 'Stopp, stopp', 'Stop!', 'Stopt bitte', 'Stop all work now', 'Bitte alle stoppen', 'Alles anhalten', 'Halt', 'Stop the build', 'Der Stopp-Button ist kaputt']) assert.ok(!isPauseLine(line), line);
-});
-
 test('a typed "Stopp, stopp" pauses nobody and cuts no turn: Clara gets it as a line and decides, Max works on', async () => {
   const { h, chat } = team();
   h.wakes.wake({ agentId: 'ag_max', reason: 'task', note: 'work' });

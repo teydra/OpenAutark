@@ -41,6 +41,7 @@ import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
 import { personLabel } from '../lib/chat-naming.ts';
+import { useDevices } from '../lib/devices.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
 import { back, isGoneScreen, leaveRemovedMeeting, navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -119,6 +120,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   // the chat's settings alone make a meeting: any other chat at this address opens as the chat it is
   const notRoom = !!chat && !isMeeting(chat.settings);
   useEffect(() => { if (notRoom) navigate({ view: 'chat', id: conversationId }, { replace: true }); }, [notRoom, conversationId]);
+  const pc = useDevices().find((device) => device.self)?.id;
   if (notRoom) return null;
   if (missing) return <Header zone={phone ? 'phone' : 'main'} lead={backCell(back)} title="Meeting" />;
 
@@ -155,7 +157,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, seatLink(chat.settings.outsideLink)?.service) : undefined;
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, seatLink(chat.settings.outsideLink)?.service, pc) : undefined;
   // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);

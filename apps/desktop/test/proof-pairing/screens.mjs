@@ -85,4 +85,29 @@ export const screens = {
   joinConnected: '.remote-ok, .rail',
   otherUsers: '#settings-devices .device-others .fold-head button', // another person's devices stand folded under it
   companyDeviceAdded: '#settings-devices .device-row >> nth=1',
+  // ---------------------------------------------------------------- a guest in a meeting
+
+  /** Host: Meetings in the rail, a new meeting for the company, and its name. Enter creates it and opens its screen. */
+  meetings: '.rail-item[data-nav="calls"] button',
+  newMeeting: 'role=button[name="New company meeting"]',
+  newMeetingName: '#new-meeting-name',
+  /** There: the sheet with the guest link, which is made as the sheet opens. */
+  inviteGuests: 'role=button[name="Invite guests"]',
+  guestLinkCopy: '.guest-sheet-link button:has-text("Copy link"):enabled',
+  guestSheetClose: '.call-sheet-head button[aria-label="Close"]:visible',
+  /** Both: the button into the meeting. The guest's waits for a name. */
+  meetingJoin: 'button.meeting-join:enabled',
+  hostInMeeting: '.meeting-view[data-joined]',
+  cameraOn: 'role=button[name="Turn camera on"]',
+  cameraOff: 'role=button[name="Turn camera off"]',
+  /** Guest's page on the website: the name, the wait, the meeting. */
+  guestName: 'role=textbox[name="Your name"]',
+  guestWaits: 'text="Waiting to be let in"',
+  guestInMeeting: 'section.meeting-stage[aria-label="Meeting"] .meeting-controls', // the form for the name has the same section, without the label
+  /** Host: the card that says who asks, and its button. */
+  guestAsks: '.call-knock[aria-label="Gina Guest (guest) wants to join"]',
+  guestLetIn: '.call-knock[aria-label="Gina Guest (guest) wants to join"] button:text-is("Let in")',
+  /** Each one's picture of the other. Asked for in the page itself, so these two are plain CSS. */
+  hostSeesGuest: '.meeting-tile[aria-label^="Gina Guest, Guest"] video',
+  guestSeesHost: '.meeting-tile[aria-label^="Eva Example"] video',
 };

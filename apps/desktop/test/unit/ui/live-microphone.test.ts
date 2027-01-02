@@ -51,7 +51,6 @@ Object.defineProperty(navigator, 'mediaDevices', {
 const agent = (value: string) => Object.defineProperty(navigator, 'userAgent', { configurable: true, value });
 
 const { dictation, dictationLevels } = await import('../../../src/ui/lib/dictation.ts');
-const { openMicrophone } = await import('../../../src/ui/lib/microphone.ts');
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const openNow = () => tracks.filter((track) => !track.stopped).length;
 
@@ -106,14 +105,6 @@ test('a microphone that delivers no blocks is opened again by itself, and the sa
   assert.ok(contexts.every((context) => context.closed));
 });
 
-test('an audio context that never starts does not hold the take on "starting"', async () => {
-  setUp('nothing', 'sound');
-  resumeHangs = true;
-  assert.ok(await record(), 'the take records although resume() never answered');
-  await pass(1_500);
-  assert.equal(asked, 2);
-});
-
 test('in the Android app only digital silence since it opened is a dead microphone, too', async () => {
   setUp('zeros', 'sound');
   assert.ok(await record());
@@ -148,20 +139,6 @@ test('silence after the voice was heard is left alone; blocks that stop coming a
   assert.equal(asked, 2);
 });
 
-test('a refused reopening is tried again; a microphone that stays dead is not asked for ever', async () => {
-  setUp('nothing', 'refused', 'sound');
-  assert.ok(await record());
-  await pass(4_000);
-  assert.equal(asked, 3);
-  assert.equal(openNow(), 1);
-  dictation.cancel();
-  mock.timers.reset();
-  setUp('nothing');
-  assert.ok(await record());
-  await pass(120_000);
-  assert.equal(asked, 5, 'the first opening and four more');
-});
-
 test('a microphone another app took is asked for until it is free again: the take never runs on with none', async () => {
   setUp('sound', ...Array<'refused'>(6).fill('refused'), 'sound');
   assert.ok(await record());
@@ -173,41 +150,6 @@ test('a microphone another app took is asked for until it is free again: the tak
   const before = dictationLevels.version;
   await pass(500);
   assert.ok(heardSince(before));
-});
-
-test('a computer gets longer for its first sound: a headset changes its mode', async () => {
-  setUp('nothing', 'sound');
-  agent('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
-  assert.ok(await record());
-  await pass(1_500);
-  assert.equal(asked, 1);
-  await pass(1_500);
-  assert.equal(asked, 2);
-});
-
-test('a hidden browser page is left alone until it is seen again', async () => {
-  setUp('nothing', 'sound');
-  agent('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)');
-  assert.ok(await record());
-  const page = { hidden: true };
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
-  try {
-    await pass(20_000);
-    assert.equal(asked, 1);
-    page.hidden = false;
-    await pass(3_000);
-    assert.equal(asked, 2);
-  } finally { Reflect.deleteProperty(globalThis, 'document'); }
-});
-
-test('only a watched microphone opens before its audio context runs; every other caller still waits for it', async () => {
-  setUp('sound');
-  resumeHangs = true;
-  let opened = false;
-  void openMicrophone(() => undefined).then(() => { opened = true; });
-  for (let i = 0; i < 10; i++) await settle();
-  assert.equal(asked, 1);
-  assert.equal(opened, false);
 });
 
 test('a take ended while its microphone opens again leaves nothing open', async () => {

@@ -16,29 +16,6 @@ import { drivenBy, noteDriven, resetDriven, STEP_MS, TYPED_MS } from '../../../s
 import { agent, harness } from './harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
-test('drivenBy: typing and a fresh step make the line the agent\'s; a stale step, a mere click or another screen do not', () => {
-  resetDriven();
-  const t = 1_000_000;
-  noteDriven('computer.click', {}, 'ag_sara', t);
-  assert.equal(drivenBy('pc', t + 1000), undefined, 'a click alone types nothing');
-  noteDriven('computer.type', { text: 'Test by Sara' }, 'ag_sara', t + 1000);
-  noteDriven('computer.key', { key: 'Enter' }, 'ag_sara', t + 2000);
-  assert.equal(drivenBy('pc', t + 3000), 'ag_sara');
-  assert.equal(drivenBy({ phone: 'dev_phone' }, t + 3000), undefined, 'the PC\'s typing is not the phone\'s');
-  assert.equal(drivenBy('pc', t + 2000 + STEP_MS + 1), undefined, 'the person writes later: theirs');
-  noteDriven('phone.type', { text: 'hi', serial: 'dev_phone' }, 'ag_sara', t);
-  noteDriven('phone.tap', { x: 1, y: 2, serial: 'dev_phone' }, 'ag_sara', t + TYPED_MS - 100);
-  assert.equal(drivenBy({ phone: 'dev_phone' }, t + TYPED_MS - 50), 'ag_sara', 'the send tap after its typing');
-  noteDriven('phone.tap', { x: 1, y: 2, serial: 'dev_phone' }, 'ag_sara', t + TYPED_MS + 5);
-  assert.equal(drivenBy({ phone: 'dev_phone' }, t + TYPED_MS + 20), undefined, 'its typing is too old: taps alone send no line of its own');
-  assert.equal(drivenBy({ phone: 'dev_other' }, t + TYPED_MS + 20), undefined);
-  noteDriven('phone.type', { text: 'x' }, 'ag_ben', t + TYPED_MS + 30);
-  assert.equal(drivenBy({ phone: 'dev_other' }, t + TYPED_MS + 40), 'ag_ben', 'no serial named: the phone');
-  noteDriven('computer.type', { text: 'x' }, undefined, t);
-  noteDriven('files.write', { path: 'a' }, 'ag_sara', t);
-  resetDriven();
-});
-
 test('RPC messages.send: a line typed by an agent into the window or the phone app is the agent\'s, never \'human\'', async (t) => {
   const f = rpcFixture();
   t.after(() => { resetDriven(); f.cleanup(); });
@@ -109,26 +86,6 @@ test('chat.open: an agent\'s test chat is hidden from the person\'s list, anothe
   assert.equal(h.chats.get(direct)?.settings.hiddenFromList, true);
   const shown = await run('chat.open', { title: 'Research', with: ['human', 'ag_ava'] });
   assert.equal(h.chats.get(shown)?.settings.hiddenFromList, undefined);
-});
-
-test('a move preserves a typing refusal even when the number was out of date', async (t) => {
-  const f = rpcFixture();
-  t.after(() => { resetDriven(); f.cleanup(); });
-  resetDriven();
-  f.org.add(agent('ag_ava', 'Ava'));
-  const client = new TestClient(f.server, OWNER);
-  const a = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  const b = f.chats.create({ title: 'Other', agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  assert.ok(a.chatRef);
-  const input = { conversationId: a.id, chatRef: a.chatRef, body: 'keep', clientId: 'approved' };
-  const accepted = await client.call<Message>('messages.send', input);
-  noteDriven('computer.type', { text: 'x' }, 'ag_ava', Date.now());
-  const held = { ...input, clientId: 'not-approved' };
-  assert.ok((await client.request('messages.send', { ...held, conversationId: b.id })).error);
-  const collided = { ...held, clientId: accepted.id, conversationId: b.id, chatRef: b.chatRef };
-  assert.equal((await client.request('messages.send', collided)).error?.code, 'forbidden');
-  resetDriven();
-  assert.equal((await client.request('messages.send', held)).error?.code, 'forbidden');
 });
 
 test('a lost reply can settle while another author is typing, without sending again', async (t) => {

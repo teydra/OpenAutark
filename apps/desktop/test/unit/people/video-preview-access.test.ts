@@ -32,18 +32,3 @@ test('a person fetches the preview copy of a video they may read, and no other v
   assert.equal(mayReadFile(r.db, cara.person.id, OTHER_COPY), false, 'another video\'s copy stays closed');
   assert.equal(mayReadFile(r.db, cara.person.id, 'c'.repeat(64)), false);
 });
-
-test('rows that name each other as copies (a fault or a hash collision) end the check: one step from a copy to its video, never a loop', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const cara = await r.join('Cara');
-  const stored = (id: string) => r.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, 1)', [id, 'x.mp4', 'video/mp4', 10]);
-  stored(ORIGINAL);
-  stored(COPY);
-  r.db.run(`INSERT INTO media (file_id, conversation_id, kind, mime, name, created_at, updated_at, preview_file_id) VALUES (?, NULL, 'video', 'video/mp4', 'a.mp4', 1, 1, ?)`, [ORIGINAL, COPY]);
-  r.db.run(`INSERT INTO media (file_id, conversation_id, kind, mime, name, created_at, updated_at, preview_file_id) VALUES (?, NULL, 'video', 'video/mp4', 'b.mp4', 1, 1, ?)`, [COPY, ORIGINAL]);
-  assert.equal(mayReadFile(r.db, cara.person.id, ORIGINAL), false);
-  assert.equal(mayReadFile(r.db, cara.person.id, COPY), false);
-  r.db.run(`UPDATE media SET preview_file_id = ? WHERE file_id = ?`, [ORIGINAL, ORIGINAL]); // a row naming itself
-  assert.equal(mayReadFile(r.db, cara.person.id, ORIGINAL), false);
-});

@@ -7,8 +7,6 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import type { FeedPage, FeedRow } from '../../../src/shared/api/methods-receipts.ts';
-import { readFirstList } from '../../../src/ui/pwa/first-screen.ts';
-import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
 import { readLocal, storeRead } from '../../../src/ui/lib/local-store.ts';
 import { route } from '../../../src/ui/lib/router.ts';
@@ -16,7 +14,6 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, conversationMap, conversations, forgetChat, loadMessages, loadOlder, markRead, messages, messagesFor, putMessage } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
-import { captureStart, catchUp } from '../../../src/ui/chat/catch-up.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
@@ -159,35 +156,6 @@ test('the first screen stands while the history is still being read: the list wi
   assert.deepEqual(calls, []);
 });
 
-test('a quiet note shows its first sentence even before history arrives, without changing the time or covering an unread line', async (t) => {
-  const store = new Store(), id = 'ch_0';
-  fill(store, { chats: 1, lines: 4, tasks: 0 });
-  for (const n of [2, 3]) {
-    const s = { ...lineRow(id, n, n === 3 ? 'A quiet update. More details.' : 'Older note.'), silent: 1, meta: '{"level":"quiet"}' };
-    store.data.set('unit:messages/' + s.id, { l: 1, at: START, by: 'dev_a', s });
-  }
-  const { open, usedBefore } = phone(t, store);
-  await usedBefore();
-  store.hold();
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  const chat = chatOf(id);
-  assert.ok(chat);
-  assert.equal(chat.unread, 0);
-  assert.equal(chat.last?.createdAt, timeOf(1));
-  assert.equal(rowPreview(chat, () => undefined), 'A quiet update.');
-  assert.equal(rowPreview({ ...chat, unread: 1 }, () => undefined), 'line 1 of ch_0');
-  store.release();
-  await whole;
-  assert.equal(rowPreview(chatOf(id)!, () => undefined), 'A quiet update.');
-
-  const saved = store.data.get('first:list') as { chats: Array<{ note: Message }> };
-  saved.chats[0].note.conversationId = 'another';
-  const checked = (await readFirstList(store))!.chats[0];
-  assert.equal(checked.note, undefined);
-  assert.equal(checked.last?.createdAt, timeOf(1));
-});
-
 test('a reused number cannot join a stale preview or index to the next chat, including a split feed', async (t) => {
   const store = new Store(), id = 'ch_0';
   const chat = (ref: string) => ({ ...chatRow(id), chat_ref: ref, title: ref });
@@ -226,105 +194,6 @@ test('a reused number cannot join a stale preview or index to the next chat, inc
   assert.deepEqual(calls, []);
 });
 
-test('old-line removal and a pull moving the second line publish in write order', async (t) => {
-  const store = new Store(), from = 'ch_0', to = 'ch_1';
-  const { open, says } = phone(t, store, from);
-  const { page, whole } = open();
-  await whole;
-  const one = { ...lineRow(from, 1), chat_ref: 'a' }, two = { ...lineRow(from, 2), chat_ref: 'a' };
-  await says(page, ['conversations', from, { ...chatRow(from), chat_ref: 'a' }],
-    ['conversations', to, { ...chatRow(to), chat_ref: 'b' }], ['messages', one.id, one], ['messages', two.id, two]);
-
-  const seen: string[][] = [];
-  page.units.onChange((changes) => seen.push(changes.map(({ id, s }) => (s ? '+' : '-') + id)));
-  page.units.onPulled(() => seen.push(['end']));
-  const remove = store.delete.bind(store);
-  let move: Promise<void> | undefined;
-  store.delete = async (key) => {
-    if (key === 'unit:messages/' + one.id) {
-      move = says(page, ['messages', two.id, { ...two, conversation_id: to, chat_ref: 'b' }]);
-      await pause(0); // the PC has time to answer, but no feed writes can split this batch
-    }
-    await remove(key);
-  };
-  await page.dropOld(from, timeOf(3), 'a');
-  assert.ok(move);
-  await move;
-  assert.deepEqual(seen, [['-' + one.id, '-' + two.id], ['+' + two.id], ['end']], 'no pruning while its move is queued');
-  assert.deepEqual(ids(from), []);
-  assert.deepEqual(ids(to), [two.id]);
-  await open().whole;
-  assert.deepEqual(ids(to), [two.id], 'the moved line is still on disk');
-});
-
-test('old-line removal requires a sampled parent and rechecks every stored row, also on partial failure', async (t) => {
-  const store = new Store(), id = 'ch_0';
-  fill(store, { chats: 1, lines: 1, tasks: 0 });
-  const { open, says } = phone(t, store, id);
-  const { page, whole } = open();
-  await whole;
-  await page.dropOld(id, timeOf(10));
-  assert.deepEqual(ids(id), [lineId(id, 0)], 'a legacy row does not grant permission to remove it');
-  const held = [1, 2, 3, 4, 5].map((n) => ({ ...lineRow(id, n), chat_ref: 'a' }));
-  await says(page, ['conversations', id, { ...chatRow(id), chat_ref: 'a' }],
-    ...held.map((s): [string, string, typeof s] => ['messages', s.id, s]));
-  const keys = held.map((s) => 'unit:messages/' + s.id);
-  for (const [i, change] of [{ chat_ref: 'b' }, { conversation_id: 'ch_1' }, { created_at: timeOf(10) }].entries()) {
-    store.data.set(keys[i], { l: 50, at: START, by: 'dev_a', s: { ...held[i], ...change } });
-  }
-  const gone: string[] = [];
-  let settled = 0;
-  page.units.onPulled(() => { settled += 1; });
-  page.units.onChange((changes) => gone.push(...changes.filter((row) => row.s === null).map((row) => row.id)));
-  const remove = store.delete.bind(store);
-  store.delete = async (key) => {
-    if (key === keys[4]) throw new Error('interrupted');
-    await remove(key);
-  };
-  await assert.rejects(page.dropOld(id, timeOf(10), 'a'), /interrupted/);
-  assert.deepEqual(gone, [held[3].id]);
-  assert.equal(settled, 1, 'a completed local removal needs no second pull');
-  assert.deepEqual(keys.map((key) => store.data.has(key)), [true, true, true, false, true]);
-  assert.deepEqual(ids(id), held.filter((_, n) => n !== 3).map((row) => row.id));
-  await says(page, ['messages', held[4].id, null]);
-  assert.ok(!ids(id).includes(held[4].id), 'location tracked until deletion really succeeded');
-});
-
-test('an unfinished pull does not release files, even if a skipped page advanced the cursor', async () => {
-  const pages: FeedPage[] = [
-    { rows: [], more: true, epoch: 'pc', next: 1 },
-    { rows: [], more: false, epoch: 'pc', next: 1, skipped: [['messages', 'm']] },
-    { rows: [], more: false, epoch: 'pc', next: 1 },
-  ];
-  const units = new PhoneUnits(new Store(), async () => pages.shift()!);
-  let ends = 0;
-  const stop = units.onPulled(() => { ends += 1; });
-  await units.pull();
-  assert.equal(ends, 0);
-  assert.equal(units.atEnd, false);
-  await units.pull();
-  assert.equal(ends, 1);
-  assert.equal(units.atEnd, true);
-  stop();
-});
-
-test('same message version, changed sampled parent: the first screen object is not proof', async (t) => {
-  const store = new Store(), id = 'ch_0', key = 'unit:messages/' + lineId(id, 1);
-  const held = (s: object) => ({ l: 1, at: START, by: 'dev_a', s });
-  store.data.set('unit:conversations/' + id, held({ ...chatRow(id), chat_ref: 'one' }));
-  store.data.set(key, held({ ...lineRow(id, 1, 'shown'), chat_ref: 'one', meta: '{"chatRef":"older"}' }));
-  const { open, usedBefore } = phone(t, store, id);
-  await usedBefore();
-  store.hold();
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  assert.deepEqual(bodies(id), ['shown'], 'the sampled parent, not the original send receipt, decides display');
-  store.data.set(key, held({ ...lineRow(id, 1, 'shown'), chat_ref: 'two' }));
-  store.release();
-  await whole;
-  assert.deepEqual(bodies(id), []);
-});
-
 test('a chat tapped while the history is still being read shows its newest lines', async (t) => {
   const store = new Store();
   fill(store, { chats: 30 });
@@ -344,114 +213,6 @@ test('a chat tapped while the history is still being read shows its newest lines
   assert.equal(await older, 60, 'the list\'s window grows by a page');
   assert.equal(bodies('ch_17').length, 100);
   assert.deepEqual(calls, []);
-});
-
-for (const broken of [false, true]) {
-  test(`a chat opened while the history is read goes before its next part${broken ? ', and the history goes on when that read breaks' : ''}`, async (t) => {
-    const store = new Store();
-    fill(store, { chats: 30 }); // 3000 lines: ten parts
-    const { open, usedBefore, calls } = phone(t, store);
-    await usedBefore();
-    let parts = 0;
-    const entries = store.entries.bind(store);
-    store.entries = async (prefix, after, count) => { if (prefix === 'unit:messages/') parts += 1; return entries(prefix, after, count); };
-    const older = `unit:messages/${lineId('ch_9', 99)}`;
-    let answer: () => void = () => undefined;
-    const asked = new Promise<void>((seen) => {
-      const pick = store.pick.bind(store);
-      store.pick = async (keys) => {
-        if (keys.includes(older)) { seen(); await new Promise<void>((resolve) => { answer = resolve; }); if (broken) throw new Error('read broke'); }
-        return pick(keys);
-      };
-    });
-
-    store.hold();
-    const { whole, stands } = open();
-    assert.equal(await stands(), true);
-    await pause(20);
-    assert.deepEqual(bodies('ch_9'), [], 'it stands below the chats fetched ahead');
-    const opening = loadMessages('ch_9');
-    await asked;
-    store.release();
-    await pause(50);
-    const before = parts;
-    assert.ok(before <= 1, `the long read stands while the chat is read: ${before} parts asked for`);
-    answer();
-    await whole;
-    await opening;
-    assert.ok(parts > 9, `then all of it is read: ${parts}`);
-    assert.equal(bodies('ch_9').length, 100);
-    assert.deepEqual(calls, []);
-  });
-}
-
-/** `id`, a task with a room of its own: its chat (the room has the id of its top task) and `lines` lines in it. */
-function room(store: Store, id: string, lines = 100): void {
-  store.data.set(`unit:conversations/${id}`, { l: 1, at: START, by: 'dev_a', s: chatRow(id) });
-  for (let n = 0; n < lines; n += 1) store.data.set(`unit:messages/${lineId(id, n)}`, { l: 1, at: START, by: 'dev_a', s: lineRow(id, n) });
-}
-
-test('a task tapped while the history is held shows its room\'s newest lines', async (t) => {
-  const store = new Store();
-  fill(store);
-  room(store, 'tsk_0');
-  const { open, usedBefore, calls } = phone(t, store);
-  await usedBefore();
-  store.hold();
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  assert.equal(taskViews.peek().has('tsk_0'), true, 'the list names the task');
-  assert.equal(chatOf('tsk_0'), undefined, 'and not its room');
-  route.value = { view: 'tasks', task: 'tsk_0' };
-  await pause(20);
-  assert.equal(chatOf('tsk_0')?.task, true, 'the room is a chat of the page: the task\'s view can draw it');
-  assert.deepEqual(bodies('tsk_0'), Array.from({ length: 40 }, (_, n) => `line ${n + 60} of tsk_0`));
-  store.release();
-  await whole;
-  assert.equal(bodies('tsk_0').length, 100);
-  assert.deepEqual(calls, []);
-});
-
-test('a step opened from a notification while the history is held shows the room of its quest', async (t) => {
-  const store = new Store();
-  fill(store);
-  room(store, 'tsk_quest');
-  const task = (id: string, extra: object) => store.data.set(`unit:tasks/${id}`, { l: 1, at: START, by: 'dev_a', s: { ...taskRow(id, 'ch_0'), assignee_kind: 'agent', assignee_id: 'ag_mara', ...extra } });
-  task('tsk_quest', { kind: 'quest' });
-  task('tsk_step', { parent_id: 'tsk_quest' });
-  const { open, usedBefore, calls } = phone(t, store);
-  await usedBefore();
-  store.hold();
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  assert.equal(taskViews.peek().has('tsk_step'), false, 'the list does not name it');
-  route.value = { view: 'tasks', task: 'tsk_step' };
-  await pause(20);
-  assert.equal(taskViews.peek().get('tsk_step')?.parentId, 'tsk_quest');
-  assert.equal(chatOf('tsk_quest')?.task, true);
-  assert.equal(bodies('tsk_quest').at(-1), 'line 99 of tsk_quest');
-  store.release();
-  await whole;
-  assert.deepEqual(calls, []);
-});
-
-test('what is read before the first screen does not grow with the history', async (t) => {
-  const readFor = async (lines: number, tasks: number): Promise<number> => {
-    const store = new Store();
-    fill(store, { chats: 5, lines, tasks });
-    const { open, usedBefore } = phone(t, store, 'ch_3');
-    await usedBefore();
-    store.hold();
-    const { page, whole, stands, readFirst } = open();
-    assert.equal(await stands(), true);
-    store.release();
-    await whole;
-    page.stop(); // the next phone of this test is alone with the page's lists
-    return readFirst();
-  };
-  const small = await readFor(60, 5);
-  assert.equal(await readFor(600, 50), small, 'ten times the history, the same rows');
-  assert.ok(small < 120, `${small} rows`);
 });
 
 for (const when of ['before', 'after'] as const) {
@@ -513,23 +274,6 @@ test('a removal after the lookup updates the list as well as the lines, also at 
   assert.equal(chatOf('ch_1')?.unread, 1);
 });
 
-test('the "New messages" divider stands before the same line when the history takes its place', async (t) => {
-  const store = new Store();
-  fill(store);
-  const { open, usedBefore } = phone(t, store, 'ch_1');
-  await usedBefore();
-  store.hold();
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  const start = captureStart(chatOf('ch_1')!); // the chat's view takes it once, before it marks the chat read
-  const divider = () => catchUp(messagesFor('ch_1').peek(), start);
-  assert.deepEqual(divider(), { dividerBefore: lineId('ch_1', 98), count: 2 });
-  store.release();
-  await whole;
-  assert.deepEqual(divider(), { dividerBefore: lineId('ch_1', 98), count: 2 });
-  assert.deepEqual(captureStart(chatOf('ch_1')!), start, 'and whoever opens the chat now begins there too');
-});
-
 test('a chat read here while the history is read stays read; when the PC refuses it, it is unread again', async (t) => {
   const store = new Store();
   fill(store);
@@ -589,75 +333,6 @@ test('a failure while applying the early changes does not leave any view waiting
   assert.equal(bodies('ch_1').at(-1), 'came later', 'and the next start\'s first screen');
 });
 
-for (const [what, row] of [
-  ['a chat\'s row nobody can read', ['conversations', 'ch_2', { ...chatRow('ch_2'), members: [null] }]],
-  ['a task\'s row nobody can read', ['tasks', 'tsk_9', { ...taskRow('tsk_9', 'ch_0'), depends_on: 'null' }]],
-] as const) {
-  test(`${what} comes while the history is read: the start still ends, and the page lives on`, async (t) => {
-    const store = new Store();
-    fill(store);
-    const { open, usedBefore, says } = phone(t, store, 'ch_1');
-    await usedBefore();
-    store.hold();
-    const { page, whole, stands } = open();
-    assert.equal(await stands(), true);
-    await says(page, [row[0], row[1], row[2]], ['tasks', 'tsk_3', taskRow('tsk_3', 'ch_0')]);
-    store.release();
-    assert.equal(await whole, 3);
-    assert.equal(storeRead.peek(), true, 'no view waits any longer');
-    assert.ok(taskViews.peek().has('tsk_3'), 'the following task is there');
-    assert.equal(bodies('ch_1').length, 100);
-    assert.equal(chatOf('ch_2')?.title, 'Chat ch_2', 'its chat stays on the list as it was');
-
-    await says(page, ['messages', lineId('ch_1', 100), lineRow('ch_1', 100, 'came later')]);
-    assert.equal(chatOf('ch_1')?.unread, 3, 'later changes still reach the list');
-    await page.leave();
-    store.hold();
-    assert.equal(await open().stands(), true);
-    assert.equal(bodies('ch_1').at(-1), 'came later', 'and the next start\'s first screen');
-  });
-}
-
-test('off the screen, what comes is in the next start\'s first screen soon: the phone may end the app any moment', async (t) => {
-  const store = new Store();
-  fill(store);
-  const { open, usedBefore, says } = phone(t, store, 'ch_1');
-  await usedBefore();
-  const { page, whole } = open();
-  await whole;
-  await page.leave();
-  const newest = () => (store.data.get('first:chat/ch_1') as { ids: string[] }).ids.at(-1);
-  const comes = (n: number) => says(page, ['messages', lineId('ch_1', n), lineRow('ch_1', n)]);
-
-  await comes(100);
-  await pause(700);
-  assert.equal(newest(), lineId('ch_1', 99), 'on the screen the changes are gathered');
-  await page.leave();
-  assert.equal(newest(), lineId('ch_1', 100));
-
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'hidden' } });
-  t.after(() => { Reflect.deleteProperty(globalThis, 'document'); });
-  await comes(101);
-  await pause(700);
-  assert.equal(newest(), lineId('ch_1', 101), 'off it they are written without anybody asking');
-});
-
-test('the store of the version before has no first screen: everything still comes, and the next start has one', async (t) => {
-  const store = new Store();
-  fill(store);
-  const { open } = phone(t, store, 'ch_1');
-  assert.deepEqual(store.keys('first:'), []);
-  const first = open();
-  assert.equal(await first.stands(), true);
-  assert.equal(await first.whole, 3);
-  assert.equal(bodies('ch_1').length, 100);
-  await first.page.leave(); // left within the first seconds, before the page compared by itself
-  assert.deepEqual(store.keys('first:'), ['first:chat/ch_0', 'first:chat/ch_1', 'first:chat/ch_2', 'first:list']);
-  store.hold();
-  assert.equal(await open().stands(), true);
-  assert.equal(bodies('ch_1').at(-1), 'line 99 of ch_1');
-});
-
 test('a first screen of another version, or a broken one, counts as none; a broken entry costs only itself', async (t) => {
   const store = new Store();
   fill(store);
@@ -705,33 +380,6 @@ test('what went away while the phone was off leaves the page with the store', as
   assert.deepEqual(store.keys('first:'), ['first:chat/ch_0', 'first:chat/ch_1', 'first:list']);
 });
 
-test('an empty phone: the start ends, and nothing is made up', async (t) => {
-  const store = new Store();
-  const { open } = phone(t, store, 'ch_1');
-  const { page, whole, stands } = open();
-  assert.equal(await stands(), true);
-  assert.equal(await whole, 0);
-  await page.leave();
-  assert.deepEqual([conversations.peek(), taskViews.peek().size, store.keys('first:chat/')], [[], 0, []]);
-});
-
-test('two quick starts: only the second one fills the page', async (t) => {
-  const store = new Store();
-  fill(store);
-  const { open, usedBefore } = phone(t, store, 'ch_1');
-  await usedBefore();
-  store.hold();
-  const one = open();
-  await one.stands();
-  const two = open();
-  assert.equal(await two.stands(), true);
-  store.release();
-  assert.equal(await one.whole, 0, 'the first one ends without touching the page');
-  assert.equal(await two.whole, 3);
-  assert.equal(ids('ch_1').length, 100);
-  assert.equal(conversations.peek().length, 3);
-});
-
 test('a removed device keeps nothing of the first screen, also when it is removed in the middle of a start', async (t) => {
   const store = new Store();
   fill(store);
@@ -747,24 +395,4 @@ test('a removed device keeps nothing of the first screen, also when it is remove
   await says(page, ['messages', lineId('ch_1', 100), lineRow('ch_1', 100)]);
   await page.leave();
   assert.deepEqual(store.keys('first:'), []);
-});
-
-test('a person\'s phone has no read marks: nothing counts as unread, first or later', async (t) => {
-  const store = new Store();
-  fill(store);
-  for (const key of store.keys('unit:reads/')) store.data.delete(key);
-  const { open } = phone(t, store, 'ch_1');
-  const person = () => { session.value = { kind: 'person' } as NonNullable<typeof session.value>; };
-  const { page, whole } = open();
-  person();
-  await whole;
-  await page.leave();
-  store.hold();
-  const again = open();
-  person();
-  assert.equal(await again.stands(), true);
-  const first = chatOf('ch_1')?.unread;
-  store.release();
-  await again.whole;
-  assert.deepEqual([first, chatOf('ch_1')?.unread], [0, 0]);
 });

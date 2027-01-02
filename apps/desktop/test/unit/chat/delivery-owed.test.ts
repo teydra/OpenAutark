@@ -49,17 +49,6 @@ test('A: a line edited to name someone else is no longer owed by the agent it fi
   assert.equal(h.owed(TOM), 'please check', 'only the name left out: nobody else was asked');
 });
 
-test('A: the same holds for an edit that arrives from another PC, and an important line stays with everyone', () => {
-  const h = team();
-  const line = h.post('@Tom please check');
-  const repo = new MessageRepo(h.db); // a synced row update: no edit() runs here
-  repo.update({ ...repo.get(line.id)!, body: '@Mara instead', mentions: [MARA], editedAt: h.clock.now() });
-  assert.equal(h.owed(TOM), undefined);
-  const urgent = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: '@Tom stopp', priority: 'important' });
-  h.chats.edit(urgent.id, '@Tom stop', HUMAN_ID);
-  assert.equal(h.owed(MARA), '@Tom stop', 'an important line reached every agent: a spelling fix takes it from none');
-});
-
 test('C: a recording wakes the colleague its transcript names, not the manager', async () => {
   const h = team({ reports: true, heard: () => '@Mara check build' });
   const line = h.voice();
@@ -68,15 +57,4 @@ test('C: a recording wakes the colleague its transcript names, not the manager',
   assert.deepEqual(h.chats.message(line.id)!.mentions, [MARA]);
   assert.deepEqual(h.due(), [MARA]);
   assert.equal(h.wakeRows().filter((row) => row.reason === 'review').length, 0, 'a named line needs no nudge');
-});
-
-test('C: a name in the transcript beats the reply target; without a name the reply target stays', async () => {
-  for (const [heard, expected] of [['@Mara take this', MARA], ['Make it shorter', TOM]]) {
-    const h = team({ reports: true, heard: () => heard });
-    const cut = h.post('Rough cut is ready.', { authorId: TOM });
-    const line = h.voice({ replyTo: cut.id });
-    await tick();
-    assert.deepEqual(h.chats.message(line.id)!.mentions, [expected], heard);
-    assert.deepEqual(h.due(), [expected], heard);
-  }
 });

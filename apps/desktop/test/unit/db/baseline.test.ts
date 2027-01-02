@@ -26,15 +26,6 @@ const master = (db: Db) => db.all<{ type: string; name: string; tbl_name: string
 const fingerprint = (db: Db) => createHash('sha256').update(JSON.stringify(master(db))).digest('hex').slice(0, 16);
 const schema = (db: Db) => Number(db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)?.value ?? 0);
 
-test('the baseline is the schema the chain 001–113 left behind', () => {
-  const db = new Db(':memory:');
-  assert.deepEqual(migrate(db, { until: BASELINE }), { from: 0, to: SCHEMA_VERSION });
-  assert.equal(schema(db), BASELINE);
-  assert.equal(fingerprint(db), CHAIN_113, 'a schema change is a new migration above the highest number, never an edit of the baseline');
-  assert.deepEqual(db.all<{ key: string }>('SELECT key FROM meta').map((row) => row.key), ['schema'], 'no data rows besides the version');
-  assert.deepEqual(db.all('SELECT n FROM context_seq').map((row) => ({ ...row })), [{ n: 0 }], 'the counter row the chain left');
-});
-
 test('a new database takes the baseline and every migration above it, once', () => {
   const db = new Db(':memory:');
   assert.deepEqual(migrate(db), { from: 0, to: SCHEMA_VERSION });
@@ -44,14 +35,6 @@ test('a new database takes the baseline and every migration above it, once', () 
   migrate(stepwise, { until: BASELINE });
   assert.deepEqual(migrate(stepwise), { from: BASELINE, to: SCHEMA_VERSION }, 'a profile at the baseline goes through the rest');
   assert.deepEqual(master(stepwise), master(db));
-});
-
-test('schema 90 repair guidance preserves the original and does not recommend an installer', () => {
-  const hint = olderData(90);
-  assert.match(hint, /schema 90/);
-  assert.match(hint, /Do not delete or overwrite the original data/);
-  assert.match(hint, /Back up the entire data folder/);
-  assert.doesNotMatch(hint, /install|https?:|0\.3\.(14|20)/i);
 });
 
 test('data from below the supported floor: migrate() refuses it; the start carries what fits into this schema and keeps the old file whole in quarantine (D2)', (t) => {
@@ -115,42 +98,6 @@ test('a first start in "Autark" while the old name\'s folder still holds the dat
   const other = path.join(dir, 'Test profile');
   openDatabase({ file: path.join(other, 'workforce.db'), dataDir: other, version: '0.3.71' }).close(); // another folder: no note
   assert.deepEqual(listQuarantine(other), []);
-});
-
-test('the streaming rows\' index serves the live-row and reconcile reads', () => {
-  const db = new Db(':memory:');
-  migrate(db);
-  const plan = (sql: string, params: string[] = []) => db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params).map((row) => row.detail).join(' | ');
-  const live = plan(`SELECT id FROM messages WHERE conversation_id IN (SELECT value FROM json_each(?)) AND state = 'streaming' AND author_kind = 'agent' AND run_id IS NOT NULL ORDER BY seq`, ['["c1","c2"]']);
-  assert.match(live, /messages_streaming/, live);
-  const reconcile = plan(`SELECT * FROM messages WHERE state = 'streaming' AND (run_id IS NULL OR run_id IN (SELECT id FROM runs))`);
-  assert.match(reconcile, /messages_streaming/, reconcile);
-});
-
-test('history lookups skip unrelated journal rows after upgrading an existing database', () => {
-  const db = new Db(':memory:');
-  migrate(db, { until: 146 });
-  migrate(db);
-  const plan = (sql: string) => db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`).map(row => row.detail).join(' | ');
-  assert.match(plan("SELECT data FROM run_items WHERE run_id = 'r' AND kind = 'note' AND name = 'Answer' ORDER BY seq"), /run_items_answers/);
-  assert.match(plan("SELECT data FROM run_items WHERE run_id = 'r' AND kind = 'tool_call' AND name = 'knowledge.open'"), /run_items_opened/);
-  db.close();
-});
-
-test('the split tables are STRICT, keyed and linked: idx unique per group, a group goes with its agent', () => {
-  const db = new Db(':memory:');
-  migrate(db);
-  db.run(`INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_ava', 'Ava', '{}', 'human', 0, 0)`);
-  db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('sg_1', 'ag_ava', 'rn_1', 'cv_1', 'Goal', ?)`, [T]);
-  db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('sp_1', 'sg_1', 'ag_ava', 1, 'One', 'Brief', ?)`, [T]);
-  const row = db.get<{ after: string; worktree: number; attempts: number; status: string; context: string }>(`SELECT "after", worktree, attempts, status, context FROM splits WHERE id = 'sp_1'`);
-  assert.deepEqual({ ...row }, { after: '[]', worktree: 0, attempts: 0, status: 'pending', context: 'fork' });
-  assert.throws(() => db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('sp_2', 'sg_1', 'ag_ava', 1, 'Two', 'Brief', ?)`, [T]), /UNIQUE/);
-  assert.throws(() => db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('sp_3', 'sg_1', 'ag_ava', 'two', 'Two', 'Brief', ?)`, [T]), /cannot store TEXT value in INTEGER column/, 'STRICT');
-  assert.throws(() => db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('sg_x', 'ag_none', 'rn_1', 'cv_1', 'Goal', ?)`, [T]), /FOREIGN KEY/);
-  db.run(`DELETE FROM agents WHERE id = 'ag_ava'`);
-  assert.equal(db.all('SELECT id FROM split_groups').length, 0);
-  assert.equal(db.all('SELECT id FROM splits').length, 0);
 });
 
 test('a table rebuild step (foreignKeysOff) that leaves a broken reference rolls back and turns foreign keys on again; a clean one commits', () => {

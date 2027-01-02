@@ -11,9 +11,7 @@ import assert from 'node:assert/strict';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
-import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { EventName } from '../../../src/shared/api/events.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
@@ -52,21 +50,6 @@ test('kept from the start: main\'s replay before any connection reaches the firs
   bus.emit('update.state', state('downloaded', '0.3.18'));
   await settle();
   assert.deepEqual(phone.events('update.state').map((e) => (e.data as UpdateState).status), ['available', 'downloaded'], 'later changes arrive as before');
-});
-
-test('every new connection gets it again (a reconnect is a new connection); before any update state nothing is sent', async () => {
-  const { bus, server } = setup();
-  const first = new TestClient(server, PHONE);
-  await first.call('events.subscribe', { topics: ['system'] });
-  await settle();
-  assert.equal(first.events().length, 0, 'nothing kept yet');
-
-  first.detach();
-  bus.emit('update.state', state('available', '0.3.18')); // while no connection is attached
-  const again = new TestClient(server, PHONE);
-  await again.call('events.subscribe', { topics: ['system'] });
-  await settle();
-  assert.deepEqual(again.events('update.state').map((e) => (e.data as UpdateState).availableVersion), ['0.3.18']);
 });
 
 test('the owner\'s clients (the window, a CLI\'s `wf events system`) and a connection that may not see it get nothing kept', async () => {

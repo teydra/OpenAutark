@@ -18,6 +18,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { betweenLegs } from '../../shared/model/outside-seats.ts';
 import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { ConversationSettings, Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
@@ -167,12 +168,13 @@ const meets = (s: RuntimeServices, conversationId: string): boolean => quiet(() 
 
 /**
  * Whether the leg `deviceKey` of this PC and `device` talk to each other: an agent's picture with every device that can show it, in any
- * kind of call; else in a room every two legs, in a call this PC's window and the PC windows of the other people.
+ * kind of call; else in a room every two legs, in a call this PC's window and the PC windows of the other people. Seats in an
+ * outside meeting can part them (outside-seats.ts).
  */
-function linked(s: RuntimeServices, room: boolean, deviceKey: string, device: CallJoin): boolean {
+function linked(s: RuntimeServices, room: boolean, deviceKey: string, device: CallJoin, record: CallRecord): ReturnType<typeof betweenLegs> {
   const pictures = [{ participant: `device:${deviceKey}` }, device].filter((leg) => pictureAgent(leg)).length;
-  if (room || pictures) return pictures < 2 && roomLeg(device);
-  return deviceKey === 'pc' && device.participant === 'device:pc' && !!device.pc && otherPerson(s, device.pc);
+  const meet = room || pictures ? pictures < 2 && roomLeg(device) : deviceKey === 'pc' && device.participant === 'device:pc' && !!device.pc && otherPerson(s, device.pc);
+  return meet ? betweenLegs(record, { pc: thisPc(s), participant: `device:${deviceKey}` }, device) : 'apart';
 }
 
 /** Whom the device `deviceKey` of this PC hears and sees in its call (linked). */
@@ -194,12 +196,13 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const peers = new Map<string, CallPeer>();
   for (const device of [...callDevices(record), ...pictureLegs(record)]) {
     const id = callHolder(device), agent = pictureAgent(device);
-    if (id === me || !linked(s, room, deviceKey, device) || goneAgent(s, conversationId, agent) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
+    const link = id === me ? 'apart' : linked(s, room, deviceKey, device, record);
+    if (link === 'apart' || goneAgent(s, conversationId, agent) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
     if (restricted && device.pc && device.pc !== pc) {
       if (!allowed.has(device.pc)) allowed.set(device.pc, takesPart(s, conversationId, device.pc));
       if (!allowed.get(device.pc)) continue;
     }
-    peers.set(id, { id, name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(agent ? { agent } : {}) });
+    peers.set(id, { id, name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(link === 'away' ? { away: true as const } : {}), ...(agent ? { agent } : {}) });
   }
   return { ...heard, peers: [...peers.values()] };
 }

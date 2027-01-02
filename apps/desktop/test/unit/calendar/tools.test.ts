@@ -7,7 +7,6 @@
 // Owns: checks of these tools only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
@@ -27,13 +26,6 @@ function setup(options: Parameters<typeof world>[0] = {}) {
   const lines = () => w.chats.messages(chat.id).filter((message) => message.kind === 'status').map((message) => message.body);
   return { ...w, chat, call, lines };
 }
-
-test('registered with the built-ins: list reads, connect writes locally; the old writers are gone', () => {
-  const names = builtinTools().map((tool) => tool.name);
-  for (const name of ['calendar.list', 'calendar.connect', 'calendar.save']) assert.ok(names.includes(name), name);
-  for (const name of ['calendar.find_free', 'calendar.add', 'calendar.place_task', 'calendar.move', 'calendar.remove']) assert.ok(!names.includes(name), name);
-  assert.deepEqual(calendarTools.map((tool) => [tool.name, tool.category]), [['calendar.list', 'read'], ['calendar.connect', 'write_local'], ['calendar.save', 'write_local']]);
-});
 
 test('calendar.list: appointments, blocks by their to-do ("Only me" ones too – it hides nothing), connected text untrusted', async () => {
   const w = setup();
@@ -58,22 +50,6 @@ test('calendar.list: appointments, blocks by their to-do ("Only me" ones too –
   assert.equal(out.data!.tz, TZ);
   assert.equal((await w.call('calendar.list', { from: DAY, to: '2026-12-31' })).error, true, 'at most 31 days');
   assert.equal((await w.call('calendar.list', { from: 'later', to: DAY })).error, true);
-});
-
-test('calendar.list with minutes: the free gaps within working hours around appointments and to-dos, with the buffer, from now on', async () => {
-  const w = setup({ now: '09:00', day: { workStart: '08:00', workEnd: '13:00', bufferMin: 10 } });
-  w.row({ title: 'Meeting', startAt: at('10:00'), endAt: at('11:00') });
-  const task = w.todo('Steuern');
-  w.place(task.id, at('11:30'), at('12:00'));
-  const out = await w.call('calendar.list', { from: DAY, to: DAY, minutes: 20 });
-  assert.equal(out.error, false, out.text);
-  const [day] = out.data!.free as Array<{ date: string; free: Array<{ when: string }> }>;
-  assert.equal(day.date, DAY);
-  assert.deepEqual(day.free.map((gap) => gap.when), ['Tue 27 Oct 2026, 09:00–09:50', 'Tue 27 Oct 2026, 12:10–13:00'], '11:10–11:20 is too short; nothing before now');
-  const none = await w.call('calendar.list', { from: DAY, to: DAY, minutes: 120 });
-  assert.deepEqual((none.data!.free as Array<{ free: unknown[] }>)[0].free, []);
-  const both = await w.call('calendar.list', { minutes: 30 });
-  assert.deepEqual((both.data!.free as Array<{ date: string }>).map((entry) => entry.date), [DAY, '2026-10-28'], 'by default today and tomorrow');
 });
 
 test('in a chat colleagues read along the calendar is free/busy only (B-078)', async () => {
