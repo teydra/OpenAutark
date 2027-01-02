@@ -141,7 +141,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
-            -only-testing:AutarkTests/FindVectorTests -only-testing:AutarkTests/FindTests -only-testing:AutarkTests/FoundTests -only-testing:AutarkTests/ProofV2Tests \
+            -only-testing:AutarkTests/FindVectorTests -only-testing:AutarkTests/FindTests -only-testing:AutarkTests/FoundTests -only-testing:AutarkTests/ProofV2Tests -only-testing:AutarkTests/PairLanesTests -only-testing:AutarkTests/PairCeremonyTests \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/RingDeskTests -only-testing:AutarkTests/RingSearchTests -only-testing:AutarkTests/AiConsentTests \

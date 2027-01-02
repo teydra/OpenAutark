@@ -55,11 +55,16 @@ final class ProofV2Tests: XCTestCase {
         }
     }
 
-    /// The text is the one that was signed, our signature over it is the same, and it is the one that was sent.
+    /// The text is the one that was signed, it was that key, our signature over it holds too, and the vector's is the one that was sent.
     private func signs(_ row: Fields, _ text: String, sent: String?, _ what: String) {
         let seed = ProofV2Tests.file.all("keys").first { $0.text("name") == row.text("by") }?.bytes("seed") ?? []
+        let message = Crypto.utf8(text), key = Crypto.ed25519Public(seed: seed), ours = Crypto.sign(seed: seed, message: message)
         XCTAssertEqual(row.text("text"), text, what)
-        XCTAssertEqual(row.text("signature"), Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8(text))), what)
+        #if !canImport(CryptoKit) // Apple's CryptoKit puts chance into each signature, so its bytes differ every time
+        XCTAssertEqual(row.text("signature"), Crypto.b64url(ours), what)
+        #endif
+        XCTAssertTrue(Crypto.verify(publicKey: key, message: message, signature: ours), what)
+        XCTAssertTrue(Crypto.verify(publicKey: key, message: message, signature: Crypto.fromB64url(row.text("signature")) ?? []), what)
         if let sent = sent { XCTAssertEqual(row.text("signature"), sent, what) }
     }
 
