@@ -41,6 +41,6 @@ export function directOrder(text: string): DirectOrder | undefined {
     .replace(/^(go to|navigate to|gehe? zu|öffne die webseite) ([a-z0-9-]+) (?:dot|punkt) ([a-z]{2,12})\b/iu, '$1 $2.$3');
   if (job.length > 4000 || /\b(?:not|don['’]?t|never|nicht|kein(?:e|en|em|er|es)?|niemals|stop+p?|cancel)\b/iu.test(job)) return;
   const command = /^(?:click|tap|go to|navigate to|scroll|klicke?|tippe?|gehe? zu|öffne die webseite|scrolle?) .+/iu.test(job);
-  const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|read|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies) .+/iu.test(job);
+  const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|read|make|draw|write|play|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies|mache?|male?(?! (?:sehen|schauen|gucken)\b)|zeichne|schreibe?|spiele?) .+/iu.test(job);
   return command || named ? { kind: 'moon', phone, job } : undefined;
 }

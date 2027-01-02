@@ -7,6 +7,11 @@ own in `updates/`; the release joins them into its section here (`node scripts/u
 (X.Y.Z-beta.N) has its own section; the official one after it names what came since its last beta, for who skips the
 betas reads their sections too.
 
+## 0.3.79-beta.3
+
+- **Moonwalk plays a melody once on a piano in the browser, not twice.** Such a page does not show that a key was pressed. Until now Moonwalk took that for a failure and often started again. Now it knows that its presses went through, and ends. Nothing has to be set up.
+- **Say "Moonwalk, make me a beat", "draw a square", "write hello" or "play a song" in a call, and it starts at once.** Until now only orders such as "open", "find" or "go to" started Moonwalk directly; the new words need "Moonwalk" in front. The voice also no longer talks over the page to say that Moonwalk started; it tells you the result at the end. Nothing has to be set up.
+
 ## 0.3.79-beta.2
 
 - **Autark asks your home router and your network only once there is another device to reach.** Until now it asked the router to open a port shortly after every start, also on a computer on its own, and on a new Mac the question "Allow Autark to find devices on local networks?" lay over the setup. Now that happens when you link another PC or a phone, open the page with this PC's codes, or a meeting needs it. If you remove your last other device, the port closes again. On a Mac the question now also says what it is for. Linked devices find each other as before. Nothing has to be set up.
