@@ -3,10 +3,10 @@
 //   pick – the picked agents in (the first is the lead), nobody listening; in this chat when every pick is a member of it,
 //          else in the standing "Calls" chat. Picked people are rung into the call (ring-person.ts ringColleague).
 //   system – the "Calls" chat; the lead (the personal manager) in as switchboard, every other active agent listening.
-// A meeting (a room) opens with every admitted member agent listening; the gate or the floor brings one in.
+// A meeting (a room) opens with no agent in it, also when it is opened again: only one that called or was brought in has a seat.
 // A ring the person answers starts with the ringing agent and the ones that joined its ring (or came `with` it) in.
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
-// An agent that joins the chat while the call runs takes the seat a member had at the start (lateSeat); when the lead leaves,
+// An agent that joins the chat while the call runs listens (lateSeat), also in a meeting: somebody brought it in; when the lead leaves,
 // the next one leads (leadAfter).
 // Owns: that mapping and who is seated when a call's live state opens or its chat's agents change. Never: the call row
 // (call-log.ts) or the roles' state (the hub).
@@ -17,7 +17,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { activeAgents, callsChat, isMeetingChat, meetingSeats, systemLead, voiceLead } from './calls-chat.ts';
+import { activeAgents, calledIn, callsChat, isMeetingChat, meetingSeats, startsEmpty, systemLead, voiceLead } from './calls-chat.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
 
@@ -58,13 +58,15 @@ export function startPlace(services: Services, requested: string, scope: CallSco
 
 /**
  * Who is seated when this PC opens a call's live state: among admitted agents a call that came here keeps who was in;
- * else those brought in and, outside a room, the lead (a rung call's agent, else the chat's voice) – in a room only the
- * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
+ * else those brought in and, outside a room, the lead (a rung call's agent, else the chat's voice), everyone else listens.
+ * A meeting seats only the agent that rang and those brought in; the other members stay out. `lead` is whose voice the
+ * call speaks with, '' without an agent.
  */
 export function openingSeats(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present' | 'listening'> | undefined, members: readonly string[]): { lead: string; ins: Set<string>; listened: Set<string> } {
   const room = isMeetingChat(services, conversationId);
   const seats = room ? meetingSeats(record) : undefined;
-  const ids = members.filter((id) => (!seats || seats.has(id)) && agentAdmitted(services, conversationId, callId, id));
+  const allowed = seats ?? (startsEmpty(services, conversationId) ? calledIn(record) : undefined);
+  const ids = members.filter((id) => (!allowed || allowed.has(id)) && agentAdmitted(services, conversationId, callId, id));
   const kept = record?.present?.filter((id) => ids.includes(id)) ?? (seats ? [] : undefined);
   const caller = record?.ring?.by;
   const lead = kept?.[0] ?? (kept && !room ? '' : voiceLead(services, conversationId, ids, caller) ?? '');
@@ -74,9 +76,8 @@ export function openingSeats(services: Pick<RuntimeServices, 'db' | 'chats'>, co
 }
 
 /**
- * The seat of an agent that joins the call's chat while the call runs – the one a member agent had at the start: a pick
- * lets nobody else in; in a room it listens, and leads when the call has none yet (a room's voice adds its lead just
- * after the call opened); elsewhere it listens, or comes in and leads a call of people only.
+ * The seat of an agent that joins the call's chat while the call runs: a pick lets nobody else in; in a room it listens,
+ * as somebody brought it in, and leads when the call has none yet; elsewhere it listens, or comes in and leads a call of people only.
  */
 export function lateSeat(services: Pick<RuntimeServices, 'db' | 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'callId' | 'scope' | 'lead'>, agentId: string): { role: CallRole; lead: boolean } {
   if (state.scope === 'pick' || !agentAdmitted(services, state.conversationId, state.callId, agentId)) return { role: 'out', lead: false };
