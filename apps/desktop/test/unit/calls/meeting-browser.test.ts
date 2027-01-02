@@ -9,7 +9,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { tasklistKb } from '../../../src/host/process-memory.ts';
-import { BrowserPage, MOST_MB } from '../../../src/main/meeting-browser-page.ts';
+import { BrowserPage, MOST_MB, type BrowserPageInit } from '../../../src/main/meeting-browser-page.ts';
 import { MeetingWindows, type MeetingWindowDeps } from '../../../src/main/meeting-window.ts';
 
 type Made = { args: string[]; over: boolean; exit(): void };
@@ -39,7 +39,7 @@ function pc(t: { after(fn: () => void): void }, says: { phase: string; words?: s
   t.after(() => rmSync(profile, { recursive: true, force: true }));
   const files = { file: 'chrome.exe', profile };
   const signIn = () => { mkdirSync(path.join(profile, 'Default'), { recursive: true }); writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ account_info: [{}] })); };
-  const seats = new MeetingWindows({ platform: 'win32', seatScript: () => 'seat', browserPage: (init) => new BrowserPage({ ...init, spawn, memory: async () => mb, watchMs: 10 }) } as unknown as MeetingWindowDeps);
+  const seats = new MeetingWindows({ platform: 'win32', seatScript: () => 'seat', browserPage: (init: BrowserPageInit) => new BrowserPage({ ...init, spawn, memory: async () => mb, watchMs: 10 }) } as unknown as MeetingWindowDeps);
   t.after(() => seats.dispose());
   const open = (seat: string, camera?: true) => seats.ask({ seat, do: 'open', link: MEET, name: 'Ava (AI)', browser: files, ...(camera ? { camera } : {}) });
   return { seats, open, made, ran, signIn };

@@ -133,7 +133,8 @@ export class MeetingWindows {
     seat.forgotten = setTimeout(() => { void this.close(id, seat); }, FORGOTTEN_MS);
   }
 
-  private open({ seat: id, link, name, camera = false, browser }: Extract<MeetingAsk, { do: 'open' }>): MeetingTell {
+  private open({ seat: id, link, name, camera: filmed, browser }: Extract<MeetingAsk, { do: 'open' }>): MeetingTell {
+    const camera = filmed === true;
     const meeting = seatLink(link); // checked again here: the window opens nothing else
     if (!meeting) throw refuse('This is no meeting link: it must be a public https address.');
     if (meeting.service === 'zoom' && !camera) throw refuse(ZOOM_PERSON);
@@ -214,7 +215,7 @@ export class MeetingWindows {
       ready: () => ready,
       gone: () => window.isDestroyed(),
       url: () => contents.getURL(),
-      run: (code) => contents.mainFrame.executeJavaScript(code, true),
+      run: <T>(code: string) => contents.mainFrame.executeJavaScript(code, true) as Promise<T>,
       show(again) {
         window.setSkipTaskbar(false);
         window.show();

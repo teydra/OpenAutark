@@ -298,7 +298,7 @@ test('left while the microphone still opens: it closes again and nothing follows
 
 test('people play on the chosen speaker, all of them on a new one when it is picked, and no longer once they stopped', async () => {
   rememberAudio({ output: 'headset' });
-  const players = new Players();
+  const players = new Players('call');
   players.play('ben', stream('ben'));
   players.play('mia', stream('mia'));
   await settle();
@@ -319,7 +319,7 @@ test('people play on the chosen speaker, all of them on a new one when it is pic
 test('nobody is heard before their sound is on the chosen speaker; a move back meanwhile ends on the last pick; who left is not played', async () => {
   const moves: Array<() => void> = FakeAudio.moves = [];
   rememberAudio({ output: 'headset' });
-  const players = new Players();
+  const players = new Players('call');
   players.play('ben', stream('ben'));
   players.play('mia', stream('mia'));
   players.play('mia', null);
@@ -340,7 +340,7 @@ test('nobody is heard before their sound is on the chosen speaker; a move back m
 });
 
 test('a chosen speaker that is gone: everybody on the default, and the choice is forgotten', async () => {
-  const players = new Players();
+  const players = new Players('call');
   players.play('ben', stream('ben'));
   FakeAudio.gone.add('gone');
   rememberAudio({ input: 'mic', output: 'gone' });
