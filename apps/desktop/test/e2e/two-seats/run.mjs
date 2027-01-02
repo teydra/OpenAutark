@@ -141,8 +141,17 @@ async function join(person) {
 async function dump(when) {
   for (const person of people) {
     const who = person.name.split(' ')[0];
-    const lines = person.chat ? await person.rpc.call('messages.list', { conversationId: person.chat, limit: 40 }).catch((error) => error.message) : '';
-    writeFileSync(path.join(out, `${when}-${who}.json`), JSON.stringify(lines, null, 1));
+    const all = [];
+    for (let beforeSeq; person.chat && all.length < 2000;) { // each beep is a line of its own: the call's row lies far back
+      const page = await person.rpc.call('messages.list', { conversationId: person.chat, limit: 100, ...(beforeSeq ? { beforeSeq } : {}) }).catch((error) => { all.push(error.message); return []; });
+      const list = Array.isArray(page) ? page : page.messages ?? page.items ?? [];
+      if (!list.length) break;
+      all.push(...list);
+      const first = Math.min(...list.map((one) => one.seq));
+      if (!(first < (beforeSeq ?? Infinity))) break;
+      beforeSeq = first;
+    }
+    writeFileSync(path.join(out, `${when}-${who}.json`), JSON.stringify(all.filter((one) => one?.meta?.via !== 'voice'), null, 1));
     if (existsSync(path.join(person.data, 'logs'))) cpSync(path.join(person.data, 'logs'), path.join(out, `logs-${who}`), { recursive: true });
   }
 }
