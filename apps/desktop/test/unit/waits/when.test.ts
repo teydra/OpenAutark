@@ -34,7 +34,7 @@ test('an endless loop ends by itself while the app goes on, a plain one and one 
   ]) {
     let ticks = 0;
     const app = setInterval(() => { ticks++; }, 20);
-    try { await assert.rejects(holds(when, { value: 'x' }), /did not end within 1 s|needs more than 64 MB/, when); } finally { clearInterval(app); } // a chain of promises fills its memory first
+    try { await assert.rejects(holds(when, { value: 'x' }), /did not end within 5 s|needs more than 64 MB/, when); } finally { clearInterval(app); } // a chain of promises fills its memory first
     assert.ok(ticks > 10, `the app stood still: ${when}`);
     assert.equal(await holds('value === "x"', { value: 'x' }), true, 'the next condition is judged as always');
   }

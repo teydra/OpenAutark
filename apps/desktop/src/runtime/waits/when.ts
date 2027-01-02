@@ -12,8 +12,9 @@ import vm from 'node:vm';
 import { Worker } from 'node:worker_threads';
 
 export const WHEN_MAX = 2000;
-const WHEN_MS = 1000;
-/** A PC under load can take long to begin a thread; that is not the condition's fault. */
+/** It takes a millisecond; on a PC short of memory the clock runs on while nothing does, and that is not the condition's fault. */
+const WHEN_MS = 5000;
+/** …nor is a thread that takes long to begin. */
 const BEGIN_MS = 30_000;
 const IDLE_MS = 30_000;
 const MEMORY_MB = 64;

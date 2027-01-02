@@ -24,16 +24,11 @@ import { eyeOf, looksItself, type EyeOptions, type Sight } from './on/eye.ts';
 import { followTasks, isOn, type Kind, type WaitOn } from './on/tasks.ts';
 import { changedText, unseenText } from './on/words.ts';
 import { clipEnd, comesOften, dropWait, keepWait, waitById, waits, waitsOf, type Wait } from './record.ts';
+import { GAP_MS, isMessage, KEPT, messageOf, REST_MAX_MS, restMs, room, within } from './pace.ts';
 import { aboutSteps, holds, readsCode, whichHold, type Seen } from './when.ts';
 import { alarmText, brokenText, cameText, endedText, lateText, sourceLabel } from './words.ts';
 
 const FAILS_TOLD = 3;
-const REST_MAX_MS = 15 * 60_000;
-const GAP_MS = 30_000;
-const KEPT = 5;
-const KEPT_CHARS = 300;
-/** A change of what a task watches is one sentence with its excerpts: it stays whole, and each message counts. */
-const SENTENCES = { kept: 20, chars: 3_000 };
 /** What no event tells – an agent that works on this PC now – is seen by then. */
 const FOLLOW_MS = 60_000;
 /** Lines that come together are judged together. */
@@ -433,26 +428,4 @@ export class Waits implements ClockSource {
     if (!wait.splitId) return;
     try { this.s.splits?.commandStarted?.(wait.splitId, { id: wait.id, command: wait.note || (wait.source ? sourceLabel(wait.source) : 'alarm'), kept: true, stop: () => this.off(wait) }); } catch (error) { this.s.log?.warn('a wait was not handed to its part; its agent is told', { id: wait.id, error: String(error) }); }
   }
-}
-
-const room = (wait: Wait) => (wait.on ? SENTENCES : { kept: KEPT, chars: KEPT_CHARS });
-
-/** Each one is somebody's: they are told together when they come close, but never ever more rarely. */
-const isMessage = (wait: Wait): boolean => isOn(wait, 'mail') || isOn(wait, 'notification') || isOn(wait, 'hook');
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** How long after the n-th failure in a row it is looked at again. */
-const restMs = (every: number, fails: number): number => Math.max(every, Math.min(REST_MAX_MS, every * 2 ** Math.min(fails - 1, 12)));
-
-/** What `work` gives when it does so within `ms` and before `letGo`. */
-async function within<T>(work: Promise<T>, ms: number, letGo?: AbortSignal): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let gone: (() => void) | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    gone = () => resolve(undefined);
-    timer = setTimeout(gone, ms);
-    letGo?.addEventListener('abort', gone, { once: true });
-  });
-  try { return letGo?.aborted ? await Promise.race([work, undefined]) : await Promise.race([work, late]); } finally { clearTimeout(timer); if (gone) letGo?.removeEventListener('abort', gone); }
 }
