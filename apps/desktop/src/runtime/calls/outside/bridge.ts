@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import { callRecord, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
+import { callRecord, isOutsideLeg, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { accessOf } from '../../../shared/model/meeting.ts';
 import { meetingName, needsPerson, seatLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
@@ -164,6 +164,12 @@ export class Bridges {
     return this.deps.log.running().some((call) => call.callId === callId) || this.deps.log.live(conversationId, callId, 'pc');
   }
 
+  /** This PC only holds the call, its own people are out, and somebody else's seat is there: that one brings whoever is left (seatOf), so nobody's name stays behind. */
+  private spare(conversationId: string, callId: string): boolean {
+    const legs = this.deps.log.holder(callId) && quiet(() => this.deps.log.record(conversationId, callId)?.joined, undefined), pc = thisPc(this.s);
+    return !!legs && legs.some((leg) => isOutsideLeg(leg) && leg.pc !== pc) && this.names(conversationId, callId, true).every((name) => name.endsWith(AGENT));
+  }
+
   /** A call's row changed: this PC's person may have come into a call another PC holds. */
   private row(message: Message): void {
     const callId = callRecord(message)?.id;
@@ -177,10 +183,10 @@ export class Bridges {
     const meeting = settings && accessOf(settings) === 'company' && settings.outsideLink ? seatLink(settings.outsideLink) : null;
     const last = this.bridges.get(callId);
     if (last?.meeting.url === meeting?.url) return; // also one that failed: it is not tried again by itself
-    if (!meeting || !this.present(conversationId, callId)) return this.drop(callId);
-    const names = this.names(conversationId, callId), door = this.names(conversationId, callId, true);
+    if (!meeting || !this.present(conversationId, callId) || this.spare(conversationId, callId)) return this.drop(callId);
+    const names = this.names(conversationId, callId), door = this.names(conversationId, callId, true), bring = door.length ? door : names; // nobody of its own: it brings the others
     if (!door.length && !this.deps.log.holder(callId)) return; // the PC holding the call has not written our person into it yet: its row comes here again then
-    const bridge: Bridge = { id: randomUUID(), name: seatName(door, !door.some((name) => name.endsWith(AGENT))), meeting, phase: 'joining', over: false, callId, conversationId, me: this.deps.log.who(OUTSIDE_LEG), inside: false, names, peers: [], inbox: [], abort: new AbortController() };
+    const bridge: Bridge = { id: randomUUID(), name: seatName(bring, !bring.some((name) => name.endsWith(AGENT))), meeting, phase: 'joining', over: false, callId, conversationId, me: this.deps.log.who(OUTSIDE_LEG), inside: false, names, peers: [], inbox: [], abort: new AbortController() };
     this.bridges.set(callId, bridge); // taken before the last one goes: its leg's leaving is news of this chat and leads here again
     if (last) this.close(last);
     this.deps.alone(callId, meeting.url);
@@ -196,7 +202,7 @@ export class Bridges {
 
   /** Each second: the leg joins the call once the meeting let it in, and the window learns who is there now. */
   private async look(bridge: Bridge): Promise<void> {
-    if (!this.present(bridge.conversationId, bridge.callId)) return this.drop(bridge.callId); // this PC's person left a call that goes on elsewhere
+    if (!this.present(bridge.conversationId, bridge.callId) || this.spare(bridge.conversationId, bridge.callId)) return this.drop(bridge.callId); // this PC's person left a call that goes on elsewhere, or here without them
     if (bridge.phase === 'in' && !bridge.inside) {
       bridge.inside = true;
       this.deps.log.joinDevice(bridge.conversationId, bridge.callId, { key: OUTSIDE_LEG, name: meetingName(bridge.meeting) }, bridge.abort.signal);
@@ -208,7 +214,9 @@ export class Bridges {
     }
     const recording = quiet(() => this.deps.log.record(bridge.conversationId, bridge.callId)?.recording, undefined);
     bridge.names = [...(recording ? [`● ${recordingNotice(recording.name)}`] : []), ...this.names(bridge.conversationId, bridge.callId)]; // the card is all the people outside see of this call
-    bridge.peers = callPeers(this.s, bridge.conversationId, bridge.callId, OUTSIDE_LEG, this.deps.log).peers.map(({ id, name }) => ({ id, name }));
+    const peers = callPeers(this.s, bridge.conversationId, bridge.callId, OUTSIDE_LEG, this.deps.log).peers.map(({ id, name }) => ({ id, name }));
+    if (bridge.inside && peers.map(({ id }) => id).join() !== bridge.peers.map(({ id }) => id).join()) this.s.log.info('outside seat reaches', { callId: bridge.callId, peers: peers.map(({ id }) => id) });
+    bridge.peers = peers;
   }
 
   /** The signals between the call's windows and the bridge's own. Resolves when the bridge is over or that window is lost for good. */
