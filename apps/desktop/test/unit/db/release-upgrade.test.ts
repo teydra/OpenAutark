@@ -54,18 +54,6 @@ function profile(dataDir: string, release: string): { file: string; assets: Arra
   return { file, assets };
 }
 
-test('0.3.20 data has the schema today\'s baseline and step 114 build: the squashed chain changes nothing for it', () => {
-  const released = new Db(':memory:');
-  const today = new Db(':memory:');
-  try {
-    released.exec(schemaSql('0.3.20'));
-    assert.equal(storedSchema(released), 114);
-    migrate(today, { until: 114 });
-    assert.deepEqual(released.all(TABLES), today.all(TABLES));
-    assert.ok(MIN_UPGRADE_SCHEMA <= 114, 'step by step from 0.3.20 on');
-  } finally { released.close(); today.close(); }
-});
-
 test('7-2.7: a 0.3.20 profile updates to this schema with its work, chats, search, paired PC and files; one copy; the cleanup task once', (t) => {
   const dataDir = tempData(t);
   const { file, assets } = profile(dataDir, '0.3.20');

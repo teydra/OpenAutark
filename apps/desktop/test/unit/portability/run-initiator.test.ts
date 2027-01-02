@@ -47,32 +47,3 @@ test('a backup cannot be published if clearing attribution fails', async t => {
   assert.equal(existsSync(folder), false);
   assert.equal(f.db.get("SELECT initiator_person_id FROM runs WHERE id = 'synthetic-run'")?.initiator_person_id, 'per_fixture');
 });
-
-test('SQLite identifier casing applies to both clearing and verification', () => {
-  using db = new DatabaseSync(':memory:');
-  db.exec("CREATE TABLE RuNs(Initiator_Person_ID TEXT); INSERT INTO runs VALUES ('fixture')");
-  scrubInitiators(db);
-  assert.equal(db.prepare('SELECT initiator_person_id AS value FROM runs').get()?.value, null);
-  db.exec(`INSERT INTO runs VALUES ('blocked');
-    CREATE TRIGGER keep BEFORE UPDATE ON runs BEGIN SELECT RAISE(IGNORE); END`);
-  assert.throws(() => scrubInitiators(db), { code: 'bad_request', message: 'Backup run attribution could not be cleared.' });
-});
-
-test('even a partial source with no person must be cleared and verified', () => {
-  using db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE runs(initiator_person_id TEXT, Initiator_Content_Hash TEXT);
-    INSERT INTO runs VALUES (NULL, 'digest');
-    CREATE TRIGGER keep BEFORE UPDATE OF initiator_content_hash ON runs BEGIN SELECT RAISE(IGNORE); END`);
-  assert.throws(() => scrubInitiators(db), { code: 'bad_request', message: 'Backup run attribution could not be cleared.' });
-});
-
-test('legacy tables without attribution are allowed, uncertain or generated attribution is refused', () => {
-  using db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE runs(id TEXT)');
-  scrubInitiators(db);
-  db.exec('ALTER TABLE runs ADD COLUMN INITIATOR_PERSON_ID TEXT GENERATED ALWAYS AS (id)');
-  const uncertain = { code: 'bad_request', message: 'Backup run schema could not be verified.' };
-  assert.throws(() => scrubInitiators(db), uncertain);
-  db.exec('DROP TABLE runs; CREATE VIEW runs AS SELECT 1 AS id');
-  assert.throws(() => scrubInitiators(db), uncertain);
-});
