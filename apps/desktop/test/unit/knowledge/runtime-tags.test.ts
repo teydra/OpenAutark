@@ -34,13 +34,13 @@ function world(t: { after(fn: () => void): void }) {
   }
   let n = 0;
   /** One finished turn of `agent`: what woke it (a line of the person), its tool calls and its answer. */
-  const turn = (agent: string, answer: string, extra: { asked?: string; tools?: Array<[string, object]>; model?: string; splitId?: string; at?: number } = {}) => {
+  const turn = (agent: string, answer: string, extra: { asked?: string; tools?: Array<[string, object]>; model?: string; splitId?: string; at?: number; source?: string } = {}) => {
     const id = `run_${++n}`;
     const at = extra.at ?? now + n * 1000;
     let seq: number | null = null;
     if (extra.asked) seq = h.chats.send({ conversationId: h.chat.id, body: extra.asked, authorId: HUMAN_ID }).seq;
-    h.db.run(`INSERT INTO runs (id, agent_id, conversation_id, trigger, status, started_at, ended_at, model, split_id, initiator_message_seq) VALUES (?, ?, ?, ?, 'done', ?, ?, ?, ?, ?)`,
-      [id, agent, h.chat.id, extra.splitId ? 'split' : 'chat', at - 500, at, extra.model ?? null, extra.splitId ?? null, seq]);
+    h.db.run(`INSERT INTO runs (id, agent_id, conversation_id, trigger, status, started_at, ended_at, model, split_id, initiator_message_seq, source) VALUES (?, ?, ?, ?, 'done', ?, ?, ?, ?, ?, ?)`,
+      [id, agent, h.chat.id, extra.splitId ? 'split' : 'chat', at - 500, at, extra.model ?? null, extra.splitId ?? null, seq, extra.source ?? null]);
     let item = 0;
     for (const [name, args] of extra.tools ?? []) {
       h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES (?, ?, ?, 'tool_call', ?, ?, ?)`, [`${id}_i${++item}`, id, item, name, JSON.stringify({ callId: `c${item}`, args: JSON.stringify(args) }), at]);
@@ -138,6 +138,36 @@ test('turns that ended in the same millisecond stay together across a batch cut'
   for (let i = 0; i < TURNS_FROM; i++) turn('ag_tom', `later ${i}`, { at: now + 2_000_000 + i });
   assert.equal(await tagger.tagRuntime('ag_tom'), 1);
   assert.equal(counts[1], 3 + TURNS_FROM, 'and come whole');
+});
+
+test('what an agent of another company ran here under the same id gets no note; the agent\'s own turns each get one, once', async (t) => {
+  const { services, knowledge, now, turn, notes, tagger } = world(t);
+  const told: string[] = [];
+  services.splitHelper = async (request) => {
+    told.push(...[...request.prompt.matchAll(/answered: (.*)/g)].map((match) => match[1]));
+    const to = request.prompt.split('\n').filter((line) => /^T\d+ /.test(line)).length;
+    return { structured: { ranges: [{ from: 1, to, title: 'Work', summary: 'Done.', tags: ['x'] }] }, text: '' };
+  };
+  const source = 'company:Side Shop';
+  const guests = (count: number) => Array.from({ length: count }, () => turn('ag_tom', 'Side Shop work', { source }));
+  const own = (from: number, to: number) => { for (let i = from; i <= to; i++) { turn('ag_tom', `own ${i}`); guests(1); } };
+  const [guest] = guests(TURN_BATCH + 1);
+  assert.equal(await tagger.tagRuntime('ag_tom'), 0, 'a whole batch of them is nothing to tag');
+  own(1, TURNS_FROM - 1);
+  assert.equal(await tagger.tagRuntime('ag_tom'), 0, 'nor do they count towards the turns that wait');
+  // A note written before, from their runs alone: the next one goes on after it.
+  const end = now + (TURN_BATCH + 1) * 1000;
+  knowledge.memoryWrite({ path: `agents/ag_tom/runtime/${end - 1000}-${end}.md`, title: 'Old', text: 'Side Shop' });
+  turn('ag_tom', `own ${TURNS_FROM}`, { source: 'pc:dev_note' }); // the same company's work on a linked PC stays its own
+  assert.equal(await tagger.tagRuntime('ag_tom'), 1);
+  own(TURNS_FROM + 1, 2 * TURNS_FROM);
+  assert.equal(await tagger.tagRuntime('ag_tom'), 1);
+  assert.deepEqual(told, Array.from({ length: 2 * TURNS_FROM }, (_, i) => `own ${i + 1}`));
+
+  const opened = knowledge.open('ag_tom', `note:${notes('ag_tom').sort().at(-1)}`).text;
+  assert.match(opened, /own 12/);
+  assert.doesNotMatch(opened, /Side Shop/, 'an opened note shows none of them either');
+  assert.throws(() => knowledge.open('ag_tom', `turn:${guest}`), /does not exist/);
 });
 
 test('a finished turn starts both taggings; no helper model, no note', async (t) => {

@@ -1,0 +1,1 @@
+- **Your agents' automatic notes hold only your company's work.** When an agent of another company was a guest here, in a call or a meeting, its steps could end up in the notes of your agent with the same ID. That no longer happens, and your agents can no longer open those steps as their own. Notes written before stay until someone deletes them.
