@@ -17,7 +17,7 @@ export { canFailover } from './turn-failover.ts';
 import { routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
-import { StallWatch, TOOL_CALL_FUSE } from './stall-watch.ts';
+import { StallWatch } from './stall-watch.ts';
 import { FailedStreak } from '../tools/failed-calls.ts';
 import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
@@ -133,7 +133,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const countOurs = (callId: string, name?: string): ToolUse | undefined => {
     if (callId && ourCalls.has(callId)) return ourUses.get(callId);
     if (callId) ourCalls.add(callId);
-    if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls); // the turn's iteration fuse (stall-watch.ts)
+    toolCalls++; // counted, never a limit: a turn may take as many calls as its work needs (02.01.2027)
     const use: ToolUse = { name: name ?? 'tool', category: name ? services.tools.get(name)?.category : undefined, native: false };
     used.push(use);
     if (callId) ourUses.set(callId, use);
@@ -194,7 +194,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             if (event.callId && ownCalls.has(event.callId)) break; // an engine may repeat 'running' updates of one call
             ownCalls.add(event.callId);
             if (event.managed) managedCalls.add(event.callId); // 0.3.19: the row mark (a script call on a thread without native shell)
-            if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls);
+            toolCalls++;
             const use: ToolUse = { name: event.name, native: true };
             nativeArgs.set(event.callId, event.args); // the failed-call streak's key, until its tool_end
             used.push(use);

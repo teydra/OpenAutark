@@ -262,7 +262,7 @@ export abstract class HttpEngine implements Engine {
       let paused = false; // the provider paused the turn: resume it unchanged
       let wasCut = false; // the last answer was cut off and is being continued
       const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet
-      // 16.12.2026: no cap of its own – the one tool-call fuse (agents/stall-watch.ts TOOL_CALL_FUSE) aborts the signal, a budget_exceeded never retried by itself.
+      // No cap on how many calls a turn makes, here or anywhere else (02.01.2027).
       for (let first = true; ; first = false) {
         input.signal.throwIfAborted();
         if (!first) { // 25.12.2026 (6.1.45): a key renewed while the turn runs is on its next request; a read that fails or gives nothing keeps the one it has

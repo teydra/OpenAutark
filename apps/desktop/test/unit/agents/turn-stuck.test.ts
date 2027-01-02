@@ -2,16 +2,13 @@
 // item 1: an engine-native call failing twice in a row with the same arguments is told once, while the turn runs (an app
 // note with its next Autark tool result – app-notes.ts; never steered in as a line);
 // other arguments end the streak, successful repeats (polling) never count;
-// item 2: past TOOL_CALL_FUSE tool calls the attempt is cut – a failed run (budget_exceeded), never 'done', never retried
-// by itself, its journal kept so Retry continues.
+// item 2 (02.01.2027): the number of tool calls never ends a turn – a long one goes on to its end.
 // Owns: these assertions only. Never: real engines.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
-import { TOOL_CALL_FUSE } from '../../../src/runtime/agents/stall-watch.ts';
-import { healsItself } from '../../../src/runtime/agents/outages.ts';
 import { FailedStreak, REPEAT_NUDGE } from '../../../src/runtime/tools/failed-calls.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
@@ -76,19 +73,10 @@ test('FailedStreak keeps no arguments and counts a new streak anew', () => {
   assert.equal(streak.note('shell', { command: 'other' }, false), REPEAT_NUDGE);
 });
 
-test('past TOOL_CALL_FUSE calls the attempt is cut as a failed run – not done, not retried by itself, its journal kept', async () => {
-  const { result, aborted, items } = await attempt(Array.from({ length: TOOL_CALL_FUSE + 50 }, (_, i) => pass(`echo ${i}`)));
-  assert.ok(aborted, 'the engine heard the cut');
-  assert.equal(result.result.stop, 'error');
-  assert.equal(result.result.error?.code, 'budget_exceeded');
-  assert.match(result.result.error?.message ?? '', /not finished.*Retry continues/);
-  assert.equal(healsItself(result.result.error), false, 'the person continues it, no automatic loop');
-  assert.equal(result.toolCalls, TOOL_CALL_FUSE + 1);
-  assert.equal(items.filter((item) => (item as { kind: string }).kind === 'tool_result').length, TOOL_CALL_FUSE + 1, 'every call so far stays journaled');
-});
-
-test('a long honest turn under the fuse ends done', async () => {
-  const { result, aborted } = await attempt(Array.from({ length: TOOL_CALL_FUSE }, (_, i) => pass(`echo ${i}`)));
-  assert.equal(aborted, false);
-  assert.equal(result.result.stop, 'done');
+test('a turn of 1,000 tool calls goes on to its end, every call journaled', async () => {
+  const { result, aborted, items } = await attempt(Array.from({ length: 1000 }, (_, i) => pass(`echo ${i}`)));
+  assert.equal(aborted, false, 'nothing stopped the engine');
+  assert.equal(result.result.stop, 'done', JSON.stringify(result.result.error));
+  assert.equal(result.toolCalls, 1000);
+  assert.equal(items.filter((item) => (item as { kind: string }).kind === 'tool_result').length, 1000);
 });
