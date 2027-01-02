@@ -307,6 +307,8 @@ export interface LiveCall {
   /** The devices in it (running): the holder's name, with those joined beside it ("Pixel and laptop"). */
   device?: string;
   holder?: string;
+  /** Running: the legs joined beside the holder (callHolder form): `device` names two of one name once, as the seats two people have in one outside meeting. */
+  legs?: string[];
   /** The call's newest line. */
   last?: { name: string; text: string };
   /** Running: the call is being recorded – shown for as long as it is, on every device. */

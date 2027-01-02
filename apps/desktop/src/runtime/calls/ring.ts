@@ -251,7 +251,7 @@ export class Rings {
         ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You', { personId: ownerPersonId(s), pc }) } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
-        ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
+        ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.joined?.length ? { legs: record.joined.map(callHolder) } : {}), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(running && record.recording ? { recording: record.recording } : {}),
         ...(running && pictureLegs(record).length ? { pictures: pictureLegs(record).flatMap((leg) => pictureAgent(leg) ?? []) } : {}),
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
