@@ -123,7 +123,7 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   return `${fingerprintOf(tool.name, company === undefined ? effect : { company, effect })}:${need.capability}`;
 }
 
-/** What one need asks of the gate: the gate (gateToolCall) and a wait that looks again later (verdictOf) build it the same way. */
+/** What one need asks of the gate: gateToolCall and a wait that looks again (lookAgain) build it the same way. */
 function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): GateRequest {
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args, action.company),
@@ -135,7 +135,7 @@ function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, act
 }
 
 /** The gate's answer to one need now, without asking anyone (a wait's later look at a file the call was let read: security.check, the gate's own decision). */
-export function verdictOf(security: SecurityService | undefined, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): 'open' | 'ask' | 'closed' {
+function verdictOf(security: SecurityService | undefined, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): 'open' | 'ask' | 'closed' {
   return security?.check(requestOf(tool, need, args, action, ctx)) ?? 'open';
 }
 

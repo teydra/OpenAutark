@@ -61,7 +61,7 @@ export interface CallLineMeta {
   said?: { from: number; to: number };
   /**
    * Written while the text it stands in still went on (calls/live/turn-speakers.ts): people talk to each other at one
-   * microphone. Nobody acts on such a line yet; what waits for the person's word waits for the text's end (waits/probes.ts).
+   * microphone. Nobody acts on such a line yet; what waits for the person's word waits for the text's end (chat.read `others`).
    */
   early?: true;
 }

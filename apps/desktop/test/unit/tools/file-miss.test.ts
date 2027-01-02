@@ -124,7 +124,8 @@ test('files.read of a folder says so and lists it; files.list of a missing folde
     const g = await w.run('files.list', { path: 'x/g01' });
     assert.deepEqual(g.lines.slice(2), ['A folder named g01 lies at:', path.join(w.workspace, 'a', 'b', 'g01')], 'below the workspace');
     const file = await w.run('files.list', { path: 'x/merge.py' });
-    assert.deepEqual(file.lines, ['No folder at x/merge.py – that is a file.', `${path.join(w.workspace, 'x')} holds: node_modules/, merge.py`], 'a file: its folder, no name search');
+    assert.equal(file.error ?? false, false);
+    assert.match(file.lines.join('\n'), /^file merge\.py · 2 bytes · changed \S+Z$/, 'a file: its own line, which a wait for it holds against the next one');
   } finally { w.cleanup(); }
 });
 

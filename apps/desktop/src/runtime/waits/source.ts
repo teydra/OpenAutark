@@ -6,7 +6,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData } from '../../shared/errors.ts';
 import { MCP_SERVER_NAME } from '../mcp/names.ts';
 import { needsOf } from '../security/tool-gate.ts';
-import { cannotWork } from '../tools/builtin/tools-meta.ts';
+import { cannotWork } from '../tools/cannot-work.ts';
 import { todaysCall } from '../tools/old-names.ts';
 import { hiddenArgs } from '../tools/journal.ts';
 import type { ToolContext } from '../tools/types.ts';

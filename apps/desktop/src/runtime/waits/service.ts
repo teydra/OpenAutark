@@ -144,6 +144,15 @@ export class Waits implements ClockSource {
     return { set: next, first: seen };
   }
 
+  /** A step looked as long as it could stay and hands over what it saw last (go-on.ts); the same wait of an earlier step is this one. */
+  goOn(wait: Wait): void {
+    const same = (other: Wait) => JSON.stringify([other.source?.tool, other.source?.args, other.when]) === JSON.stringify([wait.source?.tool, wait.source?.args, wait.when]);
+    for (const other of this.list(wait.agentId, wait.splitId)) if (other.step && same(other)) this.off(other);
+    this.keep(wait);
+    this.handToPart(wait);
+    this.sync(this.s.clock.now() + (wait.everyMs ?? 0));
+  }
+
   private async setListener(wait: Wait, ctx: ToolContext): Promise<SetResult> {
     this.keep(wait);
     this.handToPart(wait);

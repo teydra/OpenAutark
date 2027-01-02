@@ -3,23 +3,21 @@
 // and its source is any command or tool the agent has, so that nothing has to be built for the next app.
 // Owns: reading the arguments and the answer. Never: looks, rings or wakes (waits/service.ts).
 
-import { newId } from '../../../shared/ids.ts';
 import { dueText } from '../../context/time.ts';
 import { repeatWord, nextRepeat } from '../../../shared/model/repeat.ts';
 import { dayZone } from '../../day/clock.ts';
 import { askEnd } from '../../agents/chat-tool.ts';
+import { MAX_WAITS, waitFrom } from '../../waits/go-on.ts';
 import { clipEnd, type Wait } from '../../waits/record.ts';
 import { sourceOf, WAKE_TOOL, type SourceInput } from '../../waits/source.ts';
 import { aboutSteps, whenError, WHEN_MAX } from '../../waits/when.ts';
 import { sourceLabel, waitLine } from '../../waits/words.ts';
 import type { SetResult } from '../../waits/service.ts';
 import { failure, WHEN_PROPERTY, type ToolContext, type ToolOutput } from '../types.ts';
-import { workTask } from '../work-task.ts';
 import { clip, defineTool, internal, parseWhen } from './util.ts';
 
 interface WakeArgs { note?: string; at?: string; source?: SourceInput; when?: string; every?: string; again?: boolean; sleep?: boolean; off?: string }
 
-const MAX_WAITS = 50;
 const EVERY_MS = 30_000;
 const EVERY_MIN_MS = 5_000;
 const STEP: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -33,14 +31,7 @@ function everyOf(text: string): number | undefined {
 const text = (said: string): ToolOutput => ({ content: [{ type: 'text', text: said }] });
 
 function waitOf(args: WakeArgs, ctx: ToolContext, now: number, zone: string): Wait | { error: string } {
-  const split = ctx.split;
-  const taskId = split?.parentTaskId ?? workTask(ctx).taskId ?? ctx.taskId;
-  const chat = ctx.conversationId ?? split?.parentConversationId;
-  const wait: Wait = {
-    id: newId('wt', now), agentId: ctx.agent.id, mode: ctx.mode, note: args.note?.trim() ?? '', made: now,
-    ...(split ? { splitId: split.splitId } : {}), ...(taskId ? { taskId } : {}), ...(chat ? { conversationId: chat } : {}),
-    ...(ctx.deviceId ? { deviceId: ctx.deviceId } : {}),
-  };
+  const wait = waitFrom(ctx, now, args.note?.trim() ?? '');
   if (args.at !== undefined) {
     const at = parseWhen(args.at, now, zone);
     if (at === undefined) return { error: `I can't read "${clip(args.at, 60)}" as a time. ${WHEN_PROPERTY.description}` };

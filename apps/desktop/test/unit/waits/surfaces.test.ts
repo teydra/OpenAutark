@@ -1,5 +1,5 @@
-// `waitFor` on the real tools of each surface, through the registry: a PC step (computer.wait's probe over a fake helper),
-// a phone step (phone.wait's probe over a fake phone), a page step in the person's browser (fake host op) – and the
+// `waitFor` on the real tools of each surface, through the registry: a PC step (computer.wait over a fake helper),
+// a phone step (phone.wait over a fake phone), a page step in the person's browser (fake host op) – and the
 // in-page script that hears a text go.
 // Owns: these assertions only. Never: a real screen, phone or browser.
 
@@ -28,6 +28,7 @@ const textOf = (out: ToolOutput) => out.content.filter((part) => part.type === '
 function registryOf(tools: ToolDef[], extra: Partial<ToolContext> = {}) {
   const h = setup();
   const registry = new Registry({ services: () => h.services });
+  h.services.tools = registry;
   for (const tool of tools) registry.register({ ...tool, worksWhen: undefined });
   let calls = 0;
   return { h, registry, call: async (name: string, args: Record<string, unknown>) => textOf(await registry.call(name, args, ctxFor(h, extra), `call_${++calls}`)) };
@@ -117,10 +118,6 @@ test('phone.say asking: waitFor runs after ✓, not after ✕, another button or
   for (const answer of ['no', 'Later', 'none']) assert.doesNotMatch(await phone(answer).call('phone.say', wanted), /Waited/, answer);
 });
 
-test('waitFor.window on a phone is the phone\'s, so it asks no PC screen from the gate', () => {
-  const say = registryOf(phoneTools({} as never)).registry.get('phone.say')!;
-  assert.deepEqual(say.needs!.more!({ waitFor: { window: 'x' } }, {} as never), []);
-});
 
 test('browser.act waitFor on a page: the person\'s browser listens on the step\'s tab, in turns of its own longest wait', BOUNDED, async () => {
   const sent: SideBrowserCall[] = [];

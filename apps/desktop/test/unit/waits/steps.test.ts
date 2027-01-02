@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { readSteps, runWithWaits, type WithWait } from '../../../src/runtime/waits/steps.ts';
+import { surfaceAnswer } from '../../../src/runtime/waits/short.ts';
 import { ctxFor, setup, tool } from '../tools/helpers.ts';
 
 const BOUNDED = { timeout: 15_000 };
@@ -18,9 +19,16 @@ interface Press { action: string; n?: number; submit?: boolean }
 function rig(on: (step: Press) => Partial<ToolOutput> | void = () => {}) {
   const h = setup();
   const registry = new Registry({ services: () => h.services });
+  h.services.tools = registry;
   const shown = { text: '' };
   const ran: string[] = [];
-  registry.register(tool('page.look', 'read', { watches: { surface: 'page', probe: ({ kind, value }) => ({ everyMs: 5, check: async () => (shown.text.includes(value) === (kind !== 'gone') ? '' : undefined) }) } }));
+  registry.register(tool('page.look', 'read', { watches: { surface: 'page', minMs: 20, maxMs: 1_000, stateMs: 5, args: ({ kind, value }, _step, ms) => ({ kind, value, ms }) },
+    run: async (args) => {
+      const { kind, value, ms } = args as { kind: string; value: string; ms: number };
+      const there = () => shown.text.includes(value) === (kind !== 'gone');
+      for (const end = Date.now() + ms; !there() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5));
+      return { content: [{ type: 'text', text: surfaceAnswer(there() ? '' : undefined) }] };
+    } }));
   const steps = (args: Record<string, unknown>) => readSteps<Press>(args.steps as unknown[], ONE);
   registry.register(tool('page.act', 'device', {
     inputSchema: { type: 'object', properties: { tab: { type: 'string' }, steps: { type: 'array', items: { type: 'object' } } }, additionalProperties: false },

@@ -8,7 +8,7 @@ import { inPrivateCall } from './builtin/util.ts';
 import { PUBLIC_PREFIX } from './builtin/library.ts';
 
 const IN_CALL: ReadonlySet<string> = new Set([
-  'call.incoming', 'chat.send', 'chat.read', 'chat.list', 'knowledge.find', 'knowledge.open', 'context.restore', 'compact',
+  'call.incoming', 'chat.send', 'chat.read', 'chat.answers', 'chat.list', 'knowledge.find', 'knowledge.open', 'context.restore', 'compact',
   'tools.find', 'tools.call', 'calendar.list', 'people.list', 'tasks.list',
   'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.draw', 'phone.key', 'phone.wait',
 ]);

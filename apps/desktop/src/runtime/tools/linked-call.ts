@@ -3,7 +3,8 @@
 // (placement.ts), gates it (that PC does), or keeps its time (waits/late.ts).
 
 import { compareAppVersions } from '../../shared/model/devices.ts';
-import { WAIT_ARG } from '../waits/condition.ts';
+import { takeOver } from '../waits/go-on.ts';
+import { WAIT_ARG } from '../waits/short.ts';
 import { backLater, normalizeOutput, nothingRan } from './call-ends.ts';
 import { failure, type ToolContext, type ToolDef, type ToolOutput } from './types.ts';
 
@@ -36,5 +37,5 @@ export async function onLinkedPc(tool: ToolDef, input: Record<string, unknown>, 
     }
     return failure(error.message + (ctx.look ? '' : backLater(ctx, error, ctx.deviceId)));
   }
-  return normalizeOutput(result);
+  return takeOver(normalizeOutput(result), ctx, input);
 }

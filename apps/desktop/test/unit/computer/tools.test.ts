@@ -31,7 +31,7 @@ const ctx = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'computer', de
 test('every device tool exists with the right category, remote flag and visibility', () => {
   const expected = [
     'computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.act', 'computer.click', 'computer.type', 'computer.key',
-    'computer.scroll', 'computer.drag', 'computer.draw', 'computer.wait', 'computer.batch', 'computer.memory', 'computer.limit_memory', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
+    'computer.scroll', 'computer.drag', 'computer.draw', 'computer.wait', 'computer.runs', 'computer.batch', 'computer.memory', 'computer.limit_memory', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
     'browser.tabs', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.draw', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
@@ -50,7 +50,7 @@ test('every device tool exists with the right category, remote flag and visibili
     assert.match(tool.name, /^[a-z][a-z0-9_.-]{0,63}$/);
     assert.equal(tool.inputSchema.type, 'object', tool.name);
     assert.ok(tool.description.length > 20 && tool.description.length < (tool.name === 'computer.act' || tool.name === 'phone.act' ? 900 : 650), tool.name); // the two act tools say what took several tools before
-    if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
+    if ((tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) && tool.name !== 'computer.runs') assert.equal(tool.category, 'device', tool.name); // computer.runs only reads, in every mode
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret' && tool.name !== 'browser.moonwalk') assert.equal(tool.remote, true, tool.name);
   }
   // files.send is offered in every mode (no tool.modes, tools/registry.ts).

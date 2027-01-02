@@ -2,7 +2,6 @@
 // Never: keeps time or polls (waits/engine.ts), acts on the phone or returns a screen snapshot.
 import { WorkforceError } from '../../shared/errors.ts';
 import { waitUntil, type Probe, type WaitClock } from '../waits/engine.ts';
-import { changedProbe } from '../waits/probes.ts';
 import { createHash } from 'node:crypto';
 import type { PhoneDriver, PhoneState, PhoneStepOptions } from './driver.ts';
 
@@ -65,15 +64,14 @@ export async function waitForPhone(driver: Reader, serial: string | undefined, w
   return { met, afterMs, state: last };
 }
 
-/** `waitFor.changed` on a phone: the elements and their words; where the app in front names none (a game), its picture. */
-export function phoneChanged(driver: Reader & Pick<PhoneDriver, 'screenshot'>, serial: string | undefined, step: PhoneStepOptions = {}): Probe {
-  return changedProbe(async (signal) => {
-    const sample = await driver.state(serial, { ...step, signal });
-    serial = sample.serial;
-    if (lockLine(sample)) return undefined;
-    const tree = await driver.uiTree(serial, { ...step, signal, passive: true });
-    if (tree.nodes.some((node) => node.pkg === sample.front?.pkg && (node.text || node.desc))) return tree.text;
-    const shot = await driver.screenshot(serial, { ...step, signal, passive: true });
-    return createHash('sha1').update(shot.data).digest('hex');
-  }, 700);
+/** One sign for how a phone's screen stands, never what it shows: of the elements and their words; where the app in front names
+ *  none (a game), of its picture. A locked or dark phone has none: `closed` says so. */
+export async function phoneSign(driver: Reader & Pick<PhoneDriver, 'screenshot'>, serial: string | undefined, step: PhoneStepOptions = {}): Promise<{ serial: string; sign?: string; closed?: string }> {
+  const sample = await driver.state(serial, step);
+  const closed = lockLine(sample);
+  if (closed) return { serial: sample.serial, closed };
+  const tree = await driver.uiTree(sample.serial, { ...step, passive: true });
+  const named = tree.nodes.some((node) => node.pkg === sample.front?.pkg && (node.text || node.desc));
+  const shown = named ? tree.text : (await driver.screenshot(sample.serial, { ...step, passive: true })).data;
+  return { serial: sample.serial, sign: createHash('sha256').update(shown).digest('hex').slice(0, 16) };
 }

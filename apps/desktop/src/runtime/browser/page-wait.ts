@@ -1,6 +1,6 @@
 // Waiting on a web page: one listen on a tab – in the agent's own browser through inspect.ts, in the person's browser
-// through its driver (side.ts) – for the one engine (waits/engine.ts). browser.snapshot waits with it before it reads,
-// browser.wait is the same under its old name, and a page step's `waitFor` listens through it (SurfaceWatch).
+// through its driver (side.ts) – with waits/engine.ts. browser.wait answers with it, for a call of its own and for each look a
+// `waitFor` takes at a page (SurfaceWatch).
 // Owns: that probe, and what a wait on a page answers. Never: keeps time or waits by polling.
 
 import type { ToolContext, ToolOutput } from '../tools/types.ts';
@@ -12,7 +12,6 @@ import { wait, type WaitFor } from './inspect.ts';
 import { sideCall, sidePage } from './side.ts';
 import { pageText, sideOn, useOf, type On, type Place, type Places } from './place.ts';
 import { waitLine, waitUntil, type Probe } from '../waits/engine.ts';
-import { changedProbe } from '../waits/probes.ts';
 import { createHash } from 'node:crypto';
 
 type WaitOn = On & { full?: boolean };
@@ -64,18 +63,22 @@ const READING = `(function () {
   return JSON.stringify({ drawn: !words.trim(), seen: [location.href, words, document.getElementsByTagName('*').length, fields] });
 })()`;
 
-/** `waitFor.changed` on a page. A page without words (a canvas game) is held against its picture. */
-export function pageChanged(browser: BrowserService, places: Places, ctx: ToolContext, on: WaitOn): Probe {
+/** One sign for how a page stands. A page without words (a canvas game) is held against its picture. Undefined while it cannot be
+ *  read (between two addresses): neither the start nor a change. */
+export async function pageSign(browser: BrowserService, places: Places, ctx: ToolContext, on: WaitOn): Promise<string | undefined> {
   const place = places.use(ctx, on);
-  return changedProbe(async () => {
-    if (place !== 'own') return (await sideCall(ctx, { action: 'text', ...sideOn(ctx, place, on) })).text;
+  const sign = createHash('sha256');
+  if (place !== 'own') {
+    const words = (await sideCall(ctx, { action: 'text', ...sideOn(ctx, place, on) })).text;
+    if (words === undefined) return undefined;
+    sign.update(words);
+  } else {
     const { page } = await browser.tabOf(ctx.agent.id, on.tab, useOf(ctx));
     if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot wait for page changes.');
-    // A page between two addresses cannot be read: neither the start nor a change.
     const read = await page.evaluate(READING).catch(() => undefined) as string | undefined;
     if (read === undefined) return undefined;
-    const { drawn, seen } = JSON.parse(read) as { drawn: boolean; seen: unknown };
-    const picture = drawn ? createHash('sha1').update(await page.screenshot({ type: 'jpeg', quality: 50 })).digest('hex') : '';
-    return JSON.stringify([seen, picture]);
-  }, 500);
+    sign.update(read);
+    if ((JSON.parse(read) as { drawn: boolean }).drawn) sign.update(await page.screenshot({ type: 'jpeg', quality: 50 }));
+  }
+  return `state ${sign.digest('hex').slice(0, 16)}`;
 }

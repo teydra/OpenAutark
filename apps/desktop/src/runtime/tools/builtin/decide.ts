@@ -26,7 +26,7 @@ import { outcomeOf } from '../../decision/service.ts';
 import { MAX_OPTIONS, NONE_OPTION } from '../../decision/types.ts';
 import { offered, registryName } from '../../waits/source.ts';
 import { clip, defineTool, internal } from './util.ts';
-import { cannotWork } from './tools-meta.ts';
+import { cannotWork } from '../cannot-work.ts';
 import { todaysCall } from '../old-names.ts';
 
 const DECIDE_TOOL = 'decide';

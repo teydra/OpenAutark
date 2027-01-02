@@ -50,6 +50,7 @@ function rig(options?: { mode: 'trust' | 'secure'; switches?: Args }) {
     return asked(request);
   };
   const registry = new Registry({ services: () => h.services });
+  h.services.tools = registry; // a wait looks through it
   for (const tool of phoneTools(phone as never)) registry.register({ ...tool, worksWhen: undefined });
   if (options) h.settings.update({ security: { ...securityDefaults(options.mode), ...options.switches } } as never);
   let calls = 0;

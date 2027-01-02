@@ -11,8 +11,6 @@ import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { MOTION_STYLES, type MotionStyle } from '../../shared/model/pointer-motion.ts';
-import type { Need } from '../security/needs.ts';
-import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import type { ActExpectation } from './element-act.ts';
 import { ELEMENT_ACTIONS, EXPECT_ARG } from './element-tool.ts';
@@ -179,11 +177,6 @@ function actsOf(call: ActCall): Array<{ step: Act; plan?: Plan }> {
 }
 const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<Fields & { action?: Action }>(steps, { tool: NAME, properties: STEP_PROPS, required: [], on: 'screen' });
 
-/** What the waits of the steps read, as for one action. A step that cannot be read needs nothing: with one, none runs. */
-function stepNeeds(call: ActCall): Need[] {
-  const steps = (call.steps ?? []).flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
-  return steps.flatMap((step) => waitNeeds({ ...step }, 'computer', 'screen'));
-}
 
 /** The step as an older PC's tools take it, undefined when they have no word for it. */
 function oldForm({ by, args, find }: Plan): { tool: Plan['by']; args: Record<string, unknown> } | undefined {
@@ -249,7 +242,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
     description: "Acts in a window: on a UI element by its ref, or by mouse or keyboard. Refs come from computer.ui_tree; linked PCs work too. invoke, set_value, toggle, select, expand and collapse need no mouse, so they work beside someone using the PC: first choice, and only while the element still is what I saw. click, hover, wheel, drag and draw (free strokes and shapes) move the real pointer, type and press go to the window in front: shared with the person. I close my windows once done ([yours] in computer.windows); others too, in Secure mode only if asked (asked: true). A secret goes in as its handle (secret://<id>) through set_value or type. An input recording's handle (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its window, named or in front; the answer says what differed and happened. Steps run several actions in one call, in order, until one fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
-    needs: { gate: 'computer', app: true, more: stepNeeds },
+    needs: { gate: 'computer', app: true },
     describe(call, ctx) {
       const steps = actsOf(call).map((act) => describeOne(act, ctx));
       if (!call.steps) return steps[0]!;

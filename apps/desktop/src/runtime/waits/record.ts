@@ -47,6 +47,8 @@ export interface Wait {
   when?: string;
   /** Stays after it came. */
   again?: true;
+  /** Set by a step for what its `waitFor` could not stay for (go-on.ts). */
+  step?: true;
   made: number;
   /** The value last seen, and whether the condition held for it. */
   value?: string;

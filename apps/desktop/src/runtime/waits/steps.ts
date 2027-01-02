@@ -7,7 +7,7 @@
 import { failure, type JsonSchema, type ToolContext, type ToolOutput } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { coerce, validate } from '../tools/validate.ts';
-import { conditionOf, WAIT_ARG, WAIT_FOR_PROPERTY, type WaitsOn } from './condition.ts';
+import { conditionOf, WAIT_ARG, WAIT_FOR_PROPERTY, type WaitsOn } from './short.ts';
 import { stepThenWait } from './step.ts';
 
 export type WithWait<S> = S & { waitFor?: Record<string, unknown> };
@@ -51,14 +51,20 @@ export async function runWithWaits<S extends object>(steps: ReadonlyArray<WithWa
     const end = waits < 0 ? steps.length : alone ? waits : waits + 1;
     const part = steps.slice(before, end).map(({ waitFor: _, ...step }) => step as unknown as S);
     const ready = waits < 0 || alone ? undefined : ctx.stepWait!({ ...place, ...steps[waits]! });
+    const refused = (why: string) => say(`${notRun(before, steps.length)} ${why.replace(/^Nothing ran\. /, '')}`);
     if (ready && 'refused' in ready) {
       if (!before) return failure(ready.refused);
-      say(`${notRun(before, steps.length)} ${ready.refused.replace(/^Nothing ran\. /, '')}`);
+      refused(ready.refused);
       break;
     }
     let came = true;
     try {
       const ran = ready ? await stepThenWait(ready, ctx, () => run(part, before)) : { output: await run(part, before), came: true };
+      if ('refused' in ran) { // its source could not be read, so the step itself did not run
+        if (!before) return failure(ran.refused);
+        refused(ran.refused);
+        break;
+      }
       parts.push(ran.output);
       const counted = (ran.output.structured as { done?: number } | undefined)?.done;
       done = before + (counted ?? (ran.output.isError ? 0 : part.length));
