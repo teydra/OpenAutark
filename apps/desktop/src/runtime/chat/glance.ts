@@ -255,8 +255,9 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
     }
     desk.alone = undefined;
     desk.asking = true;
+    const chat = chatLines(s, chatId);
     const prompt = [
-      'Chat, its last lines:', ...chatLines(s, chatId), '',
+      'Chat, its last lines:', ...chat, '',
       'Jobs:', ...jobs.map((job, at) => [`J${at + 1}`, ...[...job.lines, ...lastLine(job.last, began)].map((line) => `  ${line}`)].join('\n')),
     ].join('\n');
     const reply = await helper({ purpose: 'glance', system: SYSTEM_GLANCE, prompt, schema: GLANCE_SCHEMA, effort: 'low', allowPaid: false, signal: AbortSignal.timeout(ASK_MS), deadlineMs: ASK_MS })
@@ -265,7 +266,7 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
         throw error;
       });
     const answer = (reply.structured ?? {}) as { jobs?: unknown; next?: unknown };
-    const shownFor = answersFor(jobs, answer.jobs).map((entry, at) => accepted(entry, jobs[at]!));
+    const shownFor = answersFor(jobs, answer.jobs).map((entry, at) => accepted(entry, { ...jobs[at]!, chat: chat.join('\n') }));
     const pause = typeof answer.next === 'number' && Number.isFinite(answer.next) ? answer.next : NEXT_MIN;
     const gap = Math.min(NEXT_MAX, Math.max(NEXT_MIN, pause)) * 60_000;
     const choices: Pause['counters'] = new Map();
