@@ -83,6 +83,16 @@ export function isMeetingChat(services: Pick<RuntimeServices, 'chats'>, conversa
   return quiet(() => isMeeting(services.chats.get(conversationId)!.settings), false);
 }
 
+/** A meeting starts with no agent in it: one comes when it called, was brought in or joins. A phone call's meeting keeps the agent that helps on that call. */
+export function startsEmpty(services: Pick<RuntimeServices, 'chats'>, conversationId: string): boolean {
+  return isMeetingChat(services, conversationId) && quiet(() => !services.chats.get(conversationId)!.settings.source, true);
+}
+
+/** The agents a call itself names: the one that rang and those brought into it. */
+export function calledIn(record?: Pick<CallRecord, 'ring' | 'agents'>): Set<string> {
+  return new Set([...(record?.ring?.by ? [record.ring.by] : []), ...(record?.agents ?? [])]);
+}
+
 /** Whether a chat is a company room (settings.room): open to everyone, and it takes in whoever comes. */
 export function isRoomChat(services: Pick<RuntimeServices, 'chats'>, conversationId: string): boolean {
   return quiet(() => services.chats.get(conversationId)?.settings.room === true, false);
@@ -136,10 +146,11 @@ export function meetingSeats(record?: Pick<CallRecord, 'present' | 'listening'>)
 }
 
 /** A grant is necessary but does not put an agent back in its seat. Before the new holder has a hub, read the
- * meeting's saved seats once. A fresh room can still borrow a lead that has never been on its roster. */
+ * meeting's saved seats once; without any, only an agent the call itself names has one. */
 export function voiceEligible(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, live?: CallLiveState): (id: string) => boolean {
   const state = live ?? (callId ? callHub(s)?.state(callId) : undefined);
-  const seats = !state && callId && isMeetingChat(s, conversationId) ? meetingSeats(callRecordOf(s, conversationId, callId)) : undefined;
+  const record = !state && callId && isMeetingChat(s, conversationId) ? callRecordOf(s, conversationId, callId) : undefined;
+  const seats = state ? undefined : meetingSeats(record) ?? (startsEmpty(s, conversationId) ? calledIn(record) : undefined);
   return (id) => {
     if (!agentAdmitted(s, conversationId, callId, id)) return false;
     if (!state) return seats?.has(id) ?? true;

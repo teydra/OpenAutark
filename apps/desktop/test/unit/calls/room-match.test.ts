@@ -52,7 +52,7 @@ test('one tool-free, low effort helper sees bounded data, no IDs, private contex
   assert.equal(turn.session, undefined);
   assert.equal(turn.system.volatile, '');
   assert.ok(!turn.system.stable.includes(hostile));
-  assert.deepEqual(turn.outputSchema?.required, ['topic', 'matches']);
+  assert.deepEqual(turn.outputSchema?.required, ['topic', 'asked', 'matches']);
   assert.equal(turn.input.length, 1);
   const [item] = turn.input;
   assert.ok(item.type === 'text');
@@ -248,4 +248,21 @@ test('another maker’s plan beside Claude’s does not take the call: its small
   accounts.remove('acc_claude');
   assert.deepEqual(await ask(), []);
   assert.equal(can(), false, 'the other maker’s plan alone cannot');
+});
+
+test('a wish for a colleague comes back as one; earlier words go along apart from the new ones, bounded, and only when there are some', async (t) => {
+  const { services: s, full, fake, runs } = await fixture(t);
+  const signal = new AbortController().signal;
+  const prompt = (i: number) => { const [item] = runs[i].input; assert.ok(item.type === 'text'); return JSON.parse(item.text); };
+  fake.reply = () => ({ stop: 'done', text: '', structured: { topic: 'Bridge load test', asked: true, matches: [2] } });
+  assert.deepEqual(await full(), { ids: ['hidden-b'], topic: 'Bridge load test', asked: true });
+  assert.ok(!('before' in prompt(0)));
+  await matchRoom(s, 'Can somebody test it?', team, signal, undefined, 'old '.repeat(400) + 'The bridge is new.');
+  assert.equal(prompt(1).words, 'Can somebody test it?');
+  assert.equal(prompt(1).before.length, 600);
+  assert.ok(prompt(1).before.endsWith('The bridge is new.'));
+  assert.deepEqual(await matchRoom(s, words, team, signal, undefined, 'my private-token'), { ids: [] }, 'a secret in the earlier words stops it too');
+  assert.equal(runs.length, 2);
+  fake.reply = () => ({ stop: 'done', text: '', structured: { topic: '', asked: 'yes', matches: [1] } });
+  assert.deepEqual(await full(), { ids: ['hidden-a'] }, 'only a plain true is a wish');
 });

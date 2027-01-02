@@ -48,6 +48,9 @@ test('a pinned identity and the quiet lead are not speakers after their seat is 
   const s = meeting(), id = 'call_1';
   s.log.start(s.chat, id);
   const entry = s.hub.entry(id)!;
+  assert.throws(() => s.hub.attachVoice(id, fakeSession(), { ...VOICE, agentId: ava }), /approval/, 'the room opened without it');
+  s.hub.setRole(id, ava, 'in', 'person');
+  s.hub.setRole(id, ben, 'listening', 'person');
   s.hub.attachVoice(id, fakeSession(), { ...VOICE, agentId: ava });
   assert.equal(voiceAgent(entry), ava);
   s.hub.setRole(id, ava, 'out', 'person');
@@ -55,7 +58,7 @@ test('a pinned identity and the quiet lead are not speakers after their seat is 
   assert.equal(s.hub.speaker(entry), undefined);
   s.hub.setRole(id, ben, 'out', 'agent:ag_ben');
   assert.throws(() => realtimeAgent(s.services, s.chat, ava, undefined, id), /approval/);
-  assert.equal(realtimeAgent(s.services, s.chat, ava, undefined, 'another-call'), ava);
+  assert.throws(() => realtimeAgent(s.services, s.chat, ava, undefined, 'another-call'), /approval/, 'nor does a new call of the room seat it');
 });
 
 for (const seat of ['in', 'listening', 'out'] as const) {

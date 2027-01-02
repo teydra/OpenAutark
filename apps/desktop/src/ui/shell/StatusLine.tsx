@@ -21,7 +21,10 @@ import { can } from '../lib/session.ts';
 import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
-import { focusVoice } from '../chat/composer/voice.ts';
+import { canHandOverVoice, focusVoice, handOverVoice } from '../chat/composer/voice.ts';
+import { goLive } from '../chat/call/call-start.ts';
+import { watchLiveComes } from '../chat/call/live-comes.ts';
+import { startingChat } from '../chat/call/start-turn.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, hangUp } from '../chat/call/CallHeader.tsx';
 import { inCall, watchQuietHere } from '../chat/call/quiet-here.ts';
@@ -31,6 +34,7 @@ import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
 import { liveStates } from '../calls/call-live-store.ts';
 import { roomNotice } from '../meeting/RoomOffers.tsx';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { watchRoomWords } from '../meeting/room-listening.ts';
 import { watchRoomTopics } from '../meeting/room-topics.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
@@ -113,6 +117,16 @@ export function registerShellNotices(): () => void {
     registerNotice(workStopNotice),
     watchRoomTopics(() => [...liveCalls.value, ...liveStates.value]),
     watchRoomWords(() => [...liveCalls.value, ...liveStates.value].find((call) => call.state === 'running' && inCall(call.conversationId) && !quietHere(call.conversationId))),
+    watchLiveComes({
+      states: () => liveStates.value,
+      meeting: (id) => { const chat = conversationMap.value.get(id); return chat !== undefined && isMeeting(chat.settings); },
+      talks: (id) => voiceSessions.peek().some((voice) => voice.conversationId === id),
+      starts: (id) => startingChat.peek() === id,
+      ready: canHandOverVoice,
+      go: (id, patient) => goLive(id, () => handOverVoice(id, patient)),
+      now: () => Date.now(),
+      every: (ms, fn) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
+    }),
     registerCallNotices({ answer: answerCall, talking: inCall, leave: hangUp, room: roomNotice }), // B-081: rings and calls on another device
     watchQuietHere(),
     watchGuests(liveCalls, inCall),

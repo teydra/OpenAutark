@@ -128,6 +128,14 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
     await page.getByRole('button', { name: 'Leave', exact: true }).waitFor({ timeout: minute });
   };
 
+  /** A meeting starts with no agent in it: the organizer brings the manager in, also while not in it. */
+  const bringIn = async () => {
+    const [callId] = await until('the company PC knows the running meeting', () => running(host), (calls) => calls.length === 1, minute);
+    // A member's meeting is only reserved on the company PC until the member's join has reached it: no agent can come in before.
+    await until('somebody is in the meeting', () => host.call('calls.state', { callId }).catch(() => null), (state) => state?.people.some((person) => person.state === 'in'), minute);
+    assert.deepEqual((await host.call('calls.invite', { callId, agents: [manager.id] })).added, [manager.name]);
+  };
+
   /** The agent's own answer to one call.look. */
   const look = async (who) => {
     const since = Date.now() - 50;
@@ -157,7 +165,7 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
   if (order === 'member-first') {
     // The organizer has not joined yet: the member starts the meeting and is alone in it with the agent.
     await join(lenas.page);
-    await until('the company PC knows the running meeting', () => running(host), (calls) => calls.length === 1, minute);
+    await bringIn();
     await show('screen');
     await expect('organizer not in yet, screen', /Screen of Lena/);
     await show('camera');
@@ -170,6 +178,7 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
     await join(kim.page);
   } else {
     await join(kim.page);
+    await bringIn();
     await until('the invited PC knows the running meeting', () => running(guest), (calls) => calls.length === 1, minute);
     await join(lenas.page);
   }

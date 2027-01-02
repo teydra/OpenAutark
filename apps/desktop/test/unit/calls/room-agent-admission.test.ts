@@ -62,7 +62,7 @@ test('a company room set to ask: neither a knock nor an attempted invitation add
   assert.match(mayJoin(s.services, entry.state, ava, 'person') ?? '', /approval/);
   assert.match(mayJoin(s.services, entry.state, ava, 'gate', 'listening') ?? '', /approval/);
   assert.throws(() => joinVoiceAgent(s.services, s.id, ava, callId), /approval/);
-  assert.throws(() => voiceAgentOf(s.services, s.id, undefined, callId), /approval/);
+  assert.throws(() => voiceAgentOf(s.services, s.id, undefined, callId), /No agent in this chat/);
   assert.deepEqual(chatAgents(s.services, s.id), []);
   s.chats.setMembers(s.id, { add: [ben] }, HUMAN_ID);
   assert.deepEqual([s.role(ben), entry.state.lead, entry.listened.size], ['out', '', 0]);
@@ -78,7 +78,9 @@ test('voice selection and attachment use the exact call grant, including an agen
   const s = room([ava, ben]);
   s.grant(ben);
   s.log.start(s.id, callId);
-  assert.deepEqual([s.hub.state(callId)?.lead, s.role(ava), s.role(ben)], [ben, 'out', 'listening']);
+  assert.deepEqual([s.hub.state(callId)?.lead, s.role(ava), s.role(ben)], ['', 'out', 'out'], 'a grant alone seats nobody');
+  assert.throws(() => voiceAgentOf(s.services, s.id, ben, callId), /approval/);
+  s.hub.setRole(callId, ben, 'in', 'person');
   assert.throws(() => realtimeAgent(s.services, s.id, ava), /approval/);
   assert.equal(voiceAgentOf(s.services, s.id, ava, callId), ben);
   assert.deepEqual(otherAgents(s.services, s.id, ben, callId), []);
@@ -98,7 +100,7 @@ test('the device voice cannot bring in an unapproved company lead or a named age
   const never = (): never => assert.fail('an unapproved voice reached an engine');
   const voices = new VoiceCalls({ services: () => s.services, timers: s.timers, log, fetch: never, connect: never, engine: never });
   try {
-    await assert.rejects(voices.connect(id, 'pc', 'offer'), /approval/);
+    await assert.rejects(voices.connect(id, 'pc', 'offer'), /No agent in this chat/);
     await assert.rejects(voices.connect(id, 'pc', 'offer', { agentId: ava, ear: true }), /approval/);
     assert.deepEqual(chatAgents(s.services, s.id), []);
   } finally {

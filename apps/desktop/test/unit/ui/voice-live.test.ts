@@ -3,7 +3,7 @@
 // realtime call holds the microphone; the bubble's call is the realtime chat, else the listening one; both are reported
 // on change only; the Android app hears {t:'voice.live', on, kind, connected, starting, held} on change, when a port arrives and when the page
 // shows again; a new call is never connected by the last call's phase. Every Dictation reports its take in `dictationLive` (ui/lib/dictation.ts). A phone page ends its talk when hidden
-// only without the Android app's port (pwa-conversation.ts hideEndsTalk). A recording counts itself (recorder.ts
+// only without the Android app's port (browser-conversation.ts hideEndsTalk). A recording counts itself (recorder.ts
 // recordingLive, whatever its live words do) and the app's End stops it like Stop – the take is kept.
 // Owns: these assertions only. Never: a real microphone, window or app.
 
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
 import { callChat, callConnected, follow, isVoiceLive, liveMessage, reportToApp, voiceKind, voiceSignals, type TalkingChat } from '../../../src/ui/boot/voice-live.ts';
 import { Dictation, dictationLive, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
-import { hideEndsTalk } from '../../../src/ui/chat/composer/pwa-conversation.ts';
+import { hideEndsTalk } from '../../../src/ui/chat/composer/browser-conversation.ts';
 import { endUnsaved, recordTake, recordingLive, stopRecordings, type RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
 
 test('live: any take, conversation or realtime call; the kind says call before dictation', () => {
