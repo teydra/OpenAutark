@@ -5,6 +5,7 @@
 // and never themselves; does no window open; what happens as one leaves. Writes report.json, log.txt and pictures.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -108,17 +109,18 @@ async function start(name, at, colour, ear) {
   const data = mkdtempSync(path.join(os.tmpdir(), `person-${at}-`));
   voice(path.join(out, `voice-${at}.wav`), TONES[name]);
   camera(path.join(data, 'camera.y4m'), colour);
+  const token = randomBytes(24).toString('hex'); // the person's own: only they let another PC in
   const app = await _electron.launch({
     executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, timeout: 90_000,
     args: [root, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path.join(data, 'camera.y4m')}`, `--use-file-for-fake-audio-capture=${path.join(out, `voice-${at}.wav`)}`],
-    env: testNetworkEnv(data, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at(''), PULSE_SERVER: ear.address }, { discovery: at ? '127.0.0.3,127.0.0.2' : '127.0.0.2,127.0.0.3' }),
+    env: testNetworkEnv(data, { WORKFORCE_PERSON_TOKEN: token, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at(''), PULSE_SERVER: ear.address }, { discovery: at ? '127.0.0.3,127.0.0.2' : '127.0.0.2,127.0.0.3' }),
   });
   const person = { name, data, app, ear };
   people.push(person);
   person.page = await app.firstWindow();
   await person.page.waitForSelector('.shell', { timeout: 90_000 });
   const info = await runtimeInfo(data);
-  person.rpc = await connect(info.port, info.token, 'cli');
+  person.rpc = await connect(info.port, token, 'cli');
   await person.rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name, ...(at ? {} : { company: 'Test Dojo' }) } });
   say(`${name}: app runs`);
   return person;
