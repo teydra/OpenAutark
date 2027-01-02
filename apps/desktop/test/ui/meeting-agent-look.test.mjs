@@ -131,6 +131,8 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
   /** A meeting starts with no agent in it: the organizer brings the manager in, also while not in it. */
   const bringIn = async () => {
     const [callId] = await until('the company PC knows the running meeting', () => running(host), (calls) => calls.length === 1, minute);
+    // A member's meeting is only reserved on the company PC until the member's join has reached it: no agent can come in before.
+    await until('somebody is in the meeting', () => host.call('calls.state', { callId }).catch(() => null), (state) => state?.people.some((person) => person.state === 'in'), minute);
     assert.deepEqual((await host.call('calls.invite', { callId, agents: [manager.id] })).added, [manager.name]);
   };
 
