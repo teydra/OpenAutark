@@ -6,8 +6,8 @@ import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/f
 import { stay } from '../../../src/runtime/waits/late.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
-export function shellExec(shell: unknown): { run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> } {
-  const tool = fileTools({ shell: shell as ShellSpawn }).find((item) => item.name === 'shell.exec') as ToolDef;
+export function shellExec(shell: ShellSpawn): { run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> } {
+  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec') as ToolDef;
   return {
     run: async (args, ctx) => (await stay(ctx, tool, args, { summary: 'Run command', guest: ctx.fromPc !== undefined || ctx.fromCompany !== undefined }, (own) => Promise.resolve(tool.run(args, own)))).output,
   };
