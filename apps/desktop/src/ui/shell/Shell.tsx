@@ -162,7 +162,7 @@ function DesktopShell({ bare }: { bare: boolean }) {
           {showPane && (
             <aside class="global-pane" aria-label="Workspace" id="workspace">
               <ColumnResize label="Resize workspace" class="workspace-resize" width={paneWidth} min={280} max={800} defaultWidth={400} direction={-1}
-                onLive={(value) => { paneLive.value = value; }} onSave={(value) => updatePreferences({ workspaceWidth: value })} />
+                onLive={(value) => { paneLive.value = value; }} onSave={(value) => updatePreferences({ workspaceWidth: value > 0 ? 400 : value })} />
               <WorkspacePane space={GLOBAL_SPACE} />
             </aside>
           )}

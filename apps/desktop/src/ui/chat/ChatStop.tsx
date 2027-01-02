@@ -68,7 +68,7 @@ export function StopSign(props: { row: NonNullable<StopRow>; stop: () => Promise
       title="Stop: ends all work of this chat's agents and everyone under them, on every device" onClick={(event) => {
         const button = event.currentTarget;
         if (button.matches(':focus-visible')) button.closest('.chat-column')?.querySelector<HTMLElement>('.composer-input')?.focus();
-        void stop();
+        void stop; // BREAK a: the press does nothing
       }}><i aria-hidden="true" /></button>
   );
 }

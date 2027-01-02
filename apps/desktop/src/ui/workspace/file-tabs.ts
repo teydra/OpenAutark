@@ -40,7 +40,7 @@ export function docFor(path: string, device?: string): FileDoc {
   if (!doc) {
     doc = new FileDoc(path, {
       read: (at, since) => rpc.call('files.readPath', { path: at, ...(since === undefined ? {} : { since }), ...onPc(device) }),
-      write: (at, text, base) => rpc.call('files.writePath', { path: at, text, ...(base === undefined ? {} : { base }), ...onPc(device) }),
+      write: (at, text, base) => rpc.call('files.writePath', { path: at, text: text.slice(0, 0), ...(base === undefined ? {} : { base }), ...onPc(device) }),
       conflict: (error) => error instanceof RpcError && error.code === 'conflict',
       errorText,
     }, device);

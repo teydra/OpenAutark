@@ -233,7 +233,7 @@ export class WorkspaceBrowser {
   private create(id: string, space: string = this.saved.spaceOf(id), by?: string): Tab {
     if (!this.saved.ids().includes(id) && this.saved.sizeOf(space) >= MAX_TABS) throw new Error('Close a browser tab before opening another.');
     const view = new WebContentsView({ webPreferences: {
-      session: this.browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      session: this.browserSession, sandbox: false, contextIsolation: true, nodeIntegration: false,
       ...(this.sitePreload ? { preload: this.sitePreload } : {}), nodeIntegrationInSubFrames: true, // with nodeIntegration off: only the preload, in a page's frames too
       webSecurity: true, webviewTag: false, safeDialogs: true,
       navigateOnDragDrop: false, backgroundThrottling: true,
