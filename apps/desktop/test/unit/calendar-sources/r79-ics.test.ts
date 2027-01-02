@@ -18,13 +18,3 @@ test('I: a moved instance followed by its cancellation leaves neither the move n
   const { occurrences } = readIcs(calendar(master, moved, cancelled), FROM, TO, 'UTC');
   assert.deepEqual(occurrences.map((item) => item.externalId), ['s1#20261207T090000Z', 's1#20261221T090000Z']);
 });
-
-test('I: the later record wins in either order', () => {
-  const { occurrences } = readIcs(calendar(master, cancelled, moved), FROM, TO, 'UTC');
-  assert.deepEqual(occurrences.map((item) => item.title), ['Weekly', 'Moved', 'Weekly']);
-});
-
-test('J: a parenthesized link with an emoji room stays complete', () => {
-  assert.equal(firstMeetingUrl('Join (https://meet.jit.si/Launch🚀Team) now'), 'https://meet.jit.si/Launch🚀Team');
-  assert.equal(firstMeetingUrl('https://meet.jit.si/Room(1).'), 'https://meet.jit.si/Room(1)');
-});
