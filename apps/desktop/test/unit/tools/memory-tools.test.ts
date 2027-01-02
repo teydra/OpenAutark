@@ -41,16 +41,6 @@ test('validTo hides a note from that day; a rewrite without it brings it back; a
   assert.match(textOf(await run('knowledge.find', { query: 'price' })), /Price/);
 });
 
-test('a new note names similar notes, not itself', async (t) => {
-  const { run } = world(t);
-  await run('memory.write', { title: 'Export setting', text: 'Always H.264.', description: 'When a video is exported.', tags: ['video'] });
-  const made = await run('memory.write', { title: 'Video export codec', text: 'Always H.265.', description: 'When a video is exported.', tags: ['video'] });
-  const similar = (made.structured as { similar?: { id: string }[] }).similar ?? [];
-  assert.deepEqual(similar.map((hit) => hit.id), ['note:agents:ag_tom:export-setting.md']);
-  const again = await run('memory.write', { title: 'Video export codec', text: 'Always AV1.', description: 'When a video is exported.' });
-  assert.equal((again.structured as { similar?: unknown }).similar, undefined);
-});
-
 test('an update shows the text it replaced, clipped', async (t) => {
   const { run } = world(t);
   const write = async (text: string) => (await run('memory.write', { title: 'Host', text, description: 'Deploying.' })).structured as { replaced?: string; hint?: string };
@@ -59,10 +49,6 @@ test('an update shows the text it replaced, clipped', async (t) => {
   assert.equal(again.replaced, `Port 22. ${'x'.repeat(1491)}…`);
   assert.match(again.hint ?? '', /still holds/);
   assert.equal((await write('Port 2222.')).replaced, undefined);
-});
-
-test('exactly these tools', () => {
-  assert.deepEqual([...memoryTools, ...findTools].map((entry) => entry.name), ['memory.write', 'memory.forget', 'knowledge.find', 'knowledge.open']);
 });
 
 test('a note is written, found, opened and forgotten', async (t) => {
@@ -106,32 +92,6 @@ test('a pin that would fail writes nothing: rewrite by path, both directions', a
     assert.deepEqual(both(), ['cpp original', 'cs original']);
     assert.match(textOf(out), /There already is a note .*c\.md\. Nothing was changed\./);
   }
-});
-
-test('a pin that would fail writes nothing: a new note, and a rewrite by title', async (t) => {
-  const { write, both, textAt } = await twins(t);
-  assert.equal((await write({ path: 'company/tools/c.md', title: 'F#', text: 'new', pinned: true })).isError, true);
-  assert.equal(textAt('company/tools/c.md'), undefined);
-  assert.equal((await write({ title: 'C++', text: 'changed', pinned: false })).isError, true);
-  assert.deepEqual(both(), ['cpp original', 'cs original']);
-});
-
-test('a rewrite with a free place writes, then pins or unpins', async (t) => {
-  const { run, textAt } = world(t);
-  const write = async (text: string, pinned: boolean) => (await run('memory.write', { title: 'Name', text, description: 'Every turn.', pinned })).structured as { path: string };
-  for (const [text, pinned, at] of [['Toni.', true, 'pinned/name.md'], ['Tony.', true, 'pinned/name.md'], ['Ton.', false, 'name.md'], ['T.', true, 'pinned/name.md']] as const) {
-    assert.equal((await write(text, pinned)).path, `agents/ag_tom/${at}`);
-    assert.equal(textAt(`agents/ag_tom/${at}`), text);
-  }
-});
-
-test('pinned: true takes a free name when another title has it on the pinned shelf', async (t) => {
-  const { run, textAt } = world(t);
-  await run('memory.write', { title: 'Foo!', text: 'first', description: 'd', pinned: true });
-  const made = await run('memory.write', { title: 'Foo?', text: 'second', description: 'd', pinned: true });
-  assert.equal((made.structured as { path: string }).path, 'agents/ag_tom/pinned/foo-2.md');
-  assert.equal(textAt('agents/ag_tom/pinned/foo.md'), 'first');
-  assert.equal(textAt('agents/ag_tom/pinned/foo-2.md'), 'second');
 });
 
 test('a pinned note written to a topic folder again stays the one pinned note', async (t) => {

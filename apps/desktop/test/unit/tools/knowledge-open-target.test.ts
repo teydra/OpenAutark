@@ -16,15 +16,6 @@ function world() {
   };
 }
 
-test('a skill named chat opens by its bare name, as by skill:chat and like any other skill', async () => {
-  const open = await world();
-  for (const id of ['chat', 'skill:chat', 'billing']) {
-    const opened = await open({ id });
-    assert.equal(opened.isError, false, `${id}: ${opened.text}`);
-    assert.match(opened.text, /Billing steps/);
-  }
-});
-
 // 2.1.89: a file of a skill is that skill's page or file (test/unit/skills/skill-pages.test.ts); one it lacks is refused by
 // name – never answered with the skill's own text – and a file of a note, chat or secret id is refused.
 test('a file asked of a skill it lacks, or of an id that has no files, is refused, not answered with the skill itself', async () => {

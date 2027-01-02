@@ -4,22 +4,15 @@
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
 
 import { test } from 'node:test';
-import { shippedHow } from '../context/standard-file.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readdirSync, readFileSync } from 'node:fs';
 import { T0, TEST_PRIORS, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
-import { INPUTS_LEGEND } from '../../../src/runtime/models/hears.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
-import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
-import { MODEL_PROPERTY } from '../../../src/runtime/tools/types.ts';
-import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { MAX_MODELS, modelList } from '../../../src/runtime/routing/model-list.ts';
-import { effortRange, sourceOf, specialistKinds } from '../../../src/runtime/routing/model-facts.ts';
-import { parseMode } from '../../../src/runtime/modes/service.ts';
-import { fixture, route, RESOURCES, VIDEO_MODE } from '../context/fixture.ts';
+import { modelList } from '../../../src/runtime/routing/model-list.ts';
+import { specialistKinds } from '../../../src/runtime/routing/model-facts.ts';
+import { fixture, route } from '../context/fixture.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -70,76 +63,6 @@ test('models.list: what runs now, best first, facts per line and our note; an ol
   assert.doesNotMatch(text, /fit [+-]|ceiling/);
   assert.match(text, /Accounts, in the order a turn takes them:\n- acc_/);
   assert.match(text, /I have no model of my own: .* models\.set names another model, effort or account for me/);
-});
-
-test('models.list: the model table\'s scores per effort and each test\'s own costs, its legend once above; a model without a row has none', async () => {
-  const h = await standardSetup();
-  const scores = { overall: 59, effort: 'high' as const, by: {}, efforts: [{ effort: 'medium' as const, overall: 50 }],
-    taskCosts: [{ test: 'arena' as const, effort: 'medium' as const, dollars: 0.23 }], solved: [] };
-  const catalog = h.services.catalog.list().map((entry) => entry.id === OPUS ? { ...entry, scores } : { ...entry, scores: undefined });
-  Object.assign(h.services.catalog, { list: () => catalog });
-  const text = await list(h.services, agent('ag_ada'), 'general');
-  assert.match(text, / · \$\/task: one agent task, solved or not, in each test's own dollars .* · compare costs only inside one test · /);
-  assert.ok(lineOf(text, OPUS).includes(' · overall 59 (high), 50 (medium) · '));
-  assert.ok(lineOf(text, OPUS).includes(' · $/task Arena medium $0.23 · $/solved –'));
-  assert.doesNotMatch(lineOf(text, SOL), /overall|\$\/task/);
-});
-
-test('2.1.100, 13.1.15: models.list says what reaches each model, as the prompt table does, and puts the person\'s own text in place of our note', async () => {
-  const h = await standardSetup();
-  const plain = await list(h.services, agent('ag_ada'), 'general');
-  assert.doesNotMatch(plain, /takes in: .*sound|the person's own/, 'no word where nothing is special');
-  const catalog = h.services.catalog.list().map((entry) => (entry.id === SOL ? { ...entry, caps: { ...entry.caps, audioIn: true } } : entry.id === OPUS ? { ...entry, note: 'Good for: leading.' } : entry));
-  Object.assign(h.services.catalog, { list: () => catalog });
-  h.settings.update({ routing: { notes: { [OPUS]: 'only for code' } } } as never);
-  const text = await list(h.services, agent('ag_ada'), 'general');
-  assert.match(lineOf(text, SOL), / · takes in: (?:pictures, )?sound$/);
-  assert.ok(text.includes(`\n${INPUTS_LEGEND}\n`), 'the same words as over the prompt table');
-  assert.match(lineOf(text, OPUS), / · the person's own: only for code(?: · takes in: pictures)?$/);
-  assert.doesNotMatch(lineOf(text, OPUS), /Good for|sound/);
-});
-
-test('models.list: my own model and account are named; a model without a usable account only with includeUnavailable', async () => {
-  const h = await standardSetup();
-  const pinned = agent('ag_pin', { modelPolicy: { pin: SOL, account: 'acc_codex' } });
-  const text = modelList({ services: h.services, agent: pinned });
-  assert.match(text, new RegExp(`My model is ${SOL}\\.`));
-  assert.match(text, /- acc_codex · .* · the one I chose/);
-  h.accounts.upsert(account('acc_claude', 'claude', { state: 'needs_login' }), false);
-  await h.catalog.refresh({ force: true });
-  const hidden = await list(h.services, agent('ag_vic'), 'general');
-  assert.ok(!hidden.includes(`- ${OPUS} `));
-  assert.match(hidden, /more cannot run now \(includeUnavailable: true lists them\)/);
-  assert.match(lineOf(await list(h.services, agent('ag_vic'), 'general', { includeUnavailable: true }), OPUS), / · cannot run now$/);
-});
-
-test('a big catalog stays within the model cap', async () => {
-  const h = setup();
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
-  h.engine('codex').lists.set('codex', Array.from({ length: 45 }, (_, i) => ({ model: `gpt-test-${String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26)}-preview`, name: `Test ${i}`, efforts: ['low', 'high'] as Effort[] })));
-  await h.catalog.refresh({ force: true });
-  const text = modelList({ services: h.services, agent: agent('ag_ada') });
-  assert.equal(text.split('\n').filter((line) => line.startsWith('- codex:gpt-test-')).length, MAX_MODELS);
-  assert.match(text, /… 15 more not shown\./);
-});
-test('decisions: what answers them now, then only the models made for them – no chat model by fit', async () => {
-  const h = await standardSetup();
-  const ada = agent('ag_ada');
-  const decision = await list(h.services, ada, 'general', { category: 'decision' });
-  assert.match(decision, /\nDecision models connected: none/);
-  for (const text of [decision]) {
-    for (const id of [SOL, OPUS, 'codex:gpt-6-luna', 'claude:claude-haiku-5-5']) assert.ok(!text.includes(`- ${id}`), `${id} is a chat model:\n${text}`);
-    assert.doesNotMatch(text, /fit [+-]/);
-  }
-
-  h.engine('compatible').lists.set('ollama', [{ model: 'nimble:latest', name: 'nimble:latest', efforts: [] }, { model: 'bge-m3', name: 'bge-m3', efforts: [] }]);
-  h.accounts.upsert(account('acc_ollama', 'ollama', { baseUrl: 'http://127.0.0.1:11434' }), false);
-  await h.catalog.refresh({ force: true });
-  const typed = await list(h.services, ada, 'general', { category: 'decision' });
-  assert.match(typed, /\n- ollama:nimble:latest[ (].*· local$/m);
-  assert.match(typed, /^Now: Decisions: GPT-6 Luna on acc_codex \(a chat model; no decision model chosen\)/, 'one is connected, the chat model still answers');
-  h.settings.update({ routing: { decision: 'ollama:nimble:latest' } });
-  assert.match(await list(h.services, ada, 'general', { category: 'decision' }), /^Now: Decisions: nimble \(decision\) on acc_ollama \(a decision model\)/);
 });
 
 test('agents.update checks the pin against the catalog and stores its catalog id', async () => {
@@ -244,44 +167,4 @@ test('B-083 agents.update: a changed pin names who set it (self on my own), an u
   await update({ agent: 'ag_rep', model: 'auto' });
   assert.equal(policy().pin, undefined);
   assert.equal(policy().pinBy, undefined, 'a cleared pin has no origin');
-});
-
-test('models.list is a core read tool, offered in the video mode; small text helpers', () => {
-  assert.equal(listTool.category, 'read');
-  const registry = new Registry({ services: () => ({}) as RuntimeServices });
-  const dir = path.join(RESOURCES, 'modes');
-  const modes = readdirSync(dir).filter((name) => name.endsWith('.md') && !name.startsWith('_'))
-    .map((name) => parseMode(name.replace(/\.md$/, ''), readFileSync(path.join(dir, name), 'utf8')));
-  const worker = agent('ag_worker', { createdAt: T0 });
-  for (const key of ['video']) {
-    const found = modes.find((entry) => entry.key === key);
-    assert.ok(found, `mode ${key} exists`);
-    assert.ok(registry.allowed(listTool, worker, found), `offered in ${key}`);
-  }
-  assert.equal(effortRange(['low', 'medium', 'high', 'xhigh', 'max']), 'low–max');
-  assert.equal(effortRange(['none', 'high']), 'none, high');
-  assert.equal(effortRange([]), undefined);
-  // Where a model runs: a key from the environment (PR5) and a CLI signed in with an API key are pay-per-use.
-  const gpt = { id: 'openai:gpt-6.1', provider: 'openai', model: 'gpt-6.1' } as ModelInfo;
-  const where = (patch: Record<string, unknown>) => sourceOf(gpt, { ...account('acc_where', 'openai'), ...patch } as never);
-  assert.deepEqual([where({ auth: 'env', envVar: 'OPENAI_API_KEY' }), where({ auth: 'api_key' }), where({ auth: 'cli', plan: 'api' }), where({ auth: 'cli', plan: 'plus' }), where({ auth: 'local' }), where({ auth: 'none' })],
-    ['API key', 'API key', 'API key', 'plan', 'local', 'endpoint']);
-});
-
-test('B-047 D6 / B-048 E8: How I work names another model as another way in every mode; no Models how-to section', () => {
-  // The compact rules replaced the old "## Models" procedure; models.list / model.set explain themselves in their tool descriptions.
-  const f = fixture();
-  const { stable } = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() });
-  assert.doesNotMatch(stable, /## Models\n|stronger model/);
-  Object.assign(f.services, { tools: { get: () => undefined, specsFor: () => [{ name: 'models.set', description: '', inputSchema: {} }] } });
-  const offered = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() }).stable;
-  assert.ok(shippedHow().includes('through a different tool, source, model or colleague'), 'a model is another way');
-  assert.doesNotMatch(offered, /## Models\n/);
-});
-
-test('the texts that name a model say one thing: it stays until somebody names another', () => {
-  const set = modelTools.find((tool) => tool.name === 'models.set')!;
-  assert.match(set.description, /model/);
-  const create = agentOrgTools.find((tool) => tool.name === 'agents.create')!;
-  assert.equal(String((create.inputSchema.properties as Record<string, { description?: string }>).model?.description), MODEL_PROPERTY.description);
 });

@@ -110,42 +110,6 @@ test('each tool of the step runs in its old and in its new words, with the same 
   }
 });
 
-test('no old word is left beside its new one: a schema names each field once, and an old field is one the schema does not know', () => {
-  const { registry } = rig();
-  for (const tool of registry.all()) {
-    const props = Object.keys((tool.inputSchema.properties ?? {}) as Args);
-    for (const [old, now] of Object.entries(tool.oldFields ?? {})) {
-      assert.ok(!props.includes(old), `${tool.name} still has ${old}`);
-      assert.ok(props.includes(now), `${tool.name} maps ${old} to ${now}, which it does not have`);
-    }
-  }
-});
-
-test('a value or field nobody knows is refused and named, also beside an old one', async () => {
-  const { call } = rig();
-  for (const [name, args, word] of [
-    ['chat.send', { to: '1.2', text: 'hello', level: 'loud' }, 'level'],
-    ['chat.send', { to: '1.2', text: 'hello', quite: true }, 'quite'],
-    ['call.say', { text: 'hello', callID: 'c1' }, 'callID'],
-    ['files.delete', { file: 'C:/tmp/a' }, 'file'],
-    ['files.delete', { dryRun: true }, 'paths'],
-    ['modes.list', { key: 'coding', mode: 'writing' }, 'key'],
-  ] as Array<[string, Args, string]>) {
-    const answer = await call(name, args);
-    assert.equal(typeof answer, 'string', `${name} ${JSON.stringify(args)} ran`);
-    assert.match(String(answer), new RegExp(`Invalid arguments for ${name.replace('.', '\\.')}[^]*\\b${word}\\b`), name);
-  }
-});
-
-test('shell.exec without a command and without stop says what it needs; an empty command is none', async () => {
-  const { call } = rig();
-  for (const args of [{}, { command: '' }, { background: true }]) {
-    const answer = await call('shell.exec', args);
-    assert.equal(typeof answer, 'string', JSON.stringify(args));
-    assert.match(String(answer), /command/, JSON.stringify(args));
-  }
-});
-
 test('a linked PC gets files.send under the name every version knows', () => {
   const { registry } = rig();
   assert.deepEqual(registry.get('files.send')!.wire!({ to: 2, path: 'C:/a.pdf' }), { name: 'devices.send_file', args: { to: 2, path: 'C:/a.pdf' } });

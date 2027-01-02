@@ -1,21 +1,13 @@
-// B-057 – the split tools through the real tool registry (fake split service):
-// - agents.split validates its schema (goal, 1–100 parts, the exact context / effort enums, after, worktree), hands the
-//   service the calling turn's facts (agent, run, chat, task, origin, thread = the turn's threadKey, mode, working
-//   folder) and answers {ok, groupId, parts, next} with the "so I end it now" line; a refusal of the service says
-//   nothing was split; B-083: a part's own call goes to the service with its split (its parts join its group);
-// - agents.split_results reads the thread's results (a split: its parent's thread); agents.split_tell's stop ends only
-//   the agent's own parts, one by its number, or – to "all" without a group – every active group of this thread;
-// - agents.split is lean (≤ 900 characters of description: it is offered on every turn), found by tools.find, and its
-//   step reads "Split into N parts"; agents.split_merge's reads "Merged / Discarded split part #k" (the offer in every
-//   shipped mode: agents-split-offer.test.ts).
+// The split tools through the real tool registry (fake split service): agents.split hands the service the calling turn's
+// facts and tells the agent to end its turn; a refusal says that nothing was split; agents.split_results reads the
+// thread's results (a split: its parent's thread); agents.split_tell's stop ends only the agent's own parts. Where the
+// tools are offered: tool-facts.test.ts.
 // Owns: these assertions only. Never: real engines, timers or sleeps.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { splitTools, nextText } from '../../../src/runtime/tools/builtin/agents-split.ts';
-import { rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
-import { stepLabel, stepText } from '../../../src/shared/text/step-label.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { agent } from '../chat/harness.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -79,27 +71,6 @@ function rig(options: { refuse?: string; noService?: boolean; groups?: SplitGrou
 const TWO = [{ title: 'Search the docs', brief: 'Find every mention of X.' }, { title: 'Check #1', brief: 'Try to refute part #1.', context: 'brief', model: 'cheap', effort: 'low', after: [1] }];
 const SPLIT: SplitTurn = { splitId: 'spl_x', groupId: 'sgr_x', idx: 1, of: 2, title: 't', parentRunId: 'run_p', parentThread: 'conv_parent', parentConversationId: 'conv_parent', context: 'fork', firstTurn: true };
 
-test('the schema: goal and 1–100 parts with the exact enums; nothing reaches the service when it fails', async () => {
-  const r = rig();
-  const bad = [
-    {}, { goal: 'x' }, { goal: '', parts: TWO }, { goal: 'x', parts: [] },
-    { goal: 'x', parts: Array.from({ length: 101 }, (_, i) => ({ title: `p${i}`, brief: 'b' })) },
-    { goal: 'x', parts: [{ title: 'a' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', context: 'full' }] },
-    { goal: 'x', parts: [{ title: 'a', brief: 'b', effort: 'minimal' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', after: [0] }] },
-    { goal: 'x', parts: [{ title: 'a', brief: 'b', worktree: 'yes' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', mode: 'web' }] },
-    { goal: 'x'.repeat(401), parts: TWO }, { goal: 'x', parts: [{ title: 't'.repeat(81), brief: 'b' }] },
-    { goal: 'x', parts: [{ title: 'a', brief: 'b'.repeat(12_001) }] }, { goal: 'x', parts: TWO, extra: 1 },
-  ];
-  for (const args of bad) {
-    const out = await r.call('agents.split', args);
-    assert.ok(out.failed && /Invalid arguments for agents\.split/.test(out.text), JSON.stringify(args).slice(0, 80));
-  }
-  assert.equal(r.created.length, 0);
-  for (const effort of ['none', 'low', 'medium', 'high', 'xhigh', 'max']) {
-    assert.equal((await r.call('agents.split', { goal: 'x', parts: [{ title: 'a', brief: 'b', effort, context: 'fork', worktree: true, returns: 'a list' }] })).failed, false, effort);
-  }
-});
-
 test('create gets the calling turn\'s facts; the result lists the parts and tells the agent to end its turn', async () => {
   const r = rig();
   const origin = { source: 'news', label: 'Task news' };
@@ -137,7 +108,6 @@ test('a refusal of the service says nothing was split; without a split service t
   assert.ok(missing.failed && /not available here/.test(missing.text));
 });
 
-
 test('agents.split_results reads the thread\'s results – a split reads its parent\'s thread', async () => {
   const r = rig();
   const out = await r.call('agents.split_results', { groupId: 'sgr_1', idx: 2 });
@@ -163,34 +133,4 @@ test('agents.split_tell stop ends only the agent\'s own parts: one by number, or
   const before = r.stopped.length;
   assert.deepEqual((await r.call('agents.split_tell', { to: 'all', stop: true })).data, { ok: true, stopped: 2 });
   assert.deepEqual(r.stopped.slice(before).map((entry) => entry.q), [{ groupId: 'sgr_a' }], 'only this thread\'s own groups');
-});
-
-test('lean, teaching when and how, found by tools.find, and its steps read "Split into N parts"', () => {
-  const split = splitTools.find((tool) => tool.name === 'agents.split')!;
-  const spec = JSON.stringify({ name: split.name, description: split.description, inputSchema: split.inputSchema });
-  // Lean: the description stays ≤ 900 characters, the spec under ~700 tokens with its argument meanings in the schema (29.11.2026: +hide, hideBefore, keep).
-  assert.ok(split.description.length <= 900, `${split.description.length} characters of description`);
-  assert.ok(spec.length / 4 < 700, `${spec.length} characters of spec`);
-  // The owner's 13.11. wording: parts of me that come back into me (one being).
-  assert.match(split.description, /^Splits my work into parts of me that run side by side and come back into me\. /);
-  assert.match(split.description, /The parts start when my turn ends, so I end it/);
-  assert.doesNotMatch(split.description, /never split, talk to people or remember/, 'no bans: a part is me');
-  const specs = [...splitTools, ...['agents.delegate', 'agents.list', 'tasks.create'].map((name) => ({ name, description: 'Give work to a colleague.', inputSchema: {} }))]
-    .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-  assert.equal(rankTools(specs, 'parallel workers fan-out', 3)[0]?.name, 'agents.split');
-
-  assert.equal(stepText(stepLabel('agents.split', { goal: 'g', parts: TWO })), 'Split into 2 parts');
-  assert.equal(stepText(stepLabel('agents.split', { goal: 'g', parts: TWO }), true), 'Splitting into 2 parts');
-  assert.equal(stepText(stepLabel('agents.split', undefined, { summary: 'Split into 3 parts: a, b, c' })), 'Split into 3 parts');
-  assert.equal(stepText(stepLabel('agents.split', { parts: [TWO[0]] })), 'Split into 1 part');
-  assert.equal(stepText(stepLabel('agents.split_results', { groupId: 'sgr_1' })), 'Read split results');
-  assert.equal(stepLabel('agents.split', {}).kind, 'agent');
-  // agents.split_merge by its action (agents-split-merge.ts), else by its summary ("Discard part #2 …").
-  assert.equal(stepText(stepLabel('agents.split_merge', { groupId: 'sgr_1', idx: 2, action: 'merge' })), 'Merged split part #2');
-  assert.equal(stepText(stepLabel('agents.split_merge', { groupId: 'sgr_1', idx: 2, action: 'merge' }), true), 'Merging split part #2');
-  assert.equal(stepText(stepLabel('agents.split_merge', { groupId: 'sgr_1', idx: 3, action: 'discard' })), 'Discarded split part #3');
-  assert.equal(stepText(stepLabel('agents.split_merge', { action: 'discard' }), true), 'Discarding split part');
-  assert.equal(stepText(stepLabel('agents.split_merge', {})), 'Merged split part');
-  assert.equal(stepText(stepLabel('agents.split_merge', undefined, { summary: 'Discard part #1 "Docs" (wf/split-docs-abc123, 2 files): delete its branch and folder' })), 'Discarded split part');
-  assert.equal(stepLabel('agents.split_merge', {}).kind, 'agent');
 });

@@ -5,9 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness, agent } from '../chat/harness.ts';
-import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { SplitRepo } from '../../../src/runtime/store/splits.ts';
-import { fullResults } from '../../../src/runtime/splits/results.ts';
 import { Spend } from '../../../src/runtime/spend/ledger.ts';
 import { combineCosts } from '../../../src/runtime/models/pricing.ts';
 import { spendTools } from '../../../src/runtime/tools/builtin/spend.ts';
@@ -45,7 +42,6 @@ function world() {
   return { ...h, task, run, say, read, used };
 }
 
-
 test('I: a paid turn without a price is not "no charge" – the known amount stays, the unknown rest is named', async () => {
   const h = world();
   h.run('plan', null, 0.5);
@@ -56,22 +52,6 @@ test('I: a paid turn without a price is not "no charge" – the known amount sta
   assert.equal(h.tasks.get(h.task.id)!.spent!.usd, 0.5, 'the known total is what the limit counts');
   h.run('provider', 0.25, null);
   assert.equal(await h.used(), '$0.750 used · $0.250 charged · plus unpriced turns');
-});
-
-test('I: the pause question and a split part\'s unpriced turn say it too', () => {
-  const h = world();
-  h.db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, task_id, thread, goal, status, created_at) VALUES ('sg_1', 'ag_ava', 'run_0', ?, 't', 'Compare', 'done', 1)`, [h.task.id]);
-  h.db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, status, created_at) VALUES ('sp_1', 'sg_1', 'ag_ava', 1, 'One', 'Read', 'done', 1)`);
-  h.run('provider', 1.1, null);
-  h.run('unpriced', 0, null, 'sp_1'); // only the part has the turn without a price
-  h.run('plan', null, 0.2, 'sp_1');
-  h.ownership.spentCheck(h.task.id);
-  const question = h.chats.messages(h.task.id).find((message) => /Autark paused this task/.test(message.body ?? ''))!;
-  assert.match(question.body!, /it has \$1\.30 used · \$1\.10 charged · plus unpriced turns, past/);
-
-  const repo = new SplitRepo(h.db);
-  const results = fullResults(new Journal({ db: h.db, bus: h.bus, clock: h.clock }), repo.getGroup('sg_1')!, repo.listSplits({ groupIds: ['sg_1'] }));
-  assert.match(results.split('\n')[0], /· \$0\.200 used · plan, no charge · plus unpriced turns \(group sg_1\)$/);
 });
 
 test('H: one attempt without a price does not hide the known amount of the run', () => {

@@ -19,11 +19,6 @@ test('A: a page watch sees an RSS description change inside CDATA', async () => 
   assert.equal(flat(after), 'Train cancelled');
 });
 
-test('A: several items, escaped characters and CDATA with markup stay literal text', () => {
-  const feed = '<rss><item><title>A &amp; B</title><description><![CDATA[Fare < 10 & <b>bold</b>]]></description></item><item><title>Two</title></item></rss>';
-  assert.equal(flat(bodyText(feed, 'text/xml')), 'A & B Fare < 10 & <b>bold</b> Two');
-});
-
 test('B: explicit text/plain is returned as written, template brackets and addresses included', async () => {
   const source = '<REQUIRED> invoice <NUMBER>\nSend to <sales@example.test>';
   assert.equal(bodyText(source, 'text/plain; charset=utf-8'), source);

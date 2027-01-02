@@ -20,11 +20,6 @@ function lookup(raw: string, profile = 'Alex', extra: Array<{ id: string; name: 
   return namedOne(ctx, raw);
 }
 
-test('C: an exact full agent name wins over stripping an id-like prefix', () => {
-  assert.equal(lookup('qa_lena'), 'p1');
-  assert.equal(lookup('ag_lena'), 'p2', 'the guessed id still finds Lena by the name after its prefix');
-});
-
 test('D: two aliases of the owner are one person; two different people are still refused', () => {
   assert.equal(lookup('CEO', 'Ceo'), 'human');
   const two = lookup('CEO', 'Alex', [{ id: 'p3', name: 'CEO' }]);

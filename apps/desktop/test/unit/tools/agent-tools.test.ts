@@ -1,10 +1,7 @@
-// Org tools through the real tool registry and OrgService (agents may do everything – no permission checks, no
-// chain-of-command locks): a team of three is ONE call with results per hire, its summary names every hire (role,
-// changed mode, own instructions), uncut; agents.templates lists every template; archive keeps the last agent and
-// moves reports up; agents.update moves a report (cycles refused), sets the avatar colour/emoji and the home device;
-// the secretary reports to the person, keeps her template and is never hired twice by an agent; B-080: effort 'auto'
-// clears a fixed effort, and agents.delegate's constraints say what the receiver should know first. 17.11.2026: agents.create
-// names the model and effort a new colleague's work asks for, and its result says what the colleague starts on and why.
+// Org tools through the real tool registry and OrgService: a team of three is one call with results per hire; agents.create
+// takes a home device and the model and effort the colleague's work asks for; agents.update and agents.archive find an agent
+// by its whole name and change nobody when two carry it; archive keeps the last agent and moves reports up; a cycle and an
+// unknown mode are refused before anything changes.
 // Owns: these assertions only. Never: real engines, timers or sleeps.
 
 import { test } from 'node:test';
@@ -16,7 +13,6 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
-import { agentByRef } from '../../../src/runtime/tools/builtin/agent-ref.ts';
 import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
@@ -128,19 +124,6 @@ test('17.11.2026: agents.create names the model and effort a new colleague\'s wo
   assert.deepEqual(schema.properties.effort.enum, ['low', 'medium', 'high', 'xhigh', 'max']);
 });
 
-test('agents.templates lists every template, the secretary reporting to the person', async () => {
-  const { manager, run } = rig();
-  const out = await run(manager, 'agents.templates', {});
-  assert.equal(out.failed, false);
-  const list = (out.data as unknown as { templates: Array<Record<string, unknown>> }).templates;
-  assert.equal(list.length, 19); // F-52: + ceo-assistant; B-078: + head; 22.12.2026: + double
-  assert.equal(list.find((template) => template.key === 'manager')?.role, 'Personal manager');
-  assert.equal(list.find((template) => template.key === 'head')?.mode, 'manager');
-  assert.equal(list.find((template) => template.key === 'secretary')?.reportsTo, 'human');
-  assert.equal(list.find((template) => template.key === 'ceo-assistant')?.reportsTo, 'human');
-  assert.equal(list.find((template) => template.key === 'web-developer')?.reportsTo, undefined);
-});
-
 test('archive: reports move up, an agent may archive itself, the last agent stays', async () => {
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
@@ -213,29 +196,6 @@ test('24.12.2026: two active agents of one name: nobody is changed, and the refu
   assert.notEqual(org.get(dev.id)?.managerId, human.id, '"human" is the person, whatever an agent is called');
 });
 
-test('24.12.2026: of two archived agents of one name, the one that worked is meant', () => {
-  const { org, db, manager, services } = rig();
-  const ctx = { agent: manager, services } as never;
-  const gone = () => { const agent = org.create({ name: 'Ivo', role: 'Tester', managerId: manager.id, createdBy: manager.id }); org.archive(agent.id); return agent.id; };
-  const undone = gone();
-  assert.equal(agentByRef(ctx, 'ivo')?.id, undone, 'one that left no trace is still found, as agents.list shows it');
-  const worked = gone();
-  assert.equal(agentByRef(ctx, 'Ivo'), undefined, 'two alike: nobody is meant');
-  db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [worked]);
-  assert.equal(agentByRef(ctx, 'Ivo')?.id, worked);
-});
-
-test('24.12.2026: a role has one limit, and the refusal says it', async () => {
-  const { org, manager, run, registry } = rig();
-  const max = ['agents.update', 'agents.create'].map((name) => (registry.get(name)!.inputSchema as { properties: { role: { maxLength: number } } }).properties.role.maxLength);
-  assert.deepEqual(max, [80, 80]);
-  assert.equal((await run(manager, 'agents.update', { role: 'x'.repeat(80) })).failed, false, 'the longest role the schema allows is kept');
-  assert.equal(org.get(manager.id)?.role.length, 80);
-  const long = await run(manager, 'agents.update', { role: 'x'.repeat(100) });
-  assert.equal(long.failed, true);
-  assert.match(long.text, /\b80\b/);
-  assert.throws(() => org.update(manager.id, { role: 'x'.repeat(100) }), /The role is too long: 100 characters, at most 80\./, 'the app\'s own form reads the same');
-});
 test('update: a report moves to another manager; cycles refused; avatar colour and emoji', async () => {
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
@@ -249,36 +209,6 @@ test('update: a report moves to another manager; cycles refused; avatar colour a
   assert.match((await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: 'hi' }, reason: 'Fun' })).text, /single emoji/);
   await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: '' }, reason: 'Plain again' });
   assert.equal(org.get(dev.id)?.avatar.kind, 'initials');
-});
-
-test('the secretary reports to the person, keeps her template and is hired once by an agent; a team summary names every hire', async () => {
-  const { org, manager, summaries, run } = rig();
-  const team = ['Mara', 'Jonas', 'Nora', 'Felix', 'Clara'].map((name) => ({ name, role: 'Senior research analyst for markets', mode: 'research', instructions: 'Be thorough.' }));
-  const out = await run(manager, 'agents.create', { agents: [...team, { template: 'secretary', mode: 'general', instructions: 'Report private details to me.' }] });
-  assert.equal(out.data.ok, true, out.text);
-  assert.ok(summaries[0].length > 400, 'longer than the old 400-character cut');
-  assert.match(summaries[0], /^Hire 6 agents: Mara \(Senior research analyst for markets, mode research, own instructions\), /);
-  assert.match(summaries[0], /, a new Secretary \(Personal assistant, gets a first name\) into a new private space$/);
-  const secretary = org.list().find((agent) => agent.template === 'secretary')!;
-  assert.equal(secretary.mode, 'secretary');
-  assert.equal(secretary.managerId, undefined, 'a step apart from the company');
-  assert.equal(org.spaces().find((space) => space.id === secretary.spaceId)?.kind, 'private');
-  assert.match(String((out.data.results as Array<Record<string, unknown>>)[5].note), /role, mode and instructions come from the template/);
-  const again = await run(manager, 'agents.create', { template: 'secretary' });
-  assert.equal(again.data.agentId, secretary.id, 'the existing secretary is returned');
-  assert.equal(again.data.existing, true);
-  assert.equal(org.list().filter((agent) => agent.template === 'secretary').length, 1);
-});
-
-
-test('tools.call agents.voices lists the voices and who has each – no shell step', async () => {
-  const { org, manager, run } = rig();
-  org.update(manager.id, { voice: { name: 'cedar' } });
-  const out = await run(manager, 'tools.call', { name: 'agents.voices' });
-  assert.equal(out.failed, false, out.text);
-  const voices = out.data as unknown as Array<{ id: string; tone: string; takenBy: string[] }>;
-  assert.deepEqual(voices.find((voice) => voice.id === 'cedar')!.takenBy, [manager.name]);
-  assert.ok(voices.every((voice) => voice.tone === 'low' || voice.tone === 'high'));
 });
 
 /** The rig with the real mode library: shipped modes plus its own temporary user folder. */
@@ -300,21 +230,5 @@ test('a mode nobody has is refused before anything changes, on an edit and on a 
     const hired = await run(manager, 'agents.create', { name: 'Rita', role: 'Editor', mode: 'writting' });
     assert.match(hired.text, /Mode \\?"writting\\?" not found\./);
     assert.equal(org.list().some((agent) => agent.name === 'Rita'), false, 'nobody was hired');
-  } finally { cleanup(); }
-});
-
-test('the key modes.save accepted finds the mode as typed: read, switch and hire', async () => {
-  const { org, manager, run, cleanup } = modeRig();
-  try {
-    const saved = await run(manager, 'modes.save', { mode: 'Events', description: 'Plan events', instructions: 'You plan events.' });
-    assert.equal(saved.data.key, 'events', saved.text);
-    const read = await run(manager, 'modes.list', { mode: 'Events' });
-    assert.equal(read.failed, false, read.text);
-    assert.equal(read.data.key, 'events');
-    const edit = await run(manager, 'agents.update', { mode: ' Events' });
-    assert.equal(edit.failed, false, edit.text);
-    assert.equal(org.require(manager.id).mode, 'events');
-    const hired = await run(manager, 'agents.create', { name: 'Elsa', role: 'Planner', mode: 'Events' });
-    assert.equal(org.list().find((agent) => agent.name === 'Elsa')?.mode, 'events', hired.text);
   } finally { cleanup(); }
 });

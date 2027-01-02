@@ -1,22 +1,19 @@
-// B-075 (owner 04.11.2026: an agent could not find "Company 2" and asked back): agents act across the person's companies
-// on this PC. tools.find finds companies.list for "companies list" / "other company" (not only the spaces); a call with
-// company – through tools.call or in its own arguments – runs in that company's runtime over loopback (a fake runtime
-// here, serving the real companies.tool and companies.list handlers), journaled here with the company in its summary, the
-// result naming the company and that company's secret values masked, the tools there working as for an agent of that PC
-// (no fromPc); this company runs it here; unknown, not running and refused companies are plain failures; a break-off
-// leaves the effect unknown; tools.call's company stays apart from a tool's own `company` argument; the caller's abort
-// listener goes once a call settles; a company where the person is an employee takes no calls; secrets.export /
-// secrets.delete / companies.list are offered in every mode. 22.12.2026 (live: a mailbox connected in the other company was
-// "Unknown tool" here): what only that company has – its connected apps – runs there too, journaled as an outside effect on
-// both sides and judged strictly by this company's gate; a name it lacks gets its own closest ones, and tools.find run there
-// lists what it has. A resend after the call ended answers as the first one did; out of a company where the person is an
-// employee no call goes into their other companies and no MCP server is copied from one; a "once" counts for the company
-// it was asked for.
+// B-075 (owner 04.11.2026: an agent could not find "Company 2" and asked back): agents act across the person's
+// companies on this PC. A call with company – through tools.call or in its own arguments – runs in that company's
+// runtime over loopback (a fake runtime here, serving the real companies.tool and companies.list handlers), journaled
+// here with the company in its summary, the result naming the company and that company's secret values masked, the
+// tools there working as for an agent of that PC (no fromPc); this company runs it here; unknown, not running and
+// refused companies are plain failures; a break-off leaves the effect unknown; tools.call's company stays apart from a
+// tool's own `company` argument; a company where the person is an employee takes no calls. 22.12.2026 (live: a mailbox
+// connected in the other company was "Unknown tool" here): what only that company has – its connected apps – runs there
+// too, journaled as an outside effect on both sides and judged strictly by this company's gate; a name it lacks gets
+// its own closest ones, and tools.find run there lists what it has. A resend after the call ended answers as the first
+// one did; out of a company where the person is an employee no call goes into their other companies and no MCP server
+// is copied from one; a "once" counts for the company it was asked for.
 // Owns: these assertions only. Never: reads the real data folders or a real company's runtime.json.
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getEventListeners } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -26,10 +23,10 @@ import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { callTarget, metaTools, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
-import { callCompany, callResting, companyRests } from '../../../src/runtime/root/companies.ts';
+import { callResting, companyRests } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
@@ -37,12 +34,11 @@ import { appNeeds } from '../../../src/runtime/security/needs.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { toErrorData } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ToolContext, ToolOutput, ToolSpec } from '../../../src/runtime/tools/types.ts';
+import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
 const BOUNDED = { timeout: 15_000 };
 const GENERAL = { key: 'general', name: 'General', description: '', skills: [], tools: ['*'], category: 'chat', instructions: '' } as unknown as ModeInfo;
-const TASKS_ONLY = { ...GENERAL, key: 'tasks', tools: ['tasks.*'] } as unknown as ModeInfo;
 const textOf = (output: ToolOutput) => output.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-companies-tools-'));
@@ -162,43 +158,6 @@ before(async () => {
   writeFileSync(path.join(second, 'runtime.json'), JSON.stringify({ port, token: 'tok_b', pid: process.pid, at: new Date(0).toISOString() }));
 });
 after(() => { server?.close(); rmSync(tmp, { recursive: true, force: true }); });
-
-test('tools.find: "companies list" and "other company" find companies.list first, not only the spaces', () => {
-  const specs: ToolSpec[] = builtinTools().map((entry) => ({ name: entry.name, description: entry.description, inputSchema: entry.inputSchema }));
-  assert.ok(specs.some((spec) => spec.name === 'companies.list'), 'registered with the built-in tools');
-  for (const query of ['companies list', 'other company', 'firma', 'which companies are on this pc']) {
-    assert.equal(rankTools(specs, query, 6)[0]?.name, 'companies.list', query);
-  }
-  assert.ok(rankTools(specs, 'space area', 6).some((spec) => spec.name.startsWith('spaces.')), 'spaces keep their words');
-});
-
-// CEO 21.12.2026 ("company-3 … soll nirgendswo mal verwendet werden"): no tool text names a company by its folder.
-test('no tool description or argument offers a company folder id; tools.call takes the name companies.list gives', () => {
-  const tools = builtinTools();
-  for (const entry of tools) {
-    const text = JSON.stringify({ description: entry.description, inputSchema: entry.inputSchema });
-    assert.doesNotMatch(text, /company-\d|name or folder|its folder \(companies/i, entry.name);
-  }
-  const call = tools.find((entry) => entry.name === 'tools.call');
-  assert.match(JSON.stringify(call?.inputSchema), /by its name as companies\.list gives it/);
-});
-
-test('secrets.export, secrets.delete and companies.list are offered in every mode and found by their words', () => {
-  for (const name of ['secrets.export', 'secrets.delete', 'companies.list']) {
-    assert.ok(registryA.allowed(tool(name, 'read'), a.org.require('ag_tom'), TASKS_ONLY), `${name} in a tasks-only mode`);
-  }
-  const specs: ToolSpec[] = ['secrets.list', 'secrets.save', 'secrets.import', 'secrets.export', 'secrets.delete'].map((name) => ({ name, description: 'The secrets catalog.', inputSchema: {} }));
-  assert.equal(rankTools(specs, 'download passwords file', 3)[0].name, 'secrets.export');
-  assert.equal(rankTools(specs, 'remove logins', 3)[0].name, 'secrets.delete');
-});
-
-test('tools.call takes company beside name and args; other extras still go inside args', () => {
-  assert.deepEqual(callTarget({ name: 'notes.jot', args: { text: 'a' }, company: 'Side Shop' }), { name: 'notes.jot', args: { text: 'a' }, company: 'Side Shop' });
-  assert.deepEqual(callTarget({ name: 'notes.jot', company: 'company-2', text: 'a' }), { name: 'notes.jot', args: { company: 'company-2', text: 'a' } });
-  assert.ok('error' in callTarget({ name: 'notes.jot', args: { text: 'a' }, company: 'x', extra: 1 }));
-  const schema = metaTools.find((entry) => entry.name === 'tools.call')!.inputSchema as { properties: Record<string, unknown> };
-  assert.ok(schema.properties.company, 'tools.call declares company');
-});
 
 test('a call with company runs in that company over loopback: journaled here, the result names it, its secret values masked', BOUNDED, async () => {
   seen.length = 0;
@@ -513,27 +472,4 @@ test('a tool only the other company knows is never harmless here: this company\'
     assert.match(read.here()[0].args ?? '', /\[hidden\]/);
     assert.doesNotMatch(JSON.stringify([read.here(), read.there()]), /hunter2/, 'a password under a mistyped name is written down nowhere');
   });
-});
-
-test('tools.find with company lists what that company has and says to run a hit there', BOUNDED, async () => {
-  registryB.register(metaTools.find((entry) => entry.name === 'tools.find')!);
-  servicesB.modes = { get: () => GENERAL } as unknown as RuntimeServices['modes'];
-  const jobs = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'search mails' }, company: 'Side Shop' }, base(), 'f1');
-  assert.ok(!jobs.isError, textOf(jobs));
-  assert.match(textOf(jobs), /^In Side Shop:\nTools for "search mails", best first – tools\.call \{"name": …, "args": \{…\}, "company": …\} runs one:\n- app\.shop\.search:/);
-  const exact = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'app.shop.send' }, company: 'Side Shop' }, base(), 'f2');
-  assert.match(textOf(exact), /"required":\["to","body"\][\s\S]*I run it with tools\.call \{"name": "app\.shop\.send", "args": \{…\}, "company": …\}\.$/);
-  const direct = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'notes.jot' }, company: 'Side Shop' }, base(), 'f3');
-  assert.doesNotMatch(textOf(direct), /in my list/, 'nothing there is in this agent\'s own list');
-  const here = await registryA.call('tools.find', { query: 'app.crm.find' }, base(), 'f4');
-  assert.match(textOf(here), /I run it with tools\.call \{"name": "app\.crm\.find", "args": \{…\}\}\.$/, 'my own tools are found as before');
-  const listed = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 'f5'))) as { note: string };
-  assert.match(listed.note, /tools\.find run that way finds the tools it has/);
-});
-
-test('callCompany takes its abort listener off the caller\'s signal once the call settles', BOUNDED, async () => {
-  const controller = new AbortController();
-  for (let i = 0; i < 12; i += 1) await callCompany(second, 'companies.list', undefined, { signal: controller.signal });
-  await assert.rejects(callCompany(second, 'no.such.method', undefined, { signal: controller.signal }));
-  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });

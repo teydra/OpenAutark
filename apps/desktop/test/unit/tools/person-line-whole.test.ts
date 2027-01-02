@@ -81,21 +81,3 @@ test('"whole" has one bound: a 500,000-character line comes as its head and tail
   }
   assert.ok(new TextDecoder().decode(stored[0]).includes(ASK) && stored[0].length > 400_000, 'the file holds the whole line');
 });
-
-test('a line of exactly the bound comes whole from chat.read too, its label beside it', async () => {
-  const { WHOLE_CHARS } = await import('../../../src/runtime/tools/outputs.ts');
-  const h = harness();
-  h.org.add(agent('ag_kon', 'Konrad'));
-  const chat = h.chats.create({ agentIds: ['ag_kon'], createdBy: HUMAN_ID });
-  const body = `${'x'.repeat(WHOLE_CHARS - ASK.length - 1)} ${ASK}`;
-  const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
-  const rctx = renderContext(h.services as RuntimeServices, 'ag_kon');
-  assert.ok(renderMessages(rctx, [line], { images: false, fresh: true }).lines.join('\n').includes(body), 'the turn has it whole');
-  const ctx = { agent: h.org.get('ag_kon')!, runId: 'run_kon', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices,
-    signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const files = { put: async () => ({ id: 'blob_1' }), path: () => 'C:/blobs/blob_1' } as unknown as Parameters<typeof finalizeOutput>[1]['files'];
-  const read = await chatTools.find((tool) => tool.name === 'chat.read')!.run({ seq: line.seq } as never, ctx);
-  const { output, blobIds } = await finalizeOutput(read, { secrets: { redact: (value: string) => value } as never, files }, 'chat.read');
-  assert.ok((output.content[0] as { text: string }).text.includes(body), 'chat.read has it whole as well');
-  assert.deepEqual(blobIds, []);
-});

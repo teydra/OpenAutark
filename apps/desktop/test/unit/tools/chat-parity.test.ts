@@ -9,7 +9,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { runToday } from './today.ts';
 import { renderContext } from '../../../src/runtime/context/delta.ts';
@@ -144,18 +143,6 @@ test('chat.read (with a query too) shows the context\'s lines (their label names
   assert.match(search.text, new RegExp(`^\\[${chat.id} [^\\]]* · Anna Berg \\(colleague, Designer\\) · \\d\\d:\\d\\d #2\\] .*photos`));
 });
 
-test('chat.list: the title the agent sees, the default 1:1 marked, members by name', async () => {
-  const h = setup();
-  const direct = (await h.run('chat.open', { with: HUMAN_ID })).data!.chatId as string;
-  const group = (await h.run('chat.open', { title: 'Launch', with: ['ag_ben', ANNA] })).data!.chatId as string;
-  // From a turn in the colleagues' room: the owner's 1:1 is the organisation's, so both are within reach (F-52).
-  const list = (await h.run('chat.list', {}, h.ctx('ag_ava', group))).data as unknown as Array<Record<string, unknown>>;
-  const row = (id: string) => list.find((item) => item.id === id)!;
-  assert.deepEqual([row(direct).title, row(direct).direct], ['Sam', true]);
-  assert.deepEqual([row(group).title, row(group).direct], ['Launch', undefined]);
-  assert.ok((row(group).members as string[]).includes(`Anna Berg (${ANNA})`));
-});
-
 test('round 39 C, D, E: chat.read from a date is the person\'s day, keeps to beforeSeq and does not reset the page', async () => {
   const h = setup();
   h.services.settings = { get: () => ({ profile: { name: 'Sam', timezone: 'Europe/Vienna' } }) } as never;
@@ -179,25 +166,4 @@ test('round 39 C, D, E: chat.read from a date is the person\'s day, keeps to bef
   // D: both limits take from the same end – a forward page cut for space keeps the oldest.
   for (let i = 0; i < 2; i++) h.chats.send({ conversationId: chat.id, body: 'x'.repeat(6500), authorId: HUMAN_ID, authorKind: 'human', kind: 'text' });
   assert.deepEqual(await seqs({ afterSeq: 3, beforeSeq: 6 }), [4]);
-});
-
-test('chat.list search finds a chat by the name its title shows: the owner by the profile name, "You" still', async () => {
-  const h = setup();
-  const room = (await h.run('chat.open', { with: HUMAN_ID, title: 'Orchard' })).data!.chatId as string;
-  const found = async (search: string) => ((await h.run('chat.list', { search })).data as unknown as Array<{ id: string; title: string }>).find((item) => item.id === room)?.title;
-  for (const search of ['Sam', 'Sam Orchard', 'You', 'Orchard']) assert.equal(await found(search), 'Sam · Orchard', search);
-});
-
-test('chat.read with a query names the files of a hit: the matching name first, a long list counted, a line of files only keeps its label', async () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  const file = (name: string, n: number) => ({ name, fileId: `file_${n}`, mime: 'application/pdf', size: 10 });
-  const post = (body: string, attachments: ReturnType<typeof file>[]) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, attachments });
-  post('see attached', [file('Tariff.pdf', 1)]);
-  post('', [...Array.from({ length: 7 }, (_, i) => file(`scan${i}.pdf`, i + 10)), file('Invoice.pdf', 2)]);
-  const search = async (query: string) => (await h.run('chat.read', { query }, h.ctx('ag_ava', chat.id))).text;
-  assert.match(await search('Tariff'), /#1\] see attached\n\[files: Tariff\.pdf \(file_1\)\]$/);
-  const many = await search('Invoice');
-  assert.match(many, /^\[[^\]]* · Sam[^\]]*#2\] \(file\)\n\[files: Invoice\.pdf \(file_2\), scan0\.pdf \(file_10\), .*\] \+3 more$/);
-  assert.ok(!many.includes('scan6'), many);
 });

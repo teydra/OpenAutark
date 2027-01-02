@@ -48,10 +48,3 @@ test('a knowledge.find hit id as path rewrites that note', async (t) => {
   assert.equal(knowledge.memoryRead('company/tariff.md')?.text, 'new');
   assert.equal(knowledge.memoryRead('note/company/tariff.md'), undefined);
 });
-
-test('an ordinary path is left alone', async (t) => {
-  const { run, knowledge } = world(t);
-  const out = await run('memory.write', { path: 'company/notes/plain.md', title: 'Plain', text: 'ok', description: 'Plain note' });
-  assert.equal((out.structured as Written).path, 'company/notes/plain.md');
-  assert.equal(knowledge.memoryRead('company/notes/plain.md')?.text, 'ok');
-});

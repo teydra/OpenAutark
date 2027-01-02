@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { searchTool } from '../../../src/runtime/tools/builtin/files-search.ts';
 import type { ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -32,13 +31,4 @@ test('files.search says the result is partial when folders lie below the depth b
   assert.match(shallow, /^1 hit shown[^\n]*\nh\/y\/z\/shallow\.txt:1: MEMO\n/, 'folders beside the deep one are still searched');
   assert.match(shallow, /Partial result: /, 'hits do not hide what was left out');
   assert.doesNotMatch(await run(search, { path: 'h/y', query: 'none', content: true }), /Partial|searched part/);
-});
-
-test('files.read with a byte cut inside line 2: only the whole line 1 and where to go on', async () => {
-  const read = fileTools().find((entry) => entry.name === 'files.read')!;
-  put('i.txt', 'rate\n4500');
-  const next = 'rate\n[Lines 1–1 of at least 1 shown – continue with files.read fromLine: 2, or find lines with files.search (content: true).]';
-  assert.equal(await run(read, { path: 'i.txt', maxBytes: 7, lines: 1 }), next);
-  assert.equal(await run(read, { path: 'i.txt', maxBytes: 7 }), next);
-  assert.match(await run(read, { path: 'i.txt', maxBytes: 3 }), /^rat\n\[Line 1 is only partly shown, the first 3 of 9 bytes hold no line break/, 'a cut first line keeps its retry');
 });

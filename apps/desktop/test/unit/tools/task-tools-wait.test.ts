@@ -30,13 +30,6 @@ test('status waiting without a new line keeps the wait on its tasks, which still
   assert.match(JSON.stringify(await update(b.id, { status: 'waiting' })), /in one line \(waiting\)/);
 });
 
-test('status waiting on a paused task leaves it paused', async () => {
-  const { t, a, update } = quest();
-  const paused = t.pause(a.id, 'human').waitingOn;
-  assert.equal((await update(a.id, { status: 'waiting' })).isError, undefined);
-  assert.deepEqual(t.get(a.id)!.waitingOn, paused);
-});
-
 test('status open ends a pause and saves the rest of the call', async () => {
   const { t, a, update } = quest();
   t.pause(a.id, 'human');

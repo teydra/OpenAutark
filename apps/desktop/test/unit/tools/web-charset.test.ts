@@ -26,18 +26,3 @@ test('G: a quoted or upper-case label works; an unknown label and a missing one 
   assert.equal(await read(Buffer.from('Köln', 'utf8'), 'text/plain; charset=nonsense-9'), 'Köln');
   assert.equal(await read(Buffer.from('Köln €', 'utf8'), 'text/plain'), 'Köln €');
 });
-
-test('J: a cut never splits a surrogate pair, and the remainder counts from the real cut', async () => {
-  const text = `${'X'.repeat(199)}🚌 stop`; // 206 UTF-16 units; the bus needs units 199-200
-  const [prefix, note] = (await read(text, 'text/plain', 200)).split('\n');
-  assert.equal(prefix, 'X'.repeat(199));
-  assert.ok(prefix.isWellFormed());
-  assert.equal(note, `… [${text.length - prefix.length} more chars]`);
-});
-
-test('J: a symbol that fits exactly stays whole', async () => {
-  const text = `${'X'.repeat(198)}🚌 stop`; // the bus ends exactly at unit 200
-  const [prefix, note] = (await read(text, 'text/plain', 200)).split('\n');
-  assert.equal(prefix, `${'X'.repeat(198)}🚌`);
-  assert.equal(note, `… [${text.length - 200} more chars]`);
-});

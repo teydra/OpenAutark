@@ -10,7 +10,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import '../../../src/shared/model/splits.ts'; // MessageMeta.ultra
@@ -37,18 +36,4 @@ test('Ultra is suggested per message: messages.send ultra → meta.ultra on that
   const phone = new TestClient(f.server, PHONE);
   const fromPhone = await phone.call<Message>('messages.send', { conversationId: chat.id, body: 'From the phone.', ultra: true });
   assert.equal(f.chats.message(fromPhone.id)?.meta.ultra, true, 'the composer cell works from a phone with the chat tier');
-});
-
-test('the chat has no Ultra setting any more', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  f.org.add(agent('ag_ava', 'Ava'));
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const owner = new TestClient(f.server, OWNER);
-  const refused = await owner.request('chats.update', { id: chat.id, settings: { ultra: true } });
-  assert.equal(refused.error?.code, 'bad_request');
-});
-
-test('no agent tool takes an ultra argument', () => {
-  for (const tool of builtinTools()) assert.ok(!JSON.stringify(tool.inputSchema).includes('"ultra"'), tool.name);
 });

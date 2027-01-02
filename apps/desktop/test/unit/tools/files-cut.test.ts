@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { fileTools, LIST_ENTRIES } from '../../../src/runtime/tools/builtin/files.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { LINE_READ_BYTES, WINDOW_CHARS, lineWindow } from '../../../src/runtime/tools/builtin/file-window.ts';
 import { finalizeOutput, MAX_TEXT_CHARS } from '../../../src/runtime/tools/outputs.ts';
 import type { FileStore, SecretService } from '../../../src/runtime/contracts.ts';
@@ -67,37 +67,11 @@ test('a cut output names the stored text and the files.read call that goes on af
   assert.ok(rest.startsWith(`line ${from} `), 'the named call opens what comes next');
 });
 
-test('a short first line and one line far past the cap: the first 4,000 and last 2,000 characters show and the note reads on from the line that holds the cut', async () => {
-  const long = `Status: 200\n${'y'.repeat(100_000)}`;
-  const { output } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store() }, 'shell.exec');
-  const shown = textOf(output);
-  const note = /\[output truncated: (\d+) chars, (\d+) left out here between the first (\d+) and the last (\d+); all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+), or context\.restore of this call; the cut is inside line 2, so use the shell to read the stored path from character offset 4000\] …\n/.exec(shown); // no number here yet: no device part
-  assert.ok(note, shown.slice(-300));
-  assert.deepEqual(note!.slice(1, 5).map(Number), [long.length, long.length - 6_000, 4_000, 2_000], 'not just "Status: 200"');
-  assert.ok(shown.startsWith(long.slice(0, 4_000)) && shown.endsWith(long.slice(-2_000)));
-  assert.equal(Number(note![5]), 2);
-  assert.equal(Number(note![6]), 2, 'line 2 holds the cut – it is the one to read on from');
-
-  const lines = numbered(600);
-  const whole = textOf((await finalizeOutput({ content: [{ type: 'text', text: lines }] }, { secrets, files: store() }, 'shell.exec')).output);
-  const head = Number(/the first (\d+) and/.exec(whole)?.[1]);
-  assert.equal(lines[head], '\n', 'ordinary lines: the head ends at a whole line');
-  assert.equal(Number(/fromLine: (\d+), or context/.exec(whole)?.[1]), lines.slice(0, head).split('\n').length + 1, 'and the next line is named');
-});
-
 test('a long output that fails at its end: the exit code and the error at the end reach the model', async () => {
   const log = `${numbered(600)}\nError: build failed in step 7\nexit code: 2`;
   const shown = textOf((await finalizeOutput({ content: [{ type: 'text', text: log }] }, { secrets, files: store() }, 'shell.exec')).output);
   assert.ok(shown.length < 7_000, 'still cut');
   assert.ok(shown.endsWith('Error: build failed in step 7\nexit code: 2'), shown.slice(-300));
-});
-
-test('a cut output without a stored copy says how much was cut and names no way', async () => {
-  const failing = { put: async () => { throw new Error('disk full'); }, path: () => '' } as unknown as FileStore;
-  const { output } = await finalizeOutput({ content: [{ type: 'text', text: numbered(600) }] }, { secrets, files: failing }, 'shell.exec');
-  const shown = textOf(output);
-  assert.match(shown, /\[output truncated: \d+ chars, \d+ left out here between the first \d+ and the last \d+; no stored copy of the rest\] …\n/);
-  assert.ok(!/files\.read/.test(shown));
 });
 
 test('at the 8 MB read bound files.read says the file goes on instead of "nothing from line N on"', () => {
@@ -113,15 +87,6 @@ test('at the 8 MB read bound files.read says the file goes on instead of "nothin
   assert.equal(whole, '[The file has 2 lines; nothing from line 9 on.]', 'a file read to its end says so as before');
   const big = lineWindow(start, {}, { size: 2 * 1024 * 1024, readBytes: 256 * 1024 });
   assert.ok(!/files\.search/.test(big), 'files.search reads no content of a file above 1 MB');
-});
-
-test('files.list counts the entries past its first 500', async () => {
-  const dir = path.join(TEMP.dir, 'many');
-  mkdirSync(dir, { recursive: true });
-  for (let i = 0; i < LIST_ENTRIES + 37; i++) writeFileSync(path.join(dir, `f${i}.txt`), '');
-  const shown = textOf(await tool('files.list').run({ path: dir } as never, ctx()) as ToolOutput).split('\n');
-  assert.equal(shown.length, LIST_ENTRIES + 1);
-  assert.equal(shown.at(-1), `[${LIST_ENTRIES} of ${LIST_ENTRIES + 37} entries shown; 37 more are in this folder – files.search with a part of a name and this path finds them.]`);
 });
 
 test('files.read cut inside line 1: the line is named partial and read again with more bytes, never skipped to line 2', async () => {

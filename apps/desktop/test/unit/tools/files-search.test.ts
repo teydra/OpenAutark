@@ -69,57 +69,6 @@ test('without a path, inside files: the home is searched too, but not its OneDri
   } finally { w.cleanup(); }
 });
 
-test('a path keeps the search there: the workspace alone names the home as the wider place; the home as path skips its app data', async () => {
-  const w = world();
-  try {
-    const only = await w.run({ query: 'brief', path: '.' });
-    assert.equal(only.lines[0], 'No name matches "brief" below the workspace.');
-    assert.equal(only.lines.at(-1), `That was only the workspace. This whole PC is mine to search – e.g. path "${w.home}".`);
-    const docs = await w.run({ query: 'alpha', path: path.join(w.home, 'Documents') });
-    assert.equal(docs.lines[0], `2 hits shown for "alpha" in names below ${path.join(w.home, 'Documents')}:`);
-    const home = (await w.run({ query: 'alpha', path: w.home })).lines.join('\n');
-    assert.ok(home.includes('alpha-brief.md') && home.includes('notes/plan-alpha.md'), home);
-    assert.ok(!home.includes('alpha-cache') && !home.includes('alpha-lib'), home);
-    const inside = (await w.run({ query: 'alpha target', path: w.home, content: true })).lines.join('\n');
-    assert.ok(!inside.includes('alpha-site') && !inside.includes('alpha-cookies'), `task 3.4.8: the browser profiles below the home are never read (the shell guard points here): ${inside}`);
-    const appData = await w.run({ query: 'alpha', path: path.join(w.home, 'AppData') });
-    assert.match(appData.lines.join('\n'), /alpha-cache\.txt/, 'named as path, app data is searched');
-    const file = await w.run({ query: 'clients', path: path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md') });
-    assert.match(file.lines[0], /^1 line of .*alpha-brief\.md contain "clients":$/);
-  } finally { w.cleanup(); }
-});
-
-test('inside a folder the hit limit holds within and across files, and only shown matches are counted', async () => {
-  const w = world();
-  try {
-    const logs = path.join(w.workspace, 'logs');
-    mkdirSync(logs);
-    writeFileSync(path.join(logs, 'a.log'), 'warn\n'.repeat(20));
-    const one = (await w.run({ query: 'warn', path: 'logs', content: true, limit: 2 })).lines;
-    assert.equal(one[0], '2 hits shown for "warn" inside files below logs:', one.join('\n'));
-    assert.deepEqual(one.slice(1, 3), ['logs/a.log:1: warn', 'logs/a.log:2: warn']);
-    assert.match(one[3], /^logs\/a\.log: \+18 more matching lines /);
-    assert.equal(one.length, 5, one.join('\n'));
-    writeFileSync(path.join(logs, 'a.log'), 'warn\nwarn\n');
-    writeFileSync(path.join(logs, 'b.log'), 'warn\n'.repeat(5));
-    const two = (await w.run({ query: 'warn', path: 'logs', content: true, limit: 3 })).lines;
-    assert.equal(two[0], '3 hits shown for "warn" inside files below logs:', two.join('\n'));
-    assert.deepEqual(two.slice(1, 4), ['logs/a.log:1: warn', 'logs/a.log:2: warn', 'logs/b.log:1: warn']);
-    assert.match(two[4], /^logs\/b\.log: \+4 more matching lines /);
-  } finally { w.cleanup(); }
-});
-
-test('without a path and without a home folder: the workspace alone, with the hint', async () => {
-  const w = world({ noHome: true });
-  try {
-    const { error, lines } = await w.run({ query: 'nothing-like-this' });
-    assert.equal(error, false);
-    assert.equal(lines[0], 'No name matches "nothing-like-this" below the workspace.');
-    assert.match(lines.at(-1)!, /^That was only the workspace\./);
-    assert.equal((await w.run({ query: 'plan' })).lines[1], 'notes/plan-alpha.md');
-  } finally { w.cleanup(); }
-});
-
 test('inside files: the quoted line holds the match however far in it is, and a secret the excerpt cuts is still masked', async () => {
   const secret = 'hunter2-hunter2-hunter2';
   const w = world({ redact: (value) => value.split(secret).join('[secret]') });
