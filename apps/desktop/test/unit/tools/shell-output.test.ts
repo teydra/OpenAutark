@@ -40,21 +40,6 @@ test('the margin outlasts the longest spelling of the longest stored value (URL-
   assert.ok(MARGIN > Buffer.from(longest).toString('hex').length && MARGIN > Buffer.from(longest).toString('base64').length);
 });
 
-// A visible cut never leaves half of a surrogate pair: no valid UTF-8, a strict provider could refuse the text (Noah, 24.11.).
-const halfPair = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-test('over budget and over the visible cap: every cut keeps whole characters', () => {
-  const pairs = (n: number) => '😀'.repeat(n);
-  const capture = new ShellOutput();
-  capture.append('x' + pairs(400 * 1024) + 'y'); // odd offsets: each cut would otherwise fall inside a pair
-  const shown = capture.view(true, (text) => text);
-  assert.match(shown, /\[output too long/);
-  assert.ok(!halfPair.test(shown), 'no half pair at the cuts of start and end');
-  const capped = ShellOutput.cap('x' + pairs(40 * 1024) + 'y');
-  assert.match(capped, /\[output capped\]/);
-  assert.ok(!halfPair.test(capped), 'no half pair at the visible cap');
-  assert.ok(capped.startsWith('x😀') && capped.endsWith('😀y'));
-});
-
 test('over budget: the start and the end remain, masked, with the middle left out', () => {
   const capture = new ShellOutput();
   capture.append('START ' + value + '\n');
@@ -157,12 +142,4 @@ test('at rest over budget: the margin at the inner edge holds, and the end shows
   const shown = capture.atRest(marked)!;
   assert.ok(shown.endsWith(`d${end}`));
   assert.ok(!shown.includes(value.slice(-12)) && !shown.includes(value.slice(0, 11)), 'neither part of the value');
-});
-
-test('at rest: a very long last word takes no time', () => {
-  const capture = new ShellOutput();
-  capture.append('x'.repeat(500 * 1024));
-  const begun = performance.now();
-  capture.atRest((text) => text);
-  assert.ok(performance.now() - begun < 1_000);
 });

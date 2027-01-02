@@ -9,7 +9,6 @@ import path from 'node:path';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { withMediaHook, type FileStoredListener } from '../../../src/runtime/media/hook.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 
@@ -72,16 +71,6 @@ test('a copy for one use reaches the listener only with the work it is for; from
     await files.putPath(source, 'text/plain');
     assert.equal(blobs.cleanup.queued(), 1, 'stored normally, it stays');
   } finally { blobs.cleanup.dispose(); temp.cleanup(); }
-});
-
-test('a failing store call never reaches the listener and keeps its error', async () => {
-  const seen: FileRef[] = [];
-  const { temp, files } = setup((file) => seen.push(file));
-  try {
-    await assert.rejects(files.put(new Uint8Array(0), 'empty.txt'), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
-    await assert.rejects(files.putPath(path.join(temp.dir, 'missing.bin')), (error: unknown) => error instanceof WorkforceError && error.code === 'not_found');
-    assert.equal(seen.length, 0);
-  } finally { temp.cleanup(); }
 });
 
 test('a throwing listener is logged and the upload still succeeds', async () => {

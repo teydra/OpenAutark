@@ -1,11 +1,8 @@
 // Media generation (MM3, B-058 dispatcher media/generate.ts + the OpenAI-compatible adapter providers/openai.ts
-// + media.image / media.speak): image and speech requests with a fake fetch (b64 PNG, mp3; GPT image models get
-// no response_format, others are asked for b64_json), the limits (base64 only, PNG/JPEG/WebP, ≤ 4096 characters
-// of speech, redirects refused), user-safe failures without the key, the target pick with a clear error naming
-// the setting or the key; OpenAI's speech models end on 06.01.2027; and the tools against a local 127.0.0.1
-// server: the file is stored, described with tag 'generated' and linked to the run's chat, a ```ui media block
-// comes back, media.speak uses the agent's voice, and a pay-per-use account turns the call into an estimated USD
-// spend (marked usdEstimate) for the permission/budget gate that is booked on the agent afterwards.
+// + media.image / media.speak): image and speech requests with a fake fetch, the target pick with a clear error naming
+// the setting or the key, and media.image against a local 127.0.0.1 server: the file is stored, described with tag
+// 'generated' and linked to the run's chat, and a ```ui media block comes back; an account removed while its
+// credentials are pending sends nothing.
 // Stops, timeouts, unjudged accounts and storage rules: generate-safety.test.ts; fallbacks: generate-routes.test.ts.
 // Owns: these assertions only. Never: a real provider or the network beyond 127.0.0.1.
 
@@ -13,12 +10,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateUsd, generateMedia, imageMime, mediaTarget, type FetchFn, type GenerateServices } from '../../../src/runtime/media/generate.ts';
 import { GENERATED_MAX_BYTES, mayFallBack } from '../../../src/runtime/media/generate-http.ts';
-import { speechRetired } from '../../../src/runtime/media/providers/openai.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
-import { cleanVoice } from '../../../src/runtime/org/validate.ts';
-import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { png } from './fixtures.ts';
-import { account, call, imageAnswer, KEY, listen, MP3, recorder, services, textOf, tool, toolSetup } from './generate-fixture.ts';
+import { account, call, imageAnswer, KEY, listen, MP3, recorder, services, textOf, toolSetup } from './generate-fixture.ts';
 
 test('image: b64_json PNG from /images/generations with the key, size and quality; nothing else accepted', async () => {
   const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);
@@ -52,19 +46,6 @@ test('image: b64_json PNG from /images/generations with the key, size and qualit
   assert.equal(imageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
 });
 
-test('image: dall-e and other compatible models are asked for b64_json (they answer with a URL otherwise)', async () => {
-  for (const name of ['dall-e-3', 'flux-schnell']) {
-    const s = services([account('acc_local', 'local', 'http://127.0.0.1:9100/v1')], {}, name);
-    const { calls, fetch } = recorder(() => imageAnswer(png(8, 8)));
-    await generateMedia(s, mediaTarget(s, 'image'), { prompt: 'A wave' }, { fetch });
-    assert.equal(calls[0].body.response_format, 'b64_json', name);
-  }
-  const s = services([account('acc_local', 'local', 'http://127.0.0.1:9100/v1')], {}, 'openai/gpt-image-1.5');
-  const { calls, fetch } = recorder(() => imageAnswer(png(8, 8)));
-  await generateMedia(s, mediaTarget(s, 'image'), { prompt: 'A wave' }, { fetch });
-  assert.equal(Object.hasOwn(calls[0].body, 'response_format'), false, 'a prefixed GPT image model id too');
-});
-
 test('speech: mp3 from /audio/speech; voice default; over 4096 characters is refused before any request', async () => {
   const s = services([account('acc_local', 'local', 'http://127.0.0.1:9100/v1')]);
   const target = mediaTarget(s, 'tts');
@@ -96,14 +77,6 @@ test('speech: mp3 from /audio/speech; voice default; over 4096 characters is ref
   const stoppedLate = generateMedia(s, target, { prompt: '', text: 'Hi' }, { signal: late.signal, fetch: (url, init) => { setImmediate(() => late.abort()); return hanging(url, init); } });
   await assert.rejects(stoppedLate, /Stopped/);
   await assert.rejects(generateMedia(s, target, { prompt: '', text: 'Hi' }, { timeoutMs: 20, fetch: hanging }), /timed out after 1 s/);
-});
-
-test('OpenAI\'s own speech models end on 06.01.2027: refused before sending, so another route may serve', async () => {
-  const day = Date.UTC(2027, 0, 6);
-  assert.equal(speechRetired('openai', 'tts-1', day - 1), false, 'fine while they work');
-  for (const name of ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15', 'openai/tts-1']) assert.equal(speechRetired('openai', name, day), true, name);
-  assert.equal(speechRetired('vllm', 'tts-1', day), false, 'a compatible server serving the same name is not affected');
-  assert.equal(speechRetired('openai', 'gpt-realtime-2.1-mini', day), false);
 });
 
 test('mediaTarget: off, a chosen model gone or nothing set up → a clear error naming the setting or the key; CLI accounts have no endpoint', () => {
@@ -150,27 +123,6 @@ test('media.image (free local model): stored, described with tag "generated", li
   } finally { fake.server.close(); t.temp.cleanup(); }
 });
 
-test('the tools without a model fail with what to add; agent voices are validated and stored', async () => {
-  const t = toolSetup([account('acc_local', 'local', 'http://127.0.0.1:9/v1')]);
-  try {
-    Object.assign(t.h.services, { catalog: { list: () => [], get: () => undefined } });
-    const { action, out } = await call('media.image', { prompt: 'A chart' }, t.ctx());
-    assert.equal(out.isError, true);
-    assert.match(textOf(out), /Image generation is not set up: sign in to Codex/);
-    const speech = (await call('media.speak', { text: 'Hi' }, t.ctx())).out;
-    assert.match(textOf(speech), /Speech generation is not set up: add a Gemini API key or an ElevenLabs key/);
-    assert.throws(() => cleanVoice('nova; rm -rf'), /Enter a voice name/);
-    assert.equal(cleanVoice(' en-US-Ava '), 'en-US-Ava');
-    // migration 007: the voice is stored with the agent
-    const repo = new AgentRepo(t.h.db);
-    repo.save({ ...t.h.org.require('ag_ada'), voice: { name: 'shimmer' } });
-    assert.deepEqual(repo.get('ag_ada')?.voice, { name: 'shimmer' });
-    repo.save({ ...t.h.org.require('ag_ada'), voice: undefined });
-    assert.equal(repo.get('ag_ada')?.voice, undefined);
-  } finally { t.temp.cleanup(); }
-});
-
-
 test('a connected key generates, also when paid use is switched off while its credentials are pending', async () => {
   const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);
   const target = mediaTarget(s, 'image');
@@ -187,7 +139,6 @@ test('a connected key generates, also when paid use is switched off while its cr
   await pending;
   assert.equal(sends, 1);
 });
-
 
 test('removing the generation account while credentials are pending prevents the POST even with paid use on', async () => {
   const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);

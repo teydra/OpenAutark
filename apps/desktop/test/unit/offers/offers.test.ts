@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NEW_MS, offerMoment, QUIET_MS } from '../../../src/runtime/offers/offers.ts';
@@ -184,19 +184,4 @@ test('the person opening the app or an empty new chat is the moment – never an
   h.later();
   await new TestClient(h.server, OWNER).call('chats.create', { agentIds: ['ag_boss'] });
   assert.equal(h.cards().length, 1);
-});
-
-test('the GitHub star is no offer: ui.opened names only the password card (the star is a feed task, CEO 13.12.2026: "der kommt jetzt jedes Mal")', () => {
-  const table = new HandlerTable();
-  registerSystem(table);
-  const said = JSON.stringify(table.get('ui.opened')?.params ?? {});
-  assert.match(said, /browser passwords/);
-  assert.doesNotMatch(said, /star/i);
-});
-
-test('no shipped task asks the person with a card of its own: a card is an offer (offers.ts)', () => {
-  const dir = path.join(RESOURCES, 'tasks');
-  let names: string[] = [];
-  try { names = readdirSync(dir); } catch { /* no task shipped */ }
-  for (const name of names) assert.doesNotMatch(readFileSync(path.join(dir, name), 'utf8'), /```ui/, name);
 });

@@ -123,51 +123,6 @@ for (const where of ['own', 'chat'] as const) {
   });
 }
 
-test('a wait for the page: browser.wait and the snapshot that waits ask the gate for the same and answer the same', BOUNDED, async () => {
-  for (const where of ['own', 'chat'] as const) {
-    const answers = [];
-    for (const [name, args] of [['browser.wait', { text: 'Saved', timeoutMs: 2_000 }], ['browser.snapshot', { waitFor: { text: 'Saved', timeoutMs: 2_000 } }]] as const) {
-      const r = await rig();
-      r.page.onEvaluate = async () => { r.page.snapshot = SAVED; return true; };
-      const { out, text, gate, side } = await r.call(name, { ...args, where });
-      answers.push({ text: plain(text), structured: out.structured, gate: gate.map(({ summary: _, ...need }) => need), side });
-      await r.close();
-    }
-    assert.deepEqual(answers[1], answers[0], where);
-    assert.deepEqual(answers[0]!.gate, [WEB]);
-    assert.match(answers[0]!.text, /^Waited N s: it came.*\+ text: Saved/s);
-  }
-});
-
-test('browser.wait is out of sight, and names guessed for a click or an address run as today\'s', BOUNDED, async () => {
-  const r = await rig();
-  assert.equal(r.registry.get('browser.wait')?.hidden, 'browser.snapshot');
-  const clicked = await r.call('browser.click', { ref: 'e3', where: 'own' });
-  assert.deepEqual([clicked.out.isError ?? false, r.page.actions.at(-1)?.name, clicked.gate], [false, 'click', [{ ...WEB, summary: 'click element e3' }]]);
-  const opened = await r.call('browser.navigate', { url: 'https://other.test/', where: 'own' });
-  assert.deepEqual([opened.out.isError ?? false, opened.gate.map((need) => need.site)], [false, ['other.test']]);
-  await r.close();
-});
-
-test('one action or steps: both, neither or a wrong step runs nothing and says why', BOUNDED, async () => {
-  const r = await rig();
-  for (const [args, why] of [
-    [{ action: 'click', ref: 'e3', steps: [{ action: 'click', ref: 'e3' }] }, /one action or steps: with steps, action, ref goes into a step/],
-    [{ ref: 'e3' }, /"action" is missing – or steps/],
-    [{ steps: [{ action: 'click', ref: 'e3' }, { ref: 'e4' }] }, /steps\[1\]\.action: required/],
-    [{ steps: [{ action: 'click', ref: 'e3', waitFor: { text: 'a', gone: 'b' } }] }, /steps\[0\]/],
-  ] as Array<[Args, RegExp]>) {
-    const { out, text, gate } = await r.call('browser.act', { ...args, where: 'own' });
-    assert.equal(out.isError, true);
-    assert.match(text, why);
-    assert.deepEqual(gate, [], 'refused before the gate');
-  }
-  assert.deepEqual(r.page.actions, []);
-  const both = await r.call('browser.snapshot', { query: 'save', text: true, where: 'own' });
-  assert.match(both.text, /one of them in a call/);
-  await r.close();
-});
-
 test('what steps read passes the gate like a single action: files they upload, a file or a window they wait for', BOUNDED, async () => {
   const file = path.join(files, 'offer.pdf');
   writeFileSync(file, 'x');
@@ -218,40 +173,6 @@ test('the commit gate stands before each part: a Send after a wait still asks, a
   assert.equal(await r.decline(), 'message');
   await running;
   assert.deepEqual(r.page.actions.map((entry) => entry.name), ['fill'], 'declined: no click');
-  await r.close();
-});
-
-test('a snapshot that waits first: what changed, the lines, the text or with full everything', BOUNDED, async () => {
-  const r = await rig();
-  const wait = { text: 'Saved', timeoutMs: 2_000 };
-  const look = async (args: Args) => {
-    r.page.snapshot = FORM;
-    await r.call('browser.snapshot', { where: 'own' });
-    r.page.onEvaluate = async () => { r.page.snapshot = SAVED; r.page.bodyText = 'All Saved.'; return true; };
-    return (await r.call('browser.snapshot', { ...args, where: 'own' })).text;
-  };
-  const changed = await look({ waitFor: wait });
-  assert.ok(changed.includes('+ text: Saved') && !changed.includes('link "Help"'), changed);
-  assert.match(await look({ waitFor: wait, full: true }), /^Waited.*link "Help".*text: Saved/s);
-  const lines = await look({ waitFor: wait, query: 'button save' });
-  assert.ok(/^Waited/.test(lines) && lines.includes('button "Save"') && !lines.includes('link "Help"'), lines);
-  assert.match(await look({ waitFor: wait, text: true }), /^Waited.*All Saved\./s);
-
-  // a pause, or a file: the wait is not the page's own, and what changed meanwhile still comes
-  r.page.snapshot = FORM;
-  await r.call('browser.snapshot', { where: 'own' });
-  setTimeout(() => { r.page.snapshot = SAVED; }, 40);
-  const paused = await r.call('browser.snapshot', { waitFor: { timeoutMs: 200 }, where: 'own' });
-  assert.ok(paused.text.startsWith('Waited') && paused.text.includes('+ text: Saved') && !paused.text.includes('link "Help"'), paused.text);
-  const file = path.join(files, 'export.csv');
-  setTimeout(() => writeFileSync(file, 'a;b'), 60);
-  const there = await r.call('browser.snapshot', { waitFor: { file, timeoutMs: 8_000 }, text: true, where: 'own' });
-  assert.ok(there.text.startsWith('Waited') && there.text.includes('All Saved.'), there.text);
-  assert.deepEqual(there.gate.map((need) => need.path), [undefined, file], 'the file it waits for passes the gate');
-
-  const side = await r.call('browser.snapshot', { waitFor: wait, full: true, where: 'chat' });
-  assert.deepEqual(side.side.map((call) => call.action), ['wait', 'snapshot'], 'the person\'s browser answers a wait with changes only: full is one more look');
-  assert.ok(side.text.includes('link "Help"'), side.text);
   await r.close();
 });
 

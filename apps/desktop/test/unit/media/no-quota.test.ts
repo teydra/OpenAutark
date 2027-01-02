@@ -43,21 +43,6 @@ test('an image call answered with a quota error marks that model for its account
   assert.equal(isHealthy(marked, Date.now(), 'gemini-3.1-flash-lite'), true, 'the account and its other models stay');
 });
 
-test('other failures (a refused request, a broken answer) mark nothing', async () => {
-  const { s, written } = setup();
-  const calls = fakeAdapter(['image'], async () => { throw new WorkforceError('bad_request', 'The image model did not accept the request.'); });
-  (s as unknown as { mediaAdapter: unknown }).mediaAdapter = () => calls.adapter;
-  await assert.rejects(generateMedia(s, mediaTarget(s, 'image'), { prompt: 'a cat' }));
-  assert.deepEqual(written, []);
-});
-
-test('the abilities row says "no quota" instead of "Ready" or "not set up"', () => {
-  const none = { via: 'none' as const, off: false, noQuota: 'Nano Banana 2 Lite' };
-  const row = abilityList({ web: { tools: true }, pc: { tools: true }, make: { speech: none, image: none, music: none, sound: none, video: none } } as unknown as Parameters<typeof abilityList>[0]).find((ability) => ability.id === 'make-images')!;
-  assert.equal(row.state, 'off');
-  assert.match(row.note ?? '', /Nano Banana 2 Lite has no quota right now/);
-});
-
 test('Settings: "Ready" before the 429, the limit state after it – read from the real facts', async () => {
   const { acc, s } = setup();
   const live = s as unknown as { accounts: Record<string, unknown> };

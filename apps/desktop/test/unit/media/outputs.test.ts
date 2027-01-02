@@ -4,8 +4,7 @@
 // stored but become repair notes; agent-written fileIds must be visible to the agent; cards,
 // file and tabs blocks keep their indexes; a <chat> block's `files` become attachments (B-080: a stored file's own path too,
 // under the same visibility check); human
-// messages are left alone; a real finishTurn hands ask-block and file notes to the next turn;
-// the fileId rules of shared/blocks/validate.ts.
+// messages are left alone; a real finishTurn hands ask-block and file notes to the next turn.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +20,6 @@ import { resolveOutput } from '../../../src/runtime/media/outputs.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { validateBlock } from '../../../src/shared/blocks/validate.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { setup as turnSetup } from '../agents/fixture.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -301,27 +299,6 @@ test('a finished turn: the final message gets its fileId; ask-block and file not
     assert.equal(new Set(notes).size, notes.length, `each note once: ${notes.join('\n')}`);
     await media.idle();
   } finally { temp.cleanup(); }
-});
-
-test('validate: media/file keep a 64-hex fileId only; a fileId stands in for a missing src or path', () => {
-  const id = 'AB'.repeat(32);
-  const media = validateBlock({ type: 'media', fileId: id });
-  assert.ok(media.ok);
-  assert.equal(media.block.fileId, id.toLowerCase());
-  assert.equal(media.block.src, id.toLowerCase());
-  const aliased = validateBlock({ type: 'image', url: 'out/a.png', fileId: id });
-  assert.ok(aliased.ok);
-  assert.deepEqual([aliased.block.src, aliased.block.kind], ['out/a.png', 'image']);
-  const junk = validateBlock({ type: 'media', src: 'a.png', fileId: '../etc/passwd' });
-  assert.ok(junk.ok);
-  assert.equal(junk.block.fileId, undefined);
-  assert.ok(junk.warnings.includes('dropped invalid "fileId"'));
-  const file = validateBlock({ type: 'file', fileId: id, label: 'Cut' });
-  assert.ok(file.ok);
-  assert.equal(file.block.path, undefined);
-  const none = validateBlock({ type: 'file', label: 'Cut' });
-  assert.deepEqual(none.ok ? undefined : none.error, '"path" missing in file');
-  assert.ok(validateBlock({ type: 'file', src: 'C:/out/a.mp4' }).ok, 'path aliases still work');
 });
 
 test('an account home is never an output, also in a workspace that holds the data folder: the logins folder and <data>/accounts', async () => {

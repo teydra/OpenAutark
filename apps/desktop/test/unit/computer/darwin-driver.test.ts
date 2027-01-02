@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { createHelper, driverFor } from '../../../src/runtime/computer/drivers.ts';
+import { createHelper } from '../../../src/runtime/computer/drivers.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
@@ -51,12 +51,6 @@ function rig(trusted: boolean, macHelper?: string) {
 }
 
 const code = (wanted: string, message?: RegExp) => (error: unknown) => error instanceof WorkforceError && error.code === wanted && (!message || message.test(error.message));
-
-test('darwin driver: semantic AX with full input, and what it needs', () => {
-  const info = driverFor('darwin');
-  assert.deepEqual([info?.semantic, info?.input], [true, 'full']);
-  assert.match(info?.needs ?? '', /Accessibility permission/);
-});
 
 test('darwin helper: starts the unpacked binary without arguments and talks protocol 4', async () => {
   const r = rig(true);

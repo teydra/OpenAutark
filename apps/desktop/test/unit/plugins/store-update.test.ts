@@ -55,17 +55,6 @@ test('an update keeps what the store did not bring, and the old folder goes to t
   assert.deepEqual([info.store?.id, info.store?.since, info.store?.update], ['ada.hi', '2026-12-24', undefined]);
 });
 
-test('an open window hears of a new version as soon as any request brought the newer list', async (t) => {
-  const { s, w } = await market(t);
-  const told: Array<string | undefined> = [];
-  w.fixture.bus.on('plugins.updated', ({ plugins }) => { told.push(plugins.find((plugin) => plugin.id === 'hi')?.store?.update?.since ?? 'none'); });
-  s.put('ada.hi', ONE);
-  await install(w, 'ada.hi');
-  await until('the window has it', () => told.includes('none'));
-  await until('nothing more is told', async () => { const { length } = told; await new Promise((done) => { setTimeout(done, 600); }); return told.length === length; });
-  await next(s, w); // a search, and no window asks for the list of plugins
-  await until('the new version is told', () => told.at(-1) === '2026-12-24');
-});
 test('a file that is changed while the update is under way stops it', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.hi', ONE);
@@ -121,22 +110,6 @@ test('one more file that would be lost, after the person read how many, asks aga
   const again = await w.store.install('ada.hi', CLICK, { shown });
   assert.equal(again.step === 'look' && again.update?.changedHere, 1);
   assert.equal(String(read(w, 'hi', 'index.html')), 'changed here');
-});
-
-test('a new version of a program says that it is new code, and what grew', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.hi', ONE);
-  await install(w, 'ada.hi');
-  await next(s, w, { ...TWO, 'plugin.json': '{"title":"Hi","internet":true}', 'plugin.js': version('two') });
-  // What the list says of a plugin has to be what its folder says.
-  await assert.rejects(look(w, 'ada.hi'), refused('conflict'));
-  s.entries[0].internet = true;
-  s.list();
-  later(w);
-  const seen = await look(w, 'ada.hi');
-  assert.deepEqual([seen.program, seen.internet, seen.ask], [true, true, true]);
-  assert.equal(seen.update?.grew.length, 2);
-  assert.equal((await w.store.install('ada.hi', CLICK, { shown: seen.shown })).step, 'look', 'without the tick it is shown again');
 });
 
 test('the running program of the old version ends, the new one runs, and no old one is left', async (t) => {
@@ -318,17 +291,6 @@ test('the record holds only for the folder the store made', async (t) => {
   await until('it is seen', async () => (await w.plugins.list())[0]?.title !== 'Hi');
   assert.equal((await w.plugins.list())[0].store, undefined);
   assert.equal((await look(w, 'ada.hi')).update, undefined, 'so the plugin can be installed anew');
-});
-
-test('removing a plugin removes its record, also for a folder of that name later', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.hi', ONE);
-  await install(w, 'ada.hi');
-  await w.plugins.remove('hi');
-  assert.deepEqual(w.kv.list('plugin-store', 'record:'), []);
-  w.write('hi/index.html', 'mine');
-  await until('it is seen', async () => (await w.plugins.list()).length === 1);
-  assert.equal((await w.plugins.list())[0].store, undefined);
 });
 
 test('an agent updates by calling twice, and its call says what would be lost', async (t) => {

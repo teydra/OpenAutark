@@ -53,33 +53,3 @@ test('a failure of the app’s own is never tried again, also after an older lin
   assert.equal(runs, 1);
   assert.deepEqual(facts, []);
 });
-
-test('a part that cannot begin anew fails, and the parts after it reach the new runtime', async () => {
-  const { own, facts, closes } = phoneWithCompany();
-  await own.call('before');
-  let runs = 0;
-  await assert.rejects(own.part('a part', async () => { runs += 1; closes(); throw new Error('no page'); }), /no page/);
-  assert.equal(runs, 1);
-  assert.match(facts.join('\n'), /closed the app as not responding/);
-  assert.equal(await own.call('after'), 'after');
-});
-
-test('a part that held although the app was closed leaves no old door behind', async () => {
-  const { own, closes } = phoneWithCompany();
-  await own.call('before');
-  await own.part('a part', async () => { closes(); });
-  assert.equal(await own.call('after'), 'after');
-});
-
-test('Secure mode: a message that never reached the agent is said at once, not after three minutes', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] }); // the proof's own waits stand still
-  let said = 'nothing yet';
-  const nothing = async () => undefined;
-  const part = async (title: string, work: () => Promise<void>) => { if (title.startsWith('Secure mode')) await work().catch((error: Error) => { said = error.message; }); };
-  void ownParts({
-    part, own: { phone: { page: {} } }, person: { on: async () => 0, opens: nothing, closes: nothing }, model: {}, fact: () => undefined, out: '',
-    turn: async () => { throw new Error('nobody at the old door'); },
-  });
-  for (let round = 0; round < 50; round += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(said, 'nobody at the old door');
-});

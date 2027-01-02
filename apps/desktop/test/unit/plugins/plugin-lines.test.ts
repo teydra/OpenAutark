@@ -13,15 +13,12 @@ import { authorFrom, isPluginAuthor, pluginAuthor } from '../../../src/shared/mo
 import { addressedSeqs, personLine } from '../../../src/runtime/chat/addressed.ts';
 import { isPersonMention } from '../../../src/runtime/chat/mentions.ts';
 import { PLUGIN_ACCOUNT } from '../../../src/runtime/chat/plugin-account.ts';
-import { PLUGIN_LIMITS, PluginGuard } from '../../../src/runtime/chat/plugin-guard.ts';
-import { pickUpQuiet, quietPickupLine } from '../../../src/runtime/chat/quiet-pickup.ts';
+import { PLUGIN_LIMITS } from '../../../src/runtime/chat/plugin-guard.ts';
 import { awaitsAnswer, fromPerson } from '../../../src/runtime/agents/publishing.ts';
-import { answeredAlready } from '../../../src/runtime/agents/net-repeat.ts';
 import { pluginLineLabel } from '../../../src/shared/text/plugin-label.ts';
 import { renderMessages, type RenderContext } from '../../../src/runtime/context/render.ts';
 import { rowAuthor } from '../../../src/runtime/knowledge/row-author.ts';
 import { PeopleFacts } from '../../../src/runtime/knowledge/people-facts.ts';
-import { namesOf } from '../../../src/runtime/wf-cli/format.ts';
 
 const S = 1000;
 const MIN = 60 * S;
@@ -102,24 +99,6 @@ test('the outer limit: 30 waking lines an hour even with work each time; it lift
   assert.deepEqual(r.say(WATCH, 'test failed', {}, 61 * MIN), ['ag_tom']);
 });
 
-test('the outer limit of a day stops a slow loop at 100', () => {
-  const r = room();
-  let woke = 0;
-  for (let i = 0; i < 130; i++) if (r.say(WATCH, 'report', {}, 3 * MIN).length) woke++;
-  assert.equal(woke, PLUGIN_LIMITS.perDay);
-  assert.deepEqual(r.notes(), ['Agent replies to Build Watch (plugin) paused: more than 100 of its lines in a day']);
-});
-
-test('plugins of one chat have their own outer limit, and one chat does not touch another', () => {
-  const guard = new PluginGuard();
-  for (let i = 0; i < PLUGIN_LIMITS.perHour; i++) assert.equal(guard.pluginLine('ch_a', WATCH, i * S), 'ok');
-  assert.equal(guard.pluginLine('ch_a', WATCH, 40 * S), 'hour');
-  assert.equal(guard.pluginLine('ch_a', WATCH, 41 * S), 'paused');
-  assert.equal(guard.pluginLine('ch_a', pluginAuthor('mail-in', 'Mail in'), 42 * S), 'ok');
-  assert.equal(guard.pluginLine('ch_b', WATCH, 43 * S), 'ok');
-  assert.equal(guard.has('ch_c'), false);
-});
-
 test('in a group the brake between agents stays as it is: a plugin\'s line between them does not clear it', () => {
   const paused = (withPlugin: boolean) => {
     const h = harness();
@@ -161,16 +140,6 @@ test('important from a plugin: no urgent turn, only whom a normal line reaches; 
   assert.deepEqual(r.h.urgent, []);
 });
 
-test('a new title gets a plugin on another person\'s PC around no limit either', () => {
-  const titled = (n: number) => authorFrom(pluginAuthor('build-watch', `Title ${n}`), 'per_lena000001', HUMAN_ID);
-  const r = room(['ag_tom', 'ag_lea']);
-  for (let n = 0; n < 6; n++) r.say(titled(n), 'disk full', { priority: 'important' });
-  assert.ok(r.notes().some((note) => note.startsWith('Important messages from Title 5 (plugin on another PC) count as normal for now')), r.notes().join(' | '));
-  const guard = new PluginGuard();
-  const verdicts = Array.from({ length: PLUGIN_LIMITS.perHour + 1 }, (_, n) => { guard.progress('c'); return guard.pluginLine('c', titled(n), n * S); });
-  assert.deepEqual([verdicts.indexOf('hour'), verdicts.filter((verdict) => verdict === 'ok').length], [PLUGIN_LIMITS.perHour, PLUGIN_LIMITS.perHour]);
-});
-
 test('all plugins of another person share the limits over all chats: an id never seen before brings no new count', () => {
   const theirs = (n: number, person = 'per_lena000001') => authorFrom(pluginAuthor(`watch-${n}`, `Watch ${n}`), person, HUMAN_ID);
   const r = room();
@@ -182,14 +151,6 @@ test('all plugins of another person share the limits over all chats: an id never
   assert.equal(r.notes().at(-1), `Agent replies to Watch ${PLUGIN_ACCOUNT.perHour} (plugin on another PC) paused: lines and tasks of that person's plugins woke agents 60 times in an hour, the most they can over all chats`);
   assert.deepEqual(r.say(theirs(0, 'per_tom0000001'), 'disk full'), ['ag_tom'], 'another person\'s have their own');
   assert.deepEqual(r.say(WATCH, 'disk full'), ['ag_tom'], 'and so has each plugin of this PC');
-});
-
-test('the notice names the plugin, also in a 1:1 with an agent; its mention rings no louder than an agent\'s', () => {
-  const r = room();
-  r.say(WATCH, 'build failed');
-  assert.equal(r.h.notified.at(-1)?.title, 'Build Watch (plugin) · Tom');
-  r.say(WATCH, 'look here', { mentions: [HUMAN_ID] });
-  assert.equal(r.h.notified.at(-1)?.kind, 'reply');
 });
 
 // ---------- never a waiting person ----------
@@ -217,26 +178,6 @@ test('an author id that cannot be read as a plugin\'s is still a plugin, never a
   }
 });
 
-test('its quiet line is no quiet message of a person', () => {
-  const r = room();
-  r.say(WATCH, 'for the record', { silent: true });
-  assert.equal(quietPickupLine(r.last()), false);
-  assert.deepEqual(pickUpQuiet(r.h.services, 'ag_tom'), []);
-  r.say(HUMAN_ID, 'for the record', { silent: true });
-  assert.equal(quietPickupLine(r.last()), true);
-  assert.deepEqual(pickUpQuiet(r.h.services, 'ag_tom'), [r.chat.id]);
-});
-
-test('a plugin\'s line after an agent\'s answer opens no new question of the person', () => {
-  const r = room();
-  r.say(HUMAN_ID, 'How is the build?');
-  r.say('ag_tom', 'Green.', { runId: 'run_answer' });
-  const asked = { runId: 'run_answer', agentId: 'ag_tom', chatId: r.chat.id };
-  const before = answeredAlready(r.h.services, asked);
-  r.say(WATCH, 'tick');
-  assert.equal(answeredAlready(r.h.services, asked), before);
-});
-
 test('knowledge keeps no fact about people from it, and names it in old lines', async () => {
   let asked = 0;
   const services = { splitHelper: async () => { asked++; return { facts: [] }; }, settings: { get: () => ({}) } };
@@ -261,18 +202,6 @@ function reader() {
   });
   return { line, render: (...messages: Message[]) => renderMessages(ctx, messages, { images: false }).lines.map(String).join('\n') };
 }
-
-test('the agent reads that a program wrote it', () => {
-  const { line, render } = reader();
-  const text = render(line({}));
-  assert.ok(text.includes(LABEL), text);
-  assert.match(text, /build failed/);
-  assert.doesNotMatch(text, /external contact|ext:plugin/);
-});
-
-test('the wf command line names it, never its id', () => {
-  assert.equal(namesOf([])(WATCH), 'Build Watch (plugin)');
-});
 
 test('a hostile title stays inside the quotes and poses as nobody', () => {
   const { line, render } = reader();

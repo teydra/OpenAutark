@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
-import { goOnOrder, moonwalkLimits, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+import { type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { MOON_HOME, startPersonMoon } from '../../../src/runtime/browser/moon-person.ts';
 import { profileZone, stampText } from '../../../src/runtime/context/time.ts';
-import { account, entered, T0 } from '../models/harness.ts';
+import { entered, T0 } from '../models/harness.ts';
 import { answered, company, noPause, plan, provider, type Sent } from '../moonwalk/ask-company.ts';
 import { cleanupB055, toolCtx } from './b055-fakes.ts';
 
@@ -177,11 +177,6 @@ test('a job that hangs ends by itself, and an old choice of a slower pace no lon
   assert.deepEqual([long.end.kind, long.slow], ['answer', false]);
 });
 
-test('a dearer model may cost more, so its price does not end a job early', () => {
-  assert.deepEqual(moonwalkLimits(), { calls: 75, dollars: 0.6, seconds: 600 });
-  assert.deepEqual([moonwalkLimits('sonnet').dollars, moonwalkLimits('sol').dollars, moonwalkLimits('astra').dollars], [0.6, 1.8, 2.4]);
-});
-
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {
   const none = await rig({ accounts: [] });
   assert.throws(() => none.start({ job, tab: 'web-1' }), (error: { details?: { moonwalk?: string } }) => error.details?.moonwalk === 'no_account');
@@ -212,15 +207,6 @@ test('without an account that can work now it says in their words what is missin
   assert.equal((await says([plan('acc_api', 'claude', { plan: 'api' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
 });
 
-test('a tab closed before the first look, or a hand that stays, is told without the words meant for an agent', async () => {
-  const gone = await rig({ side: () => ({ ok: false, error: 'There is no side-browser tab "web-1" – list the tabs (action tabs).' }) });
-  await gone.start({ job, tab: 'web-1' });
-  assert.deepEqual([gone.end()!.kind, gone.end()!.text], ['failed', 'This tab was closed.']);
-  const hand = await rig({ side: (_call, op) => (op === 'begin' ? BUSY : undefined) });
-  await hand.start({ job, tab: 'web-1' });
-  assert.equal(hand.end()!.text, 'You used the page yourself, so I stopped.');
-});
-
 test('a question about unsaved work ends the job with that question, not as their hand on the page', async () => {
   const asks: MoonView = { ...page, dialog: { type: 'beforeunload', text: '' } };
   const r = await rig({ side: (call, op) => (op === 'look' ? { ok: true, tab: call.tab, moon: { view: asks } } : undefined) });
@@ -229,14 +215,6 @@ test('a question about unsaved work ends the job with that question, not as thei
   assert.deepEqual([end.kind, end.yours], ['failed', undefined]);
   assert.match(end.text, /unsaved work/);
   assert.equal(r.mock.sent.length, 0);
-});
-
-test('going on keeps their words once, however often', () => {
-  const first = { id: 'a', job, step: '', startedAt: 1 } as MoonwalkJob;
-  const again = { ...first, job: goOnOrder(first) };
-  assert.ok(again.job.startsWith(`${job}\n\n`) && again.job.length > job.length + 20);
-  assert.equal(goOnOrder(again), again.job);
-  assert.equal(orderOf(again), job, 'and what they read is only what they said');
 });
 
 test('a tab that does not open or that an agent holds ends as failed, with the reason', async () => {

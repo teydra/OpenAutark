@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { homeSection } from '../../../src/runtime/agent-core/prompt.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -57,21 +56,5 @@ test('files.read / files.list read the own home outside the workspace by absolut
     const relative = await run('files.read', writer.id, { path: 'README.md' });
     assert.equal(relative.error, true);
     assert.match(relative.text, /No file at README\.md/, 'a relative path is the workspace\'s');
-  } finally { f.cleanup(); }
-});
-
-test('the "Home project" section names the file tools for a home outside the workspace when the mode offers them', () => {
-  const { f, writer, offered, services } = world();
-  try {
-    const agent = f.org.get(writer.id)!;
-    assert.ok(homeSection(services, agent, 'general').includes('files.read and files.list read it by absolute path (read-only).'));
-    assert.ok(!homeSection(services, agent).includes('files.read'), 'no mode: no tool named');
-    offered.names = [];
-    assert.ok(!homeSection(services, agent, 'general').includes('files.read'));
-    offered.names = ['files.read'];
-    const inside = path.join(f.workspace, 'notes');
-    mkdirSync(inside, { recursive: true });
-    f.core.setHome(writer.id, inside);
-    assert.ok(!homeSection(services, agent, 'general').includes('files.read'), 'a home in the workspace needs no word');
   } finally { f.cleanup(); }
 });

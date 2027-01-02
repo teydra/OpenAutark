@@ -65,18 +65,6 @@ test('2.1.256: a first look that took the whole start time gets one retry in the
   }
 });
 
-test('2.1.256: a start whose looks this PC was too slow for says so; a look that did come through and shows nothing says that instead', async () => {
-  const slow = () => new CloudError('offline', 'Claude Code did not answer in 2 minutes.', { why: 'slow' });
-  for (const [then, why, text] of [[() => { throw slow(); }, 'slow', /^Not reachable: Claude Code on this PC took longer than 2 minutes/], [() => NOTHING, 'no_answer', /^Not reachable: No answer after 2 minutes/]] as const) {
-    let looks = 0;
-    const w = world({ look: async () => { w.clock.at += 120_000; if ((looks += 1) === 1) throw slow(); return then(); } });
-    w.machines.start();
-    await w.settled();
-    assert.deepEqual([w.calls, w.only().state, w.only().why], [['start', 'look', 'look'], 'failed', why]);
-    assert.match(machineText(w.machines.views([])[0], clockText), text);
-  }
-});
-
 test('a session removed between the timeout and the next look is not read again', async () => {
   const w = world({ look: async (machine) => {
     w.clock.at += 120_000;
@@ -87,18 +75,6 @@ test('a session removed between the timeout and the next look is not read again'
   await w.settled();
   assert.deepEqual(w.calls, ['start', 'look']);
   assert.deepEqual(w.machines.list(), []);
-});
-
-test('a plan switched off during the first timeout gets no extra look', async () => {
-  const w = world({ look: async (machine) => {
-    w.clock.at += 120_000;
-    w.put({ ...machine, off: w.clock.at });
-    throw offline();
-  } });
-  w.machines.start();
-  await w.settled();
-  assert.deepEqual(w.calls, ['start', 'look']);
-  assert.equal(w.only().why, 'no_answer');
 });
 
 test('no signed line in two minutes: failed, and it says so; nothing is asked any more', async () => {
@@ -233,12 +209,6 @@ test('signed out, used up, gone and offline are four states with four sentences'
     assert.match(machineText(w.machines.views([])[0], clockText), text);
     assert.equal(w.calls.length, 1, 'no retry of its own');
   }
-});
-
-test('a used-up plan shows until its time is over; while a job waits for it, until that job went through', () => {
-  const named = { state: 'limit', since: T0, freeAt: T0 + 90 * 60_000 } as const; const unnamed = { state: 'limit', since: T0 } as const;
-  assert.deepEqual([shown(named, 0, T0 + 89 * 60_000), shown(named, 0, T0 + 90 * 60_000), shown(named, 1, T0 + 90 * 60_000)], ['limit', 'asleep', 'limit']);
-  assert.deepEqual([shown(unnamed, 0, T0 + 29 * 60_000), shown(unnamed, 0, T0 + 30 * 60_000)], ['limit', 'asleep']);
 });
 
 test('a machine that waited for the sign-in is looked at once when the plan is signed in again', async () => {

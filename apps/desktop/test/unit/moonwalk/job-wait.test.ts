@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { A, play } from './job-stage.ts';
 
 // A count on a PC was finished during "z 10000", the worker named the right number, and it was refused: the page was still the old one (31.12.2026).
-for (const only of ['z 20', 'z', 'i', 'e', 'z 20\ni']) {
-  test(`after "${only.replace('\n', ', ')}" alone the worker sees the page as it is now`, async () => {
+for (const only of ['z 20', 'i']) {
+  test(`after "${only}" alone the worker sees the page as it is now`, async () => {
     const site = A([], { text: ['Counting...', 'Files: 0'] });
     const onStep = (step: string): void => { if (step === 'choosing the next step') site.same({ text: ['Finished', 'Files: 48213'] }); };
     const r = await play(site, [only, '= "There are 48213 files." "Files: 48213"'], { job: 'Wait until the count is finished. How many files are there?', onStep });

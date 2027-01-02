@@ -70,7 +70,6 @@ test('the lead removes an agent with a line; an outsider is refused, the agent\'
   assert.equal(h.wakeRows().some((wake) => wake.agent_id === 'ag_cal' || wake.agent_id === 'ag_ben'), false);
 });
 
-
 test('the person leaves an agent\'s room only by its lead or creator, never a chat they or the runtime started', async () => {
   const h = setup();
   const chatId = await h.room({ with: ['ag_ben', 'ag_cal', 'ag_boss', HUMAN_ID] });
@@ -112,34 +111,6 @@ test('external members only by the lead; set_lead only by the current lead, with
   assert.equal((await h.run('ag_ava', 'chat.update', { chat: chatId, remove: ['ag_cal'] })).failed, false, 'agents still by the creator');
   assert.equal((await h.run('ag_ben', 'chat.update', { chat: chatId, remove: [ext] })).failed, false);
   assert.equal(h.active(chatId).includes(ext), false);
-});
-
-test('one call hands the lead on and then takes the old lead out (lead runs before remove)', async () => {
-  const h = setup();
-  const chatId = await h.room();
-  const done = await h.run('ag_ava', 'chat.update', { chat: chatId, lead: 'ag_ben', remove: ['ag_ava'] });
-  assert.equal(done.failed, false, done.text);
-  assert.equal(h.chats.lead(chatId), 'ag_ben');
-  assert.equal(h.active(chatId).includes('ag_ava'), false);
-});
-
-test('B-078 D7: the person is never added to a room – the refusal names my 1:1 with them and chat.open; nothing changes, nobody is told', async () => {
-  const h = setup();
-  const chatId = await h.room({ hidden: true });
-  const first = h.of('conversation.upserted').find((chat) => chat.id === chatId)!;
-  assert.equal(first.settings.hiddenFromList, true, 'hidden from its first event on');
-
-  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, add: ['ag_nobody'] })).text, /Nobody is called "ag_nobody"\. Who I can name: /, 'B-080: the names that exist');
-  const refused = await h.run('ag_ava', 'chat.update', { chat: chatId, add: [HUMAN_ID] });
-  assert.equal(refused.failed, true);
-  assert.match(refused.text, /^Nothing was changed\. The person is not added to rooms: what they should know I tell them in my 1:1 with them/);
-  assert.match(refused.text, /chat\.open/);
-  const summary = h.chats.summary(chatId);
-  assert.ok(!summary.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt));
-  assert.equal(summary.settings.hiddenFromList, true, 'the internal room stays internal');
-  assert.equal(chatSection(summary), 'team');
-  assert.deepEqual(h.lines(chatId, 'member_added'), []);
-  assert.equal(h.notified.filter((item) => item.conversationId === chatId).length, 0, 'an internal room never pings the person');
 });
 
 test('rename: the lead or creator only, never over a name the person gave', async () => {

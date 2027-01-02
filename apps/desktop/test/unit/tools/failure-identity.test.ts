@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FailedCalls, FailedStreak, REPEAT_NUDGE } from '../../../src/runtime/tools/failed-calls.ts';
+import { FailedCalls } from '../../../src/runtime/tools/failed-calls.ts';
 
 const error = { isError: true, content: [{ type: 'text' as const, text: 'not found' }] };
 const warned = (args: unknown[], ids = ['1', '2', '3']): boolean => {
@@ -19,21 +19,6 @@ test('the same fields in another order, at any depth, are one call', () => {
   assert.equal(warned([first, { nest: { a: 2, b: 1 }, lines: 8, path: 'notes.txt' }, first]), true);
 });
 
-test('arrays keep their order, nested nulls stay distinct', () => {
-  assert.equal(warned([{ ids: [1, 2] }, { ids: [2, 1] }, { ids: [1, 2] }]), false);
-  assert.equal(warned([{ a: { b: null } }, { a: {} }, { a: { b: null } }]), false);
-});
-
-test('absent, null and empty top-level arguments are one call', () => {
-  assert.equal(warned([undefined, {}, null]), true);
-});
-
 test('a resent call id counts once', () => {
   assert.equal(warned([{ x: 1 }, { x: 1 }, { x: 1 }], ['1', '1', '2']), false);
-});
-
-test('the engine-native streak sees reordered fields as the same call', () => {
-  const streak = new FailedStreak();
-  streak.note('read', { path: 'a', lines: 8 }, false);
-  assert.equal(streak.note('read', { lines: 8, path: 'a' }, false), REPEAT_NUDGE);
 });

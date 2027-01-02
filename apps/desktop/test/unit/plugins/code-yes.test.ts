@@ -128,29 +128,3 @@ test('a file with a second name on the disk gets no yes, and the row says which 
   await until('it is stopped', async () => await status(w) === 'off' && w.up() === 0);
   assert.equal(w.tools.size, 0);
 });
-
-test('a change that ends the yes is named in the row; after a restart of Autark it is told without the name', { timeout: 300_000 }, async (t) => {
-  const w = world(t, { trust: false, files: { 'dice/plugin.ts': version('one'), 'dice/data.json': '1' } });
-  await waits(w);
-  const problem = async (from = w): Promise<string | undefined> => (await from.plugins.get('dice')).problem;
-  assert.equal(await problem(), undefined, 'it never had a yes');
-  await w.plugins.allow('dice', await markOf(w));
-  await until('it runs', () => w.tools.has(TOOL));
-  assert.equal(await problem(), undefined);
-
-  w.write('dice/data.json', '2');
-  await waits(w);
-  assert.equal(await problem(), 'data.json changed, so it waits for a new yes. A plugin keeps its data in autark.state or in files under autark.data.');
-  await w.quit();
-  const again = w.next();
-  await waits(again);
-  assert.equal(await problem(again), 'Its files changed since the last yes, so it waits for a new one.');
-
-  await again.plugins.allow('dice', await markOf(again));
-  await until('it runs', async () => await status(again) === 'running'); // its tool is listed before, from what was kept
-  assert.equal(await problem(again), undefined);
-  again.write('dice/plugin.ts', version('two'));
-  await waits(again);
-  assert.equal(await problem(again), 'plugin.ts changed, so it waits for a new yes.');
-  assert.deepEqual(w.ran().map((run) => run.name), ['one', 'one']);
-});

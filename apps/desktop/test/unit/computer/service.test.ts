@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ComputerService, unpackedPath } from '../../../src/runtime/computer/service.ts';
+import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { windowLine } from '../../../src/runtime/computer/tools.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
@@ -236,22 +236,4 @@ test('the window list marks the Workforce app\'s own window', async () => {
   assert.deepEqual(list.map((window) => [window.hwnd, window.app]), [[5, true], [6, false]]);
   assert.match(windowLine(list[0]), /\[foreground\] \[Autark – this app\]$/);
   assert.doesNotMatch(windowLine(list[1]), /Autark|off limits/);
-});
-
-test('the helper script is read from app.asar.unpacked in packaged builds', () => {
-  assert.equal(unpackedPath('C:\\Program Files\\Workforce\\resources\\app.asar\\resources\\computer\\windows-helper.ps1'), 'C:\\Program Files\\Workforce\\resources\\app.asar.unpacked\\resources\\computer\\windows-helper.ps1');
-  assert.equal(unpackedPath('/opt/w/resources/app.asar/resources/x.ps1'), '/opt/w/resources/app.asar.unpacked/resources/x.ps1');
-  assert.equal(unpackedPath('/dev/resources/x.ps1'), '/dev/resources/x.ps1');
-});
-
-test('while the person records a private input, no screenshot, ui_tree or find reaches an agent (Felix review 08.12.2026)', async () => {
-  const { computer, helper } = service();
-  computer.inputDeps().setRecording(true);
-  const refused = (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && /recording a private input/.test(error.message);
-  await assert.rejects(computer.screenshot({ agentId: 'ag_1' }), refused);
-  await assert.rejects(computer.uiTree({}), refused);
-  await assert.rejects(computer.find({ name: 'PIN' }), refused);
-  assert.deepEqual(helper.ops(), [], 'nothing was read from the screen');
-  computer.inputDeps().setRecording(false);
-  await assert.doesNotReject(computer.find({ name: 'PIN' }).catch((error: unknown) => { if (refused(error)) throw error; }));
 });

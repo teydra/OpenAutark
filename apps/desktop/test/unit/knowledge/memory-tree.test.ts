@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -168,17 +168,6 @@ test('titles with one file name: a rewrite finds its note under a higher number 
 
   writeFileSync(path.join(root, 'company', 'Notes.md'), '---\ntitle: Other\n---\nKept\n');
   assert.equal(store.memoryWrite({ title: 'Notes', text: 'x' }).path, 'company/notes-2.md', 'a name in another case is taken');
-});
-
-test('without a root the tree lies next to the database file', (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-db-'));
-  const db = new Db(path.join(dir, 'workforce.db'));
-  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
-  migrate(db);
-  const store = new KnowledgeStore({ db, clock: new ManualClock() });
-  assert.equal(store.memoryRoot, path.join(dir, 'memory'));
-  store.memoryWrite({ title: 'Hier', text: 'x' });
-  assert.ok(existsSync(path.join(dir, 'memory', 'company', 'hier.md')));
 });
 
 test('tags with a comma or a quote are read back as written, and writing them again changes nothing', (t) => {

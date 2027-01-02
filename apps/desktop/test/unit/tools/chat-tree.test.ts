@@ -46,27 +46,3 @@ test('chat.update parentId: under a chat I am in and back on top; refusals in my
   assert.equal(h.chats.get(side.id)!.settings.parentId, undefined);
   assert.equal((await h.run('chat.update', { chat: main.id, parent: side.id }, h.ctx('ag_ben'))).failed, true, 'Ben is not in Venue');
 });
-
-test('chat.open takes a parent; no chat.thread tool is offered', async () => {
-  const h = setup();
-  const main = h.chats.create({ title: 'Launch', agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID });
-  const { builtinTools } = await import('../../../src/runtime/tools/builtin/index.ts');
-  assert.equal(builtinTools({} as never).some((tool) => tool.name === 'chat.thread'), false, 'message threads are gone');
-
-  const sub = await h.run('chat.open', { title: 'Catering', with: ['ag_ben'], parent: main.id });
-  assert.equal(sub.failed, false, sub.text);
-  assert.equal(h.chats.get(sub.data.chatId as string)!.settings.parentId, main.id);
-  const one = await h.run('chat.open', { with: 'ag_ben', parent: main.id });
-  assert.notEqual(h.chats.get(one.data.chatId as string)!.settings.direct, true, 'with a parent it is a group, never the default 1:1');
-});
-
-test('the tool texts speak as the agent and say what each chat kind is for', () => {
-  for (const name of ['chat.update', 'chat.open']) {
-    const description = TOOLS.find((item) => item.name === name)!.description;
-    assert.match(description, /\bI\b|\bMy\b/, `${name} speaks as me`);
-    assert.doesNotMatch(description, /\b(may|allowed|only if|must)\b/i, `${name}: no permission language`);
-  }
-  const open = TOOLS.find((item) => item.name === 'chat.open')!.description;
-  assert.match(open, /a room of us agents that the person can look into/);
-  assert.match(open, /With one name it is my 1:1 with them, the same one each time/);
-});

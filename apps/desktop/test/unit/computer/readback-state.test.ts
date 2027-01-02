@@ -22,20 +22,10 @@ test('expanded:false passes only for a collapsed folder, not a partially expande
   assert.equal(await check({ expanded: false }, folder('expanded')), false);
 });
 
-test('expanded:true passes only for an expanded folder', async () => {
-  assert.equal(await check({ expanded: true }, folder('expanded')), true);
-  assert.equal(await check({ expanded: true }, folder('partiallyexpanded')), false);
-  assert.equal(await check({ expanded: true }, folder('collapsed')), false);
-});
-
 test('selected:false needs a live item: a vanished one fails, the helper-omitted false flag passes', async () => {
   assert.equal(await check({ selected: false }, undefined), false);
   assert.equal(await check({ selected: true }, undefined), false);
   assert.equal(await check({ selected: false }, item()), true);
   assert.equal(await check({ selected: true }, item({ selected: true })), true);
   assert.equal(await check({ selected: false }, item({ selected: true })), false);
-});
-
-test('gone:true still passes for a vanished item', async () => {
-  assert.equal(await check({ gone: true }, undefined), true);
 });

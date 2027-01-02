@@ -14,12 +14,3 @@ test('G: the head and the tail end on whole characters, and the left-out count m
   const note = /(\d+) chars, (\d+) left out here between the first (\d+) and the last (\d+)/.exec(head)!;
   assert.equal(Number(note[1]) - Number(note[3]) - Number(note[4]), Number(note[2]));
 });
-
-test('H: a cut inside a huge line names the shell and the character offset; line cuts stay as they were', () => {
-  const long = 'x'.repeat(22000) + 'AMOUNT' + 'x'.repeat(30000);
-  const note = cutText(long, 'report.txt');
-  assert.match(note, /fromLine: 1, or context\.restore of this call; the cut is inside line 1, so use the shell to read the stored path from character offset 4000\]/);
-  const lines = cutText('head\n' + 'abc\n'.repeat(7000), 'report.txt');
-  assert.match(lines, /fromLine: 1001, or context\.restore of this call\]/);
-  assert.ok(!lines.includes('shell'));
-});

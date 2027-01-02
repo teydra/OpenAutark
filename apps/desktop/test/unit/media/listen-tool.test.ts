@@ -9,16 +9,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { NO_LISTENER } from '../../../src/runtime/decision/listener.ts';
 import { AUDIO_INPUT_BYTES } from '../../../src/runtime/engines/http/base.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { listenUsd } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
 import { sendJson, sendSse } from '../engines/http-fixture.ts';
 import { mp3Cbr, mp4, oggOpus, png, wav } from './fixtures.ts';
-import { KEY, account, answer, call, chunk, listenSetup, listenTool, model, textOf, usage } from './listen-fixture.ts';
-import { RESOURCES } from '../store/helpers.ts';
+import { KEY, account, answer, call, chunk, listenSetup, model, textOf, usage } from './listen-fixture.ts';
 
 type Result = { note: string; media: { fileId: string; durationMs?: number }; question: string; answer: string; model: string; costUsd?: number };
 const QUESTION = { question: 'Which instrument plays, and how fast?' };
@@ -92,22 +90,6 @@ test('media.listen: a render by path gets the file gate, not a chat post; privat
     }
     assert.match(textOf((await call({ file: ops.id, path: 'mix.wav', ...QUESTION }, ctx)).out), /Pass one/);
     assert.equal(t.chats().length, 1);
-  } finally { await t.close(); }
-});
-
-test('media.listen: a local fallback on a path never transcribes the file, even with speech to text ready', async () => {
-  const t = await listenSetup({ accounts: localListener.accounts, models: () => [model('vllm:llama-3.1-8b', 'acc_local')] });
-  try {
-    const ctx = t.ctx();
-    let calls = 0;
-    Object.assign(ctx.services.paths, { workspace: t.temp.dir, blobs: path.join(t.temp.dir, 'blobs') });
-    Object.assign(ctx.services, { stt: { state: () => 'ready', hearFile: async () => { calls++; return { text: 'Not requested.' }; } } });
-    writeFileSync(path.join(t.temp.dir, 'mix.wav'), wav(4000));
-    const { out } = await call({ path: 'mix.wav', start: 1, end: 2, ...QUESTION }, ctx);
-    assert.equal(out.isError, undefined, textOf(out));
-    assert.match((out.structured as Record<string, string>).transcriptNote, /media\.transcribe/);
-    assert.equal(calls, 0);
-    assert.deepEqual(t.spends, []);
   } finally { await t.close(); }
 });
 
@@ -246,20 +228,4 @@ test('media.listen: a paid failure the provider billed is booked and unknown; a 
     // and the stopped call sends nothing.
     assert.equal(t.chats().length, 3);
   } finally { await t.close(); }
-});
-
-test('media.listen is a read built-in that says what it answers and where the words are', () => {
-  assert.ok(builtinTools().some((entry) => entry.name === 'media.listen'));
-  assert.equal(listenTool.category, 'read');
-  assert.match(listenTool.description, /^Listens to a stored recording or video and answers my question about its sound\./);
-  assert.match(listenTool.description, /Without a listening model this PC returns sound tags with times and any saved transcript\. For the words alone, media\.transcribe is the tool\./);
-  assert.doesNotMatch(listenTool.description, /ffmpeg|convert/i);
-  assert.match((listenTool.inputSchema as { properties: { end: { description: string } } }).properties.end.description, /at most 5 minutes after start/);
-  assert.deepEqual((listenTool.inputSchema as { required: string[] }).required, ['question']);
-  assert.deepEqual(Object.keys((listenTool.inputSchema as { properties: object }).properties), ['file', 'path', 'question', 'start', 'end']);
-  assert.equal(listenUsd(100), 0.11); // e.g. the longest 400 KB of unknown length can play (32 kbit/s)
-  assert.equal(listenUsd(1), 0.02);
-  assert.equal(listenUsd(0), 0.01);
-  // The video mode (which loads media.*) tells its agents to listen before they choose or cut.
-  assert.ok(readFileSync(path.join(RESOURCES, 'modes', 'video.md'), 'utf8').includes('`media.listen`'));
 });

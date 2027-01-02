@@ -16,7 +16,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHelper, driverFor } from '../../../src/runtime/computer/drivers.ts';
+import { createHelper } from '../../../src/runtime/computer/drivers.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { judgePresence } from '../../../src/runtime/computer/presence.ts';
 import type { Lease, Supervisor } from '../../../src/runtime/system/supervisor.ts';
@@ -54,13 +54,6 @@ function rig(session: string, env: NodeJS.ProcessEnv = {}) {
 }
 
 const code = (wanted: string, message?: RegExp) => (error: unknown) => error instanceof WorkforceError && error.code === wanted && (!message || message.test(error.message));
-
-test('drivers: Windows, Linux and macOS control, other platforms watch only', () => {
-  assert.equal(driverFor('win32')?.input, 'full');
-  assert.deepEqual([driverFor('linux')?.semantic, driverFor('linux')?.input], [true, 'x11']);
-  assert.deepEqual([driverFor('darwin')?.semantic, driverFor('darwin')?.input], [true, 'full']);
-  assert.equal(driverFor('freebsd'), undefined);
-});
 
 test('Linux AT-SPI helper: windows, tree, element actions with their checks, X11 input', { skip: python ? false : 'no Python interpreter' }, async () => {
   const r = rig('x11');

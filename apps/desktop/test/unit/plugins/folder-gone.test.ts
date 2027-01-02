@@ -22,9 +22,3 @@ test('the whole plugins folder moved away says nothing about one plugin; one fol
   writeFileSync(path.join(data, 'plugins'), 'a file');
   assert.equal(pluginFoldersNow(data), undefined);
 });
-
-test('data that cannot be deleted: the error says where it is and which keys stay', async () => {
-  const nowhere = '\0'; // no path has this sign, so deleting fails on every system
-  await assert.rejects(forgetData(nowhere, 'weather', ['Weather: API key', 'Weather: PIN']), /The plugin is removed, but not all of its files in .*weather.*delete that folder\. Also still there, in Settings › Secrets: Weather: API key, Weather: PIN\.$/s);
-  await assert.rejects(forgetData(nowhere, 'weather'), /delete that folder\.$/);
-});

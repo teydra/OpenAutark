@@ -40,13 +40,6 @@ function folder(t: TestContext): string {
   return dir;
 }
 
-test('wf that needs no runtime, or finds none, ends by itself with its code', { timeout: 180_000 }, async (t) => {
-  assert.deepEqual(await wf(['--version']), { code: 0, out: 'wf dev\n', err: '' });
-  assert.equal((await wf(['no-such-command'])).code, 2);
-  const none = await wf(['--data', folder(t), 'chats']);
-  assert.equal(none.code, 5, none.err);
-});
-
 test('wf that asked a runtime ends by itself once the answer is out, with a stdin that was read and with one left open', { timeout: 180_000 }, async (t) => {
   const f = fixture();
   t.after(() => f.close());

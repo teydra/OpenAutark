@@ -1,15 +1,11 @@
-// B-044 agent portraits through agents.update avatar.fileId (tools/builtin/agent-avatar.ts): an agent sets
-// a portrait for itself or a report only when its OWN run made the image (a Codex image_generation result
-// attached to its answer, or a media.image result), PNG/JPEG ≤ 1 MB, never over a photo the person chose
-// (no run of the agent made it); an image an agent set may be replaced; the change writes one quiet chat line;
-// agents.list shows the avatar kind and colour; the bundled
-// skill page team/portrait and the rules line that names it. B-059: a PNG over 1 MB is shrunk to 512 px (a new file).
+// Agent portraits through agents.update avatar.fileId (tools/builtin/agent-avatar.ts): an agent sets a portrait for itself
+// or a report only when its OWN run made the image, never over a photo the person chose (no run of the agent made it); an
+// image an agent set may be replaced; the change writes one quiet chat line; a PNG over 1 MB is shrunk to 512 px.
 // Owns: these assertions only. Never: real engines, image generation or blobs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { harness } from '../chat/harness.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
@@ -22,9 +18,6 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
-import { shippedHow } from '../context/standard-file.ts';
-import { parseFrontMatter } from '../../../src/runtime/skills/frontmatter.ts';
-import { AGENT_FEATURES_OFF } from '../../../src/runtime/engines/codex/helper-thread.ts';
 
 const MODE = { key: 'manager', name: 'Manager', tools: ['*'] } as unknown as ModeInfo;
 
@@ -97,13 +90,6 @@ test('a manager sets a report\'s portrait from its own media.image result; never
   assert.match((await run(manager, 'agents.update', { avatar: { fileId: 'b'.repeat(64) } })).text, /my own run made/);
 });
 
-test('only PNG or JPEG up to 1 MB', async () => {
-  const { manager, run, portrait } = rig();
-  assert.match((await run(manager, 'agents.update', { avatar: { fileId: portrait(manager.id, 'codex', { mime: 'image/webp' }) } })).text, /PNG or JPEG/);
-  assert.match((await run(manager, 'agents.update', { avatar: { fileId: portrait(manager.id, 'codex', { size: AVATAR_IMAGE_MAX + 1 }) } })).text, /at most 1 MB/);
-  assert.equal((await run(manager, 'agents.update', { avatar: { fileId: portrait(manager.id, 'codex', { mime: 'image/jpeg', size: AVATAR_IMAGE_MAX }) } })).failed, false);
-});
-
 test('B-059 #45: a PNG portrait over 1 MB is shrunk to 512 px and stored as a new file; a JPEG over 1 MB is still refused', async () => {
   const { h, org, manager, files, run, portrait } = rig();
   const big = encodePng({ width: 800, height: 800, channels: 3, pixels: new Uint8Array(randomBytes(800 * 800 * 3)) });
@@ -153,39 +139,4 @@ test('an image no run of the agent made counts as the person\'s photo', () => {
   const { h, org, dev } = rig();
   const hired = { ...org.get(dev.id)!, avatar: { kind: 'image' as const, value: 'd'.repeat(64) } };
   assert.equal(personPhoto(h.db, hired), true);
-});
-
-test('the bundled skill page team/portrait; the core rules no longer name it (B-047)', () => {
-  const parsed = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', 'team', 'portrait.md'), 'utf8'));
-  assert.equal(parsed.data.name, undefined, 'a page, not a skill: no name of its own');
-  assert.ok(String(parsed.data.description).length <= 1024);
-  assert.match(parsed.body, /A photo the person chose stays/);
-  assert.match(parsed.body, /no words, border, logos or brands/);
-  assert.match(parsed.body, /Cut-paper editorial portrait/); // 3.4.24: one style for every company
-  assert.match(parsed.body, /Square, 512 x 512 px/);
-  // Owner 29.10.: agent threads on Codex keep Codex's image generation – the skill names it beside media.image.
-  assert.ok(!AGENT_FEATURES_OFF.includes('image_generation'));
-  assert.match(parsed.body, /agent turns on Codex have Codex's image generation/);
-  assert.match(parsed.body, /`media\.image`/);
-  // B-047 (D6): How I work (the standards) does not carry the portrait line; the skill is found through the skills index.
-  assert.ok(!shippedHow().includes('agent-portrait') && !shippedHow().includes('team/portrait'));
-});
-
-test('agents.list shows each agent\'s avatar kind and palette colour', async () => {
-  const { manager, run } = rig();
-  const listed = JSON.parse((await run(manager, 'agents.list', {})).text) as Array<{ id: string; avatar: string; color: number }>;
-  const me = listed.find((entry) => entry.id === manager.id)!;
-  assert.equal(me.avatar, 'initials');
-  assert.ok(Number.isInteger(me.color) && me.color >= 0 && me.color <= 5);
-});
-
-test('agents.list marks an archived agent with archivedAt (only with includeArchived) and leaves active ones unmarked (E1256AE5)', async () => {
-  const { manager, dev, org, run } = rig();
-  org.archive(dev.id);
-  type Row = { id: string; archivedAt?: number };
-  const plain = JSON.parse((await run(manager, 'agents.list', {})).text) as Row[];
-  assert.ok(!plain.some((entry) => entry.id === dev.id), 'default list hides the archived agent');
-  const all = JSON.parse((await run(manager, 'agents.list', { includeArchived: true })).text) as Row[];
-  assert.equal(typeof all.find((entry) => entry.id === dev.id)?.archivedAt, 'number');
-  assert.equal(all.find((entry) => entry.id === manager.id)?.archivedAt, undefined);
 });

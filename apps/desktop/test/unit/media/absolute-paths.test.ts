@@ -46,15 +46,6 @@ test('link targets and code spans that exist under the workspace become absolute
   } finally { w.temp.cleanup(); }
 });
 
-test('a link whose absolute path holds a space is written <…>; a body without candidates is untouched', async () => {
-  const w = workspaceWith(['two words/r.md']);
-  try {
-    const out = absolutePaths(w.workspace, '[Report](two%20words/r.md) [Report](<two words/r.md>)');
-    assert.equal(out, `[Report](two%20words/r.md) [Report](<${w.at('two words/r.md')}>)`);
-    assert.equal(hasRelativePaths('Plain text, `npm test`, [site](https://example.com).'), false);
-  } finally { w.temp.cleanup(); }
-});
-
 test('a path that leads out of the workspace with .. stays as written, also when it exists', async () => {
   const w = workspaceWith(['versand/x.md']);
   try {

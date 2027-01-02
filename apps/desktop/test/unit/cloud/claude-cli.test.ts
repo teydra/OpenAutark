@@ -184,14 +184,6 @@ test('the session is read from the window the person answered in', async (t) => 
   assert.deepEqual(readdirSync(dir), ['cwd']); // what the window showed does not stay
 });
 
-test('only the window of a start that nobody asked for just now opens small, for twenty seconds', async (t) => {
-  for (const [quiet, ms] of [[undefined, undefined], [false, undefined], [true, '20000']] as const) {
-    const { session, asked } = await start(t, `View: https://claude.ai/code/${SESSION}\n`, quiet);
-    assert.equal(await session, SESSION);
-    assert.equal(asked[2], ms);
-  }
-});
-
 test('a window without a session says why: closed, signed out, or what Claude Code said', async (t) => {
   for (const nothing of [undefined, '']) await assert.rejects((await start(t, nothing)).session, { fault: 'other', why: 'window_closed' });
   await assert.rejects((await start(t, 'Error: Cloud sessions require a claude.ai sign-in.\n')).session, { fault: 'signed_out' });

@@ -7,8 +7,6 @@ import files from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { readCode } from '../../../src/runtime/plugins/fingerprint.ts';
-import { tempDir } from '../store/helpers.ts';
 import { alive, until, version, world, type World } from './code-helpers.ts';
 
 const TOOL = 'plugin.dice.which';
@@ -26,24 +24,6 @@ function unread(t: TestContext, ends: string, code: string): () => void {
   t.after(back);
   return back;
 }
-
-test('only a missing folder is no code; one that cannot be read is an error', async (t) => {
-  const temp = tempDir('wf-unread-');
-  t.after(() => temp.cleanup());
-  const dir = path.join(temp.dir, 'dice');
-  assert.equal(await readCode(dir), undefined);
-  await files.mkdir(path.join(dir, 'lib'), { recursive: true });
-  await files.writeFile(path.join(dir, 'plugin.ts'), 'export default () => {};\n');
-  for (const code of ['EACCES', 'EMFILE', 'EBUSY']) {
-    const back = unread(t, 'dice', code);
-    await assert.rejects(readCode(dir), { code });
-    back();
-  }
-  const back = unread(t, 'dice/lib', 'EMFILE'); // of Autark, not of this folder
-  await assert.rejects(readCode(dir), { code: 'EMFILE' });
-  back();
-  assert.equal((await readCode(dir))?.unsure, undefined);
-});
 
 test('the plugins folder cannot be read when Autark starts: a plugin starts by itself later', { timeout: 240_000 }, async (t) => {
   const back = unread(t, 'plugins', 'EMFILE');

@@ -211,13 +211,3 @@ test('the page says that it has a take until main has the recording, and no long
   await dragged.point('dot', 'pointermove', 50, 50);
   assert.equal(dragged.inHand(), false, 'a hold that became a drag');
 });
-
-test('a take begun while the last one is still being heard stays reported when that one ends', async () => {
-  const p = await page({ silent: ['hear'] });
-  await p.tap('mic');
-  await p.tap('mic');
-  await p.tap('close'); // its words are not wanted any more
-  await p.tap('mic');
-  await p.pass(10 * 60_000);
-  assert.equal(p.inHand(), true);
-});

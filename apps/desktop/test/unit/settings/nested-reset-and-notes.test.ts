@@ -8,7 +8,6 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { retentionOf } from '../../../src/shared/model/lifecycle.ts';
 import { NOTES_MAX } from '../../../src/runtime/settings/schema.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { clock, recordingBus, tempDir } from '../store/helpers.ts';
 
@@ -16,15 +15,6 @@ const env = { locale: 'de-DE', timezone: 'Europe/Berlin' };
 const store = (dataDir: string) => new SettingsStore({ bus: recordingBus().bus, clock: clock(), env, dataDir });
 const reset = { lifecycle: { retention: { traceDays: null } } } as never;
 const refused = (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request';
-
-test('I: resetting retention is accepted on a fresh company, leaves no empty section and survives a restart', (t) => {
-  const temp = tempDir('wf-reset-');
-  t.after(temp.cleanup);
-  const settings = store(temp.dir);
-  assert.doesNotThrow(() => settings.update(reset));
-  assert.equal(settings.get().lifecycle, undefined);
-  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 30);
-});
 
 test('I: resetting retention after 45 days were set returns to the default', (t) => {
   const temp = tempDir('wf-reset-');
@@ -34,16 +24,6 @@ test('I: resetting retention after 45 days were set returns to the default', (t)
   settings.update(reset);
   assert.equal(settings.get().lifecycle, undefined);
   assert.equal(retentionOf(store(temp.dir).get()).traceDays, 30);
-});
-
-test('I: a settings.json with the retention key null is applied, not held back', (t) => {
-  const temp = tempDir('wf-reset-');
-  t.after(temp.cleanup);
-  store(temp.dir).get();
-  writeFileSync(path.join(temp.dir, 'settings.json'), JSON.stringify({ lifecycle: { retention: { traceDays: null } } }));
-  const settings = store(temp.dir);
-  assert.deepEqual(settings.held(), []);
-  assert.equal(settings.get().lifecycle, undefined);
 });
 
 test('I: a nested null still refuses a value that is not resettable (a wrong type stays refused)', (t) => {

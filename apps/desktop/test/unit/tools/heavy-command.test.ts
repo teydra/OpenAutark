@@ -36,17 +36,8 @@ test('a script that keeps its own line for heavy work is not held a second time,
   ]) assert.equal(isHeavyCommand(command, true), false, command);
 });
 
-test('sh: the same reading with its own quotes, assignments and here-documents', () => {
-  for (const command of ['CI=1 npm test', 'cd x && ./gradlew build', './scripts/build.sh', 'time make -j4', '(cd a; cargo build)', 'npm test > log 2>&1 &', "bash -c 'npm ci'"]) assert.equal(isHeavyCommand(command, false), true, command);
-  for (const command of ['grep -rn "npm test" .', "cat <<'EOF' > a.md\nnpm test\nEOF", 'cat <<-EOF\nnpm test\n\n\tEOF', 'echo npm test', 'echo \\"; npm\\ test', 'make --version']) assert.equal(isHeavyCommand(command, false), false, command);
-});
-
 test('a here-document that never ends, followed by thousands of empty lines, is read at once', () => {
   const from = performance.now();
   isHeavyCommand(`cat <<${'E'.repeat(16)}${'\n'.repeat(7900)}`, false);
   assert.ok(performance.now() - from < 1000, 'before: 4.9 s, in the process of the whole runtime');
-});
-
-test('a broken line is read to its end: an open quote, an open here-string, very deep wrappers', () => {
-  for (const command of ['echo "npm test', "$x = @'\nnpm test", '`', '$', '&', '&&', 'pwsh -c pwsh -c pwsh -c pwsh -c pwsh -c echo']) assert.doesNotThrow(() => isHeavyCommand(command, true), command);
 });

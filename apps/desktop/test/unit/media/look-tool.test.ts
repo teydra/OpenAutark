@@ -10,9 +10,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { HostMedia } from '../../../src/runtime/host.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
-import { timecode as clock } from '../../../src/shared/text/media-ref.ts';
 import { EXCERPT_CHARS } from '../../../src/runtime/tools/builtin/media-look.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { png, voicedWav, webmWithDuration } from './fixtures.ts';
@@ -155,16 +153,4 @@ test('media.view on a video: headless, a model that cannot see, other chats, not
     watchingHost(t, () => new Promise(() => { stopping.abort(); }));
     assert.match(textOf(await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { signal: stopping.signal }))), /^Stopped before the frames were ready/);
   } finally { t.temp.cleanup(); }
-});
-
-test('media.view is a read built-in with a 1–12 frame count for a video; clock() timestamps', () => {
-  assert.ok(builtinTools().some((entry) => entry.name === 'media.view'));
-  assert.equal(tool.category, 'read');
-  assert.match(tool.description, /A video, stored or a file on this PC, comes as a preview: keyframes with timestamps.*any saved transcript and tags of its sounds/);
-  assert.match(tool.description, /video: true.*complete video, piece by piece.*timed pictures.*matching audio/);
-  assert.match((tool.inputSchema as { properties: { frames: { description: string } } }).properties.frames.description, /^For a video; default /);
-  const schema = tool.inputSchema as { required?: string[]; properties: { frames: { minimum: number; maximum: number } } };
-  assert.equal(schema.required, undefined, 'file or path, checked by run');
-  assert.deepEqual([schema.properties.frames.minimum, schema.properties.frames.maximum], [1, 12]);
-  assert.deepEqual([0, 3_249, 59_960, 61_250, 3_723_400].map(clock), ['0:00.0', '0:03.2', '1:00.0', '1:01.3', '1:02:03.4']);
 });

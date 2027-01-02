@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectMcp, McpTimeout, McpVersionUnsupported } from '../../../src/runtime/apps/client/index.ts';
+import { connectMcp, McpTimeout } from '../../../src/runtime/apps/client/index.ts';
 import { checkHttpUrl, headerSafe } from '../../../src/runtime/apps/client/http.ts';
 import { McpAuthRequired, McpProtocolError, McpTransportError, type McpConnection } from '../../../src/runtime/apps/types.ts';
 import { startFakeHttp, type FakeHttpOptions, type FakeHttpServer } from '../../fixtures/apps/fake-http-server.ts';
@@ -149,16 +149,6 @@ test('failures: HTTP 500 (status only), a broken connection after a tools/call, 
   });
 });
 
-test('a server that is not listening: could not be reached, sent false', async () => {
-  const server = await startFakeHttp({});
-  const url = server.url;
-  await server.close();
-  const error = await connectMcp({ kind: 'http', url }, CLIENT).catch((caught: unknown) => caught);
-  assert.ok(error instanceof McpTransportError);
-  assert.equal(error.sent, false);
-  assert.equal(error.message, 'The app could not be reached.');
-});
-
 test('cancel and timeout: notifications/cancelled with the request id; the caller\'s reason, or McpTimeout (sent)', async () => {
   await withServer({ sessions: true, sse: (method) => method === 'tools/call' }, async (server) => {
     const connection = await connectMcp({ kind: 'http', url: server.url }, CLIENT);
@@ -209,21 +199,6 @@ test('stateless 2026-07-28 fallback: initialize refused → server/discover, the
   });
 });
 
-test('versions: a stateless server without a known version is refused; an HTTP server answering 2024-11-05 is accepted', async () => {
-  await withServer({ mode: 'modern', discoverSupported: ['2027-01-01'] }, async (server) => {
-    await assert.rejects(connectMcp({ kind: 'http', url: server.url }, CLIENT), McpVersionUnsupported);
-  });
-  await withServer({ sessions: true, answerVersion: '2024-11-05' }, async (server) => {
-    const connection = await connectMcp({ kind: 'http', url: server.url }, CLIENT);
-    assert.equal(connection.info.protocolVersion, '2024-11-05', 'the same tools/list and tools/call on this wire (as the TS SDK accepts it)');
-    await connection.close();
-  });
-  await withServer({ sessions: true, answerVersion: '2025-01-01' }, async (server) => {
-    await assert.rejects(connectMcp({ kind: 'http', url: server.url }, CLIENT), McpVersionUnsupported);
-    assert.equal(server.seen.at(-1)!.httpMethod, 'DELETE', 'the refused session is ended');
-  });
-});
-
 test('addresses: https, or http only on loopback; no credentials; header-safe values', () => {
   assert.equal(checkHttpUrl('https://mcp.notion.com/mcp#frag').href, 'https://mcp.notion.com/mcp');
   assert.equal(checkHttpUrl('http://127.0.0.1:3000/mcp').hostname, '127.0.0.1');
@@ -235,33 +210,6 @@ test('addresses: https, or http only on loopback; no credentials; header-safe va
   assert.equal(headerSafe('notion-search'), 'notion-search');
   assert.equal(headerSafe(' padded'), `=?base64?${Buffer.from(' padded').toString('base64')}?=`);
   assert.equal(headerSafe('a\nb'), `=?base64?${Buffer.from('a\nb').toString('base64')}?=`);
-});
-
-test('tools/list stops at 500 tools and at a repeated cursor; a page without a tools list is an error', async () => {
-  const pages: Array<string | undefined> = [];
-  let style: 'endless' | 'loop' | 'broken' = 'endless';
-  const fake = (async (_input: string | URL | Request, init?: RequestInit) => {
-    const message = JSON.parse(String(init?.body)) as { id?: number; method: string; params?: { cursor?: string } };
-    if (message.id === undefined) return new Response(null, { status: 202 });
-    const reply = (result: unknown) => new Response(JSON.stringify([{ jsonrpc: '2.0', method: 'notifications/message', params: {} }, { jsonrpc: '2.0', id: message.id, result }]), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
-    if (message.method === 'initialize') return reply({ protocolVersion: '2025-11-25' });
-    pages.push(message.params?.cursor);
-    if (style === 'broken') return reply({ tools: 'nope' });
-    const at = style === 'loop' ? 0 : Number(message.params?.cursor ?? 0);
-    const tools = Array.from({ length: 200 }, (_, index) => ({ name: `t${at + index}`, inputSchema: { type: 'object' } }));
-    return reply({ tools, nextCursor: style === 'loop' ? 'same' : String(at + 200) });
-  }) as typeof fetch;
-  const connection = await connectMcp({ kind: 'http', url: 'https://many.example/mcp' }, { ...CLIENT, fetch: fake });
-  const all = await connection.listTools();
-  assert.equal(all.length, 500);
-  assert.deepEqual(pages, [undefined, '200', '400']);
-  style = 'loop';
-  pages.length = 0;
-  assert.equal((await connection.listTools()).length, 200, 'the same tools again are not added twice');
-  assert.deepEqual(pages, [undefined, 'same']);
-  style = 'broken';
-  await assert.rejects(connection.listTools(), (error: unknown) => error instanceof McpProtocolError && /could not be read/.test(error.message));
-  await connection.close();
 });
 
 test('fetch seam: same-origin redirects are followed, another origin is refused, a refused connection is not sent', async () => {

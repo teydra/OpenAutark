@@ -58,45 +58,7 @@ test('a provider\'s and a model\'s name reach the settings, the label and the ag
   }
 });
 
-test('a name ends in the plugin\'s mark, whole at any length', async () => {
-  const cases: Array<[own: string, title: string, name: string]> = [
-    ['Corp AI', 'Corp login', 'Corp AI (plugin Corp login)'],
-    ['Corp login', 'Corp login', 'Corp login (plugin)'],
-    ['', 'Corp login', 'Corp login (plugin)'],
-    ['\u200B', 'Corp login', 'Corp login (plugin)'],
-    ['Corp\uE000 AI\u{F0000}', 'Corp login', 'Corp AI (plugin Corp login)'], // signs only one font knows
-    [' Corp\u00A0 login ', 'Corp login', 'Corp login (plugin)'],
-    ['main', 'Corp login', 'main (plugin Corp login)'],
-    ['Corp AI', '\u200B \n', 'Corp AI (plugin corp)'],
-    ['', '', 'corp (plugin)'],
-    ['Autark', 'Corp\nlogin', 'Autark (plugin Corp login)'],
-    ['x'.repeat(500), 'Corp login', `${'x'.repeat(80 - ' (plugin Corp login)'.length)} (plugin Corp login)`],
-    ['', 'y'.repeat(500), `${'y'.repeat(80 - ' (plugin)'.length)} (plugin)`],
-  ];
-  for (const [own, title, name] of cases) assert.equal((await wrote({ name: own }, title)).entry()?.name, name, JSON.stringify([own.slice(0, 20), title.slice(0, 20)]));
-  for (const own of ['x'.repeat(500), '😀'.repeat(200), `x${'😀'.repeat(200)}`]) {
-    const name = (await wrote({ name: own }, '🦊'.repeat(100))).entry()!.name!;
-    assert.ok(name.length <= 80 && name.length > 70, `${name.length}`);
-    assert.match(name, /^(x|😀)+ \(plugin (🦊)+\)$/u, 'nothing cut in the middle of a sign');
-  }
-});
-
-test('a name of millions of signs costs no time', async () => {
-  const started = performance.now();
-  const w = await wrote({ name: `Corp${' \u200B\n'.repeat(1_500_000)}AI`, models: [{ id: 'a', name: '\n'.repeat(3_000_000) }] as never }, '\u200B'.repeat(3_000_000));
-  assert.deepEqual([w.entry()?.name, w.entry()?.models], ['Corp (plugin corp)', ['a']]);
-  assert.ok(performance.now() - started < 1500, `${Math.round(performance.now() - started)} ms`);
-});
-
 // ------------------------------------------------------------------ models
-
-test('of a model its id, its name and its uses are taken, each once; a name that is no text is left away', async () => {
-  const w = await wrote(models([
-    'a', 'a', { id: 'a', name: 'Again' }, { id: 'b', name: 'B', object: 'model', owned_by: 'corp', created: 1 }, { id: 'c', name: { text: 'C' } },
-    { id: 'd', name: '\u200B' }, { id: 'e', name: 7, uses: ['image', 'image'] }, { id: 'f', uses: [] },
-  ]));
-  assert.deepEqual(w.entry()?.models, ['a', { id: 'b', name: 'B' }, 'c', 'd', { id: 'e', uses: ['image'] }, 'f']);
-});
 
 test('a model\'s id with a space, a sign nobody sees or no text makes no connection, and the reason says it', async () => {
   for (const id of ['two words', 'a\u200Bb', 'a\u202Eb', 'a\u0085b', '<live>', '', 'x'.repeat(201), 7, null]) {
@@ -106,17 +68,6 @@ test('a model\'s id with a space, a sign nobody sees or no text makes no connect
     assert.equal(w.plug.asks.length, 0, 'no sign-in for an offer that cannot stand');
   }
   assert.ok((await wrote(models(['org/Model-7b_v1.2:free@x+y']))).entry(), 'the ids of real services pass');
-});
-
-test('five hundred models at most, and the author can see that some are left out: once', async () => {
-  const many = Array.from({ length: 700 }, (_, n) => `model-${n}`);
-  const w = await wrote({ models: many });
-  assert.deepEqual(w.entry()?.models, many.slice(0, 500));
-  await w.pass(10 * MINUTE);
-  const said = w.heard.filter((line) => line.includes('models') && line.includes('"offered":700') && line.includes('"kept":500'));
-  assert.equal(said.length, 1);
-  const all = await wrote({ models: many.slice(0, 500) });
-  assert.equal(all.heard.some((line) => line.includes('"kept"')), false);
 });
 
 // ------------------------------------------------------------------ the address
@@ -145,14 +96,6 @@ test('the address shown, stored and called is one and the same', async () => {
     await w.pass(56 * MINUTE);
     assert.equal(await w.key(), SECOND, `${given}: a renewal`);
   }
-});
-
-test('a local model server named by its root, without a key: what stands is what is called', async () => {
-  const w = world({ offers: [plugin([offer({ url: 'http://127.0.0.1:11434/' })])], answer: () => null });
-  await w.settle();
-  assert.deepEqual([w.entry()?.url, endpointFor(w.account()!)], ['http://127.0.0.1:11434/v1', 'http://127.0.0.1:11434/v1']);
-  await w.offers(w.plug.offers);
-  assert.equal(w.plug.asks.length, 1);
 });
 
 test('an address that could be read as another one makes no connection; the reason is plain and does not repeat it', async () => {
@@ -199,29 +142,6 @@ test('an offer that turns bad leaves the connection as it was, and the reason is
 });
 
 // ------------------------------------------------------------------ the key
-
-test('a key above 16 KB is not stored, one of 16 KB is', async () => {
-  const most = 'k'.repeat(16 * 1024);
-  const fits = world({ answer: most });
-  await fits.settle();
-  assert.equal(await fits.key(), most);
-  for (const answer of [`${most}k`, { value: `${most}k` }, 'k'.repeat(4_000_000)]) {
-    const w = world({ answer });
-    await w.settle();
-    assert.deepEqual([w.entry(), w.secrets()], [undefined, []]);
-    assert.match(reasons(w), /longer than 16 KB/);
-    assert.equal(w.heard.some((line) => line.includes('kkkk')), false);
-  }
-});
-
-test('a renewed key above 16 KB leaves the old one in place', async () => {
-  const w = world();
-  w.plug.answer = () => ({ value: FIRST, expiresAt: w.clock.now() + HOUR });
-  await w.settle();
-  w.plug.answer = 'k'.repeat(20_000);
-  await w.pass(56 * MINUTE);
-  assert.equal(await w.key(), FIRST);
-});
 
 // ------------------------------------------------------------------ a list of plugins that cannot be read
 

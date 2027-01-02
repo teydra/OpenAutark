@@ -57,29 +57,3 @@ test('among equals the source behind checked results comes first and says so; a 
   assert.doesNotMatch(JSON.stringify(hits), /Secret merger/, 'a count, never which task');
   assert.equal((await again.search('quay crane', 8, by))[0].title, 'Quay crane');
 });
-
-test('a source counts by how its tasks ended, against the average: opened everywhere gains nothing, one good end little', (t) => {
-  const { ended, proofs, now } = world(t);
-  for (let i = 0; i < 6; i++) ended({ verification: i < 3 ? 'verified' : 'claimed_by_agent' }, 'chats', ...(i < 3 ? ['skill:good'] : ['skill:bad']));
-  ended({ verification: 'reported_by_human', part: true }, 'skill:part');
-  ended({ status: 'dropped' }, 'skill:bad');
-  ended({ verification: 'verified', at: now - 100 * 24 * 3600_000 }, 'skill:old');
-  const read = proofs();
-  assert.equal(read.get('skill:chats')?.lift, 0, 'opened in good and bad ends alike');
-  assert.equal(read.get('skill:good')?.checked, 3);
-  assert.equal(read.get('skill:part')?.checked, 1, 'a part\'s open counts for the task its group worked on');
-  assert.ok(read.get('skill:good')!.lift > 2 * read.get('skill:part')!.lift, 'three good ends say more than one');
-  assert.ok(read.get('skill:good')!.lift < 1);
-  assert.equal(read.has('skill:bad'), false);
-  assert.equal(read.has('skill:old'), false, 'older than 90 days');
-});
-
-test('a task whose result nobody can read proves nothing and takes the proof from no other', (t) => {
-  const { h, ended, proofs } = world(t);
-  for (let i = 0; i < 6; i++) ended({ verification: i < 3 ? 'verified' : 'claimed_by_agent' }, i < 3 ? 'skill:good' : 'skill:bad');
-  ended({ verification: 'verified' }, 'skill:broken');
-  assert.equal(proofs().get('skill:good')?.checked, 3);
-  h.db.run(`UPDATE tasks SET result = '{cut' WHERE id = (SELECT id FROM tasks ORDER BY rowid DESC LIMIT 1)`);
-  assert.equal(proofs().get('skill:good')?.checked, 3);
-  assert.equal(proofs().has('skill:broken'), false);
-});

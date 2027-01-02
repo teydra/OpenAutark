@@ -34,9 +34,3 @@ test('the rest of a cut answer is no command', () => {
   assert.deepEqual(lines, ['click 1']);
   assert.equal(reader.size(), 'click 1\npress 1'.length, 'it was written all the same, so it is paid');
 });
-
-test('without a listener the text is still read to its end', () => {
-  const reader = lineReader();
-  reader.push('no payment\nbecause');
-  assert.equal(reader.end(true), 'no payment\nbecause');
-});

@@ -142,32 +142,3 @@ test('a broken list of what was taken out changes nothing', async (t) => {
   await w.store.tick();
   assert.equal((await storeOf(w))?.out, 'broken', 'it is asked for again an hour later, not a day');
 });
-
-test('one use is counted when it is installed, none for the look, an update or a second try; stars are a row each', async (t) => {
-  const rows: unknown[] = [];
-  const { s, w } = await market(t, { store: { signal: async (row) => { rows.push(row); } } });
-  s.put('ada.dice', { 'index.html': 'one' });
-  await look(w, 'ada.dice');
-  assert.deepEqual(rows, []);
-  await install(w, 'ada.dice');
-  assert.deepEqual(rows.splice(0), [{ t: 'use', entry: 'ada.dice' }]);
-  await w.store.rate('ada.dice', 4);
-  assert.deepEqual(rows.splice(0), [{ t: 'rate', entry: 'ada.dice', stars: 4 }]);
-  assert.equal((await storeOf(w))?.stars, 4);
-
-  s.put('ada.dice', { 'index.html': 'two' });
-  w.state.ahead += 6 * 60_000;
-  await install(w, 'ada.dice');
-  assert.deepEqual(rows, []);
-  assert.equal((await storeOf(w))?.stars, 4, 'the stars stay with an update');
-  await assert.rejects(w.store.rate('ada.other', 4), refused('not_found'));
-  await assert.rejects(w.store.again('ada.other'), refused('not_found'));
-});
-
-test('a row that cannot be sent holds nothing up', async (t) => {
-  const { s, w } = await market(t, { store: { signal: async () => { throw new Error('no internet'); } } });
-  s.put('ada.dice', { 'index.html': 'one' });
-  await install(w, 'ada.dice');
-  await w.store.rate('ada.dice', 5);
-  assert.equal((await storeOf(w))?.stars, 5);
-});

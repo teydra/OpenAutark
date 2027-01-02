@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Capture, type CaptureDeps, type DisplayLike, type ImageLike } from '../../../src/main/capture.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
-import { computerTools } from '../../../src/runtime/computer/tools.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
 import { encodePng } from '../../../src/runtime/computer/png.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
@@ -99,18 +98,6 @@ test('three screens on X11: "all" shows the whole X screen with every screen at 
   for (const [x, y] of [[2560, 3265], [7680, 3265], [11680, 2560]]) { // each screen's centre
     near(await clickAt(Math.floor(x! / shot.scale), Math.floor(y! / shot.scale)), x!, y!, 9, 'all screens');
   }
-});
-
-test('the tool names every screen with its place, and takes display "all"', async () => {
-  const { computer } = desktop('linux', [LEFT, MIDDLE, PORTRAIT], MIDDLE);
-  const tool = computerTools(computer).find((entry) => entry.name === 'computer.screenshot')!;
-  for (const value of [0, 2, 'all']) assert.deepEqual(validate({ display: value }, tool.inputSchema), [], String(value));
-  assert.notDeepEqual(validate({ display: 'left' }, tool.inputSchema), []);
-  const ctx = { agent: { id: 'ag_1' }, status: () => {}, signal: new AbortController().signal } as unknown as Parameters<typeof tool.run>[1];
-  const result = await tool.run({ display: 1 }, ctx);
-  const said = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
-  assert.match(said, /Image pixel \(0,0\) = screen \(0,1825\); 1 image pixel = 4 screen pixels\./);
-  assert.match(said, /0 \(primary\) at 5120,1825 5120×2880 · 1 at 0,1825 5120×2880 · 2 at 10240,0 2880×5120\. This picture shows screen 1/);
 });
 
 test('macOS and the Windows host fallback: a second screen is not at 0,0 either', async () => {

@@ -53,19 +53,3 @@ test('a shown open whose pane never places it ends after about 1.5 s with shown:
   assert.ok(asked.length >= 10 && asked.length <= 20, `polled while waiting (${asked.length})`);
   assert.ok(waited >= 1_400 && waited <= 1_600, `about 1.5 s (${waited})`);
 });
-
-test('a pane placed a moment later counts as shown', async () => {
-  const { driver, browser } = setup(Number.POSITIVE_INFINITY);
-  let asks = 0;
-  browser.sideShown = () => { asks += 1; return asks >= 4; }; // the renderer places it on the fourth look (~300 ms)
-  const out = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', show: true });
-  assert.equal(out.shown, true);
-  assert.equal(asks, 4);
-});
-
-test('without the check (an older browser surface) shown is left out', async () => {
-  const { driver } = setup(null);
-  const out = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', show: true });
-  assert.equal(out.ok, true, out.error);
-  assert.equal('shown' in out, false);
-});

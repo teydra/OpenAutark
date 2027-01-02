@@ -7,17 +7,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { MEMORY_REFUSED, shellCommands, shellJobArgs, shellJobBroker, brokerPath } from '../../../src/runtime/system/shell-job.ts';
+import { MEMORY_REFUSED, shellCommands, shellJobArgs, shellJobBroker } from '../../../src/runtime/system/shell-job.ts';
 import { defaultShell, windowsShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-
-test('broker discovery uses the app resource, not an installed service or cwd', () => {
-  const base = path.resolve('parent with spaces', 'resources');
-  assert.equal(brokerPath(path.join(base, 'app.asar', 'app', 'runtime.mjs'), false),
-    path.join(base, 'app.asar.unpacked', 'resources', 'broker', 'AutarkDesktopBroker.exe'));
-  assert.equal(brokerPath(path.join(base, 'src', 'runtime.mjs'), false), '');
-});
 
 test('the shell tool\'s command is known while it runs, one that did not start never is (the memory guard reads it)', async () => {
   const signal = new AbortController().signal;

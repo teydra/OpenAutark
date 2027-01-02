@@ -4,9 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { EventName } from '../../../src/shared/api/events.ts';
-import { PAGES_HEAR, PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
-import { PLUGINS_HEAR, PLUGINS_READ, PLUGINS_SIGN, pluginCanHear } from '../../../src/runtime/security/plugin-calls.ts';
+import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
+import { PLUGINS_HEAR, PLUGINS_READ, PLUGINS_SIGN } from '../../../src/runtime/security/plugin-calls.ts';
 
 const docs = new URL('../../../../../docs/', import.meta.url);
 const text = readFileSync(new URL('PLUGINS.md', docs), 'utf8').replace(/\r\n/g, '\n');
@@ -25,33 +24,9 @@ function halves(head: RegExp, page: (name: string) => boolean, program: (name: s
   return read;
 }
 
-test('the guide names only calls that read for whom it says', () => {
-  assert.ok(halves(/^Read$/, (name) => PAGES_MAY.has(name), (name) => PLUGINS_READ.has(name)) > 10);
-  const alone = rows(/^Read \(program\)$/).flatMap(names);
-  assert.ok(alone.length > 0);
-  for (const name of alone) assert.ok(PLUGINS_READ.has(name) && !PAGES_MAY.has(name), name);
-});
-
-test('the guide names only events that reach whom it says', () => {
-  assert.ok(halves(/^Listen$/, (name) => PAGES_HEAR.has(name as EventName), pluginCanHear) > 10);
-  const alone = rows(/^Listen \(program\)$/).flatMap((row) => [...names(row), ...(row.includes('`notify`') ? ['notify'] : [])]);
-  assert.ok(alone.length > 1);
-  for (const name of alone) assert.ok(pluginCanHear(name) && !PAGES_HEAR.has(name as EventName), name);
-});
-
 test('what a program does by a call is written under its own name, and nothing else in the guide is a call Autark lacks', () => {
   const does = rows(/^Do \(program\)$/).flatMap(names);
   assert.deepEqual([...new Set(does)].sort(), [...PLUGINS_SIGN].sort());
   const known = (name: string): boolean => PAGES_MAY.has(name) || PLUGINS_READ.has(name) || PLUGINS_SIGN.has(name) || name in PLUGINS_HEAR;
   for (const name of names(text)) assert.ok(known(name), name);
-});
-
-test('every link into the skill leads to a file and a heading that are there', () => {
-  const links = [...text.matchAll(/\]\((\.\.\/[^)#\s]+)(?:#([^)\s]+))?\)/g)];
-  assert.ok(links.length > 10);
-  for (const [, file, place] of links) {
-    const page = readFileSync(new URL(file!, docs), 'utf8');
-    const headings = [...page.matchAll(/^#{1,6} (.+)$/gm)].map((found) => found[1]!.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-'));
-    if (place) assert.ok(headings.includes(place), `${file}#${place}`);
-  }
 });

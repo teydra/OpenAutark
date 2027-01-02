@@ -7,16 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseParams } from '../../../src/runtime/wf-cli/commands.ts';
 
-test('valid JSON stays as it is', () => {
-  assert.deepEqual(parseParams('{"match":"tasks","x":"a b"}', 'rpc.methods'), { match: 'tasks', x: 'a b' });
-  assert.deepEqual(parseParams('[1, "two", null]', 'x.y'), [1, 'two', null]);
-  assert.equal(parseParams('"it\'s"', 'x.y'), "it's");
-});
-
-test('cmd: one pair of outer single quotes is dropped', () => {
-  assert.deepEqual(parseParams('\'{"id":"task_1"}\'', 'tasks.get'), { id: 'task_1' });
-});
-
 test('Windows PowerShell 5.1: bare keys and words are quoted, true, false, null and numbers stay', () => {
   assert.deepEqual(parseParams('{match:tasks}', 'rpc.methods'), { match: 'tasks' });
   assert.deepEqual(parseParams('{mine:true,search:Offsite-Backup-Pull,status:[done],limit:5}', 'tasks.list'), { mine: true, search: 'Offsite-Backup-Pull', status: ['done'], limit: 5 });

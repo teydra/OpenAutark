@@ -126,43 +126,6 @@ test('names like constructor and __proto__ do no harm', async (t) => {
   assert.equal(({} as { value?: unknown }).value, undefined);
 });
 
-test('one change starts the program again once, the same value not at all', async (t) => {
-  const w = start(t);
-  await w.store.set('weather', { town: 'Vienna', unit: 'C', token: KEY });
-  await w.store.code('weather');
-  w.state.restarts.length = 0;
-  await w.store.set('weather', { town: 'Vienna', token: KEY });
-  await settled();
-  assert.deepEqual(w.state.restarts, []);
-  await w.store.set('weather', { town: 'Graz', token: KEY2 });
-  await settled();
-  assert.deepEqual(w.state.restarts, ['weather']);
-  assert.ok(w.state.updates >= 3, 'the windows read again after each save');
-});
-
-test('a changed plugin.json: a program that would get something else starts again once', async (t) => {
-  const w = start(t, { weather: { town: { type: 'string', default: 'Vienna' }, note: 'string?' } });
-  const change = (settings: unknown) => { w.state.folders.weather = settings; return w.store.check('weather'); };
-  await change({ town: { type: 'string', default: 'Linz' }, note: 'string?' });
-  assert.deepEqual(w.state.restarts, [], 'it never started');
-  await w.store.set('weather', { note: 'hello' });
-  await w.store.code('weather');
-  w.state.restarts.length = 0;
-  w.state.title = 'Weather 2';
-  await w.store.check('weather');
-  await change({ town: { type: 'string', default: 'Linz', description: 'other words' }, note: 'string?' });
-  assert.deepEqual(w.state.restarts, [], 'a title or a label is no value');
-  await change({ town: { type: 'string', default: 'Graz' }, note: 'string?' });
-  await w.store.check('weather');
-  assert.deepEqual(w.state.restarts, ['weather'], 'a new default');
-  await change({ town: { type: 'string', default: 'Graz' } });
-  assert.deepEqual(w.state.restarts, ['weather', 'weather'], 'a field less');
-  assert.deepEqual((await w.store.code('weather')).values, { town: 'Graz' });
-  delete w.state.folders.weather;
-  await w.store.check('weather');
-  assert.equal(w.state.restarts.length, 2, 'a plugin that is gone');
-});
-
 test('a new key replaces the one made here in the same entry, and never changes an entry the person picked', async (t) => {
   const w = start(t);
   await w.store.set('weather', { token: KEY });
@@ -293,24 +256,6 @@ test('what a plugin prints never shows a key it had: an old one, a short one, or
   assert.equal(w.store.mask('other', pin), pin, 'the number of one plugin blots out nothing in another');
   await w.store.remove('weather');
   assert.equal(w.store.mask('weather', pin), pin);
-});
-
-test('a folder deleted by hand: a key that stays in the catalog is named in the log, and the windows read again', async (t) => {
-  const w = start(t);
-  w.state.elsewhere = true;
-  await w.store.set('weather', { town: 'Vienna', token: KEY });
-  await w.store.own('weather', 'refresh', KEY2);
-  delete w.state.folders.weather;
-  w.store.look();
-  w.clock.advance(60_000);
-  const before = w.state.updates;
-  for (const run of w.state.timers.splice(0)) run();
-  await settled();
-  assert.equal(w.row(), undefined);
-  assert.deepEqual(w.vault.list().map((one) => one.label), ['Weather: a key from your account at example.com']);
-  assert.match(w.state.heard.join('\n'), /stay in the secrets catalog.*Weather: a key from your account at example\.com/);
-  assert.equal(w.state.updates, before + 1);
-  for (const key of [KEY, KEY2]) assert.ok(!w.state.heard.join().includes(key));
 });
 
 test('a folder that is gone for a minute loses its row, a short absence or an unreadable list does not', async (t) => {

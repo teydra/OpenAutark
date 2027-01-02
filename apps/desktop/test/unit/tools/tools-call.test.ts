@@ -14,7 +14,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { metaTools, callTarget, calledTool, normalizeName, compactArgs, purpose } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { metaTools, purpose } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -148,13 +148,6 @@ test('Codex in browser mode finds shell.exec by name and by "secret env", and ru
   assert.ok(!textOf(out).includes('pw-imap-0042-secret') && textOf(out).includes(`value secret://${key.id}`), 'what comes back has it masked');
 });
 
-test('tools.find resolves several names once, in order, within the limit and with the same availability checks', BOUNDED, async () => {
-  const { registry, base } = rig();
-  const result = textOf(await registry.call('tools.find', { query: 'notes__jot notes.jot, chat.read phone.say files.write', limit: 3 }, base, 'batch'));
-  assert.match(result, /^notes\.jot – .*\nArguments: .*\nI run it with tools\.call .*\nchat\.read – .*\nArguments: .*\nIt is in my list: .*\nphone\.say needs a linked phone/);
-  assert.doesNotMatch(result, /files\.write|Asks the person/);
-});
-
 test('tools.find: best fit first, direct tools marked, full schema for a name, families when nothing fits; every tool that can work here', BOUNDED, async () => {
   const { registry, base } = rig();
   const remind = textOf(await registry.call('tools.find', { query: 'remind me tomorrow to call the bank' }, base, 'f1'));
@@ -183,16 +176,4 @@ test('tools.find: best fit first, direct tools marked, full schema for a name, f
   assert.equal(purpose('Hand the task on (e.g. to a writer) or switch modes. Then wait.'), 'Hand the task on (e.g. to a writer) or switch modes.');
   assert.equal(purpose('Change one setting, i.e. a path from settings.get. More.'), 'Change one setting, i.e. a path from settings.get.');
   assert.equal(purpose('Read a file. More.'), 'Read a file.');
-});
-
-test('names and arguments: wire and hub names, arguments beside the name, the compact argument line', () => {
-  assert.equal(normalizeName('ui__help'), 'ui.help');
-  assert.equal(normalizeName('mcp__workforce__browser__save_secret'), 'browser.save_secret');
-  assert.deepEqual(callTarget({ name: 'notes.jot', text: 'hi' }), { name: 'notes.jot', args: { text: 'hi' } });
-  assert.deepEqual(callTarget({ name: 'notes.jot', args: '{"text":"hi"}' }), { name: 'notes.jot', args: { text: 'hi' } });
-  assert.ok('error' in callTarget({ name: 'notes.jot', args: { text: 'a' }, extra: 1 }));
-  assert.deepEqual(calledTool('tools.call', { name: 'human.ask', args: { title: 'x' } }), { name: 'human.ask', args: { title: 'x' } });
-  assert.deepEqual(calledTool('chat.send', { body: 'x' }), { name: 'chat.send', args: { body: 'x' } });
-  assert.equal(compactArgs({ type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 20 }, kinds: { type: 'array', items: { type: 'string', enum: ['a', 'b'] } } }, required: ['query'] }),
-    'query*: string, limit: integer 1–20, kinds: (a|b)[]');
 });

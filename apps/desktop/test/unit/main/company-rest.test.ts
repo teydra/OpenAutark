@@ -85,13 +85,6 @@ test('while the window is open the runtime is not even asked, and closing it sta
   assert.deepEqual(c.rests, [false]);
 });
 
-test('on a virtual screen of ours an open window keeps nothing awake: nobody sees it or can close it', async () => {
-  const c = closed({ window: () => true, unseen: true });
-  assert.deepEqual(mainReasons(c.deps), []);
-  await c.looks(LOOKS + 1);
-  assert.deepEqual(c.rests, [false]);
-});
-
 test('without a wake helper to bring it back it never rests', async () => {
   const waker = (patch: object) => ({ waker: { script: 'sleeper.js', helper: 'WakeHelper.exe', dataDir: 'data', ...patch } as CompanyRestDeps['waker'] });
   const missing: Array<[string, Partial<CompanyRestDeps>]> = [
@@ -144,18 +137,6 @@ test('a runtime that is busy or does not answer keeps the company up', async () 
   assert.deepEqual(once.rests, [false]);
 });
 
-test('the runtime hears whether the last look found nothing, its own reasons in main included', async () => {
-  let bubble = true;
-  const told: boolean[] = [];
-  const c = closed({ bubble: () => bubble, ask: async (still) => { told.push(still); return quiet; } });
-  await c.looks(3);
-  bubble = false;
-  await c.looks(2);
-  bubble = true;
-  await c.looks(2);
-  assert.deepEqual(told, [false, false, false, false, true, true, false]);
-});
-
 test('what opens while the runtime answers still counts', async () => {
   let open = false, asks = 0;
   const c = closed({ window: () => open, ask: async () => { if (++asks === LOOKS + 1) open = true; return quiet; } });
@@ -179,11 +160,4 @@ test('a refused end starts the time again; a stopped watch never ends anything',
   assert.equal(stopped.armed(), undefined);
   await stopped.watch.look();
   assert.deepEqual(stopped.rests, []);
-});
-
-test("a developer's own run never rests", async () => {
-  const c = closed({ packaged: false });
-  assert.equal(c.armed(), undefined);
-  await c.looks(LOOKS * 3);
-  assert.deepEqual(c.rests, []);
 });

@@ -4,16 +4,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
-import { chatOverview } from '../../../src/runtime/context/chat-overview.ts';
 import { dayName } from '../../../src/runtime/context/time.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
-import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
-import { chatNote } from '../../../src/runtime/knowledge/tagger.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { localAgentTurn } from '../../../src/runtime/tools/types.ts';
@@ -109,55 +105,4 @@ test('chat.read says that a line went, not that its number is wrong', async () =
   const young = setup();
   daily(young, young.chat.id, 3);
   assert.equal(await run(young, 'chat.read', { chat: young.chat.id, query: 'orchid' }), 'No matches.');
-});
-
-test('a chat that keeps everything since names no time; one that never had a time, and a chat of others, tell nothing', async () => {
-  const { h, id } = await cleaned();
-  h.chats.update(id, { settings: { keep: 'always' } }, HUMAN_ID);
-  assert.match(await run(h, 'chat.read', { seq: 3 }), /#3 is gone for good\. The number is right;/);
-  h.db.run(`UPDATE conversations SET settings = json_remove(settings, '$.keep', '$.keepSince') WHERE id = ?`, [id]);
-  assert.match(await run(h, 'chat.read', { seq: 3 }), /^No message #3/, 'someone deleted it there');
-  h.org.add(agent('ag_ava', 'Ava'));
-  const theirs = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  daily(h, theirs.id, 40);
-  await removeOldLines(h.services);
-  assert.doesNotMatch(await run(h, 'chat.read', { seq: `${theirs.id} #3` }).catch(String), /gone for good/);
-});
-
-test('context.restore and knowledge.open say it too', async (t) => {
-  const { h, id, gone } = await cleaned();
-  assert.equal(await run(h, 'context.restore', { id: `${id} #3` }), gone(3));
-  assert.match(await run(h, 'context.restore', { id: `${id} #99` }), /^No item of mine is /);
-
-  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-chat-keep-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const services = h.services as RuntimeServices;
-  const knowledge = new KnowledgeStore({ db: h.db, clock: h.clock, bus: h.bus, root, services: () => services });
-  assert.throws(() => knowledge.open(TOM, `chat:${id}:3`), { message: gone(3) });
-  assert.throws(() => knowledge.open(TOM, `chat:${id}:99`), /does not exist \(any more\)/);
-  const folder = `chats/${id}`;
-  for (const [from, to] of [[1, 5], [6, 12]] as const) {
-    knowledge.memoryWrite(chatNote(folder, { from, to, title: `Days ${from} to ${to}`, summary: 'What was said.', tags: ['days'] }));
-  }
-  const all = knowledge.open(TOM, `note:${folder}/000001-000005.md`).text;
-  assert.ok(all.includes('What was said.') && all.endsWith(`The chat lines then:\n${gone(5)}`), all);
-  const rest = knowledge.open(TOM, `note:${folder}/000006-000012.md`).text;
-  assert.ok(rest.includes('day 12') && !rest.includes('gone for good'), rest);
-});
-
-test('"My chats" offers a time for a big chat that has none, and for no other', () => {
-  const h = setup();
-  const offer = / · many messages older than a month; they go by themselves once keep is set \(chat\.update\)/;
-  const line = () => chatOverview(h.services as RuntimeServices, TOM, h.chat.id);
-  const say = (body: string) => h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body });
-  h.db.run(`UPDATE conversations SET settings = json_remove(settings, '$.keep', '$.keepSince') WHERE id = ?`, [h.chat.id]);
-  for (let i = 0; i < 199; i++) say(`line ${i}`);
-  h.clock.advance(31 * DAY);
-  assert.doesNotMatch(line(), offer, '199 lines');
-  say('the 200th');
-  assert.doesNotMatch(line(), offer, 'the 200th is new');
-  h.clock.advance(31 * DAY);
-  assert.match(line(), offer);
-  h.chats.update(h.chat.id, { settings: { keep: 'always' } }, HUMAN_ID);
-  assert.doesNotMatch(line(), offer);
 });

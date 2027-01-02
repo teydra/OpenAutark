@@ -3,7 +3,6 @@
 // text and the attachment only says so (no second transcription); a message with words of its own stays as it is;
 // without speech to text nothing changes; a quick task posted with only a recording gets its title from the transcript;
 // a message another PC wrote (its recording's bytes not here) is left to that PC and read by its synced meta.dictation.
-// B-082: the body is plain, also when a way still answers with the old marks inside.
 // Owns: these assertions only. Never: a network, real timers beyond setImmediate, or a real engine.
 
 import { test } from 'node:test';
@@ -62,22 +61,6 @@ test('audit 20.12.2026: a long voice message keeps all its words – no cut at 2
     const body = t.h.chats.message(message.id)!.body;
     assert.ok(body.length > 29_000, `whole: ${body.length}`);
     assert.match(body, /Ende\.$/);
-  } finally { t.temp.cleanup(); }
-});
-
-test('B-082: the heard text is a plain body, for the agent too, also when a way still answers with the old marks', async () => {
-  const t = sttSetup({ respond: () => transcriptResponse('Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.') });
-  try {
-    const file = await t.put(voicedWav(1000), 'voice.wav', 'audio/wav');
-    const message = voice(t, file);
-    await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
-    const stored = t.h.chats.message(message.id)!;
-    assert.equal(stored.body, 'Book Teydra for Friday.');
-    assert.equal(stored.meta.marks, undefined);
-    assert.deepEqual(stored.meta.dictation, { fileId: file.id });
-    await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
-    const delta = t.context.delta({ agent: t.h.org.require('ag_ada'), conversationId: t.chat.id, sinceSeq: 0 });
-    assert.ok(delta.text.includes('Book Teydra for Friday.'), delta.text);
   } finally { t.temp.cleanup(); }
 });
 

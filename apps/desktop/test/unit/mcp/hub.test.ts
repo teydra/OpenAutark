@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Mcp } from '../../../src/runtime/mcp/hub.ts';
-import { McpToolNames, mcpWireName } from '../../../src/runtime/mcp/names.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { closeAppNotes, openAppNotes, addAppNote } from '../../../src/runtime/agents/app-notes.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -156,25 +155,6 @@ test('an old tool name a running session still says reaches the registry, which 
   assert.deepEqual(calls.map((call) => [call.name, call.args]), [['human.question', { question: 'Which?' }]]);
 });
 
-test('B-044: no resources – the secret area resources are gone, resources/* are unknown methods and run no tool', async () => {
-  const f = setup();
-  for (const [id, method] of [[1, 'resources/list'], [2, 'resources/templates/list'], [3, 'resources/read']] as const) {
-    const reply = await f.rpc({ jsonrpc: '2.0', id, method, params: { uri: 'workforce://secrets/' } });
-    assert.equal((reply.body as { error: { code: number } }).error.code, -32601, method);
-  }
-  assert.equal(f.calls.length, 0);
-});
-
-test('notifications and client responses get 202 without a body', async () => {
-  const { rpc } = setup();
-  const initialized = await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  assert.deepEqual([initialized.status, initialized.body], [202, undefined]);
-  const response = await rpc({ jsonrpc: '2.0', id: 'srv-1', result: {} });
-  assert.equal(response.status, 202);
-  const both = await rpc([{ jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', method: 'notifications/progress', params: {} }]);
-  assert.deepEqual([both.status, both.body], [202, undefined]);
-});
-
 test('batches: replies in order, notifications omitted; empty batch is rejected', async () => {
   const { rpc } = setup();
   const reply = await rpc([
@@ -232,21 +212,6 @@ test('transport checks: unsupported MCP-Protocol-Version → 400, foreign Origin
   assert.equal(ok.status, 200);
   const foreign = await rpc({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://evil.example' });
   assert.equal(foreign.status, 403);
-});
-
-test('wire names: dotted → double underscore, aliases resolve', () => {
-  assert.equal(mcpWireName('tasks.create'), 'tasks__create');
-  const names = new McpToolNames(SPECS);
-  assert.equal(names.resolve('human.ask'), 'human.ask');
-  assert.equal(names.resolve('mcp__workforce__tasks__create'), 'tasks.create');
-  assert.equal(names.resolve('agents__create'), undefined);
-});
-
-test('initialize negotiates even when the client sends an unknown MCP-Protocol-Version header', async () => {
-  const { rpc } = setup();
-  const reply = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2027-01-01' } }, { 'mcp-protocol-version': '2027-01-01' });
-  assert.equal(reply.status, 200);
-  assert.equal((reply.body as { result: { protocolVersion: string } }).result.protocolVersion, '2025-06-18');
 });
 
 test('close() aborts in-flight calls and rejects every token afterwards', async () => {

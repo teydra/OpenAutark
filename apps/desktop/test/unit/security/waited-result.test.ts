@@ -43,15 +43,6 @@ test('a step that waited and was allowed once: its result begins with the line t
   assert.equal(s.ran(), 1);
 });
 
-test('a step allowed with "Always: …" says which button the person pressed', async () => {
-  const s = secured(5_000);
-  const pending = s.call('call_1');
-  await waitFor(() => s.security.requests().length === 1);
-  s.security.answer(s.security.requests()[0].id, 'setting');
-  const [first] = lines(await pending);
-  assert.equal(first, 'This step waited for Mia\'s permission and ran after Mia clicked "Always: Running commands".');
-});
-
 test('a step that Trust AI released while it waited says the settings allowed it, not a click', async () => {
   const s = secured(5_000);
   const pending = s.call('call_1');

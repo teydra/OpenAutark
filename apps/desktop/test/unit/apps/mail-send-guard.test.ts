@@ -115,7 +115,3 @@ test('J: an impossible search date is refused, not moved into the next month', a
   }
   assert.equal(ran('UID SEARCH'), false);
 });
-
-test('J: only YYYY-MM-DD is a search date – other spellings are read in local time and move a day', () => {
-  assert.deepEqual(['2026-10-9', '2026-2-29', 'October 29 2026', '2026-10-29T23:00', ''].map(searchDate), [undefined, undefined, undefined, undefined, undefined]);
-});

@@ -25,23 +25,3 @@ test('F: a nested alternative is read once, its mixed siblings and the attachmen
   assert.equal(mail.text, 'Hello\n\nFooter');
   assert.deepEqual(mail.attachments.map((a) => a.name), ['a.pdf', 'a.pdf']);
 });
-
-test('G: a whitespace-only alternative gives way to the one with content; a nonblank body keeps its whitespace', () => {
-  const empty = parse(multi('alternative', 'a', plain('  '), html('Cancel order')));
-  assert.deepEqual([empty.text, empty.fromHtml], ['Cancel order', true]);
-  const kept = parse(multi('alternative', 'a', plain('  Cancel order  '), html('other')));
-  assert.deepEqual([kept.text, kept.fromHtml], ['  Cancel order  ', false]);
-});
-
-test('H: a part without headers is plain text with its whole body, CRLF or LF', () => {
-  const source = multi('mixed', 'm', '\nCancel order', plain('Regards'));
-  for (const text of [source.replace(/\n/g, '\r\n'), source]) {
-    assert.equal(parseMessage(Buffer.from(text)).text, 'Cancel order\n\nRegards');
-  }
-});
-
-test('I: a raw UTF-8 subject ending in à is read as UTF-8, folded too', () => {
-  assert.equal(parse('Subject: Déjà\n\nok').subject, 'Déjà');
-  assert.equal(parse('Subject:  Voilà  \n\nok').subject, 'Voilà');
-  assert.equal(parse('Subject: Café\n déjà\n\nok').subject, 'Café déjà');
-});

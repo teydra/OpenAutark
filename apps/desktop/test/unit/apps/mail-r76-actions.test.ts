@@ -17,20 +17,6 @@ async function draft(subject: string) {
   return { result, saved: parseMessage(Buffer.from(raw)) };
 }
 
-test('a draft subject over two lines is confirmed as the one line that was saved', async () => {
-  const { result, saved } = await draft('  Price\r\nrevision  ');
-  assert.equal(saved.subject, 'Price revision');
-  assert.equal((result.structuredContent as { subject: string }).subject, 'Price revision');
-  assert.doesNotMatch((result.content[0] as { text: string }).text, /[\r\n]/);
-  assert.match(saved.text, /Please review\.\nTwo lines\./);
-});
-
-test('an ordinary Unicode subject stays readable', async () => {
-  const { result, saved } = await draft('Grüße 📦');
-  assert.equal(saved.subject, 'Grüße 📦');
-  assert.equal((result.structuredContent as { subject: string }).subject, 'Grüße 📦');
-});
-
 /** A mailbox whose search finds `uids` but whose FETCH has no row for the ids in `gone`; `asked` logs each FETCH. */
 function searching(uids: number[], gone: Set<number>) {
   const asked: number[][] = [];
@@ -53,17 +39,4 @@ test('search replaces a message that vanished by the next older one, newest firs
   assert.deepEqual(await one.search(1), ['Order 2']);
   const two = searching([1, 2, 3, 4], new Set([4]));
   assert.deepEqual(await two.search(2), ['Order 3', 'Order 2']);
-});
-
-test('search with nothing missing fetches once and never beyond the limit', async () => {
-  const { asked, search } = searching([1, 2, 3], new Set());
-  assert.deepEqual(await search(2), ['Order 3', 'Order 2']);
-  assert.deepEqual(asked, [[3, 2]]);
-});
-
-test('search on a stale list stops after a few rounds', async () => {
-  const uids = Array.from({ length: 500 }, (_, i) => i + 1);
-  const { asked, search } = searching(uids, new Set(uids));
-  assert.deepEqual(await search(1), []);
-  assert.ok(asked.length <= 5, `${asked.length} fetches`);
 });

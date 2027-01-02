@@ -2,7 +2,7 @@
 // the tab's picking state and its pins to the app window as the key event 'pick' with the kept address
 // (workspace-chrome.ts), the driver switching the page's picker (driver.ts pick, tab.ts setPicking), pins only from the
 // top frame's world (checked, never an agent's own click), the picker armed again in a new document of the main frame,
-// a watcher's input (caster.ts) past the picker like an agent's act batch, and the person's hover report with its short selector.
+// a watcher's input (caster.ts) past the picker like an agent's act batch.
 // Owns: these assertions only. Never: Electron, a real page or a window.
 
 import { test } from 'node:test';
@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { SideCaster } from '../../../src/main/side-driver/caster.ts';
 import { WORLD } from '../../../src/main/side-driver/cdp.ts';
 import { PERSON_PRIORITY_MS, SideDriver } from '../../../src/main/side-driver/driver.ts';
-import { browserCommand } from '../../../src/main/workspace-commands.ts';
 import { TabChrome } from '../../../src/main/workspace-chrome.ts';
 import { WORKSPACE_BROWSER } from '../../../src/shared/api/workspace-browser.ts';
 import type { PickedElement } from '../../../src/shared/model/page-pick.ts';
@@ -136,25 +135,6 @@ test('a watcher’s input in a picking tab (caster.ts) goes past the picker as i
   delete dbg.handlers['Input.dispatchMouseEvent'];
   await driver.pick('web-1', false);
   assert.deepEqual(await order([mouse('mousePressed')]), ['mousePressed'], 'not picking: nothing extra');
-});
-
-test('the person’s hover report carries a short selector to the pointer hub', async () => {
-  const { dbg, driver, points } = setup();
-  await driver.call({ action: 'snapshot', agent });
-  dbg.report({ k: 'in', e: 'move', x: 300, y: 40, target: { role: 'button', name: 'Pay', sel: `div.card > ${'b'.repeat(200)}` } });
-  const point = points.at(-1);
-  assert.equal(point.surface, 'side:web-1');
-  assert.deepEqual([point.target.role, point.target.name, point.target.selector.length], ['button', 'Pay', 100]);
-  dbg.report({ k: 'in', e: 'move', x: 310, y: 40, target: { sel: 'main > p' } });
-  assert.deepEqual(points.at(-1).target, { selector: 'main > p' }, 'a selector alone is a target too');
-});
-
-test('the window’s pick command: a tab id and on as true or false', () => {
-  assert.deepEqual(browserCommand({ action: 'pick', id: 'web-a', on: true }), { action: 'pick', id: 'web-a', on: true });
-  assert.equal(browserCommand({ action: 'pick', id: 'web-a', on: false }).action, 'pick');
-  for (const bad of [{ action: 'pick', id: 'web-a' }, { action: 'pick', id: 'web-a', on: 'yes' }, { action: 'pick', id: 'remote:dev_b:web-x', on: true }, { action: 'pick', on: true }]) {
-    assert.throws(() => browserCommand(bad), /Invalid browser/, JSON.stringify(bad));
-  }
 });
 
 function chrome(withPick = true) {

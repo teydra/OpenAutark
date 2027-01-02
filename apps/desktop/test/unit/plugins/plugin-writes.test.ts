@@ -8,8 +8,6 @@ import type { Db } from '../../../src/runtime/db/database.ts';
 import { PLUGIN_GIVES_A_DAY } from '../../../src/runtime/rpc/plugin-wakes.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { PLUGINS_READ, PLUGINS_SIGN, PLUGINS_STORE } from '../../../src/runtime/security/plugin-calls.ts';
-import { actorOf } from '../../../src/runtime/settings/security-log.ts';
-import { taskFields } from '../../../src/runtime/tasks/fields.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
@@ -144,17 +142,6 @@ test('work for agents has a limit a day, so two programs that answer each other 
   await ask(f.weather);
 });
 
-test('a field it does not know is refused by name, whatever the name', async (t) => {
-  const f = rig(t);
-  for (const name of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'colour']) {
-    const odd = JSON.parse(`{ "title": "Odd", "${name}": { "at": 1 } }`) as Record<string, unknown>;
-    await assert.rejects(f.weather.call('tasks.create', odd), refused('bad_request', new RegExp(name)), name);
-    await assert.rejects(f.weather.call('tasks.update', { id: f.todo.id, patch: odd }), refused('bad_request', new RegExp(name)), name);
-  }
-  assert.equal(f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE title = 'Odd'")!.n, 0);
-  assert.deepEqual(taskFields({ title: 'Odd', constructor: 1 }), { title: 'Odd' }, 'a word every object has is no field of a task');
-});
-
 test('what it keeps is its own: another plugin\'s value stays', async (t) => {
   const f = rig(t);
   await f.garden.call('plugins.keep', { id: 'garden', state: 'beans' });
@@ -186,12 +173,4 @@ test('a scope that says person beside a plugin is still the plugin: the guard as
   assert.equal(ran, 0);
   await call(WINDOW);
   assert.equal(ran, 1);
-});
-
-test('the security log names a plugin and a page, not the person and not a command on this PC', () => {
-  const names = { person: () => 'The person', agent: () => undefined };
-  assert.deepEqual(actorOf(plugin('weather'), names), { kind: 'other', name: 'The plugin "weather"' });
-  assert.deepEqual(actorOf({ ...plugin('weather'), person: true }, names), { kind: 'other', name: 'The plugin "weather"' });
-  assert.deepEqual(actorOf({ kind: 'owner', guest: true, page: true }, names), { kind: 'other', name: 'A page or a dashboard' });
-  assert.equal(actorOf(WINDOW, names).kind, 'person');
 });

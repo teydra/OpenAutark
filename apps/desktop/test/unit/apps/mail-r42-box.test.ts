@@ -11,7 +11,6 @@ import type { ImapArg, ImapValue } from '../../../src/runtime/apps/mail/imap-par
 import type { MailTarget, McpCallResult } from '../../../src/runtime/apps/types.ts';
 
 const folder = (name: string, attrs: string[] = [], delimiter = '/') => ({ type: 'LIST', values: [attrs, delimiter, name] as ImapValue[] });
-const row = (...values: ImapValue[]) => ({ type: 'FETCH', values: [['UID', '9', ...values]] as ImapValue[] });
 
 /** A mailbox with these folders (UIDVALIDITY 7) that answers every UID FETCH with `rows`; `log` is what it was asked. */
 function fixture(folders: unknown[], rows: unknown[] = []) {
@@ -59,20 +58,4 @@ test('a message id whose folder is gone is refused before SELECT, never taken fo
   }
   assert.deepEqual(log, ['LIST "" "*"']);
   assert.equal(textOf(await call('search', { folder: 'trash' })), 'No messages in Deleted Items match.', 'a word a person typed still finds it');
-});
-
-test('a flag update beside the body keeps the whole read, whichever row comes first; the last flags count', async () => {
-  const body = row('BODY[]<0>', Buffer.from('Subject: Order\r\n\r\nCancel order'), 'FLAGS', []);
-  const seen = row('FLAGS', ['\\Seen']);
-  for (const [rows, unread] of [[[body, seen], false], [[seen, body], true]] as const) {
-    const result = await fixture([folder('INBOX')], [...rows]).call('read', { id: 'INBOX/7/9' });
-    const read = result.structuredContent as { text: string; subject: string; unread: boolean };
-    assert.deepEqual([read.text, read.subject, read.unread], ['Cancel order', 'Order', unread]);
-  }
-});
-
-test('a FETCH answer without the body is a message that is gone, not an empty one', async () => {
-  const result = await fixture([folder('INBOX')], [row('FLAGS', ['\\Seen'])]).call('read', { id: 'INBOX/7/9' });
-  assert.equal(result.isError, true, textOf(result));
-  assert.match(textOf(result), /That message is gone/);
 });

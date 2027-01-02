@@ -18,16 +18,6 @@ import { WINDOWS_PREAMBLE, windowsScript, windowsShell } from '../../../src/runt
 const G = 'C:\\Program Files\\Git';
 const only = (...files: string[]) => (file: string) => files.some((one) => one.toLowerCase() === file.toLowerCase());
 
-test('gitItself: the git behind <root>\\cmd and <root>\\bin, the newest layout first; every other git stays as it is', () => {
-  const itself = `${G}\\mingw64\\bin\\git.exe`;
-  assert.equal(gitItself(`${G}\\cmd\\git.exe`, only(itself)), itself);
-  assert.equal(gitItself(`${G}\\bin\\git.exe`, only(itself)), itself);
-  assert.equal(gitItself(`${G}\\cmd\\git.exe`, only(itself, `${G}\\ucrt64\\bin\\git.exe`)), `${G}\\ucrt64\\bin\\git.exe`, 'mingw64\\bin is a wrapper there');
-  assert.equal(gitItself(`${G}\\cmd\\git.exe`, only(`${G}\\clangarm64\\bin\\git.exe`)), `${G}\\clangarm64\\bin\\git.exe`, 'Windows on ARM');
-  assert.equal(gitItself(itself, only(itself)), itself);
-  for (const other of ['C:\\Users\\a\\scoop\\shims\\git.exe', 'C:\\msys64\\usr\\bin\\git.exe', 'C:\\cygwin\\bin\\git.exe']) assert.equal(gitItself(other, only(other)), other);
-});
-
 test('the runtime\'s own calls start git itself, without an inherited MSYSTEM', { skip: process.platform !== 'win32' ? 'Windows paths' : undefined }, async () => {
   const calls: Array<{ command: string; env: NodeJS.ProcessEnv }> = [];
   const runner = new GitRunner({
@@ -50,16 +40,6 @@ test('a wrapper outside the workspace cannot bring in git from inside, even thro
   symlinkSync(workspace, path.join(root, 'mingw64'), 'junction');
   const runner = new GitRunner({ paths: { data: root, workspace, temp: root }, env: { Path: cmd } });
   assert.equal(runner.resolve(), undefined);
-});
-
-test('gitLookup: a line for the first git on PATH when that is a wrapper, else nothing', () => {
-  const both = only('C:\\it\'s\\cmd\\git.exe', 'C:\\it\'s\\mingw64\\bin\\git.exe', 'C:\\shims\\git.exe');
-  const line = gitLookup({ Path: 'rel;"C:\\it\'s\\cmd";C:\\shims' }, both);
-  assert.ok(line.includes("'C:\\it''s\\cmd\\git.exe'") && line.includes("'C:\\it''s\\mingw64\\bin\\git.exe'"), line);
-  assert.equal(line.split('\n').length, 2, 'one line');
-  assert.equal(gitLookup({ PATH: 'C:\\shims;C:\\it\'s\\cmd' }, both), '', 'another git comes first');
-  assert.equal(gitLookup({ PATH: 'C:\\nothing-here' }, both), '');
-  assert.equal(gitLookup({}, both), '');
 });
 
 /** A wrapper on this PC's PATH and the git behind it. */

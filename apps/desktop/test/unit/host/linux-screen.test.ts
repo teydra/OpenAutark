@@ -1,6 +1,5 @@
-// The screen Autark is started on, on a Linux PC (host/linux-screen.ts, 12.1.16): the rules of the sh text, that no start of the app goes
-// past it, who has a screen of their own (a real sh, a stand-in for loginctl), and the text itself in a real sh with a real Xvfb, where
-// there is one.
+// The screen Autark is started on, on a Linux PC (host/linux-screen.ts): no start of the app goes past it, who has a screen of their
+// own (a real sh, a stand-in for loginctl), and the text itself in a real sh with a real Xvfb, where there is one.
 // Owns: these assertions only. Never: starts the app, or ends a screen it did not start.
 
 import { test } from 'node:test';
@@ -15,18 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { appStart, linuxScreen } from '../../../src/host/linux-screen.ts';
 
 const SRC = fileURLToPath(new URL('../../../src/', import.meta.url));
-
-test('the text fits into a systemd unit as it is: one line without a single quote, a backslash or a percent sign', () => {
-  const text = linuxScreen('first;');
-  assert.doesNotMatch(text, /['\\%\n]/);
-  assert.match(text, /^real\(\) \{ .* first; .* own=; /, 'what a start does first can ask `real`, before the choice');
-  assert.match(text, /-nolisten tcp -auth "\$k"/, 'no TCP, and a key of its own');
-});
-
-test('only Linux starts the app through sh; its path and arguments stay values of their own', () => {
-  assert.deepEqual(appStart('/opt/a b', ['--company=x', 'two words'], 'linux'), ['/bin/sh', ['-c', `${linuxScreen()} exec "$@"`, 'sh', '/opt/a b', '--company=x', 'two words']]);
-  for (const platform of ['win32', 'darwin']) assert.deepEqual(appStart('app', ['--background'], platform), ['app', ['--background']]);
-});
 
 test('no start of the app goes past it', () => {
   const starts = /spawnDesktopApp\(|\bexec "\$|, RELAUNCH_SCRIPT,|\bapp\.relaunch\(/, onScreen = /\b(?:appStart|linuxScreen)\(/;

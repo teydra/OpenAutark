@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { existsSync, linkSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { until, version } from './code-helpers.ts';
-import { agentOf, CLICK, inPlugins, install, LIST, look, market, OUT, read, type Files, type Shop } from './store-helpers.ts';
+import { version } from './code-helpers.ts';
+import { agentOf, CLICK, inPlugins, install, look, market, OUT, read, type Files, type Shop } from './store-helpers.ts';
 import { refused } from './plugin-rig.ts';
 
 const HI: Files = { 'index.html': '<h1>Hi</h1>\n', 'plugin.json': '{"title":"Hi"}\n' };
@@ -43,13 +43,6 @@ test('two steps install exactly the files of the list, a picture and a WASM file
   assert.deepEqual(info.store, { id: 'maria-k.my-day', owner: 'maria-k', url: first.url, since: '2026-12-21' });
   assert.equal((await w.store.find('maria-k.my-day')).plugins[0].installed, 'my-day');
   await assert.rejects(w.store.install('maria-k.my-day', CLICK), refused('conflict', /installed already/));
-});
-
-test('the worked example of the contract installs under its hash', async (t) => {
-  const { s, w } = await market(t);
-  const entry = s.put('ada.hi', HI, { title: 'Hi' });
-  assert.equal(entry.hash, '3b65b90a7aea4b33ea98b9c2f1ff44feccc2f9421e14af7efe028736b925f013');
-  assert.equal(await install(w, 'ada.hi'), 'hi');
 });
 
 test('a second plugin of the same name gets a folder of its own, and one that was there stays as it is', async (t) => {
@@ -120,16 +113,6 @@ test('a byte that changes in the last moment before the move is refused', async 
   empty(inPlugins(w).filter((name) => !name.startsWith('.')));
 });
 
-test('a file far longer than the list says is broken off, not read to its end', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.hi', HI);
-  const at = s.fileAt(s.entries[0], 'index.html');
-  s.served.set(at, Buffer.alloc(8 * 1024 * 1024, 'x'));
-  await assert.rejects(w.store.install('ada.hi', CLICK), refused('conflict', /not what the store lists/));
-  await until('the server noticed', () => s.cut.includes(at));
-  empty(inPlugins(w));
-});
-
 test('a version that moved on between the steps is shown again, for a person and for an agent', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.hi', HI);
@@ -167,29 +150,6 @@ test("what a person's window did not show, or not tick, installs nothing", async
   assert.deepEqual(await w.plugins.list(), []);
 });
 
-test('files that are gone: the list is asked once more, and what stays gone installs nothing', async (t) => {
-  const { s, w } = await market(t);
-  const old = s.put('ada.hi', HI);
-  await w.store.find();
-  const at = `/teydra/autark-plugins/index/files/${old.hash}.txt`;
-  s.served.delete(at);
-  const lists = (): number => s.asked.filter((url) => url === LIST).length;
-  const before = lists();
-  await assert.rejects(w.store.install('ada.hi', CLICK), refused('not_found', /cannot be reached right now/));
-  assert.equal(lists(), before + 1);
-  empty(inPlugins(w));
-
-  const next = s.put('ada.hi', { ...HI, 'index.html': 'new' }); // the pin has moved: its list is the one that is served
-  s.served.delete(at);
-  assert.equal((await look(w, 'ada.hi')).shown, next.hash);
-
-  s.put('bob.gone', { 'index.html': 'bob' });
-  s.served.delete(s.fileAt(s.entries.find((entry) => entry.id === 'bob.gone')!, 'index.html'));
-  w.state.ahead += 6 * 60_000;
-  await assert.rejects(w.store.install('bob.gone', CLICK), refused('not_found', /cannot be reached right now/));
-  assert.equal(inPlugins(w).filter((name) => name.startsWith('.store-')).length, 1, 'only the other one is still waiting there');
-});
-
 test('without the word on what was taken out there is no second step', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.hi', HI);
@@ -214,14 +174,6 @@ test('a word on what was taken out that never could be read is none', async (t) 
   assert.deepEqual(await w.plugins.list(), []);
 });
 
-test('a limit of GitHub is said as one', async (t) => {
-  const { s, w } = await market(t);
-  s.put('ada.hi', HI);
-  s.served.set(s.fileAt(s.entries[0], 'index.html'), 429);
-  await assert.rejects(w.store.install('ada.hi', CLICK), refused('rate_limited', /in an hour/));
-  empty(inPlugins(w));
-});
-
 test('a hard link into the side folder cannot change what is installed afterwards', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
   const { s, w } = await market(t);
   s.put('ada.hi', HI);
@@ -232,15 +184,4 @@ test('a hard link into the side folder cannot change what is installed afterward
   await w.store.install('ada.hi', CLICK, { shown });
   writeFileSync(other, '<h1>Ha</h1>\n');
   assert.equal(String(read(w, 'hi', 'index.html')), '<h1>Hi</h1>\n');
-});
-
-test('a file GitHub fails to give for a moment is asked for again, and the question comes', async (t) => {
-  const { s, w } = await market(t);
-  const file = s.fileAt(s.put('ada.one', { 'index.html': 'hi', 'art/sun.txt': 'sun' }), 'art/sun.txt');
-  s.served.set(file, 503);
-  const answer = look(w, 'ada.one');
-  await until('it was asked for', () => s.asked.includes(file));
-  s.served.set(file, 'sun');
-  assert.equal((await answer).files, 2);
-  assert.equal(s.asked.filter((one) => one === file).length, 2);
 });

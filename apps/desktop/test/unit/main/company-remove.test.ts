@@ -78,6 +78,21 @@ test('company.remove: a bad or unknown id is refused before anything; the mark n
   assert.equal(await code(() => removeCompany({ id: 'company-3' }, r.deps)), 'not_found', 'once marked it is gone from here');
 });
 
+test('a new company that took the folder\'s name while the removal was being decided is not removed in its place', async () => {
+  const p = pc();
+  const r = removeDeps(p.companies, 'company-2');
+  const dir = path.join(p.dir, 'company-3');
+  const swap = () => { // the last thing asked before the mark is written
+    renameSync(dir, path.join(tmp, `away-${++n}`));
+    mkdirSync(dir);
+    writeFileSync(path.join(dir, 'workforce.db'), 'new');
+    return 1_000;
+  };
+  assert.equal(await code(() => removeCompany({ id: 'company-3' }, { ...r.deps, now: swap })), 'not_found');
+  assert.deepEqual(readdirSync(dir), ['workforce.db'], 'no mark in the new company');
+  assert.deepEqual(r.calls, [], 'nothing is swept');
+});
+
 test('22.12.2026: the only company on a PC goes like any other; a new empty one starts in its place, in the background where no window showed', async (t) => {
   switchedOff(t);
   const p = pc();

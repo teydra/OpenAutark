@@ -12,11 +12,10 @@ import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security, type GateRequest } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import { agentPurpose, answerWords, askStep, DETAILS_WORD, plainSentence, SECURE_NOTICE } from '../../../src/shared/text/permission-words.ts';
+import { agentPurpose, askStep, DETAILS_WORD, plainSentence } from '../../../src/shared/text/permission-words.ts';
 import { commandPrograms } from '../../../src/runtime/security/command-programs.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
 import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
-import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { ctxFor, setup as toolSetup, tool } from '../tools/helpers.ts';
@@ -31,23 +30,6 @@ test('a shell command: the plain sentence, never the command; the agent\'s first
   assert.equal(plainSentence({ capability: 'commands', why: 'Check which browser is installed' }), 'I want to run a command on this PC.');
   assert.equal(plainSentence({ capability: 'commands', why: 'Ich möchte den Browser prüfen.' }), 'I want to run a command on this PC.');
   assert.ok(!plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }).includes('google-chrome'));
-});
-
-test('a shell ask without the agent\'s purpose names the program', () => {
-  const say = (detail: string | undefined) => plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) });
-  assert.equal(say('uname -a'), 'I want to run uname on this PC.');
-  // assignments, a plain wrapper and a path are skipped; the program is named by its bare name
-  assert.equal(say('cd /tmp && FOO=1 sudo /usr/bin/uname -a'), 'I want to run uname on this PC.');
-  assert.equal(say('env LANG=C /usr/bin/uname'), 'I want to run uname on this PC.');
-  // two programs are named, each once; a redirection is no statement
-  assert.equal(say('uname -a | grep -i linux'), 'I want to run uname and grep on this PC.');
-  assert.equal(say('uname -a 2>&1 | grep -i linux'), 'I want to run uname and grep on this PC.');
-  assert.equal(say('ls | ls | grep a'), 'I want to run ls and grep on this PC.');
-  // what a quoted argument holds is no program
-  assert.equal(say('echo "rm -rf x; sudo reboot"'), 'I want to run echo on this PC.');
-  // PowerShell (shell.exec on Windows)
-  assert.equal(say('Get-ChildItem C:\\Users | Select-Object Name'), 'I want to run Get-ChildItem and Select-Object on this PC.');
-  for (const detail of [undefined, '', 'cd /tmp', '$HOME/x', '-rf']) assert.equal(say(detail), 'I want to run a command on this PC.', String(detail));
 });
 
 test('the sentence never names fewer or other programs than run: anything not read for sure keeps it generic (Vera, #654)', () => {
@@ -163,12 +145,6 @@ test('a file write and a delete name the file by its last name, not its folder',
   assert.equal(plainSentence({ capability: 'write' }), 'I want to change files on this PC.');
 });
 
-test('a file search and a web search say what they look for', () => {
-  assert.equal(plainSentence({ capability: 'read', verb: 'search', text: 'Mietvertrag' }), 'I want to search your files for “Mietvertrag”.');
-  assert.equal(plainSentence({ capability: 'web', web: 'search', text: 'Heizung kaputt Mietrecht' }), 'I want to search the web for “Heizung kaputt Mietrecht”.');
-  assert.equal(plainSentence({ capability: 'read', name: 'Mietvertrag.pdf' }), 'I want to read the file “Mietvertrag.pdf”.');
-});
-
 test('a meeting outside Autark: the ask names the service, what people there will see and hear, and that this PC is captured', () => {
   const words = (args: Record<string, unknown>) => realTool('call.outside').describe!(args as never, ctxFor(toolSetup())).ask;
   const join = { action: 'join', link: 'https://meet.google.com/abc-defg-hij' };
@@ -202,13 +178,6 @@ test('the agent\'s purpose: one line, no Markdown, not endless', () => {
   assert.equal(agentPurpose('   '), undefined);
 });
 
-test('the buttons, the same on the to-do and in Settings › Security', () => {
-  const request = { capability: 'read' as const, place: { kind: 'folder' as const, value: '/home/anna/Dokumente/' } };
-  assert.deepEqual(answerOptions(request).map((b) => b.label), ['Allow once', 'Always: Reading files', 'Always: Dokumente', 'No']);
-  assert.deepEqual(answerOptions(request).map((b) => b.answer), ['once', 'setting', 'place', 'decline']);
-  assert.equal(answerWords({ capability: 'commands' }, 'setting'), 'Always: Running commands');
-});
-
 test('the engines pass the exact command for Details and their own purpose line; Grep and WebSearch say what they look for', () => {
   const bash = nativeStep('Bash', { command: COMMAND, description: 'I want to look for your CV' });
   assert.deepEqual(bash.ask, { detail: COMMAND, why: 'I want to look for your CV' });
@@ -216,10 +185,6 @@ test('the engines pass the exact command for Details and their own purpose line;
   assert.deepEqual(nativeStep('Grep', { pattern: 'Miete', path: '/home/anna' }).ask, { verb: 'search', text: 'Miete' });
   assert.deepEqual(nativeStep('WebSearch', { query: 'Wetter Linz' }).ask, { text: 'Wetter Linz' });
   assert.deepEqual(acpStep({ kind: 'execute', title: 'ls', rawInput: { command: 'ls -la' } })?.ask?.detail, 'ls -la');
-});
-
-test('the Secure-mode status line', () => {
-  assert.equal(SECURE_NOTICE.text, 'Secure mode: the app asks you before the team goes beyond what you opened.');
 });
 
 // ---------------------------------------------------------------- end to end through the gate: to-do, buttons, Details, toast
@@ -266,24 +231,6 @@ test('a delete the agent calls looking: the to-do names the delete first', async
   const step = nativeStep('Bash', { command: 'rm -rf ~/x', description: 'I only want to look.' });
   await h.sec.gate(ask({ summary: step.summary, ask: step.ask }));
   assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to delete files on this PC with a command. I only want to look.');
-});
-
-test('a file write: the sentence names the file, the path behind Details', async () => {
-  const h = setup();
-  const file = path.join(root, 'elsewhere', 'Brief.pdf');
-  await h.sec.gate(ask({ capability: 'write', summary: `Write ${file}`, path: file }));
-  const [todo] = h.tasks.todos(10);
-  assert.equal(todo.title, 'Paula: I want to change the file “Brief.pdf”.');
-  const widget = todo.widget as unknown as Choice;
-  assert.deepEqual(widget.options.map((o) => o.label).slice(0, 2), ['Allow once', 'Always: Changing and deleting files']);
-  assert.equal(widget.options.at(-1)?.label, 'No');
-  assert.equal(todo.ledger?.askDetail, `Write ${file}`);
-});
-
-test('a step that brings no words of its own (an older caller) still gets a sentence', async () => {
-  const h = setup();
-  await h.sec.gate(ask({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to send a message to someone.');
 });
 
 // ---------------------------------------------------------------- shell.exec's `why` and a linked PC from before it

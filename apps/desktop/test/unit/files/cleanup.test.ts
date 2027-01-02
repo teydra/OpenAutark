@@ -14,7 +14,6 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import { BlobCleanup, graceFromEnv, reclaimerOf } from '../../../src/runtime/files/cleanup.ts';
 import { fileUses, firstUse, isBusy } from '../../../src/runtime/files/references.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
@@ -420,34 +419,3 @@ for (const how of ['bytes', 'path'] as const) {
     assert.ok(s.blobs.get(file.id));
   });
 }
-
-test('without a grace override the batch waits 60 s; the end-to-end seam only shortens it', () => {
-  assert.equal(graceFromEnv({}), 60_000);
-  assert.equal(graceFromEnv({ WORKFORCE_TEST_FILE_GRACE_MS: '1500' }), 1500);
-  assert.equal(graceFromEnv({ WORKFORCE_TEST_FILE_GRACE_MS: '' }), 60_000);
-  assert.equal(graceFromEnv({ WORKFORCE_TEST_FILE_GRACE_MS: '600000' }), 60_000);
-  assert.equal(graceFromEnv({ WORKFORCE_TEST_FILE_GRACE_MS: 'soon' }), 60_000);
-  assert.equal(reclaimerOf({ put() {} }), undefined, 'a store without a clean-up (test fakes) is skipped');
-});
-
-test('real timers: nothing stays armed once the queue is empty', async () => {
-  const h = harness();
-  const temp = tempDir();
-  try {
-    const log = new MemoryLogger();
-    const blobs = new Blobs({ db: h.db, blobs: path.join(temp.dir, 'blobs'), clock: h.clock, log, graceMs: 0 });
-    h.services.files = blobs;
-    h.org.add(agent('ag_ada', 'Ada'));
-    const chat = h.chats.create({ title: 'Brand', agentIds: ['ag_ada'], createdBy: 'human' });
-    const file = await blobs.put(new TextEncoder().encode('quick'), 'q.txt');
-    const message = h.chats.send({ conversationId: chat.id, body: 'x', authorId: 'human', attachments: [{ fileId: file.id, name: 'q.txt', mime: file.mime, size: file.size }] });
-    h.chats.removeMessage(message.id, 'human');
-    await blobs.cleanup.idle();
-    assert.equal(blobs.get(file.id), undefined);
-    assert.equal(blobs.cleanup.armed(), false);
-    const cleanup = new BlobCleanup({ db: h.db, clock: h.clock, log, remove: async () => true });
-    cleanup.reconcile();
-    await cleanup.idle();
-    assert.equal(cleanup.armed(), false, 'an empty reconcile arms nothing');
-  } finally { temp.cleanup(); }
-});

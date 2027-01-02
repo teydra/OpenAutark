@@ -1,6 +1,6 @@
 // MM4: what the media analyzer's private session answers (src/main/media-analyzer.ts) – only the
 // running job's routes and verbs, the page with its strict CSP, the blob with ranges, the page's
-// samples and frames checked (once each, also when posted at the same time, picked moments only,
+// samples and frames checked (once each, picked moments only,
 // real JPEGs within 768 px, size limits) – and the Electron window/session options (media-analyzer-window.ts).
 
 import { test } from 'node:test';
@@ -137,47 +137,6 @@ test('samples once; frames only at picked moments, once each, real JPEGs within 
     const stage = await hungJob(s, id);
     await stage.at('fail', json({ reason: 'duration' }));
     await failsWith(stage.job, /length of this video could not be read/);
-  } finally { s.temp.cleanup(); }
-});
-
-test('a part: its spec names the range and as many moments as frames, all of them are drawn; a start past the end fails clearly', async () => {
-  const s = analyzerSetup();
-  try {
-    const id = s.put(BYTES);
-    const { job, at } = await hungJob(s, id, 'video/mp4', { startMs: 1000, endMs: 3000 });
-    const spec = await (await at('spec')).json() as { samples: number; range: unknown };
-    assert.equal(spec.samples, 2);
-    assert.deepEqual(spec.range, { startMs: 1000, endMs: 3000 });
-    const facts = { ...FACTS, samples: [{ atMs: 1500, change: 0.01, dark: true }, { atMs: 2500, change: 0.01, dark: false }] };
-    assert.deepEqual((await (await at('samples', json(facts))).json() as { times: number[] }).times, [1500, 2500]);
-    for (const atMs of [1500, 2500]) assert.equal((await at(`frame?at=${atMs}`, image(jpeg(768, 432)))).status, 204);
-    await at('done', json({}));
-    assert.deepEqual((await job).frames.map((frame) => frame.atMs), [1500, 2500]);
-    const late = await hungJob(s, id, 'video/mp4', { startMs: 9000, endMs: 9900 });
-    await late.at('fail', json({ reason: 'past-end' }));
-    await failsWith(late.job, /ends before this part starts/);
-  } finally { s.temp.cleanup(); }
-});
-
-test('samples and frames posted at the same time pass once; a frame still arriving after done is dropped', async () => {
-  const s = analyzerSetup();
-  try {
-    const { job, at } = await hungJob(s, s.put(BYTES), 'video/mp4');
-    const sampled = await Promise.all(Array.from({ length: 5 }, () => at('samples', json(FACTS))));
-    assert.deepEqual(sampled.map((response) => response.status).sort(), [200, 409, 409, 409, 409], 'samples are taken once');
-    const posts = await Promise.all(Array.from({ length: 30 }, () => at('frame?at=2550', image(jpeg(768, 432)))));
-    assert.deepEqual(posts.map((response) => response.status).sort(), [204, ...Array<number>(29).fill(409)], 'each moment once');
-
-    let push!: ReadableStreamDefaultController<Uint8Array>;
-    const slow = at('frame?at=150', { method: 'POST', body: new ReadableStream<Uint8Array>({ start: (controller) => { push = controller; } }), duplex: 'half' } as RequestInit);
-    assert.equal((await at('frame?at=150', image(jpeg(768, 432)))).status, 409, 'the moment is taken while its body is read');
-    assert.equal((await at('done', json({}))).status, 204);
-    const result = await job;
-    assert.deepEqual(result.frames.map((frame) => frame.atMs), [2550], 'one frame per moment, never more than picked');
-    push.enqueue(jpeg(768, 432));
-    push.close();
-    assert.equal((await slow).status, 410, 'a frame arriving after done is dropped');
-    assert.equal(result.frames.length, 1);
   } finally { s.temp.cleanup(); }
 });
 

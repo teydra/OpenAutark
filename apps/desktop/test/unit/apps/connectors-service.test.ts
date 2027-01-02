@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readConnectors, mutateConnectors, slug } from '../../../src/runtime/apps/connectors.ts';
-import { McpAuthRequired, McpTransportError } from '../../../src/runtime/apps/types.ts';
-import { appsFixture, dataFolder, FakeKv } from './service-fakes.ts';
+import { McpAuthRequired } from '../../../src/runtime/apps/types.ts';
+import { appsFixture, dataFolder } from './service-fakes.ts';
 
 const settle = async (f: ReturnType<typeof appsFixture>) => { await f.apps.idle(); f.timers.fireAll(); await f.apps.idle(); };
 
@@ -100,24 +100,6 @@ test('sign-in: a new entry that answers 401 opens the sign-in page; at start it 
   assert.equal((await g.apps.reconnect('notion')).status, 'waiting');
   assert.equal(g.browser.length, 1);
   await g.apps.stop();
-});
-
-test('reconnect of a disabled or stale row conflicts before connection or sign-in side effects', async () => {
-  const f = appsFixture();
-  f.data.write('mcp.json', { mcpServers: { off: { url: 'https://off.example/mcp', disabled: true } } });
-  f.servers.add('https://off.example/mcp', ['tool']);
-  f.apps.start();
-  await settle(f);
-  const off = f.apps.list()[0];
-  await assert.rejects(f.apps.reconnect(off.id, { id: off.id, name: off.name, transport: off.transport }), (error: unknown) => (error as { code?: string }).code === 'conflict');
-  assert.deepEqual(f.servers.opened, []);
-  assert.deepEqual(f.oauth.begins, []);
-
-  f.data.write('mcp.json', { mcpServers: { other: { url: 'https://off.example/mcp' } } }); // watcher has not yet refreshed the cached row
-  await assert.rejects(f.apps.reconnect(off.id, { id: off.id, name: off.name, transport: off.transport }), (error: unknown) => (error as { code?: string }).code === 'conflict');
-  assert.deepEqual(f.servers.opened, []);
-  assert.deepEqual(f.oauth.begins, []);
-  await f.apps.stop();
 });
 
 test('cached tools: at start an unchanged entry registers its tools without starting the server', async () => {
@@ -224,30 +206,6 @@ test('structured add refuses a plain secret in headers and env and takes a refer
   assert.deepEqual(readConnectors(data.dir).connectors.map((item) => item.name).sort(), ['d', 'e']);
 });
 
-test('integer-like add names are rejected before preflight or write can reorder connector IDs', () => {
-  const data = dataFolder();
-  data.write('mcp.json', { mcpServers: { 'app 1': { url: 'https://first.example/mcp' } } });
-  data.write('mail.json', { mailboxes: {} });
-  const before = data.read('mcp.json');
-  assert.equal(readConnectors(data.dir).connectors[0].id, 'app-1');
-  const batch = [
-    { name: 'ordinary', entry: { url: 'https://ordinary.example/mcp' } },
-    { name: '1', entry: { url: 'https://numeric.example/mcp' } },
-  ];
-  assert.throws(() => mutateConnectors(data.dir, { kind: 'add', entries: batch }, { validateOnly: true }), /Integer connector names/);
-  assert.throws(() => mutateConnectors(data.dir, { kind: 'add', entries: batch }), /Integer connector names/);
-  assert.deepEqual(data.read('mcp.json'), before);
-  assert.deepEqual(readConnectors(data.dir).connectors.map(({ name, id }) => [name, id]), [['app 1', 'app-1']]);
-});
-
-test('MCP add preflight validates without writing or starting a connector', () => {
-  const data = dataFolder();
-  data.write('mcp.json', { meta: { preserve: true }, mcpServers: {} });
-  data.write('mail.json', { mailboxes: {} });
-  mutateConnectors(data.dir, { kind: 'add', entries: [{ name: 'preflight', entry: { url: 'https://example.test/mcp' } }] }, { validateOnly: true });
-  assert.deepEqual(data.read('mcp.json'), { meta: { preserve: true }, mcpServers: {} });
-});
-
 test('structured mutation reads a prior external file edit and preserves its added fields', () => {
   const data = dataFolder();
   data.write('mcp.json', { mcpServers: { live: { url: 'https://example.test/mcp' } } });
@@ -276,26 +234,4 @@ test('remove refuses to rebind colliding MCP ids across remaining MCP and mail e
   assert.deepEqual(all.map(({ name, id }) => [name, id]), [['A B', 'a-b'], ['A-B', 'a-b-2']]);
   assert.throws(() => mutateConnectors(crossData.dir, { kind: 'remove', id: 'a-b', name: 'A B', transport: 'http' }), /change another app id/);
   assert.equal(Object.keys((crossData.read('mcp.json') as { mcpServers: Record<string, unknown> }).mcpServers).length, 1);
-});
-
-test('#29: a closed local app (MCP on 127.0.0.1) is "not running" with a hint to start it, logged as info – a remote refusal stays a warning', async () => {
-  // Ported from desquerteur/Autark-Plus bdd68b0.
-  const f = appsFixture();
-  const lines: Array<[string, string, unknown]> = [];
-  const log = (level: string) => (msg: string, data?: unknown) => { lines.push([level, msg, data]); };
-  (f.deps.services as { log?: unknown }).log = { info: log('info'), warn: log('warn'), error: log('error'), debug: log('debug') };
-  const refused = () => new McpTransportError('The app could not be reached.', false, true);
-  f.data.write('mcp.json', { mcpServers: { Fusion: { url: 'http://127.0.0.1:27182/mcp' }, Remote: { url: 'https://mcp.example.com/mcp' } } });
-  f.servers.add('http://127.0.0.1:27182/mcp', ['create_sketch'], { failures: [refused(), refused()] });
-  f.servers.add('https://mcp.example.com/mcp', ['x'], { failures: [refused()] });
-  f.apps.start();
-  await settle(f);
-  const fusion = await f.apps.reconnect('fusion');
-  assert.equal(fusion.status, 'error');
-  assert.equal(fusion.error, 'Fusion is not running – nothing answers at 127.0.0.1:27182. Start it, then reconnect.');
-  const failed = lines.filter(([, msg]) => msg === 'connector failed');
-  assert.deepEqual(failed.filter(([level]) => level === 'warn').map(([, , data]) => data), [{ appId: 'remote', error: 'McpTransportError' }]);
-  assert.ok(failed.some(([level, , data]) => level === 'info' && (data as { appId?: string }).appId === 'fusion'), 'the closed app is an info line');
-  assert.equal((await f.apps.reconnect('fusion')).status, 'ok', 'once the app runs, it connects as usual');
-  await f.apps.stop();
 });

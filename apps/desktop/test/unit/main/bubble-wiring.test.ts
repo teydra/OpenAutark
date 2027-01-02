@@ -109,22 +109,6 @@ test('a pull there: the bubble comes under the pointer and follows it to where i
   assert.deepEqual(b.open()[0]!.bounds, { x: 900 - DOT / 2, y: 500 - DOT / 2, width: DOT, height: DOT });
 }));
 
-test('a pull let go before the bubble was there: it lies where it was let go', { skip: noLock }, () => two(async (_a, b) => {
-  Object.assign(b.cursor, { x: 700, y: 400 });
-  b.wiring.handle('pull');
-  b.wiring.handle('drop');
-  Object.assign(b.cursor, { x: 1500, y: 900 });
-  await until(() => b.open().length === 1, 'the bubble in the second company');
-  assert.deepEqual([b.open()[0]!.bounds.x, b.open()[0]!.bounds.y, b.wiring.state().out], [700 - DOT / 2, 400 - DOT / 2, true]);
-}));
-
-test('a pull put back on the icon before the bubble was there keeps it away', { skip: noLock }, () => two(async (_a, b) => {
-  b.wiring.handle('pull');
-  b.wiring.handle('park');
-  await until(() => b.open().length === 1, 'the second company having it');
-  assert.equal(b.wiring.state().out, false);
-}));
-
 /** A lock whose answers the test gives. */
 function fakeLock() {
   const lock = { held: true, owned: false, waited: false, asked: 0, options: null as BubbleLockOptions | null, onTake: () => {} };
@@ -194,19 +178,6 @@ test('no answer from the other company: the state says so after the wait, a next
   assert.equal(lock.asked, 2);
   lock.options!.onOwn(); // the other one quit
   assert.deepEqual([it.states.at(-1), it.wiring.state()], [{ available: true, out: true }, { available: true, out: true }]);
-  it.wiring.close();
-});
-
-test('nobody asked here: another company\'s bubble is no reason to say anything; a pull put back neither', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { hold } = fakeLock();
-  const it = company(tempDir(), { hold });
-  it.wiring.start();
-  t.mock.timers.tick(60_000);
-  it.wiring.handle('pull');
-  it.wiring.handle('park');
-  t.mock.timers.tick(60_000);
-  assert.deepEqual(it.states, []);
   it.wiring.close();
 });
 

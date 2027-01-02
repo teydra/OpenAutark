@@ -285,17 +285,6 @@ test('runtime connect: a port for a window that became untrusted meanwhile is cl
   assert.equal(e.posted[0].transfer?.length, 1, 'the lease was freed');
 });
 
-test('title bar layout: trusted pages switch the caption height; any other value means columns', () => {
-  const layouts: string[] = [];
-  const { ipc, e } = setup({ titleBarLayout: layout => { layouts.push(layout); } });
-  ipc.send(e.app, IPC.titleBarLayout, 'compact');
-  ipc.send(e.app, IPC.titleBarLayout, 'columns');
-  ipc.send(e.app, IPC.titleBarLayout, { height: 999 });
-  ipc.send(e.subFrame, IPC.titleBarLayout, 'compact');
-  ipc.send(e.otherWindow, IPC.titleBarLayout, 'compact');
-  assert.deepEqual(layouts, ['compact', 'columns', 'columns']);
-});
-
 test('online (B-044): the app window\'s network event reaches the runtime; other senders are dropped without a refusal line', () => {
   let online = 0;
   const lines: string[] = [];

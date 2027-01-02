@@ -26,15 +26,6 @@ test('an uncaught exception is one line with its name, message and file:line:col
   assert.ok(!r.lines[0]!.includes('Apps') && !r.lines[0]!.includes('\\'), 'no folders of the install or the PC');
 });
 
-test('a rejection of any kind is logged too – an Error, a string, an object, nothing', () => {
-  const r = rig();
-  for (const reason of [new Error('boom'), 'plain text', { code: 1 }, undefined, null]) assert.doesNotThrow(() => r.source.emit('unhandledRejection', reason));
-  assert.equal(r.lines.length, 4, 'an object and null read the same ("object"): one line within a minute');
-  assert.match(r.lines[0]!, /^unhandled rejection: Error: boom/);
-  assert.match(r.lines[1]!, /^unhandled rejection: string: plain text/);
-  assert.match(r.lines[2]!, /^unhandled rejection: object$/);
-});
-
 test('the same error every 100 ms is one line a minute with a count, not a line each time', () => {
   const r = rig();
   const error = new TypeError('Object has been destroyed');

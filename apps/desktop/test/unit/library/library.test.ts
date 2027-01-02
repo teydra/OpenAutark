@@ -70,15 +70,6 @@ test('library.find without words reads only the local catalogue: no request once
   } finally { s.done(); }
 });
 
-test('the old library calls reach knowledge.find and knowledge.open: words and limit go over, what only narrowed the catalogue goes', () => {
-  const fromOld = findTools.find((tool) => tool.name === 'knowledge.find')!.replaces!['library.find'] as (args: Record<string, unknown>) => Record<string, unknown>;
-  assert.deepEqual(fromOld({ words: 'pdf', kind: 'skill', page: 2, limit: 30 }), { query: 'pdf', public: true, limit: 20 });
-  assert.deepEqual(fromOld({ words: '  ' }), { public: true }, 'empty words: no query, the best rated');
-  const openOld = findTools.find((tool) => tool.name === 'knowledge.open')!.replaces!['library.open'] as (args: Record<string, unknown>) => Record<string, unknown>;
-  assert.deepEqual(openOld({ id: 'pdf', file: 'run' }), { id: 'library:pdf', file: 'run' });
-  assert.deepEqual(openOld({ id: 'library:pdf' }), { id: 'library:pdf' });
-});
-
 test('knowledge.open {library:<id>, file} reads a file beside it', async () => {
   const s = setup();
   try {

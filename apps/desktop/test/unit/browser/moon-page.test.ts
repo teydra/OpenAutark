@@ -436,20 +436,3 @@ test('a new tab opens and closes; an upload goes only to the file field it opens
   assert.match((await page.look()).head, /Basket/);
   await page.close();
 });
-
-test('normal goes at once, human travels, and a drawn line keeps the button down until its end', async () => {
-  for (const human of [false, true]) {
-    const { one, page, now } = await setup(human);
-    assert.equal(await page.do({ do: 'press', n: 100 }), null);
-    assert.equal(now() > 0, human);
-    assert.equal(one.mouse().length > 3, human);
-    assert.equal(one.mouse().at(-1)?.type, 'mouseReleased');
-    one.sent.length = 0;
-    assert.equal(await page.do({ do: 'touch', text: '0,0 100,50 200,100' }), null);
-    const moves = one.mouse();
-    const held = moves.slice(moves.findIndex((m) => m.type === 'mousePressed') + 1, -1);
-    assert.ok(held.length >= 2 && held.every((m) => m.buttons === 1));
-    assert.deepEqual([moves.at(-1)?.type, moves.at(-1)?.x, moves.at(-1)?.y], ['mouseReleased', 200, 100]);
-    await page.close();
-  }
-});

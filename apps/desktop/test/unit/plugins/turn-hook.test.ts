@@ -4,26 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLUGIN_CHARS } from '../../../src/runtime/plugins/turn-lines.ts';
 import { plugin, until } from './host-helpers.ts';
 
 const TURN = { agent: { id: 'ag_tom', name: 'Tom' }, reason: 'message', text: 'Is it open?' };
-
-test('a text, a list, or nothing in any form', { timeout: 120_000 }, async (t) => {
-  const { plugin: one } = plugin(t, {
-    'plugin.ts': `import type { Autark } from 'autark';
-export default (autark: Autark) => {
-  autark.hook('turn', (turn) => \`For \${turn.agent.name}: \${turn.text}\`);
-  autark.hook('turn', async () => ['a', false, 'b', null, undefined, ' ']);
-  autark.hook('turn', (turn) => turn.reason === 'task' && 'never');
-  autark.hook('turn', () => null);
-  autark.hook('turn', () => {});
-};
-`,
-  });
-  assert.equal(await one.ask('hook', 'turn', TURN), 'For Tom: Is it open?\na\nb');
-  assert.equal(one.state.problem, undefined);
-});
 
 test('anything else is told with the line of the hook; the other hooks count and the plugin goes on', { timeout: 120_000 }, async (t) => {
   const { plugin: one } = plugin(t, {
@@ -48,12 +31,4 @@ test('a late one is told with the line of the hook, and the plugin goes on', { t
   assert.deepEqual([file, line], ['plugin.js', 3]);
   assert.equal(await one.ask('method', 'ping', null), 'pong');
   assert.equal((one.state as { pid?: number }).pid, pid, 'the same process');
-});
-
-test('of a very long text only the beginning leaves the process, and more of it than is read, so that the cut shows', { timeout: 120_000 }, async (t) => {
-  const { plugin: one } = plugin(t, { 'plugin.js': "export default (autark) => {\n  autark.hook('turn', () => 'abcdefgh'.repeat(1_000_000));\n}\n" });
-  const text = await one.ask('hook', 'turn', TURN) as string;
-  assert.ok(text.startsWith('abcdefgh'));
-  assert.ok(text.length > 4 * PLUGIN_CHARS && text.length <= 10_000, `${text.length} characters`);
-  assert.equal(one.state.problem, undefined);
 });

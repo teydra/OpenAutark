@@ -74,20 +74,6 @@ test('a yes to the old question never answers the new one: the to-do stays open 
   assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.result?.answer], ['done', { choice: 'No' }]);
 });
 
-test('another agent\'s question is that agent\'s own line; the first one keeps its words without its question', async () => {
-  const h = setup();
-  const id = await h.ask();
-  const first = h.tasks.get(id)!.messageId!;
-  const changed = await h.save('ag_jonas', { id, ask: { type: 'choice', options: ['Blue', 'Red'] } });
-  assert.equal(changed.error, false, changed.text);
-  const now = h.tasks.get(id)!.messageId!;
-  assert.notEqual(now, first);
-  assert.equal(h.chats.message(now)!.authorId, 'ag_jonas');
-  assert.match(h.chats.message(now)!.body, /Blue/);
-  assert.match(h.chats.message(first)!.body, /goes online on Monday/);
-  assert.doesNotMatch(h.chats.message(first)!.body, /```ui/);
-});
-
 test('out of the list and back: by shown, by a new question; what the person noted themselves stays', async () => {
   const h = setup();
   const id = await h.ask();

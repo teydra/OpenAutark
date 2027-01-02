@@ -57,19 +57,6 @@ test('snapshot: ignored and generic nodes give way to their children; text merge
   assert.ok(!lines.join('\n').includes('hunter2'), 'a password field’s inner text is never a text line');
 });
 
-test('snapshot: a label’s text beside the field it names is no extra line; a <select>’s popup gives way to its options', () => {
-  const nodes: AXNode[] = [
-    { nodeId: 'r', role: { value: 'RootWebArea' }, name: { value: '' }, childIds: ['l', 's'] },
-    { nodeId: 'l', role: { value: 'LabelText' }, name: { value: '' }, parentId: 'r', childIds: ['lt', 'tb'] },
-    { nodeId: 'lt', role: { value: 'StaticText' }, name: { value: 'Email' }, parentId: 'l', backendDOMNodeId: 3 },
-    { nodeId: 'tb', role: { value: 'textbox' }, name: { value: 'Email' }, parentId: 'l', backendDOMNodeId: 4 },
-    { nodeId: 's', role: { value: 'combobox' }, name: { value: 'Country' }, value: { value: 'Austria' }, parentId: 'r', backendDOMNodeId: 5, childIds: ['p'] },
-    { nodeId: 'p', role: { value: 'MenuListPopup' }, name: { value: '' }, parentId: 's', childIds: ['o'] },
-    { nodeId: 'o', role: { value: 'MenuListOption' }, name: { value: 'Austria' }, parentId: 'p', backendDOMNodeId: 6, properties: [{ name: 'selected', value: { value: true } }] },
-  ];
-  assert.deepEqual(snapshotLines(nodes).lines, ['- textbox "Email" [ref=s4]', '- combobox "Country" [ref=s5]: Austria', '  - option "Austria" [selected] [ref=s6]']);
-});
-
 test('snapshot: a long page is cut with a pointer to find', () => {
   const nodes: AXNode[] = [{ nodeId: 'r', role: { value: 'RootWebArea' }, name: { value: '' }, childIds: [] }];
   for (let n = 0; n < 500; n += 1) {

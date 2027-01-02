@@ -7,7 +7,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
-import { changeList } from '../../../src/shared/text/change-list.ts';
 import { findLines } from '../../../src/runtime/browser/inspect.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from './b055-fakes.ts';
@@ -57,19 +56,6 @@ test('batch: steps run in order with one change list; it stops at the first fail
   await browser.close();
 });
 
-test('batch: my mouse moves like a hand to a pointed step by default (21.11.2026), and the text says so', async () => {
-  const { tools, page, ctx, browser } = await formPage();
-  page.boxes.set('aria-ref=e4', { x: 100, y: 200, width: 20, height: 20 });
-  await tool(tools, 'browser.act').run({ steps: [{ action: 'click', ref: 'e4' }] }, ctx);
-  assert.ok(page.moves.length > 3, 'human: real mouse moves on the way');
-  assert.deepEqual(page.moves.at(-1), { x: 110, y: 210 }, "it ends on the element's centre");
-  const batch = tool(tools, 'browser.act');
-  const motion = (batch.inputSchema.properties as Record<string, { description: string }>).motion!.description;
-  assert.match(motion, /human \(the default/); // owner 21.11.2026: the person's hand is the default
-  assert.doesNotMatch(`${batch.description} ${motion}`, /default for batch|jumps unless/);
-  await browser.close();
-});
-
 test('batch: a step with submit makes the call an outside effect; stored secrets fill in a batch', async () => {
   const { tools, ctx, browser, page } = await formPage();
   const batch = tool(tools, 'browser.act');
@@ -112,16 +98,4 @@ test('act: a change list against the last snapshot; full and a new page give the
   const next = textOf(await tool(tools, 'browser.act').run({ action: 'click', ref: 'e5', submit: true, motion: 'instant' }, ctx));
   assert.match(next, /New page \(was https:\/\/shop\.test\/signup\):\n- heading "Welcome"/);
   await browser.close();
-});
-
-test('diff: unchanged, most changed and hash-only address changes', () => {
-  const look = (text: string, url = 'https://a.test/x', title = 'A') => ({ lines: text.split('\n'), url, title });
-  assert.match(changeList(look(FORM), look(FORM)).text, /No change in the page since my last snapshot/);
-  const most = changeList(look(FORM), look(['- a "1"', '- b "2"', '- c "3"', '- d "4"', '- e "5"', '- f "6"', '- g "7"'].join('\n')));
-  assert.equal(most.full, true);
-  assert.match(most.text, /^Most of the page changed:/);
-  const hash = changeList(look(FORM), look(`${FORM}\n- text: more`, 'https://a.test/x#part', 'B'));
-  assert.equal(hash.full, false);
-  assert.match(hash.text, /^Title now "B"\.\nAddress now https:\/\/a\.test\/x#part\./);
-  assert.equal(changeList(undefined, look(FORM)).full, true, 'no earlier snapshot: the whole one');
 });

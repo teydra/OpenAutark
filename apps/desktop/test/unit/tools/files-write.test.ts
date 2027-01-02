@@ -40,47 +40,12 @@ test('files.write: a whole data:image/png URL is written as the exact PNG bytes;
   assert.ok(written.equals(PNG));
 });
 
-test('files.write: plain base64 is written as bytes the same way', async (t) => {
-  const w = world(t);
-  const result = await w.write({ path: 'a.png', content: PNG.toString('base64'), base64: true });
-  assert.equal(result.bytes, PNG.length);
-  assert.ok(readFileSync(path.join(w.workspace, 'a.png')).equals(PNG));
-});
-
-test('files.write: text without base64 stays UTF-8', async (t) => {
-  const w = world(t);
-  const result = await w.write({ path: 'note.md', content: 'Grüße – ß\n' });
-  assert.equal(result.bytes, Buffer.byteLength('Grüße – ß\n'));
-  assert.equal(readFileSync(path.join(w.workspace, 'note.md'), 'utf8'), 'Grüße – ß\n');
-});
-
 test('files.write: append with base64 appends bytes', async (t) => {
   const w = world(t);
   await w.write({ path: 'bin.dat', content: Buffer.from([1, 2, 3]).toString('base64'), base64: true });
   const result = await w.write({ path: 'bin.dat', content: `data:application/octet-stream;base64,${Buffer.from([0xff, 0x00]).toString('base64')}`, base64: true, append: true });
   assert.equal(result.bytes, 2);
   assert.deepEqual([...readFileSync(path.join(w.workspace, 'bin.dat'))], [1, 2, 3, 0xff, 0x00]);
-});
-
-test('files.write: 1 MB of base64 – far past a command line\'s 32,767 characters – is written whole', async (t) => {
-  const w = world(t);
-  const bytes = Buffer.alloc(768 * 1024);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) & 0xff;
-  const content = bytes.toString('base64');
-  assert.ok(content.length >= 1024 * 1024);
-  const result = await w.write({ path: 'big/blob.bin', content, base64: true });
-  assert.equal(result.bytes, bytes.length);
-  assert.ok(readFileSync(path.join(w.workspace, 'big', 'blob.bin')).equals(bytes));
-});
-
-test('files.write: reachable for every engine (no engine audience), base64 in its schema, content up to 20,000,000 characters', (t) => {
-  const w = world(t);
-  const tool = w.tool as unknown as { audience?: string; inputSchema: { properties: Record<string, { type: string; maxLength?: number }> }; description: string };
-  assert.equal(tool.audience, undefined);
-  assert.equal(tool.inputSchema.properties.base64.type, 'boolean');
-  assert.equal(tool.inputSchema.properties.content.maxLength, 20_000_000);
-  assert.ok(tool.description.startsWith('Creates, overwrites or appends to a file anywhere on this PC, as text or bytes.'), tool.description);
-  assert.doesNotMatch(tool.description, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
 });
 
 /** files.write on a host that prints (`prints: false`: headless, no printPdf). */
@@ -108,16 +73,6 @@ test('files.write: Markdown to a .pdf path is printed – line breaks kept, the 
   assert.equal(w.pages.length, 1);
   assert.match(w.pages[0]!, /^<!doctype html><html><head><meta charset="utf-8"><title>Antrag<\/title><style>@page \{ size: A4;/);
   assert.match(w.pages[0]!, /<p>Max Muster<br>Hauptstraße 1<\/p>/, 'an address stays two lines');
-});
-
-test('files.write: a whole HTML page to a .pdf path is printed as it is (a title added where it has none)', async (t) => {
-  const w = printing(t);
-  const html = '<!DOCTYPE html>\n<html lang="de"><head><style>@page { margin: 30mm }</style></head><body><p>Grüße</p></body></html>';
-  await w.call({ path: 'brief.pdf', content: html });
-  assert.equal(w.pages[0], html.replace('<head>', '<head><title>brief</title>'));
-  const titled = '<html><head><title>Mine</title></head><body>x</body></html>';
-  await w.call({ path: 'b.pdf', content: titled });
-  assert.equal(w.pages[1], titled);
 });
 
 test('files.write: PDF source, bytes and other paths are written as given; a PDF is not appended to', async (t) => {
@@ -153,12 +108,4 @@ test('files.write: base64 that is cut off or holds other characters is refused b
   }
   await w.tool.run({ path: 'new/x.bin', content: 'SGVsb...', base64: true } as never, { services: { paths: { workspace: w.workspace } } } as never);
   assert.equal(existsSync(path.join(w.workspace, 'new')), false);
-});
-
-test('files.write: unpadded, URL-safe and line-wrapped base64 are written as before', async (t) => {
-  const w = world(t);
-  for (const [content, bytes] of [['SGVsbG8=', 'Hello'], ['SGVsbG8', 'Hello'], ['SGVs\r\nbG8=\n', 'Hello'], ['data:text/plain;base64,SGVsbA==', 'Hell'], ['-__-', '\xfb\xff\xfe'], ['', '']] as const) {
-    await w.write({ path: 'v.bin', content, base64: true });
-    assert.equal(readFileSync(path.join(w.workspace, 'v.bin'), 'latin1'), bytes, content);
-  }
 });

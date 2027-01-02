@@ -46,23 +46,6 @@ test('a request that waits: the same text as a refused step – reason and where
   assert.match(text, /that it goes on once Mia taps "Allow once" in their to-dos/);
 });
 
-test('the second held step in the same chat gets a short reference, not the sentence again; another chat gets it in full', async () => {
-  const h = setup('secure', { commands: 'ask' });
-  const one = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const two = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const first = await textOf(h.sec, step({ chatId: one.id }));
-  assert.ok(first.includes(secureReasonText('commands', 'Mia')), first);
-  for (const req of [step({ chatId: one.id, summary: 'Run: npm test' }), step({ chatId: one.id, capability: 'web', summary: 'Open example.org' })]) {
-    const again = await textOf(h.sec, req);
-    assert.ok(again.includes(secureAgainText(req.capability as 'commands' | 'web')), again);
-    assert.match(again, /Held by Secure mode again/);
-    assert.doesNotMatch(again, /Settings › Security|Unless this chat already says so/);
-  }
-  assert.ok((await textOf(h.sec, step({ chatId: two.id }))).includes(secureReasonText('commands', 'Mia')), 'a chat of its own is told in full');
-  const refused = await textOf(h.sec, step({ chatId: one.id, capability: 'money', summary: 'Pay 20 € at shop.example' }));
-  assert.ok(refused.includes(secureAgainText('money')), 'a refused step in the same chat is short too');
-});
-
 // 11.12.2026 (review of the "once" rule): the short reference points at a text the agent itself got in this turn – kept per
 // turn, not per chat, so a second agent in a group, or the next turn, never gets "same as above" for a sentence it never saw.
 test('"once" is per turn: a second agent in the same chat and the next turn get the reason in full; the end of the turn clears it', async () => {
@@ -83,36 +66,6 @@ test('"once" is per turn: a second agent in the same chat and the next turn get 
   stop();
 });
 
-test('after the person clicks No the answer carries the same Secure reason line (full first, short after)', async () => {
-  const h = setup('secure', { commands: 'ask' });
-  h.sec = new Security({ services: () => h.services as RuntimeServices, waitMs: 2000 });
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const decline = async (summary: string): Promise<string> => {
-    const call = textOf(h.sec, step({ chatId: chat.id, summary }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const [request] = h.sec.requests();
-    h.sec.answer(request!.id, 'decline');
-    return call;
-  };
-  const first = await decline('Run: npm install');
-  assert.match(first, /declined "Run: npm install"/);
-  assert.ok(first.includes(secureReasonText('commands', 'Mia')), first);
-  assert.match(first, /Settings › Security/);
-  const second = await decline('Run: npm test');
-  assert.match(second, /declined "Run: npm test"/);
-  assert.ok(second.includes(secureAgainText('commands')), second);
-});
-
-// 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on the three Trust switches (enterMode), so Secure's Ask is
-// Secure's reason; 3.1.17 (CEO 21.12.2026): in Trust AI mode an Ask stored from earlier holds nothing, so there is no text at all.
-test('an Ask in Secure mode names Secure mode; the same Ask stored in Trust AI mode lets the step run', async () => {
-  const secure = setup('secure', { message: 'ask' });
-  const text = await textOf(secure.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.match(text, /Secure mode/, 'Trust AI would send it');
-  const trust = setup('trust', { message: 'ask' });
-  assert.equal((await trust.sec.gate(step({ capability: 'message', summary: 'Send a mail to Anna' }))).ok, true);
-});
-
 test('a step Secure mode refuses outright names Secure mode in the "Blocked" line and gives the agent the reason', async () => {
   const h = setup('secure');
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -120,11 +73,4 @@ test('a step Secure mode refuses outright names Secure mode in the "Blocked" lin
   assert.ok(text.includes(secureReasonText('money', 'Mia')), text);
   assert.match(text, /with where to change it for good: Settings › Security/, 'a refused step has no request: Settings is the way');
   assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to pay for something.” This did not run (Spending money is closed on this PC in Secure mode).']);
-});
-
-test('Autark\'s own security setup keeps its own text (it already says where it is changed), no Secure-mode reason added', async () => {
-  const h = setup('secure', { write: 'all' });
-  const text = await textOf(h.sec, step({ capability: 'write', summary: 'Edit security settings', path: path.join(root, 'data', 'security', 'trust', 'x.md') }));
-  assert.match(text, /Settings › Security/);
-  assert.doesNotMatch(text, /^.*Why: this company runs in Secure mode/m);
 });

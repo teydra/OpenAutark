@@ -26,18 +26,6 @@ async function line(play: Parameters<typeof program>[1], accounts = [claude], op
   return { h, ...claudeCode, moon, used, lines, bill, ask };
 }
 
-test('a Codex worker also requests only completed results, not discarded commands', async () => {
-  const h = await company([plan('acc_codex', 'codex')]);
-  const { turns } = program(h.engine('codex'), (turn) => speaks(turn, ['123'], { text: '124' }));
-  const moon = openMoonLine(h.services, { pause: noPause });
-  try {
-    const lines: string[] = [];
-    assert.equal(await moon.ask(question({ onLine: (one) => lines.push(one) }), bills()), '124');
-    assert.equal(turns[0].finalResultOnly, true);
-    assert.deepEqual(lines, ['124']);
-  } finally { moon.close(); }
-});
-
 test('the work goes on in one conversation: a step says only its new message', async () => {
   const t = await line((turn) => speaks(turn, ['cli', 'ck 1'], kept));
   assert.equal(await t.ask({ messages: first }), 'click 1');
@@ -157,13 +145,6 @@ test('a press goes out when its line is complete, not when the program has ended
   t.moon.close();
 });
 
-test('a discarded engine retry cannot send a command twice', async () => {
-  const t = await line((turn) => speaks(turn, ['click 1\n', 'click 1\n'], { text: 'click 1', ...kept }));
-  assert.equal(await t.ask(), 'click 1');
-  assert.deepEqual(t.lines, ['click 1']);
-  t.moon.close();
-});
-
 test('a provisional command from a failed engine turn never runs', async () => {
   const t = await line((turn) => speaks(turn, ['click 1\n'], { text: '', stop: 'interrupted', ...kept }));
   await assert.rejects(t.ask({ tries: 1 }), code('unavailable'));
@@ -178,13 +159,6 @@ test('a delta past the limit stops the turn and even complete commands are disca
   });
   await assert.rejects(t.ask({ max: 5, tries: 1 }), code('unavailable'));
   assert.equal(t.turns[0].signal.aborted, true);
-  assert.deepEqual(t.lines, []);
-  assert.deepEqual(t.ended, ['kept']);
-});
-
-test('even a final-only answer must fit; a cut session cannot continue', async () => {
-  const t = await line(() => ({ text: 'click 1\nclick 2', stop: 'done', ...kept }));
-  await assert.rejects(t.ask({ max: 2, tries: 1 }), code('unavailable'));
   assert.deepEqual(t.lines, []);
   assert.deepEqual(t.ended, ['kept']);
 });

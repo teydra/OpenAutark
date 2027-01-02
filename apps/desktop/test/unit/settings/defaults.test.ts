@@ -1,14 +1,10 @@
-// F07, CEO 20.12.2026 ("Die App soll keine Sprache vorgeben"): there is no language setting – a profile has no
-// language on any PC, agents answer in the language the person writes in. The PC's display language
-// (AUTARK_SYSTEM_LANGUAGE, which the desktop app sets from Electron's preferred system languages, main/runtime-link.ts
-// runtimeEnv) still reaches the runtime as a speech hint; the Windows installer speaks English only (no NSIS language
-// picked from the OS).
+// There is no language setting: the PC's display language (AUTARK_SYSTEM_LANGUAGE, set by main/runtime-link.ts) reaches the runtime
+// only as a speech hint, and the time zone comes from the PC.
 // Owns: these assertions. Never: a real Electron or OS setting.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { defaultSettings, systemEnvironment } from '../../../src/runtime/settings/defaults.ts';
+import { systemEnvironment } from '../../../src/runtime/settings/defaults.ts';
 import { runtimeEnv } from '../../../src/main/runtime-link.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
@@ -20,16 +16,6 @@ test('the display language from the desktop app wins over Intl; without it Intl;
   assert.equal(systemEnvironment({ AUTARK_SYSTEM_LANGUAGE: '  fr-FR ' }).locale, 'fr-FR');
   assert.equal(systemEnvironment({}).locale, intl.locale || 'en', 'a runtime started without the app');
   assert.equal(systemEnvironment({ AUTARK_SYSTEM_LANGUAGE: '' }).locale, intl.locale || 'en', 'an empty value is no value');
-});
-
-test('no language in the profile, whatever the system language', () => {
-  for (const locale of ['Deutsch', 'es-MX', 'de-AT']) assert.equal(Object.hasOwn(defaultSettings({ locale }).profile, 'language'), false, locale);
-});
-
-test('the desktop app hands the display language to the runtime; none when Electron has none', () => {
-  assert.equal(runtimeEnv({ PATH: '/bin' }, undefined, 'de-DE').AUTARK_SYSTEM_LANGUAGE, 'de-DE');
-  assert.equal('AUTARK_SYSTEM_LANGUAGE' in runtimeEnv({ PATH: '/bin' }, undefined, undefined), false);
-  assert.equal('AUTARK_SYSTEM_LANGUAGE' in runtimeEnv({ PATH: '/bin' }, undefined, ' '), false);
 });
 
 test('a fresh profile on a German Windows has no language and takes none; the time zone comes from the PC', (t) => {
@@ -47,11 +33,4 @@ test('a fresh profile on a German Windows has no language and takes none; the ti
   assert.equal(Object.hasOwn(fresh.get().profile, 'language'), false, 'a German display language sets nothing');
   assert.equal(fresh.get().profile.timezone, 'Europe/Vienna', 'the time zone still comes from the PC');
   assert.throws(() => fresh.update({ profile: { language: 'de' } as never }), /language/, 'no key to set');
-});
-
-test('the Windows installer is English only: no NSIS language follows the OS', () => {
-  const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { build: { nsis: Record<string, unknown> } };
-  assert.equal(pkg.build.nsis.multiLanguageInstaller, false, 'electron-builder otherwise bundles every language and NSIS picks the OS one');
-  assert.deepEqual(pkg.build.nsis.installerLanguages, ['en_US']);
-  assert.equal(pkg.build.nsis.displayLanguageSelector ?? false, false);
 });

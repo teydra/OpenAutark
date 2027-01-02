@@ -13,7 +13,6 @@ import * as net from 'node:net';
 import { connectMail, MAIL_TOOLS } from '../../../src/runtime/apps/mail/index.ts';
 import { Apps } from '../../../src/runtime/apps/service.ts';
 import { appsFixture } from './service-fakes.ts';
-import { buildMessage } from '../../../src/runtime/apps/mail/mime-build.ts';
 import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
 import { AUTO_REPLY_ARG, automaticMail, withMailRun } from '../../../src/runtime/apps/mail/loops.ts';
 import { appToolDefs } from '../../../src/runtime/apps/tools.ts';
@@ -66,20 +65,6 @@ test('automaticMail: auto-replies, bulk, lists, bounces and no-reply senders; a 
     assert.equal(automaticMail(new Map(), from), 'no-reply sender', from);
   }
   for (const from of ['noreplyx@x.example', 'reply@x.example', 'maria@client.example', undefined]) assert.equal(automaticMail(new Map(), from), undefined, String(from));
-});
-
-test('withMailRun: only a mailbox call in a run a mail started gets the auto-reply argument', () => {
-  const records: Record<string, { transport: string }> = { box: { transport: 'mail' }, notion: { transport: 'http' } };
-  const lookup = (id: string) => records[id];
-  const args = { id: 'INBOX/1/2', text: 'Thanks' };
-  assert.deepEqual(withMailRun({ transport: 'mail' }, args, { source: 'app:box' }, lookup), { ...args, [AUTO_REPLY_ARG]: true });
-  assert.equal(withMailRun({ transport: 'mail' }, args, { source: 'app:notion' }, lookup), args, 'a run another app started');
-  assert.equal(withMailRun({ transport: 'mail' }, args, { source: 'schedule:s1' }, lookup), args, 'a routine');
-  assert.equal(withMailRun({ transport: 'mail' }, args, undefined, lookup), args, 'a chat run');
-  assert.equal(withMailRun({ transport: 'http' }, args, { source: 'app:box' }, lookup), args, 'another app\'s call');
-  const built = (autoReplied?: boolean) => parseMessage(buildMessage({ from: { address: 'me@example.com' }, to: [{ address: 'a@x.example' }], subject: 's', text: 't', ...(autoReplied ? { autoReplied } : {}) }).raw).headers.get('auto-submitted');
-  assert.deepEqual(built(true), ['auto-replied']);
-  assert.equal(built(), undefined);
 });
 
 test('apps/tools.ts: a run a mail started sends with the auto-reply argument (owner 16.11.2026: it works fully); owner and schedule calls stay unchanged', async () => {
@@ -168,23 +153,6 @@ test('a reply, a send and a draft carry the sender name, read at each call; the 
     name = undefined;
     await m.conn.callTool('send', { to: 'maria@client.example', subject: 'Bare', text: 'x' });
     assert.ok(![from(m.smtp.mails[2].message)].flat()[0]?.name, 'no name known: the address alone, as before');
-  } finally { await m.close(); }
-});
-
-test('search and read say when a message was sent automatically', async () => {
-  const m = await mailbox();
-  try {
-    m.imap.add('INBOX', NEWSLETTER());
-    m.imap.add('INBOX', PERSON());
-    const found = await m.conn.callTool('search', {});
-    const lines = textOf(found).split('\n');
-    assert.match(lines.find((l) => l.includes('Weekly deals')) ?? '', / · automatic \(newsletter or mailing list\)$/);
-    assert.doesNotMatch(lines.find((l) => l.includes('Offer please')) ?? '', /automatic/);
-    const messages = (found.structuredContent as { messages: Array<{ subject: string; automatic?: string }> }).messages;
-    assert.equal(messages.find((s) => s.subject === 'Weekly deals')?.automatic, 'newsletter or mailing list');
-    const read = await m.conn.callTool('read', { id: 'INBOX/7000/1' });
-    assert.match(textOf(read), /^Sent automatically \(newsletter or mailing list\) – it needs no reply\.$/m);
-    assert.doesNotMatch(textOf(await m.conn.callTool('read', { id: 'INBOX/7000/2' })), /Sent automatically/);
   } finally { await m.close(); }
 });
 

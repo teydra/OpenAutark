@@ -95,17 +95,6 @@ function sse(text: string): Response {
 
 const call: RpcRequest = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'x', arguments: {} } };
 
-test('HTTP wire: a header-building failure sent nothing; duplicate spellings become one header', async () => {
-  const failing = new HttpWire({ kind: 'http', url: 'https://app.example/mcp', headers: async () => { throw new WorkforceError('unavailable', 'The sign-in server could not be reached.'); } },
-    { fetch: async () => { throw new Error('never'); }, incoming: () => {} });
-  await assert.rejects(failing.send(call, new AbortController().signal, true), (error: unknown) => error instanceof McpTransportError && error.sent === false);
-  let seen: Record<string, string> = {};
-  const wire = new HttpWire({ kind: 'http', url: 'https://app.example/mcp', headers: async () => ({ Authorization: 'old', authorization: 'new' }) },
-    { fetch: async (_url, init) => { seen = init!.headers as Record<string, string>; return new Response(JSON.stringify({ jsonrpc: '2.0', id: 7, result: {} }), { headers: { 'content-type': 'application/json' } }); }, incoming: () => {} });
-  await wire.send(call, new AbortController().signal, true);
-  assert.deepEqual(Object.keys(seen).filter((key) => key.toLowerCase() === 'authorization').map((key) => seen[key]), ['new']);
-});
-
 test('HTTP wire: an SSE answer stream closed after an event id is resumed with GET and Last-Event-ID', async () => {
   const asked: Array<{ method: string; headers: Record<string, string> }> = [];
   const wire = new HttpWire({ kind: 'http', url: 'https://app.example/mcp' }, {

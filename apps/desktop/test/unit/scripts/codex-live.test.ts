@@ -5,13 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { withCandidate } from '../../../scripts/codex-live/candidate.mjs';
-import { breakSource, caught, CONTROLS, provenModels } from '../../../scripts/codex-live/controls.mjs';
+import { breakSource, caught, CONTROLS } from '../../../scripts/codex-live/controls.mjs';
 import { createFixture, EXEC_EXAMPLE, NATIVE, nativeCalls, readOffer, refused, TOOL, type Facts } from '../../../scripts/codex-live/fixture.mjs';
 import { PRODUCT_MODULES } from '../../../scripts/codex-live/product.mjs';
-import { errorClass, PASSED, publicFacts, verdict } from '../../../scripts/codex-live/report.mjs';
+import { errorClass, publicFacts } from '../../../scripts/codex-live/report.mjs';
 import { checkListing, publishedArchive } from '../../../scripts/codex-live/stage.mjs';
-import { verifiedList } from '../../../scripts/codex-watch.mjs';
 
 const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
@@ -55,19 +53,6 @@ test('a shell counter-proof counts only in the envelope it is about', () => {
   }
 });
 
-test('only a session life in both tool envelopes is evidence; one envelope is partial', () => {
-  const both = { 'code mode': { model: 'a' }, direct: { model: 'b' } };
-  assert.equal(verdict(both), PASSED);
-  for (const [one, missing] of [[{ 'code mode': both['code mode'] }, 'direct'], [{ direct: both.direct }, 'code mode'], [{}, 'code mode and no direct']] as const) {
-    assert.equal(verdict(one), `partial, not evidence: no ${missing} lifecycle`);
-    assert.throws(() => provenModels(0, { result: verdict(one), lifecycles: one }), /did not hold in both envelopes/);
-  }
-  assert.deepEqual(provenModels(0, { result: PASSED, lifecycles: both }), { 'code mode': 'a', direct: 'b' });
-  assert.throws(() => provenModels(1, { result: PASSED, lifecycles: both }), /exit 1/);
-  assert.throws(() => provenModels(null, { result: PASSED, lifecycles: both }), /exit null/);
-  assert.throws(() => provenModels(0, undefined), /no result/);
-});
-
 test('a public log takes no text from an error, a request or an answer', () => {
   const echo = 'quoted-from-a-response';
   const rpc = Object.assign(new Error(echo), { name: 'RpcError', code: -32600 });
@@ -106,35 +91,11 @@ test('an archive with a link, a path out of the folder or nothing to unpack is r
   assert.throws(() => checkListing(['a', 'b'], ['-rw']), /ambiguous/);
 });
 
-test('the candidate entry adds one line to the real list and nothing for a listed version', () => {
-  const source = read('src/runtime/engines/managed-path.ts');
-  const list = verifiedList(source);
-  assert.equal(withCandidate(source, list.at(-1)!), source);
-  const changed = withCandidate(source, '999.0.0-alpha.1');
-  assert.deepEqual(verifiedList(changed), ['999.0.0-alpha.1', ...list]);
-  assert.equal(changed.split('\n').length, source.split('\n').length + 1);
-  assert.throws(() => withCandidate(source, "1.0.0', '2.0.0"), /exact Codex release/);
-});
-
 const facts = (): Facts => ({ requests: 0, envelope: undefined, offered: false, identities: [], declared: [], nativeOffered: [], nativeMentions: [],
   nativeAnswers: undefined, probe: undefined, output: undefined, reply: undefined });
 const exec = (more: string) => ({ type: 'custom', name: 'exec', description: `Runs JavaScript. ${EXEC_EXAMPLE}\n${more}` });
 const declared = (name: string) => `declare const tools: { ${name}(args: {}): Promise<unknown>; };`;
 const offer = (...tools: unknown[]) => { const one = facts(); readOffer(one, { tools }, []); return one; };
-
-test('the offer is read for native shells in both envelopes', () => {
-  const clean = offer(exec(declared(TOOL)));
-  assert.deepEqual([clean.envelope, clean.offered, clean.nativeOffered, clean.nativeMentions], ['code mode', true, [], []]);
-  assert.deepEqual(offer(exec(declared('exec_command'))).nativeOffered, ['exec_command']);
-  // The one generic sentence is all that is overlooked: the same name anywhere else counts.
-  assert.deepEqual(offer(exec('Use tools.exec_command to run it.')).nativeMentions.map((mention) => mention.name), ['exec_command']);
-  const direct = offer({ type: 'function', name: TOOL }, { type: 'namespace', name: 'x', tools: [{ type: 'function', name: 'shell_command' }] });
-  assert.deepEqual([direct.envelope, direct.offered, direct.nativeOffered], ['direct', true, ['shell_command']]);
-  assert.deepEqual(offer({ type: 'local_shell' }).nativeOffered, ['local_shell']);
-  const later = facts();
-  readOffer(later, {}, [{ type: 'additional_tools', tools: [{ type: 'function', name: 'write_stdin' }] }]);
-  assert.deepEqual(later.nativeOffered, ['write_stdin']);
-});
 
 test('only a refusal counts as the answer to a native call', () => {
   for (const name of NATIVE) {

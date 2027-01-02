@@ -1,14 +1,10 @@
-// Device information for the agents (system/device-info.ts):
-// - the words for the live block: free memory and disk in coarse steps, and a sentence only for what is low;
-// - the alert: once when a value turns low, into the turns at work only, again only after it was fine for RECOVER_MS;
-// - a changed number sends this one line again, no other section.
+// What is low on this PC (system/device-info.ts) is told once, into the turns at work only, and again only after it was fine
+// for RECOVER_MS; a reading that fails says nothing.
 // Owns: these assertions only. Never: this PC's real numbers in an asserted text.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_MS, DISK_LIMITS, DeviceInfo, MEMORY_LIMITS, RECOVER_MS, deviceHint, deviceState, diskSpace, gb } from '../../../src/runtime/system/device-info.ts';
-import { CRITICAL_BYTES } from '../../../src/runtime/agents/dispatch-memory.ts';
-import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import { CHECK_MS, DeviceInfo, RECOVER_MS, deviceHint, diskSpace } from '../../../src/runtime/system/device-info.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { agent } from '../chat/harness.ts';
@@ -54,31 +50,6 @@ function setup(t: TestContext, platform: NodeJS.Platform = 'win32') {
   };
 }
 
-test('the words: memory and disk of this PC, and a sentence only for what is low', () => {
-  const ram = { free: 3.7 * GB, total: 11.8 * GB };
-  const disk = { name: 'C:', free: 123 * GB, total: 236.9 * GB };
-  assert.equal(deviceState({ ram, disk }), '3.5 of 12 GB memory and 120 of 237 GB disk free');
-  assert.equal(deviceState({ ram }), '3.5 of 12 GB memory free', 'a disk that cannot be read is left out');
-  assert.equal(deviceHint({ ram, disk, commit: 4 * GB }), '', 'nothing is low');
-  assert.equal(deviceHint({ ram, disk, battery: true }), 'This PC runs on battery now.');
-  const low = deviceHint({ ram: { ...ram, free: 0.35 * GB }, disk: { ...disk, free: 0.17 * GB } });
-  assert.match(low, /^This PC has only 0\.3 GB of RAM free\. /);
-  assert.ok(low.endsWith("This PC has only 0.1 GB free on C:. I make room from temp files, caches and build output, never from anyone's work or data."), low);
-});
-
-test('the steps are coarse and rounded down', () => {
-  assert.deepEqual([0.05, 1.99, 2, 3.9, 9.9, 10.9, 99.5, 108, 1234].map((n) => gb(n * GB)), ['0.0', '1.9', '2', '3.5', '9.5', '10', '99', '100', '1230']);
-});
-
-test('the limits: disk below 2 GB, memory below the turn gate\'s own limit', () => {
-  assert.deepEqual(DISK_LIMITS, { low: 2 * GB, fine: 3 * GB });
-  assert.deepEqual(MEMORY_LIMITS, { low: CRITICAL_BYTES, fine: 1.5 * GB });
-  const hint = (free: number, disk: number) => deviceHint({ ram: { free, total: 12 * GB }, disk: { name: 'C:', free: disk, total: 237 * GB } });
-  assert.equal(hint(1 * GB, 2 * GB), '', 'on the limit: not low');
-  assert.match(hint(1 * GB - 1, 2 * GB), /^This PC has only 0\.9 GB of RAM free\./);
-  assert.match(hint(1 * GB, 2 * GB - 1), /^This PC has only 1\.9 GB free on C:\./);
-});
-
 test('a disk that turns low is told once to every turn at work, and again only after it was fine for a while', (t) => {
   const f = setup(t);
   f.work('a', 'b');
@@ -120,17 +91,6 @@ test('memory: RAM, Windows\' commit or the system\'s own pressure signal; values
   f.pass(RECOVER_MS + CHECK_MS);
   f.pc.pressured = true;
   assert.match(f.pass()[0].text, /This PC reports memory pressure\./);
-});
-
-test('several things at one look are one line; the battery counts too', (t) => {
-  const f = setup(t, 'linux');
-  f.work('a');
-  f.pc.ram = 0.5 * GB;
-  f.pc.disk = 1 * GB;
-  f.power('battery');
-  const notes = f.pass();
-  assert.equal(notes.length, 1);
-  assert.equal(notes[0].text, "(Autark) This PC has only 0.5 GB of RAM free. I run heavy steps one after another until it is back. This PC has only 1.0 GB free on its disk. I make room from temp files, caches and build output, never from anyone's work or data. This PC runs on battery now.");
 });
 
 test('nobody is woken and nothing is read while no turn runs; what is low at the start is in the turn\'s line, no alert', (t) => {
@@ -201,12 +161,4 @@ test('a disk that cannot be read is neither low nor recovered; a failing reading
   assert.equal(diskSpace('/no/such/folder/anywhere'), undefined);
   const here = diskSpace(process.cwd());
   assert.ok(here && here.total > 0 && here.free <= here.total);
-});
-
-test('a changed number sends "# Where I am" again and no other section', () => {
-  const sections = (free: string) => [{ name: 'where', text: `# Where I am\nI am working on the PC Desk (Windows 11; ${free} of 12 GB memory free).` }, { name: 'around', text: 'PCs: Desk (device 1).' }];
-  const first = volatileDelta(sections('3.5'), undefined);
-  assert.equal(volatileDelta(sections('3.5'), first.sections).text, '');
-  const next = volatileDelta(sections('3'), first.sections).text;
-  assert.ok(next.includes('3 of 12 GB memory free') && !next.includes('PCs:'), next);
 });

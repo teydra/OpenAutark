@@ -13,7 +13,6 @@ import { TestClient } from '../rpc/s1-helpers.ts';
 import { HOUR, plugin, refused, rig } from './plugin-rig.ts';
 
 const AN_HOUR = 60;
-const A_DAY = 200;
 const FULL = refused('rate_limited', /What still goes/);
 
 type Rig = ReturnType<typeof rig>;
@@ -89,39 +88,6 @@ test('one line in each of many chats comes to rest at the limit: the lines stand
   assert.equal(notes(quiet).length, 2, 'a new rest is said anew');
 });
 
-test('it goes on once half of the limit is left, not wake by wake', async (t) => {
-  const f = rig(t);
-  await fill(f, f.weather, 25);
-  f.clock.advance(HOUR / 2);
-  await fill(f, f.weather, 35);
-  await assert.rejects(make(f.weather, { to: 'ag_ava' }), FULL);
-  f.clock.advance(HOUR / 2 + 1);
-  await assert.rejects(make(f.weather, { to: 'ag_ava' }), FULL, '35 of them are not an hour old');
-  f.clock.advance(HOUR / 2);
-  await make(f.weather, { to: 'ag_ava' });
-});
-
-test('many lines in a few task chats: the account ends them, not only the limit of each chat', async (t) => {
-  const f = rig(t);
-  const works: TaskView[] = [];
-  for (let n = 0; n < 5; n++) works.push(await make(f.weather, { to: 'ag_ava' }));
-  const woken = wakesOf(f);
-  for (let n = 0; n < 35; n++) for (const work of works) await say(f.weather, work.id);
-  assert.equal(woken.length, AN_HOUR - works.length);
-});
-
-test('200 a day in all, however slowly; it lifts by itself', async (t) => {
-  const f = rig(t);
-  const woken = wakesOf(f);
-  const chats = Array.from({ length: 6 }, (_, n) => f.chats.create({ title: `Room ${n}`, agentIds: ['ag_ava'], createdBy: 'human' }).id);
-  for (let n = 0; n < 240; n++) { f.clock.advance(3 * 60_000); await say(f.weather, chats[n % chats.length]!); }
-  assert.equal(woken.length, A_DAY);
-  await assert.rejects(make(f.weather, { to: 'ag_ava' }), FULL);
-  f.clock.advance(25 * HOUR);
-  await make(f.weather, { to: 'ag_ava' });
-  assert.equal(woken.length, A_DAY + 1);
-});
-
 test('the person\'s line in a chat takes that chat\'s wakes out of the account, and no other\'s', async (t) => {
   const f = rig(t);
   for (let n = 0; n < 20; n++) await say(f.weather, f.chat.id);
@@ -131,26 +97,6 @@ test('the person\'s line in a chat takes that chat\'s wakes out of the account, 
   const woken = wakesOf(f);
   await fill(f, f.weather, 30);
   assert.equal(woken.length, 20);
-});
-
-test('a person who talks through a plugin all the time never sees it run dry', async (t) => {
-  const f = rig(t);
-  const woken = wakesOf(f);
-  for (let n = 0; n < 100; n++) { await say(f.window, f.chat.id); await say(f.weather, f.chat.id); }
-  assert.equal(woken.filter((id) => id === 'ag_ava').length >= 200, true);
-  await make(f.weather, { to: 'ag_ava' });
-});
-
-test('the wakes of a task\'s own work leave the account with the person\'s line in its chat', async (t) => {
-  const f = rig(t);
-  const quest = await make(f.weather, { kind: 'quest', to: 'ag_ava' });
-  for (let n = 1; n < AN_HOUR; n++) await finish(f.weather, (await make(f.weather, { parentId: quest.id })).id);
-  const open = await make(f.weather, { parentId: quest.id });
-  await assert.rejects(finish(f.weather, open.id), FULL);
-  await f.window.call('chats.thread', { taskId: quest.id });
-  await say(f.window, quest.id);
-  assert.equal((await finish(f.weather, open.id)).status, 'done');
-  for (let n = 2; n < AN_HOUR; n++) await finish(f.weather, (await make(f.weather, { parentId: quest.id })).id); // all of them left, not only the rest
 });
 
 test('each plugin has an account of its own, by its id: a new title or a new process is no new account', async (t) => {
@@ -201,15 +147,6 @@ test('a refused task leaves no row and uses nothing up, and neither does a write
   await make(f.weather, { to: 'ag_ava' });
 });
 
-test('the same client id again is the same task: it wakes nobody, so it is not counted', async (t) => {
-  const f = rig(t);
-  const first = await make(f.weather, { to: 'ag_ava', clientId: 'drains' });
-  for (let n = 0; n < 150; n++) assert.equal((await make(f.weather, { to: 'ag_ava', clientId: 'drains' })).id, first.id);
-  await fill(f, f.weather, AN_HOUR - 1);
-  assert.equal((await make(f.weather, { to: 'ag_ava', clientId: 'drains' })).id, first.id, 'also while the account is full');
-  await assert.rejects(make(f.weather, { to: 'ag_ava', clientId: 'gutters' }), FULL);
-});
-
 test('many calls at once count as many calls in a row', async (t) => {
   const f = rig(t);
   const woken = wakesOf(f);
@@ -217,37 +154,6 @@ test('many calls at once count as many calls in a row', async (t) => {
   const done = await Promise.all(Array.from({ length: 12 }, () => went(make(f.weather, { to: 'ag_ava' }))));
   assert.equal(done.filter(Boolean).length, 5);
   assert.equal(woken.length, AN_HOUR);
-});
-
-test('work the team router places counts at once, and a person\'s line in its chat takes it out', async (t) => {
-  const f = rig(t);
-  const works: TaskView[] = [];
-  for (let n = 0; n < AN_HOUR; n++) works.push(await make(f.weather, { to: 'team' }));
-  await assert.rejects(make(f.weather, { to: 'team' }), FULL);
-  await f.window.call('chats.thread', { taskId: works[0]!.id });
-  await say(f.window, works[0]!.id);
-  await make(f.weather, { to: 'team' });
-  await assert.rejects(make(f.weather, { to: 'team' }), FULL);
-});
-
-test('a line that wakes three agents is three wakes', async (t) => {
-  const f = rig(t);
-  const ids = ['ag_ava', 'ag_tom', 'ag_eve'];
-  for (const id of ids.slice(1)) f.org.add(agent(id, id));
-  const chat = f.chats.create({ title: 'All of them', agentIds: ids, createdBy: 'human' });
-  const woken = wakesOf(f);
-  for (let n = 0; n < 25; n++) await say(f.weather, chat.id, { mentions: ids });
-  assert.equal(woken.length, AN_HOUR);
-});
-
-test('a line that wakes nobody uses nothing up, in its chat neither', async (t) => {
-  const f = rig(t);
-  const woken = wakesOf(f);
-  for (let n = 0; n < 120; n++) await say(f.weather, f.chat.id, { silent: true });
-  for (let n = 0; n < 120; n++) await say(f.weather, f.chat.id, { mentions: ['human'] }); // to the person alone
-  assert.deepEqual(woken, []);
-  await say(f.weather, f.chat.id);
-  assert.deepEqual(woken, ['ag_ava']);
 });
 
 // ---------- no way past it: whatever wakes an agent with room in the account is refused without

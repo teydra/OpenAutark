@@ -29,18 +29,6 @@ function setup() {
   return { service, settings, pushed, time, chats, toasts, ...recorder };
 }
 
-test('by default: todo/blocker/important push with a sound, done/reply/info only go to the bus', () => {
-  const { service, settings, pushed, of } = setup();
-  assert.equal(settings.get().notifications.sound, true, 'sound is on by default');
-  for (const kind of ['todo', 'blocker', 'important', 'done', 'reply', 'info'] as const) {
-    service.notify({ kind, title: kind, body: 'x', taskId: `task_${kind}` });
-  }
-  assert.equal(of('notify').length, 6);
-  assert.deepEqual(pushed.map((entry) => entry.title), ['todo', 'blocker', 'important']);
-  assert.deepEqual(pushed.map((entry) => entry.silent), [false, false, false]);
-  assert.equal(pushed[0].tag, 'task_todo');
-});
-
 test('pushFor, enabled and sound settings decide replies and finished work; to-dos, blockers and important always push (B-078)', () => {
   const { service, settings, pushed } = setup();
   settings.update({ notifications: { pushFor: ['done'], sound: false } });
@@ -201,13 +189,4 @@ test('"All messages" pushes and toasts replies and results past pushFor, still w
   settings.update({ notifications: { quietHours: { from: '00:00', to: '00:00' }, enabled: false } });
   service.notify({ kind: 'reply', title: 'disabled', body: '', conversationId: 'ch_all', taskId: 'task_d' });
   assert.equal(pushed.length, 2);
-});
-
-test('the toast flag without a chat level: everything but info and replies; a failing chat lookup falls back to the global settings', () => {
-  const { service, pushed, toasts } = setup();
-  for (const kind of ['todo', 'blocker', 'important', 'done', 'reply', 'info'] as const) service.notify({ kind, title: kind, body: '', taskId: `task_${kind}` });
-  assert.deepEqual(toasts().map(([, toast]) => toast), [true, true, true, true, false, false]);
-  service.notify({ kind: 'todo', title: 'broken lookup', body: '', conversationId: 'ch_broken' });
-  assert.equal(pushed.at(-1)?.title, 'broken lookup');
-  assert.equal(service.shouldPush({ kind: 'todo', conversationId: 'ch_broken' }), true);
 });

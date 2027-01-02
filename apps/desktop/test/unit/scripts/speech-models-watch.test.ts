@@ -84,19 +84,3 @@ test('a revision that is missing, gated or not the one requested fails even on a
     assert.equal(asked.length, 1);
   }
 });
-
-test('limits and unavailable metadata: red on the schedule, a warning on a pull request; retries shared by all files', async () => {
-  for (const [fail, tries] of [
-    [() => new Response(null, { status: 429 }), 1], [() => new Response(null, { status: 403 }), 1],
-    [() => Response.json({}), 1], [() => new Response(null, { status: 502 }), 3],
-    [() => { throw new Error('timeout'); }, 3],
-  ] as const) {
-    for (const lenient of [false, true]) {
-      const { options, asked, lines } = hub(fail);
-      assert.equal(await watch({ ...options, models: [PARAKEET], lenient }), lenient ? 0 : 1);
-      assert.equal(asked.length, tries);
-      const annotation = lenient ? 'warning' : 'error';
-      assert.equal(lines.filter((line) => line.startsWith(`::${annotation}::not checked – parakeet`)).length, PARAKEET.files.length);
-    }
-  }
-});

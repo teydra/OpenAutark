@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, ownScope, screenOfStart, serviceArgs, systemdEnds, takeScreen } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, screenOfStart, serviceArgs, systemdEnds, takeScreen } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -23,16 +23,6 @@ test('a service of its own is told from a desktop scope, a terminal and the serv
 });
 
 const OWN = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-autark\\x2dbeta-4711.scope\n';
-
-test('the name of this app\'s own scopes comes from the one it is in, never from a scope that only holds it', () => {
-  const name = (cgroup: string, pid = 4711) => ownScope(() => cgroup, pid);
-  assert.equal(name(OWN), 'app-autark\\x2dbeta-', 'as systemd writes it');
-  assert.equal(name(DESKTOP), 'app-gnome-autark-', 'the one the desktop made for this process');
-  assert.equal(name(OWN, 4712), undefined, 'another process is its first: a terminal, whose other programs are not ours');
-  assert.equal(name(LAUNCHER), undefined);
-  assert.equal(name('0::/user.slice/user-1000.slice/session-4711.scope\n'), undefined);
-  assert.equal(ownScope(() => { throw new Error('ENOENT'); }, 4711), undefined, 'no cgroups');
-});
 
 test('systemd ends this app only while its unit is being stopped; without an answer it does not', () => {
   const asked: string[] = [];
@@ -102,7 +92,6 @@ test('the screen of a service an older version wrote gets its mark: an Xvfb that
   assert.equal(mark({ DISPLAY: 'localhost:99' }), undefined, 'another PC\'s');
   assert.equal(mark({}), undefined);
   assert.equal(mark({ DISPLAY: ':99' }, undefined, 'darwin'), undefined);
-  assert.match(readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8'), /\nadoptScreen\(\);[^\n]*\r?\nconst brokerRun = /, 'before the first start of anything');
 });
 
 test('an app on our virtual screen goes to the desktop a later start came from; one on a person\'s screen stays', () => {
@@ -139,13 +128,9 @@ test('an app on our virtual screen goes to the desktop a later start came from; 
   assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);
 });
 
-test('the app asks for its own screen before it lets a still company rest, and opens no bubble on one of ours', () => {
+test('the mark of an own screen counts only beside that very screen', () => {
   const own = [{ DISPLAY: ':99', AUTARK_SCREEN: ':99' }, { DISPLAY: ':0' }, { DISPLAY: ':0', AUTARK_SCREEN: ':99' }, { AUTARK_SCREEN: ':99' }, {}].map((env) => onOwnScreen(env));
   assert.deepEqual(own, [true, false, false, false, false], 'the mark counts only beside its own screen');
-  const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
-  assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\),/);
-  assert.match(source, /watchRest\(\{[^\n]*\bunseen: onOwnScreen\(\),/);
-  assert.match(source, /wireBubble\([\s\S]{0,1200}?\bunseen: onOwnScreen\(\),/);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;

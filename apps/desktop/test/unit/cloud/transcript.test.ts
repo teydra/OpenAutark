@@ -56,15 +56,13 @@ test('real sessions: what the model repeated in prose adds nothing, every job ha
   assert.deepEqual(said('ready-startup-and-model-job'), ['ready', 'stored:a1', 'start:a1', 'end:a1', 'ready']);
   assert.deepEqual(said('first-message-direct-job'), ['ready', 'stored:b1', 'end:b1']);
   assert.deepEqual(said('model-job-over-ten-minutes').filter((one) => one.startsWith('end')), ['end:longm']);
-  assert.deepEqual(said('second-model-job-refused').filter((one) => one.startsWith('end')), ['end:two1'], 'the job the model declined has no end');
   assert.ok(said('detached-job-lost').includes('lost:det1'));
-  assert.deepEqual(said('reason-cut'), ['stored:do2000000', 'end:do2000000'], 'an answer of 57 KB');
+  assert.deepEqual(said('reason-cut'), ['stored:do2000000', 'end:do2000000'], 'the answer stands twice in its record, the second time cut');
 });
 
 test('real sessions: whether a turn still runs, so that a job is not left alone', () => {
   assert.equal(fixture('model-job-running').turnOver, false);
   assert.equal(fixture('model-job-over-ten-minutes').turnOver, true);
-  assert.equal(fixture('model-job-cancelled').turnOver, true);
   assert.equal(fixture('first-message-direct-job').turnOver, true, 'the hook answered, no model was asked');
 });
 

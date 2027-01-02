@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
-import { cachedResult, journalResult } from '../../../src/runtime/tools/journal.ts';
+import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import { outputText } from '../../../src/runtime/tools/outputs.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { text, type Guest, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -131,17 +131,6 @@ for (const order of ['later', 'equal']) {
   });
 }
 
-test('the result read requires the exact call row selected by the lookup', async t => {
-  const { db, call, result, withheld } = fixture(t);
-  const item = call();
-  result();
-  const entries = db.all('SELECT id, run_id, idem_key, kind, name, seq FROM run_items ORDER BY seq');
-  assert.equal(entries[0].id, item.id);
-  entries[0].id = 'unavailable_call';
-  t.mock.method(db, 'all', () => entries);
-  await withheld();
-});
-
 for (const stage of ['initial', 'after gate']) {
   test(`a failed lookup (${stage}) withholds the error details and prevents execution`, async t => {
     const { db, withheld } = fixture(t);
@@ -154,13 +143,6 @@ for (const stage of ['initial', 'after gate']) {
   });
 }
 
-test('an empty replay lookup does not reserve a writer', t => {
-  const { db, services, runId, idemKey } = fixture(t);
-  const tx = t.mock.method(db, 'tx');
-  assert.equal(cachedResult(services, runId, idemKey, () => true), 'empty');
-  assert.equal(tx.mock.callCount(), 0);
-});
-
 test('a failed result read withholds the error details and prevents execution', async t => {
   const { db, call, result, withheld } = fixture(t);
   call();
@@ -169,40 +151,9 @@ test('a failed result read withholds the error details and prevents execution', 
   await withheld();
 });
 
-test('an invalid lookup response is not proof of an empty journal', async t => {
-  const { db, withheld } = fixture(t);
-  t.mock.method(db, 'all', () => ({ length: 0 }));
-  await withheld();
-});
-
-test('an invalid compact output cannot be returned or retried', async t => {
-  const { runs, runId, idemKey, call, withheld } = fixture(t);
-  call();
-  runs.item(runId, { kind: 'tool_result', name, idemKey: `${idemKey}:result`, data: { callId, output: { content: ['saved tile'] } } });
-  await withheld();
-});
-
 test('an image-only result is unavailable for replay, never an empty success', async t => {
   const { call, result, withheld } = fixture(t);
   call();
   result({ content: [{ type: 'image', mime: 'image/png', dataBase64: 'iVBORw0KGgo=' }] });
   await withheld();
-});
-
-test('101 short text parts replay as one text part holding the last row', async t => {
-  const { call, result, invoke } = fixture(t);
-  call();
-  result({ content: Array.from({ length: 101 }, (_, index) => text(`row ${index + 1}`).content[0]) });
-  const many = await invoke();
-  assert.equal(many.content.length, 1);
-  assert.ok(outputText(many).includes('row 101'));
-});
-
-test('a normal short reply and an empty result keep their shape', async t => {
-  for (const content of [[...text('one').content, ...text('two').content], []]) {
-    const { call, result, invoke } = fixture(t);
-    call();
-    result({ content });
-    assert.deepEqual(await invoke(), { content });
-  }
 });

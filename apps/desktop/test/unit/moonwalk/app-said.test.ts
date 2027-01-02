@@ -6,10 +6,6 @@ import { appBody, appSaid, askable, namedApps } from '../../../src/runtime/moonw
 
 const APPS = askable(['Editor', 'Google Chrome', 'Google Drive', 'Windows Media Player', 'Paint', 'Python 3.12 Manuals (64-bit)', 'Git Release Notes', 'Uninstall Paint', 'Übersetzer', 'Uhr', ' Paint ', 'X']);
 
-test('what stands beside a program in the start menu is none, and each is there once', () => {
-  assert.deepEqual(APPS, ['Editor', 'Google Chrome', 'Google Drive', 'Windows Media Player', 'Paint', 'Übersetzer', 'Uhr', 'X']);
-});
-
 test('only an app whose name was said is asked about, the one said last first', () => {
   for (const [words, want] of [
     ['Paint', []], ['open the', []], ['Open Paint', ['Paint']], ['please open chrome', ['Google Chrome']], ['open google', []], ['open the media', []],

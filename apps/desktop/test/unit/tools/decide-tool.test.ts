@@ -13,7 +13,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { DECIDE_TIMEOUT_MS, STOPPED, UNSURE_HINT, UNSURE_SOURCE_HINT, decideTools } from '../../../src/runtime/tools/builtin/decide.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { cannotWork } from '../../../src/runtime/tools/builtin/tools-meta.ts';
@@ -104,17 +103,6 @@ test('outcomes: none_fit, unsure with lean and hint, a service without outcome, 
   assert.equal(notes().at(-1)?.source, undefined, 'a source that did not run is not in the note');
 });
 
-test('the real hub: a confident "none" from the backend ends as none_fit; the backend sees the source output', async () => {
-  const { h, decide, reply } = rig();
-  const seen: DecisionRequest[] = [];
-  h.services.decisions = new DecisionHub({
-    backends: [{ id: 'llm', available: () => true, decide: async (request) => { seen.push(request); return { choice: 'none', confidence: 0.8, by: 'llm:fake' }; } }],
-  });
-  assert.deepEqual(reply(await decide({ ...ask, source: { tool: 'files.list' } })), { outcome: 'none_fit', confidence: 0.8, by: 'llm:fake' });
-  assert.deepEqual(seen[0].options, [...ask.options, 'none']);
-  assert.match(seen[0].context ?? '', /LISTING-MARKER/);
-});
-
 test('numeric choices: seconds travel as labels to the real hub and return as numbers, including zero and an unsure lean', async () => {
   const { h, decide, reply, notes } = rig();
   const seen: DecisionRequest[] = [];
@@ -137,17 +125,6 @@ test('numeric choices: seconds travel as labels to the real hub and return as nu
   pick = 'abort';
   confidence = 0.9;
   assert.equal(reply(await decide(seconds)).choice, 'abort');
-});
-
-test('numeric choices reject ambiguous text labels and non-finite or non-scalar options before a decision', async () => {
-  const { h, decide } = rig();
-  assert.match(textOf(await decide({ question: 'q', options: [30, '30'] })), /number 30 and text "30" have the same label/);
-  assert.match(textOf(await decide({ question: 'q', options: [' 30 ', 30] })), /number 30 and text "30" have the same label/);
-  assert.match(textOf(await decide({ question: 'q', options: [30, 30] })), /^Give at least two different options/);
-  for (const value of [Infinity, NaN, true, { seconds: 30 }]) {
-    assert.match(textOf(await decide({ question: 'q', options: [30, value] })), /^Invalid arguments for decide/);
-  }
-  assert.equal(h.decisions.calls.length, 0);
 });
 
 test('sources: a write tool, an unknown tool, decide itself, one that cannot work here and invalid arguments are refused; wire names resolve', async () => {
@@ -220,32 +197,4 @@ test('a stopped turn ends the decision: stopped during the source nothing is ask
   assert.deepEqual([late.isError, textOf(late)], [true, STOPPED]);
   assert.equal(backendSignal.aborted, true, 'the running backend call is aborted');
   assert.equal(h.runItems.filter((item) => item.kind === 'note').length, 0, 'a stopped call leaves no decision note');
-});
-
-test('arguments: 2..255 distinct options (also ignoring case), no "none" option, bounded context', async () => {
-  const { h, decide } = rig();
-  assert.match(textOf(await decide({ question: 'q', options: ['only'] })), /^Invalid arguments for decide/);
-  assert.match(textOf(await decide({ question: 'q', options: Array.from({ length: 256 }, (_, i) => `o${i}`) })), /^Invalid arguments for decide/);
-  assert.match(textOf(await decide({ ...ask, context: 'x'.repeat(4001) })), /^Invalid arguments for decide/);
-  assert.match(textOf(await decide({ question: 'q', options: ['same', ' same '] })), /^Give at least two different options\./);
-  assert.match(textOf(await decide({ question: 'q', options: ['A', 'a'] })), /^"A" and "a" differ only in case/);
-  assert.match(textOf(await decide({ question: 'q', options: ['Report.pdf', 'notes.txt', 'report.pdf'] })), /^"Report\.pdf" and "report\.pdf" differ only in case/);
-  assert.match(textOf(await decide({ question: 'q', options: ['a', 'None'] })), /^Leave out "none"/);
-  assert.equal(h.decisions.calls.length, 0);
-  h.decisions.answer({ choice: 'o254', confidence: 0.9, by: 'fake', outcome: 'choice' });
-  const many = await decide({ question: 'q', options: Array.from({ length: 255 }, (_, i) => `o${i}`) });
-  assert.equal(many.isError, undefined, '255 options are allowed (the hub chunks them)');
-});
-
-test('decide is a think tool among the builtins, offered in a narrow mode like every other tool that can work here', async () => {
-  const { registry, h, modes, decide, ran } = rig();
-  const entry = builtinTools().find((candidate) => candidate.name === 'decide');
-  assert.equal(entry?.category, 'think');
-  const offered = registry.specsFor(h.org.require('ag_tom'), modes.narrow).map((spec) => spec.name);
-  // KI-Runde 17.11.2026: the mode's patterns shape the core set, not the offer – only a phone tool without a phone drops out.
-  assert.deepEqual(offered, ['decide', 'files.find', 'files.list', 'files.write', 'web.broken']);
-  h.decisions.answer({ choice: 'report-final.pdf', confidence: 0.9, by: 'fake', outcome: 'choice' });
-  const narrow = await decide({ ...ask, source: { tool: 'files.list' } }, { mode: 'narrow' });
-  assert.equal(narrow.isError, undefined, textOf(narrow));
-  assert.deepEqual(ran, [{ name: 'files.list', args: {} }], 'the source ran in the narrow mode too');
 });

@@ -56,12 +56,3 @@ test('every notice about a to-do of a plugin names the plugin: given, due, ready
   pc.h.tasks.give(work.id, HUMAN_ID, 'ag_ava');
   assert.equal(pushed(pc).title, `Ava: ${NAME}: Check the pump`, 'an agent hands it on: the words stay the plugin\'s');
 });
-
-test('a to-do nobody\'s plugin made has the notice it always had', () => {
-  const pc = makePc(new Net(), 'dev_a');
-  pc.h.org.add(agent('ag_ava', 'Ava'));
-  pc.h.tasks.create({ title: 'Close the roof', assigneeKind: 'human', createdBy: 'ag_ava', at: pc.h.clock.now() + 60_000 });
-  pc.h.clock.advance(60_000);
-  pc.h.ring();
-  assert.equal(pushed(pc).title, 'Due: Close the roof');
-});

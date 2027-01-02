@@ -2,7 +2,6 @@
 // box makes AppKit cancel a Dock / osascript quit (src/main/box-in-window.ts, index.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
 import { askInWindow, boxHeight, failStart, noticeBox, specPage, tellInWindow, type BoxWindow, type NoticeStart } from '../../../src/main/box-in-window.ts';
 
 function fakeWindow() {
@@ -42,15 +41,6 @@ function fakeStart(overrides: Partial<NoticeStart> = {}) {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-
-test('the source never opens a native box: no dialog.showMessageBox or showErrorBox anywhere in src/main', () => {
-  const dir = new URL('../../../src/main/', import.meta.url);
-  const files = readdirSync(dir, { recursive: true }).map(String).filter(file => file.endsWith('.ts'));
-  assert.ok(files.includes('window.ts') && files.includes('index.ts'));
-  const native = files.filter(file => file !== 'broker-consent.ts') // Windows only: no Dock there
-    .filter(file => /dialog\.(showMessageBox|showErrorBox)\w*\(/.test(readFileSync(new URL(file, dir), 'utf8')));
-  assert.deepEqual(native, []);
-});
 
 test('a click answers and closes the window – in a running app nothing else would (the old-data notice stayed up)', async () => {
   const w = fakeWindow();

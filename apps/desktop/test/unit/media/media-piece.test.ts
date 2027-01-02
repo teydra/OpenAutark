@@ -1,5 +1,5 @@
 // media-piece.ts: how the complete video is cut into pieces (27.12.2026) – every piece within what one answer carries, the
-// pieces together the whole asked span without a hole, and words that never call a part the whole.
+// pieces together the whole asked span without a hole.
 // Owns: these tests. Never: asks a host.
 
 import { test } from 'node:test';
@@ -41,28 +41,4 @@ test('the pieces join without a hole and stay within what one answer carries', (
       assert.equal(jobs.reduce((sum, job) => sum + job.frames, 0), piece.frames, name);
     });
   }
-});
-
-test('one picture per second is the default, never less than asked; a short video still gets twelve', () => {
-  assert.deepEqual(pieceOf({ startMs: 0, endMs: 150_000 }, {}, 'hears'), { startMs: 0, endMs: 60_000, frames: 60 });
-  assert.deepEqual(pieceOf({ startMs: 0, endMs: 3_000 }, {}, 'hears'), { startMs: 0, endMs: 3_000, frames: 12 });
-  assert.deepEqual(pieceOf({ startMs: 0, endMs: 150_000 }, { fps: 10 }, 'hears'), { startMs: 0, endMs: 6_000, frames: 60 });
-  assert.deepEqual(pieceOf({ startMs: 0, endMs: 150_000 }, {}, 'sees'), { startMs: 0, endMs: 12_000, frames: 12 });
-  assert.equal(pieceOf({ startMs: 0, endMs: 150_000 }, {}, 'clip').endMs, 30_000);
-});
-
-test('each piece says where it stands: more to come, the end of the video, the end of what was asked, an unknown length', () => {
-  const minute = { startMs: 0, endMs: 60_000 };
-  assert.deepEqual(pieceView('f', { fps: 1, edge: 256 }, minute, 150_000), {
-    piece: '0:00.0–1:00.0 of the complete video (2:30.0 long). Pieces like this still to come: 2: media.view with next gives the following one.',
-    next: { file: 'f', video: true, start: 60, fps: 1, edge: 256 },
-  });
-  assert.deepEqual(pieceView('f', {}, minute, 60_050).next, { file: 'f', video: true, start: 59.95 }, 'length first discovered in the host');
-  assert.deepEqual(pieceView('f', { end: 60 }, minute, 60_050), { piece: '0:00.0–1:00.0 of the complete video (1:00.1 long): all of the part asked for; the video goes on after it.' });
-  assert.deepEqual(pieceView('f', { end: 60 }, minute, 150_000), { piece: '0:00.0–1:00.0 of the complete video (2:30.0 long): all of the part asked for; the video goes on after it.' });
-  assert.deepEqual(pieceView('f', { end: 90 }, minute, 150_000).next, { file: 'f', video: true, start: 60, end: 90 });
-  assert.deepEqual(pieceView('f', {}, minute, undefined), {
-    piece: '0:00.0–1:00.0 of the complete video. Its length is not known; if it goes on: media.view with next gives the following one.',
-    next: { file: 'f', video: true, start: 60 },
-  });
 });

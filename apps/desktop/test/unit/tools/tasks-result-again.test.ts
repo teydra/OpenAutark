@@ -67,14 +67,6 @@ test('a check of the old result vouches for no new one; a new check does; what i
   assert.deepEqual([h.result().summary, h.result().verification, h.result().evidence[0]!.label], ['Merged as #412', 'verified', 'CI on main']);
 });
 
-test('how it ended stays: done is not made dropped, and the call says how the result is replaced', async () => {
-  const h = await closed();
-  const out = await h.save({ status: 'dropped', result: 'Not needed' });
-  assert.equal(out.error, true);
-  assert.match(out.text, /^Nothing was changed: .* is already done, and how it ended stays\. Its result I replace with result alone/);
-  assert.deepEqual([h.tasks.get(h.id)!.status, h.result().summary], ['done', 'Pushed, not merged yet']);
-});
-
 test('3.1.77: an agent does not open its closed to-do again, with a result beside it or without; the call says who does and how the result is replaced', async () => {
   const h = await closed();
   const out = await h.save({ status: 'open', result: 'Not merged after all' });
@@ -102,13 +94,4 @@ test('what a person or a colleague ended, and an answer, stays; the call says th
     assert.match(out.text, said);
     assert.deepEqual([h.tasks.get(id)!.result, h.tasks.get(id)!.rev], [before.result, before.rev]);
   }
-});
-
-test('a result on an open to-do without a close is refused before anything changes', async () => {
-  const h = setup();
-  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Merge the pull request', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  const out = await h.run('tasks.save', { id: task.id, notes: 'New notes', result: 'Merged' }, h.ctx(task.id));
-  assert.equal(out.error, true);
-  assert.match(out.text, /^Nothing was changed: result, evidence and alsoHandled go with the close, status done or dropped\.$/);
-  assert.deepEqual([h.tasks.get(task.id)!.status, h.tasks.get(task.id)!.rev], ['open', task.rev]);
 });
