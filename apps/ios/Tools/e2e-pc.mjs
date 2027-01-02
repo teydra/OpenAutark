@@ -12,6 +12,8 @@
 // AUTARK_E2E_HOME=phone: there is no PC. The company lives only on an Android phone, whose runtime is started the way its app starts it
 // (phone-home.mjs), and everything here goes over that app's own link. There also:
 //   <out-dir>/restart   when it appears, that runtime ends (home-away) and starts again with the same key 10 s later (home-back)
+// AUTARK_E2E_NO_SERVER=1: there is no meeting server at all. PC and phone find each other over the public relays only. pc.json then holds no
+// relay and no My ID: link is the company's QR code, companyId its number, owner the name of its person.
 // The PC accepts every pairing request whose code was typed (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
@@ -28,6 +30,7 @@ const logFile = path.join(out, 'pc.log');
 const typedFile = path.join(out, 'typed-code');
 rmSync(typedFile, { force: true });
 const store = process.env.AUTARK_E2E_STORE === '1';
+const noServer = process.env.AUTARK_E2E_NO_SERVER === '1';
 const say = (event, data = {}) => {
   const entry = { at: new Date().toISOString().slice(11, 23), event, ...data };
   appendFileSync(logFile, JSON.stringify(entry) + '\n');
@@ -41,7 +44,7 @@ const { startRuntime } = await import(pathToFileURL(path.join(desktop, 'test', '
 
 // ---- the meeting server (real), with its number store in memory: a company made today is found only once the server reserved its Company ID
 const { meetingServer } = await import(pathToFileURL(path.join(desktop, 'test', 'unit', 'person', 'meeting-server.ts')).href);
-const relay = await meetingServer({ after() {} }); // closed below
+const relay = noServer ? { url: '', close: async () => undefined } : await meetingServer({ after() {} }); // closed below
 // The registration's steps at the meeting server, as pc.relay.log (Konrad 03.12.2026, run 47128866125: the phone's registration timed
 // out and the server says nothing about registrations). Nothing in services/remote-relay changes: PC and phone reach it through this
 // pass-through on the same runner, which writes per connection (numbered in the order they came; the PC is first) only when it opened,
@@ -88,7 +91,7 @@ passThrough.on('connection', (client, request) => {
   server.on('error', () => note('server socket error'));
 });
 const relayUrl = `ws://127.0.0.1:${passThrough.address().port}`;
-say('relay', { url: relayUrl, passThrough: true });
+if (!noServer) say('relay', { url: relayUrl, passThrough: true });
 
 // The meeting server only introduces; the bytes go over a WebRTC data channel. The iPhone app brings its own (RTCLink.swift). The Swift
 // core on Linux has none: each connection here is one channel, as lines of JSON (Tests/CoreTests/BridgeLink.swift), with the same node
@@ -106,10 +109,12 @@ await new Promise((resolve) => channels.listen(0, '127.0.0.1', resolve));
 const pcName = process.env.AUTARK_E2E_PC_NAME ?? 'Studio-PC';
 const runtime = process.env.AUTARK_E2E_HOME === 'phone'
   ? await (await import('./phone-home.mjs')).startPhoneHome({ appRoot: desktop, relay: relayUrl, name: pcName })
-  : await startRuntime({ appRoot: desktop, env: { AUTARK_E2E_LISTS_TRACE: process.env.AUTARK_E2E_LISTS_TRACE === '1' ? '1' : '0' } });
+  : await startRuntime({ appRoot: desktop, env: { AUTARK_E2E_LISTS_TRACE: process.env.AUTARK_E2E_LISTS_TRACE === '1' ? '1' : '0',
+    ...(noServer ? { WORKFORCE_TEST_FIND: 'wss://' } : {}) } }); // a test profile uses the real public relays only when it is told to
 const owner = runtime.client;
 say('runtime', { port: runtime.port, home: runtime.phoneId ? 'phone' : 'pc' });
-if (!runtime.phoneId) await owner.call('settings.update', { devices: { relay: relayUrl } }); // the phone's app names it at the start
+if (noServer) await owner.call('settings.update', { devices: { peerPort: Number(process.env.AUTARK_E2E_PEER_PORT) } }); // the run closes this port
+else if (!runtime.phoneId) await owner.call('settings.update', { devices: { relay: relayUrl } }); // the phone's app names it at the start
 // Konrad #123 (24.11.2026): the phone names the PC by the name it carries in Autark (Settings › Devices), which is what
 // remote1 sends (mesh.selfInfo → the device row). A fresh PC's row falls back to os.hostname() – on a macOS runner a raw
 // "iad20-gt1022-….local" – so this throw-away PC gets a name the way the person gives one, through devices.rename.
@@ -128,14 +133,18 @@ const until = async (read, what, timeoutMs = 60_000) => {
   }
 };
 const atMeetingServer = () => until(async () => (await owner.call('remote.relay')).status === 'connected', 'the PC at the meeting server');
-await atMeetingServer();
+if (!noServer) await atMeetingServer();
 // identity-sync P5: the phone joins with the person's My ID (Enter a code); the Company ID would make a new person's device
-const code = await until(async () => (await owner.call('remote.state')).self.myId, "the person's My ID");
+const code = noServer ? undefined : await until(async () => (await owner.call('remote.state')).self.myId, "the person's My ID");
 const companyId = await until(async () => (await owner.call('remote.state')).self.companyId, 'the Company ID'); // from the server's yes on: nobody finds the company before
-const { url: link } = (await owner.call('remote.qr')).myId; // with the company's key: the phone shows the 4 digits at once, as after a scan
+const readLink = async () => (await owner.call('remote.qr'))[noServer ? 'companyId' : 'myId']?.url;
+const scanLink = () => until(async () => { const url = await readLink(); return url?.includes('#id2.') ? url : undefined; }, 'the QR code that names this PC');
+const links = [noServer ? await scanLink() : await readLink()]; // with the company's key: the phone shows the 4 digits at once, as after a scan
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
-writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, rtc: channels.address().port, code, link, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' }));
+const ready = { ...(noServer ? { owner: (await owner.call('people.list')).find((person) => person.owner).name } : { relay: relayUrl }), rtc: channels.address().port, code, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' };
+const writeReady = () => writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ ...ready, link: links.at(-1) }));
+writeReady();
 say('ready', { code, companyId, chat: chat.id, chatId: chat.id, agent: agent.name ?? agent.id }); // chatId: what RealPcInteropTests reads
 
 let stopping = false;
@@ -154,7 +163,7 @@ const finish = async (why) => {
       if (!name.endsWith('.log')) continue;
       for (const line of readFileSync(path.join(logs, name), 'utf8').split('\n')) if (/\bsync\b|link-up|linked device|link broke/i.test(line)) lines.push(line);
     }
-    const exact = [...(runtime.secrets?.() ?? [runtime.token]), code, companyId, link.split('#')[1]].filter((value) => typeof value === 'string' && value.length >= 6);
+    const exact = [...(runtime.secrets?.() ?? [runtime.token]), code, companyId, ...links.map((link) => link.split('#')[1])].filter((value) => typeof value === 'string' && value.length >= 6);
     if (lines.some((line) => exact.some((value) => line.includes(value)))) say('runtime-log-withheld', { lines: lines.length });
     else { writeFileSync(path.join(out, 'pc.runtime-sync.log'), lines.slice(-400).join('\n') + '\n'); say('runtime-log-kept', { lines: lines.length }); }
   } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
@@ -165,7 +174,8 @@ const finish = async (why) => {
 };
 process.on('SIGTERM', () => void finish('SIGTERM'));
 process.on('SIGINT', () => void finish('SIGINT'));
-const deadline = Date.now() + 25 * 60_000;
+const minutes = Number(process.env.AUTARK_E2E_MINUTES) || 25; // the whole life of this PC; longer where several phones join in turn
+const deadline = Date.now() + minutes * 60_000;
 
 /** The digits the phone shows, once the test has written them; in no log line. */
 const typedCode = async () => {
@@ -185,7 +195,7 @@ let restarted = false;
 let serverOff = false;
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
-  if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
+  if (Date.now() > deadline) { await finish(`${minutes} minutes are over`); break; }
   if (runtime.phoneId && !restarted && existsSync(path.join(out, 'restart'))) {
     try {
       await runtime.away();
@@ -211,22 +221,30 @@ while (!stopping) {
   try {
     const now = await owner.call('remote.state');
     for (const request of now.incoming ?? []) {
-      if (answered.has(request.id)) continue;
-      answered.add(request.id);
-      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName });
-      {
+      const step = request.id + (request.typed ?? ''); // over the public relays: first the digits, then the same request says who asks
+      if (answered.has(step)) continue;
+      answered.add(step);
+      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName, typed: request.typed ?? 'with-accept' });
+      if (request.typed === 'accept') {
+        await owner.call('remote.decide', { id: request.id, accept: true });
+        if (noServer) { // a QR code lets one device in: the next phone scans what the screen shows then
+          links.push(await scanLink());
+          writeReady();
+        }
+        say('accepted', { id: request.id });
+      } else {
         const code = await typedCode();
         // AUTARK_E2E_ACCEPT_AFTER_MS: the phone's wait level ("Type this code on …") stays up long enough to be photographed
         await new Promise((resolve) => setTimeout(resolve, Number(process.env.AUTARK_E2E_ACCEPT_AFTER_MS ?? 0)));
         await owner.call('remote.decide', { id: request.id, accept: true, code });
-        say('accepted', { id: request.id });
+        say(request.typed === 'digits' ? 'digits-typed' : 'accepted', { id: request.id });
       }
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone' && device.id !== runtime.phoneId);
     const listed = 'phones:' + phones.length;
     if (phones.length && !seen.has(listed)) { seen.add(listed); say('phone-listed', { count: phones.length, names: phones.map((device) => device.name) }); }
     // The way the phone's bytes took, by the runtime's own count (it begins anew with every start): straight, or through the meeting server.
-    if (runtime.phoneId) {
+    if (runtime.phoneId || noServer) {
       try {
         for (const phone of (await owner.call('remote.relay')).phones ?? []) {
           if (phone.deviceId === runtime.phoneId) continue;

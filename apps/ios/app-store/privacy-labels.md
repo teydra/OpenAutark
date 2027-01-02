@@ -49,6 +49,7 @@ waren mit dem Feedback-Formular begründet, und das ist im Store-Build nicht vor
 | Push-Token für Anrufe (PushKit) | Eine Kennung, die Apple dieser App auf diesem iPhone gibt | Ende-zu-Ende verschlüsselt an die eigenen PCs der Person. Klingelt ein Agent, gibt der PC sie dem Treffpunkt-Server und der Apple; der Push ist leer: kein Name, keine Firma, keine Anrufnummer. Alles Weitere holt die App direkt vom PC. Gehört zur angegebenen Device ID, App Functionality | `Core/RingDesk.swift`, `Core/RingSearch.swift`, `App/RingPhone.swift`, `services/remote-relay` |
 | Push für gewöhnliche Mitteilungen | – | Aus (`AutarkPushEnabled: false`) | `project.yml`, `Core/PushRegistration.swift` |
 | Direktverbindung (WebRTC, seit 0.3.77) | IP-Adresse und Port bei `stun.cloudflare.com` | Die App fragt dort ihre eigene öffentliche Adresse, um das Gerät der Person direkt zu erreichen; Inhalte gehen nicht dorthin. Dieselbe Datenart wie beim Treffpunkt (IP-Adresse, Device ID), keine neue Angabe | `App/RTCLink.swift` |
+| Öffentliche Relays (Nostr, ab der nächsten iPhone-Version) | IP-Adresse, wann die App verbunden ist und sendet, verschlüsselte Nachrichten unter stündlich wechselnden Namen | Darüber finden sich die Geräte ohne den Treffpunkt: bis zu einigen der 70 Relays aus der mitgelieferten Liste, betrieben von Dritten; einige fragt die App nach der Uhrzeit. Jede Nachricht hat einen eigenen Wegwerfschlüssel. Lesen kann ein Relay nichts. Wer eine neunstellige Nummer kennt oder alle durchprobiert, kann erkennen, dass ein Gerät nach ihr fragt. Daneben fragt die App auch `stun.l.google.com` nach ihrer öffentlichen Adresse. Dieselben Datenarten wie beim Treffpunkt, aber neue Empfänger: vor der Einreichung gegenlesen | `Core/Find/*`, `Core/Finding.swift`, `App/RTCLink.swift` |
 | Nummer einer neuen Firma (Company ID) | Firmenschlüssel und Nummer | Der Treffpunkt speichert dauerhaft nur, dass eine Nummer vergeben ist, an welchen Schlüssel (Fingerabdruck) und ob sie fertig eingerichtet ist, ohne Name, Gerät oder Adresse. Das Handy lässt sich die Nummer nur bestätigen, es vergibt keine | `Core/RelayLink.swift` („A phone joins, it never allocates numbers“), `services/remote-relay/src/numbers.ts` Kopf |
 | Name beim Beitritt mit Company ID | Der Name, den die Person eintippt | Geht in der verschlüsselten Direktverbindung an ein Gerät der eigenen Firma, nicht an den Treffpunkt → nicht erfasst | `Core/WhoJoins.swift`, `Core/RemotePair.swift` |
 | Drittanbieter-Code | – | Einziges Paket im Store-Build ist WebRTC (`stasel/WebRTC`); sein eigenes Manifest nennt keine erfassten Daten und kein Tracking. `apple/swift-crypto` gehört nur zu den Kerntests, nicht zur App. Kein Analyse-, Absturz- oder Werbe-SDK | `project.yml`, `Package.swift` |
@@ -92,6 +93,8 @@ Paket oder SDK, ein neuer Netzwerkweg in `apps/ios` oder in der gebündelten Obe
 
 Geprüft am 31.12.2026 für 0.3.78, am Code: neu sind das Paket WebRTC, der Netzwerkweg zu `stun.cloudflare.com` und die gespeicherten
 Nummern des Treffpunkts (Zeilen oben). Die Angabe bleibt eine einzige: Device ID, App Functionality, nicht verknüpft, kein Tracking.
+
+Am 2.1.2027 ergänzt, noch nicht gegen die Angabe geprüft: die öffentlichen Relays und `stun.l.google.com` (Zeile oben).
 
 ## Weitere Pflicht aus 5.1.1(i): Datenschutz-Link in der App
 

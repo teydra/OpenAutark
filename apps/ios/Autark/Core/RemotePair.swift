@@ -134,6 +134,14 @@ public final class RemotePair {
     private var proven = false
     /// remote2 went out: the other device has this request.
     private(set) var revealed = false
+    /// The four digits this phone shows already for the way over the public relays (PairLanes); nil: this request makes its own.
+    var four: String?
+    /// The request over the public relays that goes beside this one, for the other device to show one row for both; nil: there is none.
+    var ask2: String?
+    /// Asked before the company is taken: false, when the other way was first.
+    var claim: () -> Bool = { true }
+    /// A person there, or the digits, decided against it.
+    private(set) var settled = false
     private let lock = NSLock()
     /// What cancel() takes back: known from remote1's answer on, nil again once the other device was told.
     private var open: (session: String, key: Bytes)?
@@ -156,6 +164,11 @@ public final class RemotePair {
         self.back = back
         self.person = Membership.label(person)
         self.fresh = fresh
+        self.info = RemotePair.about(deviceId: deviceId, name: name, seed: seed)
+    }
+
+    /// What this phone says of itself when it asks to be let in.
+    static func about(deviceId: String, name: String?, seed: Bytes) -> JSONObject {
         var label = ""
         var units = 0
         for scalar in (name ?? "").unicodeScalars {
@@ -166,7 +179,7 @@ public final class RemotePair {
             units += width
         }
         label = label.trimmingCharacters(in: .whitespaces)
-        self.info = ["id": deviceId, "name": label.isEmpty ? "iPhone" : label, "kind": "phone",
+        return ["id": deviceId, "name": label.isEmpty ? "iPhone" : label, "kind": "phone",
                      "pub": Crypto.b64url(Crypto.ed25519Public(seed: seed)), "addresses": [Any]()]
     }
 
@@ -197,11 +210,12 @@ public final class RemotePair {
         let key = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: ephA), salt: t, info: "wf-remote-v1 key", length: 32)
         lock.lock(); open = (session: session, key: key); lock.unlock()
         let types = first["types"] as? Bool == true
-        let last = digitsAlone && types ? RemotePair.fourDigits() : nil
+        let last = digitsAlone && types ? (four ?? RemotePair.fourDigits()) : nil
         let nb = Crypto.random(16)
         var proof: JSONObject = ["kind": "remote2", "session": session, "nb": Crypto.b64url(nb), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))]
         if last != nil { proof["digits"] = 8 } // whether this phone was there before follows once that device returned the digits
         else if back != nil { proof["back"] = true } // the device asks its person once it has read the goodbye (remote3's about)
+        if let ask2 = ask2 { proof["ask2"] = ask2 }
         let names = kind == "company" && !person.isEmpty
         if names {
             proof["name"] = person
@@ -278,17 +292,18 @@ public final class RemotePair {
             if status == "expired", missed, proved { throw AutarkError(RemotePair.lostText) } // what was decided there meanwhile, this phone cannot know
             if status == "declined" {
                 if proved, back != nil, reply["again"] as? Bool == true { throw AskAgain() }
+                settled = true
                 if digitsAlone, !proven { throw AutarkError(RemotePair.notAccepted) }
                 let reason = RemotePair.said(Json.str(reply, "reason"))
                 throw AutarkError(reason.isEmpty ? "The other device declined." : reason)
             }
             if let last = asked.last, !proved || status == "typed" {
                 if !proved, status != "typed", status != "accepted" { throw late() }
-                if proved || status != "typed" { throw AutarkError(RemotePair.notThese) }
+                if proved || status != "typed" { settled = true; throw AutarkError(RemotePair.notThese) }
                 let own = RemotePair.typedMac(key: asked.key, session: asked.session, last: last, n: wrong + 1)
                 guard let typed = Json.str(reply, "typed"), Crypto.constantEquals(Crypto.utf8(own), Crypto.utf8(typed)) else {
                     wrong += 1
-                    if reply["try"] == nil || wrong >= RemotePair.codeTries { throw AutarkError(RemotePair.notThese) }
+                    if reply["try"] == nil || wrong >= RemotePair.codeTries { settled = true; throw AutarkError(RemotePair.notThese) }
                     wait["again"] = RemotePair.mac(key: asked.key, label: "remote-again", parts: [asked.session, wrong])
                     ends = max(ends, Clock.steadyMs() + RemotePair.againMs)
                     continue
@@ -300,7 +315,7 @@ public final class RemotePair {
                 tell()
                 continue
             }
-            if status == "typed", asked.types { throw AutarkError(RemotePair.fourOnly) }
+            if status == "typed", asked.types { settled = true; throw AutarkError(RemotePair.fourOnly) }
             if status != "accepted" { throw late() }
             guard let device = reply["device"] as? JSONObject, let given = Json.str(reply, "mac"),
                   Crypto.constantEquals(Crypto.utf8(RemotePair.mac(key: asked.key, label: "remote-accept", parts: [device, Crypto.b64url(asked.transcript)])), Crypto.utf8(given)) else {
@@ -317,6 +332,7 @@ public final class RemotePair {
                 throw AutarkError("The answer is from another company than the one you asked for. Nothing was added.")
             }
             guard let deviceId = (grant["phone"] as? JSONObject).flatMap({ Json.str($0, "deviceId") }) else { throw AutarkError("Update Autark on the other device.") }
+            if !claim() { throw AutarkError("Cancelled.") }
             return Accepted(deviceId: deviceId, company: company, pcs: Membership.pcs(grant))
         }
         throw AutarkError("Cancelled.")

@@ -47,6 +47,8 @@ public final class RelayLink: WebSocketListener {
         text == updateDevices.message || text == updateServer.message ? text : nil
     }
 
+    static let several = "Several companies have these digits. Scan the QR code instead."
+
     static func needsUpdate(_ error: Error) -> Bool {
         guard let error = error as? AutarkError else { return false }
         return error == updateDevices || error == updateServer
@@ -240,7 +242,7 @@ public final class RelayLink: WebSocketListener {
             let answersFor = Proofs.n(entry["as"])
             if answersFor == 0 || answersFor == cert.user { own.append(found) } else { others.append(found) }
         }
-        if several && company == nil { throw AutarkError("Several companies have these digits. Scan the QR code instead.") }
+        if several && company == nil { throw AutarkError(RelayLink.several) }
         return own + others
     }
 

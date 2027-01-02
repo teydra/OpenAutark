@@ -426,6 +426,8 @@ final class FakePcRemote {
     private(set) var waits = 0
     /// How many digits the phone shows, as each remote2 said it (4 without a word).
     private(set) var digits = [Int]()
+    /// Which request over the public relays this one belongs to, as the last remote2 said it.
+    private(set) var ask2: String?
     /// Every wait, in order: the phone checked what this device returned for the typed digits.
     private(set) var provedWaits = [Bool]()
     /// The `about` of every wait, in order; "" for a wait without one.
@@ -510,6 +512,7 @@ final class FakePcRemote {
             comesBack = body["back"] as? Bool == true
             backs.append(comesBack)
             digits.append(Json.num(body, "digits", 4))
+            ask2 = Json.str(body, "ask2")
             joins = nil
             if let named = Json.str(body, "name") {
                 let new = body["new"] as? Bool == true
@@ -658,6 +661,8 @@ final class FakeRelay: WebSocketConnector {
     /// It answers a search by digits alone as a newer server does when several companies have them: it says so and names only the
     /// devices without a certificate (a Pc without a company).
     var tellsSeveral = false
+    /// It answers every search with its own limit (too many requests from this address).
+    var limitsFinds = false
     /// The protocol the challenge offers (`max`).
     var max = 2
     /// So many times the socket ends as this phone takes its request back, before the other device hears it.
@@ -775,6 +780,7 @@ final class FakeRelay: WebSocketConnector {
             lock.lock()
             findsStore.append(frame)
             onFind?()
+            if limitsFinds { lock.unlock(); return error("rate_limited") }
             if tellsSeveral, frame["company"] == nil, frame["fp"] == nil {
                 var plain = [Any]()
                 for pc in pcs.values where pc.company == nil { plain.append(["pub": pc.pubText, "box": pc.boxPub, "boxSig": pc.boxSig] as JSONObject) }

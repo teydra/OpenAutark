@@ -15,7 +15,9 @@ public struct PairCode: Equatable {
     public let company: String?
     /// Another app opened this one with the key: nobody scanned it here.
     public let opened: Bool
-    public init(digits: String, company: String? = nil, opened: Bool = false) { self.digits = digits; self.company = company; self.opened = opened && company != nil }
+    /// The text of a company's QR code that names the device showing it; `digits` is empty then.
+    public let qr: String?
+    public init(digits: String, company: String? = nil, opened: Bool = false, qr: String? = nil) { self.digits = digits; self.company = company; self.opened = opened && company != nil; self.qr = qr }
 }
 
 public enum ConnectionAddress {
@@ -37,6 +39,10 @@ public enum ConnectionAddress {
     /// the company's key before them, or digits alone (an older PC's); throws with a short sentence else.
     public static func code(_ text: String?) throws -> PairCode {
         let value = plain(text)
+        if Find.Qr.begins(value) {
+            guard Find.Qr.read(value)?.want == .company else { throw incomplete }
+            return PairCode(digits: "", qr: value)
+        }
         guard let tail = linkTail(value) else { return PairCode(digits: try digits(value)) }
         let parts = tail.split(separator: "#", omittingEmptySubsequences: false).map { String($0) }
         if parts.count == 1 && onlyDigits(tail) { return PairCode(digits: try digits(tail)) }
@@ -47,12 +53,12 @@ public enum ConnectionAddress {
 
     /// The code of an opened pair link (Universal Link, an older PC's link, or autark://pair/<code>), its key marked as opened, else nil; throws only for a link that is not complete.
     public static func fromLink(_ url: String?) throws -> PairCode? {
-        try ours(plain(url)).map { PairCode(digits: $0.digits, company: $0.company, opened: true) }
+        try ours(plain(url)).map { PairCode(digits: $0.digits, company: $0.company, opened: true, qr: $0.qr) }
     }
 
     /// What a pair link of ours carries, opened or scanned; nil for any other text.
     private static func ours(_ value: String) throws -> PairCode? {
-        let known = value.hasPrefix(pairLink) || value.hasPrefix(metaPairLink) || value.hasPrefix(oldPairLink) || value.lowercased().hasPrefix(appScheme)
+        let known = Find.Qr.begins(value) || value.hasPrefix(pairLink) || value.hasPrefix(metaPairLink) || value.hasPrefix(oldPairLink) || value.lowercased().hasPrefix(appScheme)
         if !known { return nil }
         do { return try code(value) } catch {
             if let reason = error as? AutarkError, reason == incomplete { throw reason }

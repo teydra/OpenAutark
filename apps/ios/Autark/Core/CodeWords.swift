@@ -21,6 +21,14 @@ public enum CodeWords {
     /// After nine typed digits or an opened link: no name of the device that answered stands beside the code.
     public static let typeThere = "Type this code on your other device."
 
+    // The way over the public relays: the four digits are typed there, then a person presses Accept.
+    static let typeThese = "Type these digits on a device of the company"
+    static let whereThere = "There, open Settings › Devices: “Somebody wants to join”."
+    static let accept = "Now press Accept on a device of the company: Settings › Devices."
+    static func right(scanned: Bool) -> String { (scanned ? "The QR code fits" : "The digits are right") + ". " + accept }
+    /// Beside the four, when a device with an older version answered too.
+    static func older(_ eight: String) -> String { "Older version? It asks for eight digits: " + spaced(eight) }
+
     /// A text the other side wrote and has not proven yet, as the screen shows it: without characters nobody sees (they turn the reading
     /// direction or hide in a word), and four or more numbers with no letter between them as "•", so that it never reads as a code.
     /// "Galaxy S23" stays, "4-8-2-1 asks" is "•-•-•-• asks".

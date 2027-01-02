@@ -77,6 +77,16 @@ public final class Pairing {
     /// take the one before. nil: nobody is asked, and a device there accepts nobody without a name (requests.ts decide). Set before the pairing starts.
     var whoJoins: ((_ note: String?) -> Void)?
     private var joiner: Future<Joiner>?
+    /// Both ways at once, while they run (PairLanes).
+    private var both: PairLanes?
+    /// What the new way puts on the screen. Set before the pairing starts.
+    var shows: ((PairShow) -> Void)?
+    /// What the device that let this phone in over the public relays waits for (stored).
+    private var kept: Find.Asker.Kept?
+    /// The pairing whose window of discovery steps this one uses: the server counts them by source.
+    var sharing: Pairing?
+    /// The request a device got over the meeting server; stays after its end. nil: none was found.
+    private(set) var asked: RemotePair?
     /// It failed while the other device may still hold the request.
     private var broke = false
     /// How long the other device holds a request (RemotePair; shorter in tests).
@@ -98,6 +108,12 @@ public final class Pairing {
     private var inFlight = 0
 
     func discovery(cancelling: Bool, send: () throws -> JSONObject) throws -> JSONObject {
+        if let sharing = sharing {
+            return try sharing.discovery(cancelling: cancelling) {
+                if !cancelling && cancelled { throw AutarkError("Cancelled.") }
+                return try send()
+            }
+        }
         while true {
             lock.lock()
             if !cancelling && cancelledFlag {
@@ -141,7 +157,8 @@ public final class Pairing {
 
     /// Returns at once; the other device hears it on a thread of its own.
     public func cancel() {
-        lock.lock(); cancelledFlag = true; expected = nil; let waiting = matched, who = joiner; lock.unlock()
+        lock.lock(); cancelledFlag = true; expected = nil; let waiting = matched, who = joiner, lanes = both; lock.unlock()
+        lanes?.stop()
         waiting?.fail(AutarkError("Cancelled."))
         who?.fail(AutarkError("Cancelled."))
         spawn("autark-pair-cancel") { self.end() }
@@ -151,13 +168,23 @@ public final class Pairing {
     public func joins(_ who: Joiner) { lock.lock(); let waiting = joiner; lock.unlock(); waiting?.complete(who) }
 
     /// Waits for `joins`, as long as the person takes; a cancel ends it.
-    fileprivate func who(_ note: String?) throws -> Joiner {
+    func who(_ note: String?) throws -> Joiner {
         let answer = Future<Joiner>()
         lock.lock(); let ask = cancelledFlag ? nil : whoJoins; joiner = answer; lock.unlock()
         guard let ask = ask else { throw AutarkError("Cancelled.") }
         ask(note)
-        return try answer.get(timeout: Date.distantFuture.timeIntervalSinceNow)
+        return try answer.get()
     }
+
+    /// The company stands in this phone's list now, or it could not be put there: only then the device that let it in is done. Once.
+    public func stored(_ ok: Bool) {
+        lock.lock(); let waiting = kept; kept = nil; lock.unlock()
+        if ok { waiting?.yes(nil) } else { waiting?.no() }
+    }
+
+    func keeps(_ kept: Find.Asker.Kept) { lock.lock(); self.kept = kept; lock.unlock() }
+
+    func goes(both: PairLanes?) { lock.lock(); self.both = both; lock.unlock() }
 
     static let triesMax = 3
     static let notTyped = "The four digits were not entered in time. Try again."
@@ -167,6 +194,11 @@ public final class Pairing {
     /// The person typed what the other device shows. `same`: the pairing goes on; `wrong`: look again; `over`: the third wrong try, the
     /// request ends and the other device hears it. nil: nothing is to compare now. Anything but four digits is no try.
     public func typed(_ text: String) -> Typed? {
+        if let lanes = lock.guarded({ both }) {
+            let result = lanes.typed(text)
+            if result == .over { cancel() } // whoever answers under these digits is not theirs
+            return result
+        }
         let digits = text.compactMap { $0.wholeNumberValue }.map { String($0) }.joined()
         lock.lock()
         guard let open = expected, let waiting = matched else { lock.unlock(); return nil }
@@ -235,11 +267,11 @@ public final class Pairing {
 
     /// The app came back to the front while the code is shown: a dead meeting-server socket ends now (one ping, 2 s), so the wait
     /// registers again at once instead of after its own timeout.
-    public func resumed() { lock.lock(); let current = link; lock.unlock(); current?.probe() }
+    public func resumed() { lock.lock(); let current = link, lanes = both; lock.unlock(); current?.probe(); lanes?.resumed() }
 
     fileprivate func attach(_ link: RelayLink) { lock.lock(); self.link = link; lock.unlock() }
     fileprivate func finds(_ found: RelayLink.Found) { lock.lock(); self.found = found; lock.unlock() }
-    fileprivate func asks(_ exchange: RemotePair) { lock.lock(); self.exchange = exchange; lock.unlock() }
+    fileprivate func asks(_ exchange: RemotePair) { lock.lock(); self.exchange = exchange; asked = exchange; lock.unlock() }
     fileprivate var current: (link: RelayLink, found: RelayLink.Found)? {
         lock.lock(); defer { lock.unlock() }
         guard let link = link, let found = found else { return nil }
@@ -261,10 +293,53 @@ public enum PhonePairing {
     /// `have` and `mark` are what the phone says about itself (AboutPhone); `back`: it was in this company before, its goodbye for the fresh key;
     /// `person`: who joins with a Company ID (RemotePair); without one the person is asked once a device of the company is found (Pairing.whoJoins), and
     /// again when the company does not take the name. A device that does not take the goodbye is asked once more, as by a new phone.
+    /// `qr`: the text of a QR code that names its device instead of digits; only the way over the public relays knows those.
+    /// Which way is used, when this process has public relays (Finding.here): a company whose key is known answers through the meeting
+    /// server alone, since only there this phone can prove who it was. Nobody reached on the way back: then it asks both ways by number,
+    /// as a new phone. Digits alone go both ways at once (PairLanes).
     public static func pair(relay: String, code typed: String, company: String? = nil, opened: Bool = false, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [],
-                            mark: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: @escaping CodeHandler) throws -> Paired {
-        let code = typed.filter { !$0.isWhitespace && $0 != "-" }
-        if !Crypto.pairingCode(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
+                            mark: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, qr: String? = nil, codes: @escaping CodeHandler) throws -> Paired {
+        try pair(PairLanes.Ask(relay: relay, digits: typed, company: company, name: name, person: person, have: have, mark: mark, connector: connector), opened: opened, qr: qr, back: back,
+                 pairing: pairing, door: Finding.here?.door, codes: codes)
+    }
+
+    /// `set`: a test's shorter waits.
+    static func pair(_ given: PairLanes.Ask, opened: Bool = false, qr: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, pairing: Pairing, door: PairLanes.Door?, set: (PairLanes) -> Void = { _ in },
+                     codes: @escaping CodeHandler) throws -> Paired {
+        func bothWays(_ door: @escaping PairLanes.Door, _ ask: PairLanes.Ask) throws -> Paired {
+            let lanes = PairLanes(ask, pairing: pairing, door: door, codes: codes)
+            set(lanes)
+            return try lanes.run()
+        }
+        var ask = given
+        if let text = qr {
+            guard let code = Find.Qr.read(text), code.want == .company else { throw ConnectionAddress.incomplete }
+            guard let door = door else { throw AutarkError(PairLanes.noQrDevice) }
+            ask.qr = code
+            ask.digits = ""
+            return try bothWays(door, ask)
+        }
+        ask.digits = given.digits.filter { !$0.isWhitespace && $0 != "-" }
+        if !Crypto.pairingCode(ask.digits) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
+        if ask.company == nil, let door = door { return try bothWays(door, ask) }
+        do {
+            return try byServer(relay: ask.relay, code: ask.digits, company: ask.company, opened: opened, name: ask.name, pairing: pairing, connector: ask.connector, have: ask.have, mark: ask.mark, back: back,
+                                person: ask.person, codes: codes)
+        } catch {
+            guard let door = door, back != nil, !pairing.cancelled, unreached(pairing, error) else { throw error }
+            return try bothWays(door, ask)
+        }
+    }
+
+    /// No device of the company was found over the meeting server, and the server had no other reason to say no.
+    static func unreached(_ pairing: Pairing, _ error: Error) -> Bool {
+        guard pairing.asked == nil, !RelayLink.needsUpdate(error) else { return false }
+        let said = (error as? AutarkError)?.message
+        return said != RemotePair.tooMany && said != RelayLink.several
+    }
+
+    private static func byServer(relay: String, code: String, company: String?, opened: Bool, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String], mark: String?,
+                                 back: ((_ pub: String) -> JSONObject?)?, person: String?, codes: @escaping CodeHandler) throws -> Paired {
         var back = back, joiner: Joiner?, answeredFor: String?
         while true { // each time over a new connection: the person took their time, and only the devices there now count
             do {
@@ -282,9 +357,10 @@ public enum PhonePairing {
     /// Nothing here vouches for the company: the device that answers has to prove the last four of eight digits.
     static func digitsAlone(_ company: String?, opened: Bool) -> Bool { company == nil || opened }
 
-    private static func attempt(relay: String, code: String, company: String?, opened: Bool, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String],
-                                mark: String?, back: ((_ pub: String) -> JSONObject?)?, person: String?, joiner: Joiner?, answeredFor: String?, codes: @escaping CodeHandler) throws -> Paired {
-        let seed = Crypto.newSeed()
+    static func attempt(relay: String, code: String, company: String?, opened: Bool, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String],
+                                mark: String?, back: ((_ pub: String) -> JSONObject?)?, person: String?, joiner: Joiner?, answeredFor: String?, lanes: PairLanes? = nil, codes: @escaping CodeHandler) throws -> Paired {
+        let seed = lanes?.seed ?? Crypto.newSeed()
+        let asks = (lanes?.pairing ?? pairing).whoJoins != nil
         var link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
         pairing.attach(link)
         var asking: RelayLink.Found?
@@ -306,10 +382,13 @@ public enum PhonePairing {
         if let answeredFor = answeredFor, cert.company != answeredFor { throw AutarkError(notFound) }
         // the certificate says what the code means before anything is asked. A goodbye says itself who comes back.
         let who = joiner?.name ?? person
-        if pairing.whoJoins != nil, back == nil, Membership.label(who).isEmpty, Crypto.matchesCompany(cert.company, code: code) {
+        let ofCompany = Crypto.matchesCompany(cert.company, code: code)
+        if let lanes = lanes, !ofCompany { _ = try lanes.who(false) } // an older My ID
+        // with both ways the name is settled for both first, even when nobody has to be asked for it: the new one begins with it
+        if ofCompany, lanes?.answered == false || asks && back == nil && Membership.label(who).isEmpty {
             throw RemotePair.Nameless(company: cert.company, note: nil)
         }
-        let deviceId = RemotePair.newDeviceId()
+        let deviceId = lanes?.deviceId ?? RemotePair.newDeviceId()
         var first: Error?
         for device in found { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
             if pairing.cancelled { break }
@@ -341,13 +420,16 @@ public enum PhonePairing {
             let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone(company, opened: opened), have: have, mark: mark,
                                       back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: who, fresh: joiner?.fresh ?? false, limitMs: pairing.limitMs)
             exchange.lostPace = pairing.lostPace
+            exchange.four = lanes?.four
+            exchange.ask2 = lanes?.ask2
+            if let lanes = lanes { exchange.claim = { lanes.claimOld() } }
             pairing.asks(exchange)
             let asked: RemotePair.Asked
             do { asked = try exchange.ask(code: code, found: device) } catch let failed {
                 if exchange.revealed { exchange.cancel() } // it may hold the request already: no row waits there for a code nobody has
                 var error = failed
                 if let nameless = failed as? RemotePair.Nameless { // the company's answer, not this device's: an older one might take the name
-                    if pairing.whoJoins != nil { throw nameless }
+                    if asks { throw nameless }
                     error = AutarkError(nameless.note ?? RemotePair.refused)
                 }
                 if exchange.digitsAlone && exchange.revealed { pairing.breaks(); throw error } // a device took it up: no other one is asked
@@ -355,7 +437,7 @@ public enum PhonePairing {
                 continue
             }
             if pairing.cancelled { break }
-            if pairing.whoJoins != nil, back == nil, asked.kind == "company", !asked.named {
+            if asks, back == nil, asked.kind == "company", !asked.named {
                 pairing.breaks()
                 exchange.cancel()
                 throw AutarkError(RemotePair.takesNoName)
@@ -365,7 +447,7 @@ public enum PhonePairing {
                 codes(nil, asked.shownName, asked.joining, false)
                 // until then that device hears no more of this phone: an Accept that came first waits there, and ends with the request
                 do { try pairing.matches(until: asked.ends) } catch { exchange.cancel(); throw error }
-            } else { codes(asked.shown, asked.shownName, asked.joining, asked.types) }
+            } else if let lanes = lanes, lanes.shows, asked.last != nil { lanes.older(asked.shown) } else { codes(asked.shown, asked.shownName, asked.joining, asked.types) }
             let accepted: RemotePair.Accepted
             do { accepted = try exchange.awaitAccept(asked, cancelled: { pairing.cancelled }) } catch let error as AutarkError {
                 pairing.breaks()

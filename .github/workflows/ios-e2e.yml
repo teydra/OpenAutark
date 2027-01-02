@@ -18,6 +18,9 @@
 # [phone-home] beside it (or the input): there is no PC, the company lives only on an Android phone (its runtime, started as that phone's app
 # starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
 # must find it again by itself (the meeting server introduces them, the bytes go straight) and get a second answer.
+# no_server (by hand): there is no meeting server at all, and the address of ours leads nowhere on the runner. The app joins the PC by the
+# company's number and then, as a new phone, by its QR code, five times in turn: the real public relays introduce them, the bytes go over WebRTC.
+# The PC's own port is closed too, so no address on the runner's loopback can stand in for that way.
 name: iOS e2e (real PC, Simulator)
 
 on:
@@ -37,6 +40,10 @@ on:
         description: The company lives only on an Android phone, no PC
         type: boolean
         default: false
+      no_server:
+        description: Join over the public relays, with no meeting server and ours blocked
+        type: boolean
+        default: false
 
 env:
   AUTARK_E2E_HOME: ${{ (inputs.phone_home || contains(github.event.head_commit.message, '[phone-home]')) && 'phone' || 'pc' }}
@@ -51,7 +58,7 @@ permissions:
 jobs:
   pc:
     name: The real PC (headless runtime, fake engine, meeting server) on Linux
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.no_server) || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -124,14 +131,16 @@ jobs:
   app:
     name: The app pairs and shows a chat (Simulator, unsigned)
     needs: [pc, syntax]
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[e2e-macos]')
+    if: ${{ !cancelled() && needs.syntax.result == 'success' && (needs.pc.result == 'success' || inputs.no_server) && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[e2e-macos]')) }}
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 75
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
       AUTARK_E2E_STORE: ${{ inputs.store && '1' || '0' }}
+      AUTARK_E2E_NO_SERVER: ${{ inputs.no_server && '1' || '0' }}
+      AUTARK_E2E_PEER_PORT: '47899'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -204,17 +213,52 @@ jobs:
           echo "AUTARK-E2E-STATUS build exit $STATUS"
           exit "$STATUS"
 
+      - name: Our meeting server's address leads nowhere, and the PC's own port is closed (each shown by trying it)
+        if: inputs.no_server
+        run: |
+          HOST=telecoding-relay.onrender.com
+          grep -rqF "$HOST" apps/ios/Autark/Core || { echo "AUTARK-E2E-STATUS the app names another meeting server"; exit 1; }
+          echo "0.0.0.0 $HOST" | sudo tee -a /etc/hosts > /dev/null
+          echo "::1 $HOST" | sudo tee -a /etc/hosts > /dev/null
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
+          if curl -sS -m 10 -o /dev/null "https://$HOST/" 2> /dev/null; then echo "AUTARK-E2E-STATUS our meeting server still answers"; exit 1; fi
+          echo "AUTARK-E2E-STATUS our meeting server is blocked"
+          python3 -I -m http.server "$AUTARK_E2E_PEER_PORT" --bind 127.0.0.1 --directory "$(mktemp -d)" > /dev/null 2>&1 &
+          SERVER=$!
+          sleep 2
+          curl -sS -m 5 -o /dev/null "http://127.0.0.1:$AUTARK_E2E_PEER_PORT/" || { echo "AUTARK-E2E-STATUS the port test did not start"; exit 1; }
+          echo "block return quick proto tcp from any to any port $AUTARK_E2E_PEER_PORT" | sudo pfctl -ef - > /dev/null 2>&1 || true
+          if curl -sS -m 5 -o /dev/null "http://127.0.0.1:$AUTARK_E2E_PEER_PORT/" 2> /dev/null; then echo "AUTARK-E2E-STATUS the PC's port is still open"; exit 1; fi
+          kill "$SERVER"
+          echo "AUTARK-E2E-STATUS the PC's port is closed"
+
       - name: Start the PC (its own copy of the phone interface is replaced by a marker)
         env:
           AUTARK_E2E_ACCEPT_AFTER_MS: '9000'
           AUTARK_E2E_LISTS_TRACE: '1'
+          AUTARK_E2E_MINUTES: ${{ inputs.no_server && '55' || '25' }}
           AUTARK_POISON_UI: '1'
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
 
       - name: Pair, open the chat, send, wait for the answer; then stop the PC, restart the app cold, own interface must come up (the UI test; red without the proof)
         working-directory: apps/ios
         run: |
-          bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"
+          run() { bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"; }
+          if [ "$AUTARK_E2E_NO_SERVER" != 1 ]; then run; exit; fi
+          # each time it is a new phone: no app data, no keys
+          fresh() {
+            xcrun simctl uninstall "${{ steps.sim.outputs.udid }}" com.teydralab.autark
+            xcrun simctl keychain "${{ steps.sim.outputs.udid }}" reset
+          }
+          STATUS=0
+          # More than once: one join that works says little about a way over public relays. All of them run, and one that fails is red.
+          for JOIN in number qr number qr number; do
+            echo "AUTARK-E2E-STATUS join by $JOIN"
+            node Tools/e2e-mask.mjs "$RUNNER_TEMP/pc-out/pc.json" --github-mask # the PC shows a fresh QR code after each join
+            AUTARK_E2E_JOIN=$JOIN run || STATUS=$?
+            fresh
+          done
+          exit "$STATUS"
 
       - name: Stop the PC
         if: always()

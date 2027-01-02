@@ -1,6 +1,6 @@
 // Owns: the functions of CPace (draft-irtf-cfrg-cpace-21, suite CPACE-X25519-SHA512, a first and a second side, key confirmation of its
 // section 10.4), byte for byte as apps/desktop/src/shared/link/cpace.ts, where the why stands (vectors: Tests/CoreTests/ProofVectors.swift,
-// the draft's own among them). The names are the draft's. Never: messages, order or randomness; nothing outside DigitProof calls it.
+// the draft's own among them). The names are the draft's. Never: messages, order or randomness; nothing outside DigitProof and ProofV2 calls it.
 import Foundation
 
 enum Cpace {

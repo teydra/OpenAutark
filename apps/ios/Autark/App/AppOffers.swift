@@ -74,7 +74,8 @@ extension AppModel {
         offerCode.starts(key, name: name, again: row != nil)
         offerRun += 1
         let mine = offerRun
-        adding?.run = PairRun.start(code: code, company: key, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
+        var started: Pairing?
+        started = PairRun.start(code: code, company: key, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
                                     back: row.map { $0.back }, person: row?.person ?? companies.person(companies.currentId), who: { [weak self] note in
             onMain { if let self = self, self.offerRun == mine, self.adding?.key == key { self.askWho(self.adding?.run, note: note) } }
         }, status: { [weak self] wait in
@@ -88,13 +89,16 @@ extension AppModel {
             }
         }, done: { [weak self] paired, reason in
             onMain {
-                guard let self = self, self.offerRun == mine, self.adding?.key == key else { return }
+                let by = started
+                started = nil
+                guard let self = self, self.offerRun == mine, self.adding?.key == key else { by?.stored(false); return }
                 switch AppModel.asked(key, name: name, paired, reason) {
-                case .success(let paired): self.offerJoined(key, paired)
-                case .failure(let error): self.offerFailed(key, error.message)
+                case .success(let paired): self.offerJoined(key, paired); by?.stored(true)
+                case .failure(let error): by?.stored(false); self.offerFailed(key, error.message)
                 }
             }
         })
+        adding?.run = started
     }
 
     /// Cancel on the sheet: the device asked hears it, the page's row is free again.

@@ -15,6 +15,9 @@
 // then tries direct WebRTC, the same pinned handshake either way), and it needs no meeting server: the server link is made on a thread of
 // its own, and the known PCs are dialed beside it, also those the server does not list or while it cannot be reached (Known, openDirect);
 // a channel or server link that owes an answer (Probe) ends only once what takes its place stands, or after its full time.
+// The PCs are found over the public relays first (FoundPcs, openFound): a link that came about there, or an address told there, is taken in
+// every turn of the loop, also while the meeting server cannot be reached. The meeting server gets its turn for a PC never heard on the
+// relays (its app may be older) or without a link for Found.serverMs (serverHas).
 // Both production ways are direct. Door/DirectAgain cover legacy lower-priority pipes only. Wake uses a one-shot direct channel.
 // onLeft hears that this phone's person left the company on all their devices: from a pinned
 // PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
@@ -70,6 +73,10 @@ public final class PhoneConnection: RelayEvents {
     private let log: (String) -> Void
     /// Asks a device without an address for a port (another phone that holds Autark).
     private let door: Door
+    /// The PCs on the public relays; nil: this process has none (Finding.here). Set once, at the end of init.
+    private var relays: FoundPcs?
+    /// What the relays brought, for this turn (loop thread).
+    private var found: Found?
     private var linkedHandler: (() -> Void)?
     private var enrolledHandler: ((Paired) -> Void)?
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
@@ -89,12 +96,13 @@ public final class PhoneConnection: RelayEvents {
     private var limitSeen: Int64 = 0
 
     public convenience init(paired: Paired, connector: WebSocketConnector, status: @escaping StatusHandler) {
-        self.init(paired: paired, connector: connector, again: DirectAgain(), door: Door(), status: status)
+        self.init(paired: paired, connector: connector, again: DirectAgain(), door: Door(), finding: Finding.here, status: status)
     }
 
     /// With the steps to the direct way, the door, the time after which a direct channel had a good way given, and how long a replaced
     /// channel `stays` (tests shorten them).
-    init(paired: Paired, connector: WebSocketConnector, again: DirectAgain, door: Door, stoodMs: Int64 = 60_000, stays: Replaced.Times = Replaced.Times(), log: @escaping (String) -> Void = LinkLog.write,
+    init(paired: Paired, connector: WebSocketConnector, again: DirectAgain, door: Door, stoodMs: Int64 = 60_000, stays: Replaced.Times = Replaced.Times(),
+         finding: Finding? = nil, log: @escaping (String) -> Void = LinkLog.write,
          status: @escaping StatusHandler) {
         self.directAgain = again
         self.door = door
@@ -113,6 +121,7 @@ public final class PhoneConnection: RelayEvents {
         door.connect(calls: { channel, method, params, answer in frames.appCall(method, params, on: channel, answer) }, wake: { [weak self] in self?.nudge() })
         knownPcs.addresses = { [weak self] in self?.addressesOf($0) ?? [] }
         again.likely = { [weak self] in self.map { $0.knownPcs.likely($0.links.usedPc()) } ?? false }
+        relays = finding.map { FoundPcs($0, nudge: { [weak self] in self?.nudge() }, gone: { [weak self] in self?.heardGone($0, $1, $2) }) }
     }
 
     /// Opens the local entrance (127.0.0.1:`port` – the company's port never changes, a taken one is an error; 0: any free one) with
@@ -130,6 +139,7 @@ public final class PhoneConnection: RelayEvents {
     public func stop() {
         state.lock(); stopped = true; let current = link; state.unlock()
         nudge()
+        relays?.close()
         current?.close() // first: it ends the tunnels too and never waits for a stuck send
         for open in links.all() { open.close() }
         replaced.closeAll()
@@ -183,7 +193,10 @@ public final class PhoneConnection: RelayEvents {
     public func probe() { state.lock(); probeNow = true; state.unlock(); nudge() }
 
     /// The app came to the front (true) or went behind (false): the pauses between tries stay short in front.
-    public func front(_ isFront: Bool) { state.lock(); inFront = isFront; state.unlock() }
+    public func front(_ isFront: Bool) {
+        state.lock(); inFront = isFront; state.unlock()
+        relays?.front(isFront)
+    }
 
     private var isFront: Bool { state.lock(); defer { state.unlock() }; return inFront }
 
@@ -217,6 +230,22 @@ public final class PhoneConnection: RelayEvents {
         let answer = { [self] in state.guarded { leftKept = true }; channel.send(["t": "leftHeard"]) }
         if let listener = listener { listener(answer) } else if state.guarded({ leftKept }) { answer() } // a second device says it: it may stop too
         return true
+    }
+
+    /// A PC said over the relays that a device is out. `stored` ends its saying so. This phone left with its person: as heardLeft. Taken out
+    /// by another device: the PCs end its handshakes from now on, as they did before, and nothing is deleted here for it.
+    private func heardGone(_ fp: String, _ entry: JSONObject, _ stored: @escaping () -> Void) {
+        let info = paired
+        guard !isStopped, info.pcs.contains(where: { $0.fingerprint == fp }) else { return }
+        if FoundPcs.removes(entry, own: Crypto.b64url(Crypto.ed25519Public(seed: seed))) {
+            log("taken out of the company, said over the relays")
+            state.guarded { turnedAwayHandler }?(fp)
+            return stored()
+        }
+        guard Proofs.leaves(entry, own: Leaving.key(info), pins: info.pcs.map { $0.publicKey }) else { return }
+        let listener: ((() -> Void) -> Void)? = state.guarded { defer { leftHandler = nil }; return leftHandler }
+        let answer = { [self] in state.guarded { leftKept = true }; stored() }
+        if let listener = listener { listener(answer) } else if state.guarded({ leftKept }) { answer() }
     }
 
     /// The company's PCs changed (phoneUse.attach's answer); returns the pairing to store, or nil when nothing changed.
@@ -253,14 +282,19 @@ public final class PhoneConnection: RelayEvents {
     /// The pinned PCs in the phone's order.
     public var pcs: [Pc] { paired.pcs }
 
-    /// Wakes a PC of mine whose app is closed (its helper key `wakePub`) through this connection's meeting-server link (Wake) – no PC
-    /// needs to be online. Any thread but the main one (network).
+    /// Wakes a PC of mine whose app is closed (its helper key `wakePub`) through this connection's meeting-server link (Wake), and where
+    /// that does not reach it, over the public relays – no PC needs to be online. Any thread but the main one (network).
     public func wakePc(wakePub: String?, name: String) throws {
-        guard let current = currentLink(), current.isUp else {
-            nudge()
-            throw AutarkError("This phone can't reach the meeting server right now – try again in a moment.")
+        do {
+            guard let current = currentLink(), current.isUp else {
+                nudge()
+                throw AutarkError("This phone can't reach the meeting server right now – try again in a moment.")
+            }
+            try Wake.send(link: current, seed: seed, wakePub: wakePub, name: name, now: Clock.nowMs())
+        } catch {
+            guard let relays = relays, error as? AutarkError != Wake.refused(name) else { throw error }
+            try relays.wake(wakePub, name: name, seed: seed, before: error)
         }
-        try Wake.send(link: current, seed: seed, wakePub: wakePub, name: name, now: Clock.nowMs())
     }
 
     /// True when the meeting server reports the device `fingerprint` online now.
@@ -329,6 +363,7 @@ public final class PhoneConnection: RelayEvents {
         while !isStopped {
             do {
                 watch()
+                openFound()
                 try ensureLink()
                 guard let current = currentLink() else { continue }
                 let wanted = order()
@@ -337,7 +372,7 @@ public final class PhoneConnection: RelayEvents {
                 if links.usedChannel() == nil && links.live() > 0 { settle(wanted, current, nil) } // the page's device dropped: move now
                 var failure: Error? = nil
                 let held = wanted.contains { door.keeps($0) } // the page waits for that device: no other one holds the loop meanwhile
-                for fp in links.toOpen(order: held ? [] : wanted, online: { current.online($0) }, now: Clock.nowMs()) {
+                for fp in links.toOpen(order: held ? [] : wanted, online: { serverHas(current, $0) }, now: Clock.nowMs()) {
                     if isStopped { break }
                     if links.usedChannel() == nil { say("Connecting to \(nameOf(fp))…", false, trying: true) }
                     do { try openChannel(fp) } catch {
@@ -354,8 +389,9 @@ public final class PhoneConnection: RelayEvents {
                 settle(wanted, current, failure?.localizedDescription)
                 if !isStopped { upgrade(wanted, current) }
                 let now = Clock.nowMs()
-                let unlisted = links.toOpen(order: wanted, online: { !addressesOf($0).isEmpty && !current.online($0) }, now: now)
-                pause(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(door.now()), door.waitMs(), max(1_000, knownPcs.waitMs(unlisted))))
+                let unlisted = links.toOpen(order: wanted, online: { !addressesOf($0).isEmpty && !serverHas(current, $0) }, now: now)
+                pause(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(door.now()), door.waitMs(), max(1_000, knownPcs.waitMs(unlisted)),
+                          found?.serverWaitMs() ?? Int64.max))
             } catch {
                 if isStopped { break } // stop() ended what was being made: its doing, nothing to say
                 if !pageCarried() && !openDirect(late: true) { say((error as? AutarkError)?.message ?? "Connection failed.", false) }
@@ -537,6 +573,7 @@ public final class PhoneConnection: RelayEvents {
             if isStopped { next.close(); throw AutarkError("Stopped.") }
             if let old, old.serves, next.takeBack() { return false }
             let left = state.guarded { attempt } > 0 ? 0 : max(0, since + Known.serverMs - door.now())
+            openFound()
             openDirect(late: left == 0)
             if isStopped || done.isDone { continue }
             let look: Int64 = old?.isUp ?? false ? 250 : left > 0 ? left : PhoneConnection.checkMs
@@ -547,6 +584,34 @@ public final class PhoneConnection: RelayEvents {
             throw error
         }
     }
+
+    /// The links that came about over the public relays, and the addresses told there. One that fails costs the PC nothing: the relays go on
+    /// looking for it, and its other ways keep their own pauses.
+    private func openFound() {
+        found = relays?.now(paired)
+        guard let way = found else { return }
+        for fp in order() where !isStopped {
+            guard paired.pcs.contains(where: { $0.fingerprint == fp }) else { continue }
+            let old = links.open(fp)
+            let stands = old.map { $0.direct && !$0.late && !$0.isClosed } ?? false
+            way.linked(fp, stands)
+            let addresses = way.addresses(fp), pipe = way.take(fp)
+            if stands || (pipe == nil && addresses.isEmpty) { pipe?.close(); continue }
+            let ways: [Route.Opener] = pipe.map { one in [{ one }] } ?? DirectPipe.openers(addresses, connector: connector, withinMs: DirectPipe.connectMs)
+            do {
+                try openChannel(fp, ways, windowMs: Route.directMs, patient: false, tunnel: false, row: paired.company?.row, welcome: { PeerChannel.welcomeSeconds })
+            } catch {
+                pipe?.close()
+                continue
+            }
+            way.linked(fp, true)
+            settle(order(), currentLink(), nil)
+            if let old = old { hold(fp, old) }
+        }
+    }
+
+    /// Whether `fp` is to be reached over the meeting server now: it is online there, and the relays had their time.
+    private func serverHas(_ current: RelayLink?, _ fp: String) -> Bool { (current?.online(fp) ?? false) && (found?.server(fp) ?? true) }
 
     /// The known PCs that are due (Known) at their kept addresses, without the server's word: a dial that nobody answers costs its window,
     /// never the page. True when a channel stands afterwards.
@@ -559,7 +624,7 @@ public final class PhoneConnection: RelayEvents {
         let wanted = order()
         standIns(wanted, current, up)
         let due = links.toOpen(order: wanted, online: { fp in
-            knownPcs.due(fp, addressesOf(fp), up: up, listed: up && (current?.online(fp) ?? false), late: late)
+            knownPcs.due(fp, addressesOf(fp), up: up, listed: up && serverHas(current, fp), late: late)
         }, now: Clock.nowMs())
         var silent = due.filter { fp in
             if !up, links.usedChannel() == nil, knownPcs.near(addressesOf(fp)) { say("Connecting to \(nameOf(fp))…", false, trying: true) }
@@ -599,7 +664,7 @@ public final class PhoneConnection: RelayEvents {
             let addresses = addressesOf(fp)
             if addresses.isEmpty { continue }
             let near = knownPcs.near(addresses)
-            if !near && !(up && (current?.online(fp) ?? false)) { continue }
+            if !near && !(up && serverHas(current, fp)) { continue }
             doubted.append(old)
             do { try standIn(fp, old, addresses, tunnel: !near) } catch {
                 if old.late || old.isClosed { knownPcs.failed(fp) }
@@ -667,7 +732,9 @@ public final class PhoneConnection: RelayEvents {
     private func openChannel(_ fp: String, _ ways: [Route.Opener], windowMs: Int, patient: Bool, tunnel: Bool, row: JSONObject?, welcome: () -> TimeInterval) throws {
         guard !isLetGo(fp), let pcPub = keyOf(fp) else { throw AutarkError("That device is not one of the company's.") }
         let relay = currentLink()
+        var overServer = false
         let through: Route.Opener? = !tunnel ? nil : {
+            overServer = true
             guard let relay = relay else { throw AutarkError("The meeting server is not connected.") }
             return try relay.open(fp)
         }
@@ -681,6 +748,7 @@ public final class PhoneConnection: RelayEvents {
             return channel
         }
         openedAt = door.now() // before bind: only from there on its end is heard
+        if overServer, let without = found?.without(fp) { log("server-used, " + without) }
         if next.isClosed { made?.bind(next); throw AutarkError("\(nameOf(fp)) closed the connection.") } // what it said last is heard; then its backoff, never a tight loop
         if next.peerProtocol < PeerHandshake.linkProtocol { next.close(); throw AutarkError("Update Autark on \(nameOf(fp)) – it is older than this app.") }
         if next.small, links.usedChannel() == nil, addressesOf(fp).isEmpty, door.keep(fp, next) { // the question goes first

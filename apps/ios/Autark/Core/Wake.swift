@@ -3,7 +3,8 @@
 // request {op:'wake', at, nonce, sig} – the signature by this phone's device key over "wf-wake-v1|<helper fp>|<helper box>|<at>|<nonce>",
 // byte for byte the desktop's shared/model/wake.ts wakeText (vector in Tests/CoreTests/WakeTests.swift, the same one as Android's
 // WakeTest.java and the desktop's phone-wake.test.ts). The helper takes it because the PC pinned my phones in its wake file.
-// Needs only the meeting-server link, which the app can hold in the foreground: iOS keeps no connection in the background, so the
+// Where the meeting server does not reach it, the same request goes over the public relays, its topic in the box's place (FoundPcs.wake).
+// Either way the app must be in the foreground: iOS keeps no connection in the background, so the
 // phone wakes a PC when the person asks for it (the page's 'wake' message), never by itself. Ported from relay/Wake.java.
 // Never: keeps a key, wakes a helper other than the one asked for, or needs a PC online.
 import Foundation
@@ -34,7 +35,12 @@ public enum Wake {
         }
         let reply = try link.request(helper, body: body(seed: seed, wakeFp: wakeFp, box: helper.box, at: now, nonce: nonce), timeoutMs: replyMs)
         if reply["ok"] as? Bool != true {
-            throw AutarkError("\(name) did not take the wake from this phone – its app was closed before it knew this phone. Wake it from another PC, or start it there once.")
+            throw refused(name)
         }
+    }
+
+    /// The PC's helper answered and does not know this phone.
+    static func refused(_ name: String) -> AutarkError {
+        AutarkError("\(name) did not take the wake from this phone – its app was closed before it knew this phone. Wake it from another PC, or start it there once.")
     }
 }
