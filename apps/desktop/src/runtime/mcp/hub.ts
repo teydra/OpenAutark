@@ -26,6 +26,7 @@ import { engineOffer } from '../tools/core-sets.ts';
 import { normalizeName } from '../tools/builtin/tools-meta.ts';
 import { withAppNotes } from '../agents/app-notes.ts';
 import { safeRedact } from '../tools/outputs.ts';
+import { letGo } from '../waits/let-go.ts';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
@@ -117,6 +118,7 @@ export class Mcp implements McpHub {
    *  id while the call answers now (command.ts) – so the agent reads who calls before a long build is through. */
   letGo(runId: string): void {
     for (const lease of this.leases.values()) if (lease.ctx.runId === runId) for (const { go } of lease.inflight.values()) go.abort();
+    letGo(runId);
     this.cutWaits(runId);
   }
 

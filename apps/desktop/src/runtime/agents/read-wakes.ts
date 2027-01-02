@@ -11,10 +11,11 @@ import type { ToolContext } from '../tools/types.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { foldedSince } from './compact.ts';
 import type { TurnControl } from './turn-types.ts';
+import { letGo } from '../waits/let-go.ts';
 
 /** Offers `note`, which stands in the wake under `key`, to the agent's own turn when it works on this very task or chat now: it
  *  reads it at its next step. `holds`: it is still what there is to say. A turn on other work is left alone – unless `anywhere`:
- *  what the agent itself set to be told of (waits/deliver.ts) –, and one that compacted would not remember it, also when it did
+ *  what the agent itself set to be told of (waits/deliver.ts), and then the turn does not stay with a running call first –, and one that compacted would not remember it, also when it did
  *  so between the offer and the reading: there the wake brings it. */
 export function offerWake(s: RuntimeServices, to: { agentId: string; taskId?: string; conversationId?: string; anywhere?: true }, key: string, note: string, holds: () => boolean): void {
   const lost = (reason: unknown) => s.log?.debug('the note of a wake did not reach the running turn; the wake brings it', { agentId: to.agentId, key, error: String(reason) });
@@ -28,7 +29,7 @@ export function offerWake(s: RuntimeServices, to: { agentId: string; taskId?: st
       if (!unread()) return undefined;
       read()?.set(key, note);
       return () => { if (read()?.get(key) === note) read()?.delete(key); };
-    }).catch(lost);
+    }).then((how) => { if (to.anywhere && how === 'all') letGo(turn.runId); }).catch(lost);
   } catch (reason) { lost(reason); }
 }
 

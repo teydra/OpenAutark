@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, type Brain, type World } from '../integration/world.ts';
 import { agent, tick } from '../chat/harness.ts';
+import { until } from './wake-rig.ts';
 import { Waits } from '../../../src/runtime/waits/service.ts';
+import { stay } from '../../../src/runtime/waits/late.ts';
 import { wakeTools } from '../../../src/runtime/tools/builtin/wake.ts';
 import type { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -117,4 +119,50 @@ test('Autark restarts while the agent sleeps: the alarm rings at its time, and a
     assert.equal(w.turns.length, 1);
     assert.match(w.turns[0].input, WORDS);
   }
+});
+
+/** An agent that waits on a slow call: what the call answered, and `end` to let it end. */
+function slow(before: (call: (name: string, args: Record<string, unknown>) => Promise<unknown>) => Promise<unknown> = async () => undefined) {
+  const answers: string[] = [];
+  let end = () => {};
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  const w = app(async (turn) => {
+    if (w.turns.length > 1) return { text: 'ok' };
+    await before((name, args) => turn.call(name, args));
+    answers.push(JSON.stringify(await turn.call('probe.slow', {})));
+    return { text: 'ok' };
+  });
+  const call = w.services.tools.call;
+  const run = async () => { await ended; return { content: [{ type: 'text' as const, text: 'the real output' }] }; };
+  w.services.tools.call = (async (name: string, args: Record<string, unknown>, ctx: ToolContext, callId: string) =>
+    (name === 'probe.slow' ? (await stay({ ...ctx, services: w.services }, { name }, args, { summary: 'slow', guest: false }, run)).output : call(name, args, ctx, callId))) as typeof call;
+  return { w, answers, end };
+}
+
+test('a line of the person does not wait for a running call: it answers at once, and its output comes by itself', async () => {
+  const { w, answers, end } = slow();
+  const chat = w.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  w.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Build it' });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(answers, []);
+  w.chats.send({ conversationId: chat.id, authorId: 'human', body: 'And how far are you?' });
+  await until(() => answers.length > 0);
+  assert.match(w.steered.join('\n'), /And how far are you\?/, 'the turn had the line before the call answered');
+  assert.match(answers[0], /Something came in for me/);
+  end();
+  await until(() => [...w.steered, ...w.turns.slice(1).map((turn) => turn.input)].join('\n').includes('the real output'));
+  await w.settle();
+});
+
+test('an alarm that rings does not wait for a running call either', async () => {
+  const { w, answers, end } = slow((call) => call('wake.me', { at: 'in 20 min', note: 'look at the upload' }));
+  ask(w, 'Watch the upload and build');
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(answers, []);
+  await pass(w, 20 * M);
+  await until(() => answers.length > 0);
+  assert.match(w.steered[0], WORDS);
+  assert.match(answers[0], /Something came in for me/);
+  end();
+  await w.settle();
 });

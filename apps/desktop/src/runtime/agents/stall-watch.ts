@@ -10,8 +10,8 @@
 // how long the engine was silent.
 // B-059 #22: a timer that fires more than SLEEP_GAP_MS after it was due means the PC slept (or the process was
 // suspended) – the engine was not silent: the quiet time starts again instead of a cut and an account cooling.
-// 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/builtin/command.ts MAX_COMMAND_SECONDS, an hour) and five
-// minutes – at 45 minutes a command the cap still allowed was cut as a stall.
+// STALL_TOOL_MS: an hour and five minutes. A call of ours is answered after minutes, however long it takes (waits/late.ts); what still
+// holds a turn so long is a step a person is asked about, or a wait for parts (agents.split).
 // 09.12.2026 (task 3.4.32): this is the ONE rule for how long an engine may be silent – no request has a timer of its own under
 // it (engines/http/base.ts streamFetch: the global fetch's 5-minute timers cut a slow local model while it read its prompt). A model
 // on this PC (Ollama, LM Studio …) sends nothing at all while it reads a long prompt – minutes on a weak PC –, so while the turn waits
@@ -35,11 +35,10 @@
 
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { MAX_COMMAND_SECONDS } from '../tools/builtin/command.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
-/** Silence allowed while a call runs: the longest a command may run, and five minutes for its end to arrive. */
-export const STALL_TOOL_MS = (MAX_COMMAND_SECONDS + 300) * 1000;
+/** Silence allowed while a call runs. */
+export const STALL_TOOL_MS = 65 * 60_000;
 /** 09.12.2026: silence allowed while a model on this PC reads the prompt, before its first token (a weak PC takes minutes for 19k tokens). */
 export const STALL_LOCAL_WAIT_MS = 30 * 60_000;
 /** 11.12.2026: how long a model on this PC waits for its answer before the run's note says what it reads (the wait is normal on a weak PC, a bare "Working" read as broken; 3.4.77a: 15 s, not 3 min). */

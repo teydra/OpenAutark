@@ -39,7 +39,6 @@ import type { RuntimeServices, ToolRegistry } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import { compareAppVersions } from '../../shared/model/devices.ts';
 import { moonRedirect } from '../context/moon-order.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId, text } from './types.ts';
@@ -58,9 +57,10 @@ import { withoutSecretValues } from '../secrets/guard.ts';
 import { gateToolCall, lookAgain, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
-import { backLater, forward, normalizeOutput, nothingRan, thrownText } from './call-ends.ts';
+import { backLater, forward, normalizeOutput, thrownText } from './call-ends.ts';
+import { onLinkedPc } from './linked-call.ts';
+import { stay } from '../waits/late.ts';
 import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
-import { WAIT_ARG } from '../waits/condition.ts';
 import { noteDriven } from '../chat/driven-input.ts';
 
 export interface ToolRegistryOptions {
@@ -83,8 +83,6 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
   return allowed;
 }
 
-/** The first Autark that accepts shell.exec's `why` (3.4.26). */
-const WHY_SINCE = '0.3.48';
 
 /**
  * What a guest's caller (a linked PC, another company) reads of a tool's throw: the same error – its class, code, retry time and
@@ -381,7 +379,8 @@ export class Registry implements ToolRegistry {
     return journalArgs(Object.fromEntries(Object.entries(today).filter(([key]) => Object.hasOwn(declared, key))), hidden);
   }
 
-  /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts
+  /** run → journal, for a call id that has not started before. One that takes longer is answered before its end (waits/late.ts): that answer
+   *  is journaled as its result, and its output is masked and its effect noted when it really ends. A guest's output is redacted, never cut (its caller cuts
    *  and keeps a long one on its own PC), and a throw goes back to it as it is once journaled here (its caller reads it). */
   private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; notes: string[] }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
     const { tool, args: input, action, ctx, company, guest, notes } = call;
@@ -394,63 +393,42 @@ export class Registry implements ToolRegistry {
     const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
     const callItem = safeItem(services, ctx.runId, { kind: 'tool_call', name, data: callData, effectStatus: action.external ? 'pending' : 'none', idemKey });
     const started = Date.now();
-    let output: ToolOutput;
     let thrown: unknown;
-    try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem), doing: doingStep(services, callItem, 'browser') } : ctx, action);
-    } catch (error) {
-      thrown = error;
-      // A throw after an external call started may still have had an effect: never retry blindly.
-      output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
-    }
-    const { output: shown, blobIds } = guest || tool.hideResult ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name, workChat(ctx));
-    const finalOutput: ToolOutput = notes.length ? { ...shown, content: [...notes.map((line) => ({ type: 'text' as const, text: line })), ...shown.content] } : shown; // the facts at their source: first lines of what the model reads and the journal keeps
-    if (callItem && action.external) {
-      const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
-      safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
-    }
+    let blobIds: string[] = [];
+    const finish = async (own: ToolContext): Promise<ToolOutput> => {
+      let output: ToolOutput;
+      try {
+        output = company ? await forward(company, tool, input, own) : await this.execute(tool, input, own, action);
+      } catch (error) {
+        thrown = error;
+        // A throw after an external call started may still have had an effect: never retry blindly.
+        output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
+      }
+      const made = guest || tool.hideResult ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name, workChat(ctx));
+      blobIds = made.blobIds;
+      const shown: ToolOutput = notes.length ? { ...made.output, content: [...notes.map((line) => ({ type: 'text' as const, text: line })), ...made.output.content] } : made.output; // the facts at their source: first lines of what the model reads and the journal keeps
+      if (callItem && action.external) {
+        const status = shown.effect?.status ?? (shown.isError ? 'failed' : 'confirmed');
+        safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: shown.effect?.externalId } });
+      }
+      return shown;
+    };
+    const own = callItem ? { ...ctx, waiting: waitingStep(services, callItem), doing: doingStep(services, callItem, 'browser') } : ctx;
+    const { output: finalOutput, left } = await stay(own, tool, input, { summary: action.summary, guest: guest !== undefined }, finish);
     const record = tool.hideResult ? { ...text('[Private result withheld]'), isError: finalOutput.isError } : finalOutput;
-    journalResult(services, ctx.runId, name, callId, idemKey, record, blobIds);
+    journalResult(services, ctx.runId, name, callId, idemKey, record, left ? [] : blobIds);
     if (guest && thrown !== undefined) throw maskedThrow(services, thrown);
     return finalOutput;
   }
 
   private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
-    const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
-    if (!remote) {
-      noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
-      const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
-      const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
-      const wait = tool.waitsFirst ? undefined : stepWait(input);
-      if (!wait) return run(input);
-      if ('refused' in wait) return failure(wait.refused);
-      return (await stepThenWait(wait, ctx, () => run(wait.args))).output;
-    }
-    // Nothing ran there when the dial failed or was stopped (reachable: false) or that PC refused the call before
-    // its tool ran (PEER_REFUSALS): a plain failure, never unknown.
-    let result: unknown;
-    // shell.exec's `why` only words that PC's permission ask, and an older Autark refuses the property. Decided before sending:
-    // that PC journals its refusal under this callId, so a resend without `why` would only get the refusal back.
-    const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId);
-    const pcName = pc?.name ?? ctx.deviceId;
-    const before = (version: string) => compareAppVersions(pc?.caps?.version ?? '', version) < 0;
-    const { why: _why, ...withoutWhy } = input;
-    const args = input.why !== undefined && before(WHY_SINCE) ? withoutWhy : input;
-    const { since, ...known } = tool.wire?.(args) ?? { name: tool.name, args };
-    if (since && before(since)) return failure(`PC ${pcName} runs Autark ${pc?.caps?.version ?? 'in an unknown version'}, and this needs ${since} there – nothing ran. The same in single calls works, or update that PC.`);
-    try {
-      result = await ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
-        ...known, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
-        conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
-      }, ctx.signal);
-    } catch (error) {
-      if (!nothingRan(error)) throw error;
-      // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
-      if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
-        return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it and look afterwards (phone.ui_tree, computer.ui_tree, browser.snapshot), or update that PC.`);
-      }
-      return failure(error.message + (ctx.look ? '' : backLater(ctx, error, ctx.deviceId)));
-    }
-    return normalizeOutput(result);
+    if (ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services)) return onLinkedPc(tool, input, ctx);
+    noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
+    const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
+    const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
+    const wait = tool.waitsFirst ? undefined : stepWait(input);
+    if (!wait) return run(input);
+    if ('refused' in wait) return failure(wait.refused);
+    return (await stepThenWait(wait, ctx, () => run(wait.args))).output;
   }
 }

@@ -6,6 +6,7 @@
 // Owns: tool definition (with its security needs, security/needs.ts), call context, output shape and the argument schemas
 // several tools share.
 
+import type { LateCall } from '../waits/late.ts';
 import type { AskAbout } from '../../shared/text/permission-words.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Device } from '../../shared/model/devices.ts';
@@ -98,8 +99,10 @@ export interface ToolContext {
   deviceId?: string;
   services: RuntimeServices;
   signal: AbortSignal;
-  /** Somebody calls this agent (McpHub.letGo): a call that waits on a command answers now, and the command runs on. */
+  /** Something came in for this agent (McpHub.letGo): its call answers now, and what it runs goes on by itself. */
   letGo?: AbortSignal;
+  /** A call that may outlast its answer (waits/late.ts): what runs says here what it is. */
+  late?: LateCall;
   /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
   requestedMoonwalk?(): boolean;
   /** The turn holds a line this PC's person wrote or said themselves (context/moon-order.ts ownerLine). */
@@ -279,6 +282,10 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
    *  Autark that can do it at all – an older PC gets no call. */
   wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };
+  /** How many seconds its call is waited for before it goes on by itself (waits/late.ts; default CALL_SECONDS): 0 at once, 'end' until it is over. */
+  stays?(args: A): number | 'end' | undefined;
+  /** This call is for this PC, wherever its agent works: it names something that lives here (tools/placement.ts). */
+  here?(args: A, ctx: ToolContext): boolean;
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
   /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value

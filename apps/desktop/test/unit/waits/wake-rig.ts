@@ -66,7 +66,7 @@ export function wakeRig(t: { after(fn: () => void | Promise<void>): void }, opti
     }
   };
   const notes = () => s.wakes.list('ag_ava').map((wake) => wake.note ?? '');
-  return { ...f, s, masks, registry, source, clock, waits, call, pass, notes, dir: temp.dir, off, list: () => waits.list('ag_ava') };
+  return { ...f, s, masks, registry, ctx, source, clock, waits, call, pass, notes, dir: temp.dir, off, list: () => waits.list('ag_ava') };
 }
 
 /** A process that just ended holds its folder a moment longer on Windows. */

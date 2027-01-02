@@ -98,7 +98,9 @@ function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, 
   if (!tool.remote) return { input: args };
   if (tool.onPhone) return placePhone(services, args, ctx, tool.onPc);
   const { [DEVICE_ARG]: wanted, ...input } = args;
-  return placeOnPc(services, wanted, input, ctx);
+  if (!tool.here?.(input, ctx)) return placeOnPc(services, wanted, input, ctx);
+  ctx.deviceId = safeSelfId(services);
+  return { input };
 }
 
 type Home = Pick<ToolContext, 'deviceId'>;
