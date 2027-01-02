@@ -109,7 +109,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
 
   const entered = (code) => until(`in ${code}`, () => meetings(app), (open) => open.length === 1 && open[0].path === `/${code}` && open[0].connected && open[0].seat.leg === 'connected' && open[0].film > 0);
   const seat = (await entered('abc-defg-hij'))[0];
-  assert.equal(seat.name, 'Stan Test (Autark)', 'the name it knocked with: who is in the call – a meeting starts with no agent in it');
+  assert.equal(seat.name, 'Stan Test', 'the name it knocked with: one person alone in the call stands there under the plain name – a meeting starts with no agent in it');
   assert.deepEqual([seat.muted, seat.visible, seat.presses], [true, false, 1]);
   await until('told', lines, (all) => all.includes('Google Meet joined the call'));
 

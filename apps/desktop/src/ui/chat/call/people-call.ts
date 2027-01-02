@@ -372,7 +372,7 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */
 export function peopleCalls(calls: readonly LiveCall[], talking: (conversationId: string) => boolean): Array<{ callId: string; conversationId: string; key: string }> {
-  return calls.filter((call) => call.state === 'running' && talking(call.conversationId)).map((call) => ({ callId: call.callId, conversationId: call.conversationId, key: [call.holder ?? '', call.device ?? '', ...(call.pictures ?? [])].join(' ') }));
+  return calls.filter((call) => call.state === 'running' && talking(call.conversationId)).map((call) => ({ callId: call.callId, conversationId: call.conversationId, key: [call.holder ?? '', call.device ?? '', ...(call.legs ?? []), ...(call.pictures ?? [])].join(' ') }));
 }
 
 const running = new Map<string, { key: string; people: { refresh(): void; stop(): void } }>();

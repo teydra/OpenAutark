@@ -368,6 +368,8 @@ test('peopleCalls: every running call this window talks in, in any chat; its key
   const talking = (id: string) => id !== 'ch_2';
   assert.deepEqual(peopleCalls(calls, talking), [{ callId: 'call_1', conversationId: 'ch_1', key: 'pc_a/device:pc Dominik and Momo' }]);
   assert.notEqual(peopleCalls([{ ...calls[0], device: 'Dominik' }], talking)[0].key, peopleCalls(calls, talking)[0].key);
+  const seats = (...legs: string[]) => peopleCalls([{ ...calls[0], device: 'Dominik, Google Meet and Momo', legs }], talking)[0].key;
+  assert.notEqual(seats('pc_a/device:outside', 'pc_b/device:pc'), seats('pc_a/device:outside', 'pc_b/device:pc', 'pc_b/device:outside'), 'a second seat in the same outside meeting has the same name and is news all the same');
 });
 
 test('a live restricted call follows invitations without a device change; late answers and a stale call cannot reopen it', async (t) => {
