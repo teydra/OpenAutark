@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: after/apps/desktop/package-lock.json
       - name: Tools
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg xvfb
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg xvfb gnome-keyring libsecret-tools dbus-x11
           pip install -q numpy piper-tts
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           nproc
@@ -53,10 +53,20 @@ jobs:
           git -C before log --oneline -1; git -C after log --oneline -3
       - name: Measure, each twice
         run: |
-          for turn in 1 2; do for one in before after; do
-            echo "== $one $turn"
-            xvfb-run -a -s '-screen 0 1600x1000x24' node after/apps/desktop/test/e2e/meeting-quality/outside.mjs $one/apps/desktop meet/camera.y4m meet/voice-a.wav out/$one-$turn || echo "FAILED $one $turn"
-          done; done
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the app (as in build.yml).
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash after/.github/release-ci/secret-service-ready.sh
+            printf fixture | timeout 20 secret-tool store --label=Autark-CI app autark-ci
+            for turn in 1 2; do for one in before after; do
+              echo "== $one $turn"
+              node after/apps/desktop/test/e2e/meeting-quality/outside.mjs $one/apps/desktop meet/camera.y4m meet/voice-a.wav out/$one-$turn
+            done; done
+          '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
