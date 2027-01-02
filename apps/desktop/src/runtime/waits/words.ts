@@ -23,7 +23,10 @@ export const span = (ms: number): string => (ms < 120_000 ? `${Math.round(ms / 1
 const shown = (value: string): string => (value.trim() ? clipEnd(value.trim(), SHOWN) : '(empty)');
 const exitOf = (code: number | undefined): string => (code ? `, exit ${code}` : '');
 
-export const alarmText = (wait: Wait, now: number, zone: string): string => `It is ${clockText(now, zone)}: ${wait.note || 'my alarm.'}${wait.every ? ` (every ${wait.every}; next ${dueText(wait.at!, zone, now)})` : ''}`;
+/** Why it comes later than it was set for. */
+const moved = (wait: Wait, zone: string): string => (wait.wished === undefined ? '' : `\nIt was set for ${clockText(wait.wished, zone)}; several turns in a row without any effect made the shortest sleep longer.`);
+
+export const alarmText = (wait: Wait, now: number, zone: string): string => `It is ${clockText(now, zone)}: ${wait.note || 'my alarm.'}${wait.every ? ` (every ${wait.every}; next ${dueText(wait.at!, zone, now)})` : ''}${moved(wait, zone)}`;
 
 /** It came. `values`: what the source gave, oldest first; `missed`: how many more came that are not among them. */
 export function cameText(wait: Wait, values: readonly string[], missed: number, code?: number): string {
@@ -32,7 +35,7 @@ export function cameText(wait: Wait, values: readonly string[], missed: number, 
   return `What I waited for came${count > 1 ? ` ${count} times` : ''}: ${wait.note || sourceLabel(wait.source!)}\n${sourceLabel(wait.source!)} gave (${DATA}${exitOf(code)}${missed ? `; the last ${values.length} of ${count}` : ''}):\n${what}${wait.again ? `\nIt stays set (${wait.id}).` : ''}`;
 }
 
-export const lateText = (wait: Wait, now: number, zone: string): string => `It is ${clockText(now, zone)}, the latest I set. This has not come${wait.again ? ' any more; the wait is over' : ''}: ${wait.note || sourceLabel(wait.source!)}\n${sourceLabel(wait.source!)} ${wait.fails ? 'could not be looked at the last time' : `last gave (${DATA}): ${shown(clipEnd(wait.value ?? '', 600))}`}`;
+export const lateText = (wait: Wait, now: number, zone: string): string => `It is ${clockText(now, zone)}, the latest I set. This has not come${wait.again ? ' any more; the wait is over' : ''}: ${wait.note || sourceLabel(wait.source!)}\n${sourceLabel(wait.source!)} ${wait.fails ? 'could not be looked at the last time' : `last gave (${DATA}): ${shown(clipEnd(wait.value ?? '', 600))}`}${moved(wait, zone)}`;
 
 export const brokenText = (wait: Wait, why: string, times: number, nextMs: number): string => `I can't see what I wait for (${wait.note || wait.id}): ${sourceLabel(wait.source!)} failed ${times} times in a row, the last time so (${DATA}): ${oneLine(why, 600)}\nIt is looked at again in ${span(nextMs)}, then ever more rarely. The wait stays set (${wait.id}).`;
 

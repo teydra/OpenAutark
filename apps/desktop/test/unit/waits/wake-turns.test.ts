@@ -126,6 +126,7 @@ test('an alarm that came between two turns is read by the turn that starts first
   for (let i = 0; i < 20; i++) await tick();
   assert.equal(w.turns.length, 1, 'a pause holds over an alarm');
   setStatus(w, 'active');
+  await pass(w, 0); // the pause held the alarm in the wait engine: it rings now, as the clock of the app does by itself
   await until(() => w.turns.length > 1 && w.steered.length > 0);
   assert.match(w.turns[1].input, /Tidy up/);
   assert.match(w.steered.join('\n'), WORDS);
