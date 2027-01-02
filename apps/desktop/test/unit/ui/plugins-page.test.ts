@@ -173,7 +173,7 @@ test('Add a folder: the window\'s own dialog, then one call, then the row of wha
   const at = await page({ list: [plugin('garden')], picks: 'D:\\garden' });
   await at.folder();
   assert.deepEqual(at.calls(), [], 'first the row says what it does');
-  assert.match(at.group('settings-plugins-add'), /Add a folderFor a plugin that is a folder on this PC\. Autark copies it, and asks first if it has a program of its own\./);
+  assert.match(at.group('settings-plugins-add'), /Add a folderChoose the folder with its files, and Autark copies it\./);
   await at.click('Choose a folder');
   assert.deepEqual(at.calls(), [['pickFolder', 'plugin'], ['plugins.add', { path: 'D:\\garden' }]]);
   assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins', entry: 'garden' }]);
@@ -303,11 +303,10 @@ test('a device without the rights sees the list, can open what is there, and cha
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
   const at = await page({ list: [plugin('garden')] });
-  assert.doesNotMatch(at.text(), /can read what is in Autark/, 'not before it matters');
+  assert.doesNotMatch(at.text(), /can read/, 'not before it matters');
   await at.folder();
   const text = at.group('settings-plugins-add'); // where one decides on it
-  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. On its own, the page can't change any of it or write as you\./);
-  assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\.Choose…/);
+  assert.match(text, /A plugin can read your chats and their files, your tasks, calendar, notes and more, and could send them out\. So add only plugins you trust\.Choose…/);
   const may = [...PAGES_MAY] as string[];
   for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'skills.list', 'files.read']) assert.ok(may.includes(method), method);
   const writes = may.filter((method) => /\.(send|create|add|update|save|set|remove|delete|move|write\w*|rename|answer|start|stop)$/.test(method));

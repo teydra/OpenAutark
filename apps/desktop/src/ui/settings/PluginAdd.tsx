@@ -12,7 +12,7 @@ import { can } from '../lib/session.ts';
 import { NOTICE_ONLY_MS, pushToast } from '../lib/toasts.ts';
 import { otherDevice } from '../plugins/devices.ts';
 import { buildWithAi, plugins, readPlugins } from '../plugins/plugins.ts';
-import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion } from '../plugins/words.ts';
+import { PLUGIN_READS_SHORT, programQuestion } from '../plugins/words.ts';
 import { act, ActionButton, Group, Row, useBusy, useInline } from './controls.tsx';
 import { thePc } from './place.ts';
 
@@ -71,12 +71,9 @@ export function AddFolder(props: AddFolderProps) {
     if (answer?.program !== undefined) program.ask({ ...programQuestion(path), calm: true, run: () => copy(path, true) });
   };
   return (
-    <div ref={box}>
+    <div ref={box} class="plugin-folder">
       <Group id="settings-plugins-add">
-        <Row label="Add a folder" inline={program} hint={<>
-          <div>For a plugin that is a folder on this PC. Autark copies it, and asks first if it has a program of its own.</div>
-          <div>{DASHBOARD_READS} {DASHBOARD_WEB}</div>
-        </>}>
+        <Row label="Add a folder" inline={program} hint={`Choose the folder with its files, and Autark copies it. ${PLUGIN_READS_SHORT}`}>
           <ActionButton label="Choose…" name="Choose a folder" busy={adding} disabled={offline} onClick={() => void add()} />
           <ActionButton label="Cancel" name="Cancel adding a folder" variant="ghost" disabled={adding} onClick={props.close} />
         </Row>

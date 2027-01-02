@@ -36,4 +36,5 @@
 .plugin-find { position: sticky; z-index: 2; top: calc(-1 * var(--settings-top)); display: flex; align-items: center; gap: 4px; margin: 0 0 12px; padding: 8px 0; background: var(--surface); box-shadow: -12px 0 0 var(--surface); }
 .plugin-find > .set-input { flex: 1 1 auto; width: auto; min-width: 0; }
 .plugin-more { flex: none; }
+.plugin-folder { margin-bottom: 32px; } /* as between two groups: its own is the last one in this box */
 .settings-body:has(.plugin-find) { scroll-padding-top: 64px; } /* a row the keyboard reaches is not left under the field */
