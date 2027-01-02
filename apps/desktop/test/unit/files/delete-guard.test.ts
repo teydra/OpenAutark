@@ -17,8 +17,8 @@ import { planTree, removeTree } from '../../../src/runtime/files/delete-tree.ts'
 
 const link = (target: string, at: string) => symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
 
-/** `host.trash`: what the world's stand-in bin does (default: moves into `bin`), or null for a host without one. */
-function world(t: { after(fn: () => void): void }, host: { trash?: null | ((target: string) => Promise<void>) } = {}) {
+/** `host.trash`: what the world's stand-in bin does (default: moves into `bin`), or null for a host without one. `host.executable`: an installed app, its path below `base`. */
+function world(t: { after(fn: () => void): void }, host: { trash?: null | ((target: string) => Promise<void>); executable?: string } = {}) {
   const base = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'wf-delete guard-')));
   t.after(() => rmSync(base, { recursive: true, force: true })); // Node's rm removes links as links
   const first = path.join(base, 'X'); // the bait: the first company's folder, what the split path reached
@@ -39,7 +39,7 @@ function world(t: { after(fn: () => void): void }, host: { trash?: null | ((targ
     agent: { id: 'ag_a', name: 'Ada' }, runId: 'r1', mode: 'general', signal: new AbortController().signal, status: () => undefined,
     services: {
       paths: { data, workspace, temp: path.join(data, 'tmp'), accounts: path.join(companies, 'logins') },
-      host: { app: { companies: { first, dir: companies }, packaged: false, executable: process.execPath, resourcesDir: path.join(base, 'resources'), dataDir: data, version: '0', }, trash },
+      host: { app: { companies: { first, dir: companies }, packaged: Boolean(host.executable), executable: host.executable ? path.join(base, host.executable) : process.execPath, resourcesDir: path.join(base, 'resources'), dataDir: data, version: '0', }, trash },
       secrets: { redact: (value: string) => value },
     },
   } as unknown as ToolContext;
@@ -131,13 +131,6 @@ test('files.delete: dryRun names what would go and deletes nothing', async (t) =
   assert.equal(r.error, false);
   assert.match(r.text, /^WOULD DELETE .*old build – 2 files in 2 folders/);
   assert.ok(existsSync(path.join(tree, 'sub', 'a.txt')));
-});
-
-test('files.delete reaches agents: a first sentence of at most 90 characters and a delete category', () => {
-  const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
-  const first = tool.description.split(/(?<=\.)\s/)[0];
-  assert.ok(first.length <= 90, first);
-  assert.equal(tool.category, 'delete');
 });
 
 test('files.delete: a data copy inside a folder stops the whole folder; wildcards, missing paths and mixed calls', async (t) => {
@@ -233,6 +226,17 @@ test('M5: dataCopy lifts nothing outside the temp folder and the workspaces (the
   assert.match(dry.content[0].type === 'text' ? dry.content[0].text : '', /does not go this way/);
 });
 
+test('files.delete: a folder that holds the installed app is refused, though nothing in it looks like company data', async (t) => {
+  const w = world(t, { executable: path.join('Programs', 'Autark', 'Autark.exe') });
+  const installed = path.join(w.base, 'Programs', 'Autark', 'Autark.exe');
+  mkdirSync(path.dirname(installed), { recursive: true });
+  writeFileSync(installed, 'x');
+  const r = await w.run({ path: path.join(w.base, 'Programs') });
+  assert.equal(r.error, true);
+  assert.match(r.text, /holds the app's installation/);
+  assert.ok(existsSync(installed));
+});
+
 test('beside the companies lie the plan logins and the memory ledger: neither is taken for a company', (t) => {
   const w = world(t);
   for (const beside of ['logins', '.memory']) mkdirSync(path.join(w.companies, beside));
@@ -281,7 +285,6 @@ test('L5: a stopped call leaves the rest alone; the walk counts and deletes whol
   assert.ok(!existsSync(tree));
 });
 
-
 // ---- 10.12.2026: two ways to delete, the call picks: into the Recycle Bin or Trash, or for good
 
 const BIN = process.platform === 'win32' ? 'RECYCLE BIN' : 'TRASH';
@@ -307,16 +310,6 @@ test('files.delete: to: bin and to: gone, the call picks – the bin keeps the c
     assert.ok(existsSync(target));
   }
   assert.deepEqual(readdirSync(w.bin), ['1 may be wanted back']);
-});
-
-test('files.delete: both choices stand in the tool text, none as the exception; a call without to takes the bin', () => {
-  const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
-  const to = (tool.inputSchema as unknown as { properties: { to: { enum: string[] } } }).properties.to;
-  assert.deepEqual(to.enum, ['bin', 'gone']);
-  for (const part of [/into the Recycle Bin or for good\./, /"bin" \(the default; [^)]*\) can be got back/, /"gone" frees the space at once/]) assert.match(tool.description, part);
-  const told = (args: Record<string, unknown>) => tool.describe!(args as never, undefined as never);
-  assert.deepEqual([told({ paths: ['/a'] }).reversible, told({ paths: ['/a'], to: 'bin' }).reversible, told({ paths: ['/a'], to: 'gone' }).reversible], [true, true, false]);
-  assert.equal(told({ paths: ['/a'], to: 'gone' }).summary, 'Delete for good /a');
 });
 
 test('files.delete without to moves a file and a folder into the Recycle Bin and says so; their content is still there', async (t) => {

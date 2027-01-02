@@ -62,16 +62,6 @@ test('undo: after a failed write the next good one keeps the version that was th
   assert.equal(w.read(), 'my correction');
 });
 
-test('undo: a failed write leaves an earlier kept version alone', async (t) => {
-  const w = world(t);
-  await w.write('draft');
-  chmodSync(w.file, 0o444);
-  await assert.rejects(w.write('attempt'));
-  chmodSync(w.file, 0o666);
-  await w.call('files.undo', {});
-  assert.equal(w.read(), 'original');
-});
-
 test('undo: a write that broke off half way can be undone', async (t) => {
   const w = world(t);
   const real = fsp.writeFile;

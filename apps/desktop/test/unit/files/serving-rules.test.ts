@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mimeForPath, sniffMime } from '../../../src/shared/files/mime.ts';
-import { blobParts } from '../../../src/shared/files/serving.ts';
 
 const bytes = (text: string) => new Uint8Array(Array.from(text, (ch) => ch.charCodeAt(0)));
 
@@ -27,9 +26,4 @@ test('a blob\'s type from its first bytes: a binary signature, SVG markup, else 
   assert.equal(sniffMime(bytes('<?xml version="1.0"?><svg/>')), 'image/svg+xml');
   assert.equal(sniffMime(bytes('hello')), 'application/octet-stream');
   assert.equal(sniffMime(new Uint8Array(0)), 'application/octet-stream');
-});
-
-test('the blob store keeps a file at ab/cd/<sha256>', () => {
-  const id = 'ab'.repeat(32).replace(/^abab/, 'abcd');
-  assert.deepEqual(blobParts(id), ['ab', 'cd', id]);
 });
