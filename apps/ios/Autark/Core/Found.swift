@@ -61,6 +61,7 @@ final class Found: FindApp {
         let own = Crypto.ed25519Public(seed: seed)
         key = Crypto.b64url(own)
         finder = finding.finder(self, own) { try? Find.Roots.pair(seed, $0) }
+        finding.joined(self)
     }
 
     private func now() -> Int { finding.due.time.elapsed() }

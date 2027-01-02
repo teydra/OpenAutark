@@ -112,17 +112,21 @@ public final class Finding {
         }
     }
 
-    /// The finder of one device key. An older Found of the same key leaves.
+    /// The finder of one device key. An older Found of the same key leaves. `found` counts here only from joined() on, when it holds its finder.
     func finder(_ found: Found, _ key: Bytes, _ root: @escaping (Bytes) -> Bytes?) -> Find.Finder {
+        state.guarded { all.filter { $0.key == found.key } }.forEach { $0.close() }
+        let finder = Find.Finder(due, clock, lines, devicePub: key, root: root, app: found, open: false)
+        finder.ran { [memory] in memory.runs($0) }
+        return finder
+    }
+
+    func joined(_ found: Found) {
         let old = state.guarded { () -> [Found] in
-            let old = all.filter { $0.key == found.key }
+            let old = all.filter { $0.key == found.key } // one made at the same moment
             all.append(found)
             return old
         }
         old.forEach { $0.close() }
-        let finder = Find.Finder(due, clock, lines, devicePub: key, root: root, app: found, open: false)
-        finder.ran { [memory] in memory.runs($0) }
-        return finder
     }
 
     /// Whether another connection looks for its devices under this device key now.

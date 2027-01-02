@@ -1,6 +1,6 @@
 // Owns: the one thread of finding, as on Android (Due, Timers, Seen): what a relay, a page or a timer says runs here, one after the
-// other. Its timers count the time the iPhone slept too: a suspended app runs nothing, and the first thing after it (a frame, wake())
-// finds everything that fell due meanwhile. Times are whole milliseconds.
+// other. Its timers count the time the iPhone slept too: a suspended app runs nothing, and the first thing after it (a frame, the app in
+// front again) finds everything that fell due meanwhile. Times are whole milliseconds.
 // Never: the main thread, or work that waits for a network.
 import Foundation
 
@@ -37,8 +37,11 @@ extension Find {
         private let lock = NSLock()
         /// By `at`, and of the same time in the order they came.
         private var timers: [Timer] = []
-        /// The earliest wake-up already asked of the queue.
+        /// The earliest wake-up asked of the queue for later. The queue's own clock stands still while the device sleeps, so it may come late:
+        /// what is due by `elapsed` never counts on it.
         private var planned: Int?
+        /// run() is on its way.
+        private var soon = false
         private var stopped = false
 
         init(_ time: Time = .device) { self.time = time }
@@ -70,14 +73,6 @@ extension Find {
             timers.removeAll { $0 === timer }
         }
 
-        /// The app runs again: what fell due while it was suspended comes now.
-        func wake() {
-            lock.lock()
-            defer { lock.unlock() }
-            planned = nil
-            plan()
-        }
-
         func stop() {
             lock.lock()
             defer { lock.unlock() }
@@ -88,15 +83,19 @@ extension Find {
         /// With the lock held: a wake-up for the first timer, unless one comes early enough.
         private func plan() {
             guard !stopped, let first = timers.first else { return }
+            let left = first.at - time.elapsed()
+            if left <= 0 {
+                if soon { return }
+                soon = true
+                return queue.async { [weak self] in self?.run() }
+            }
             if let planned = planned, planned <= first.at { return }
             planned = first.at
-            let left = first.at - time.elapsed()
-            if left <= 0 { queue.async { [weak self] in self?.run() } } else {
-                queue.asyncAfter(deadline: .now() + .milliseconds(max(1, time.real(left)))) { [weak self] in self?.run() }
-            }
+            queue.asyncAfter(deadline: .now() + .milliseconds(max(1, time.real(left)))) { [weak self] in self?.run() }
         }
 
         private func run() {
+            lock.guarded { soon = false }
             while true {
                 lock.lock()
                 guard !stopped, let first = timers.first, first.at <= time.elapsed() else {

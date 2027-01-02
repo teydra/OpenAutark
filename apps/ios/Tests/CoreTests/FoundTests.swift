@@ -36,6 +36,29 @@ private final class PlayedMeets: FindMeets {
     }
 }
 
+/// A link that says when it is closed.
+private final class Ends: LinkPipe {
+    private let ended = Locked(false)
+    private let end: () -> Void
+    init(_ end: @escaping () -> Void) { self.end = end }
+    var direct: Bool { true }
+    var isClosed: Bool { ended.value }
+    func listen(_ listener: PipeListener) {}
+    func sendText(_ text: String) {}
+    func sendBinary(_ data: Bytes) {}
+    func close() {
+        if ended.with({ (now: inout Bool) -> Bool in defer { now = true }; return now }) { return }
+        end()
+    }
+}
+
+/// Every offer has its link at once.
+private final class AtOnce: FindMeets {
+    private let pipe: LinkPipe
+    init(_ pipe: LinkPipe) { self.pipe = pipe }
+    func offer(turn: FindTurn?, exchange: @escaping (String, @escaping (String?) -> Void) -> Void, then: @escaping (LinkPipe?) -> Void) { then(pipe) }
+}
+
 private final class Hears: FoundSide {
     func ready(_ fp: String) {}
     func word(_ fp: String, _ word: Find.Fields, _ stored: @escaping () -> Void) { stored() }
@@ -133,6 +156,29 @@ final class FoundTests: XCTestCase {
         let back = first.now(rig.paired)
         XCTAssertNotNil(back, "and has them back afterwards")
         XCTAssertEqual(back?.isClosed, false)
+    }
+
+    /// The older one ends its link while the newer one is being made; the network changes in that moment.
+    func testTheNetworkChangesWhileANewerConnectionIsMade() {
+        let rig = DirectRig(addresses: []), pc = Crypto.b64url(rig.pc.publicKey), seed = Bytes(repeating: 0x11, count: 32), ended = Locked(0)
+        let now = Locked<Finding?>(nil)
+        let pipe = Ends {
+            ended.with { $0 += 1 }
+            now.value?.moved()
+        }
+        let finding = self.finding(SmallRelays(), PlayedMemory(), AtOnce(pipe))
+        now.value = finding
+        defer { now.value = nil; finding.stop() }
+        let side = Hears(), old = Found(finding, seed: seed, side: side)
+        old.follow([Found.Peer(key: pc, phone: false, rows: nil)])
+        old.offer(pc, nil) { _, _ in }
+        let new = Found(finding, seed: seed, side: side)
+        XCTAssertEqual(ended.value, 1)
+        XCTAssertTrue(old.isClosed)
+        XCTAssertFalse(new.isClosed)
+        XCTAssertTrue(finding.follows(new.key))
+        new.close()
+        XCTAssertFalse(finding.follows(new.key))
     }
 
     func testWhenTheServerMayBeAsked() {

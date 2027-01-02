@@ -105,4 +105,19 @@ final class FindTests: XCTestCase {
         lock.unlock()
         due.stop()
     }
+
+    /// The queue's clock stands still while the iPhone sleeps, `elapsed` goes on: the first thing afterwards must not wait for the old wake-up.
+    func testWhatFellDueInSleepComesWithTheNextThing() {
+        let slept = Locked(0), said = Locked<[Int]>([]), real = Find.Due.Time.device, done = expectation(description: "done")
+        let due = Find.Due(.init(elapsed: { real.elapsed() + slept.value }, wall: real.wall))
+        defer { due.stop() }
+        due.after(60_000) { said.with { $0.append(1) } }
+        slept.value = 600_000
+        due.post {
+            said.with { $0.append(2) }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(said.value, [1, 2])
+    }
 }
