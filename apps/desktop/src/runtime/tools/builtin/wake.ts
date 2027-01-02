@@ -103,7 +103,8 @@ const wake = defineTool<WakeArgs>({
     + 'Examples: {at: "in 20 min", note: "look whether the upload went through", sleep: true} · '
     + '{source: {command: "gh run view 123 --json status"}, when: "json.status === \'completed\'", at: "+1h"} · '
     + '{source: {command: "Get-Content app.log -Wait -Tail 0", listen: true}, when: "/error/i.test(value)", again: true}.\n'
-    + 'Without arguments: what I have set.',
+    + 'Without arguments: what I have set, each with the last value it saw.\n'
+    + 'How I find a source for something nobody built one for: knowledge.open tasks/waiting.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -116,10 +117,10 @@ const wake = defineTool<WakeArgs>({
           command: { type: 'string', maxLength: 8000, description: 'As in shell.exec; cwd, env, device or timeoutSeconds go into args.' },
           tool: { type: 'string', maxLength: 120, description: 'Any tool of mine that only looks.' },
           args: { type: 'object' },
-          listen: { type: 'boolean', description: 'true: the command keeps running and each line it prints is a value.' },
+          listen: { type: 'boolean', description: 'true: the command keeps running and each line it prints is a value, an error too; the list shows the last one.' },
         },
       },
-      when: { type: 'string', maxLength: WHEN_MAX, description: 'A JavaScript expression over value (the text), json (it as JSON), code (the exit code) and before (the value before), e.g. "value > 0.2" or "value !== before && /done/.test(value)". Comes when it turns true, with `before` at each step. Without it: the value changed, or any line.' },
+      when: { type: 'string', maxLength: WHEN_MAX, description: 'A JavaScript expression over value (the text), json (it as JSON), code (the exit code) and before (the value before), e.g. "value > 0.2" or "value !== before && /done/.test(value)". Comes when it turns true, with `before` at each step. Number() reads only a decimal point, no comma. Without it: the value changed, or any line.' },
       every: { type: 'string', maxLength: 20, description: 'How often a source is read: "10s", "2m" (default 30s, at least 5s). For an alarm: it comes again, "30m", "daily", "weekdays".' },
       again: { type: 'boolean', description: 'true: the source stays set after it came. What comes close together is one message.' },
       sleep: { type: 'boolean', description: 'true: I have nothing else to do, my turn ends with this call.' },

@@ -129,9 +129,9 @@ test('every command is checked before any starts: one refused command refuses th
   assert.deepEqual(f.started(), []);
 });
 
-test('commands goes alone: not with command, stop, wait or background', async () => {
+test('commands goes alone: not with command, stop or wait', async () => {
   const f = fixture();
-  for (const extra of [{ command: 'x 5 0' }, { stop: 'bg_1' }, { wait: 'run_1' }, { background: true }]) {
+  for (const extra of [{ command: 'x 5 0' }, { stop: 'bg_1' }, { wait: 'run_1' }]) {
     const args = { commands: [{ command: 'a 5 0' }], ...extra };
     assert.match(String(f.exec.refusedNow?.(f.ctx, args as never)), /commands runs alone/);
     const { result } = await f.run(args);

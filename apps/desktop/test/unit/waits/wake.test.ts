@@ -147,6 +147,17 @@ test('a condition that breaks later is told too, and one that is wrong from the 
   assert.match(h.notes()[0], /failed 3 times in a row.*condition/s);
 });
 
+test('a plain wait is an alarm: it wakes on the task it was set in, and one taken off never rings', async (t) => {
+  const h = wakeRig(t);
+  const task = h.s.tasks.create({ title: 'Ship it', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'ag_ava' });
+  await h.call({ at: 'in 40 min', note: 'look again' }, { taskId: task.id });
+  await h.call({ at: 'in 30 min', note: 'dropped' }, { taskId: task.id });
+  await h.call({ off: h.list().find((wait) => wait.note === 'dropped')!.id });
+  await h.pass(40 * M, M);
+  const rang = h.s.wakes.list('ag_ava').filter((wake) => /dropped|look again/.test(wake.note ?? ''));
+  assert.deepEqual(rang.map((wake) => [wake.taskId, /dropped|look again/.exec(wake.note!)![0]]), [[task.id, 'look again']]);
+});
+
 test('a person\u2019s pause of the task holds its alarm and its source, and both come when it goes on', async (t) => {
   const h = wakeRig(t);
   const task = h.s.tasks.create({ title: 'Ship it', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'ag_ava' });

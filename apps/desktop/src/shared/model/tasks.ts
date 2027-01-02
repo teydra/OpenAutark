@@ -106,7 +106,7 @@ export interface TaskLedger {
   timeSet?: { by: string; at: number }; // who set its time (`at` or repeat) and when (tasks/create.ts, service.ts update): a time an agent set on its own task wakes it as its own note (tasks/due.ts)
   hidden?: true; // a person's to-do its agent took out of their list while nothing is needed of them (tasks.save shown); its time or a new question shows it again
   earlier?: EarlierAsk[]; // the last questions it had before this one: a late answer to one of them is no answer to the open one (runtime/tasks/earlier-ask.ts)
-  watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
+  watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/waits/on)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   theirs?: number; // a task a plugin made: when a person first changed, gave, paused, timed or finished it – from then on it is the person's, for good, and the plugin changes it no more (runtime/tasks/changes.ts takeInHand, rpc/plugin-writes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
@@ -247,7 +247,7 @@ export function dropOf(task: Pick<Task, 'status' | 'completedAt'> | undefined): 
 
 // ---------------------------------------------------------------- watches
 
-/** What a watch looks at – exactly one source (runtime/watch). */
+/** What a watch looks at – exactly one source (runtime/waits/on). */
 export type WatchSource =
   | { page: string; part?: string } // a web page; part: words just before the value (e.g. "Preis"), else the whole text
   | { folder: string } // a folder on this PC: a file added or changed (top level)

@@ -3,8 +3,8 @@
 // wait (wake.me), or leaves it with <idle/>. Someone who put themselves to sleep, or waits for a colleague, a time or a person,
 // has their waker already and hears nothing, since each line costs a turn.
 //   Open work  – an open task of its own, or one that waits for something outside that nobody watches (tasks/waker.ts).
-//   No circle  – a turn that changed nothing makes the shortest sleep longer, for this line and for the agent's own alarms
-//                (waits/service.ts notBefore); a turn with an effect or a person's message makes it short again. What an agent
+//   No circle  – for every agent, in Full Autark or not: a turn that changed nothing makes the shortest sleep longer, for its own
+//                alarms (waits/service.ts notBefore) and for this line; a turn with an effect or a person's message makes it short again. What an agent
 //                waits for reaches it at once all the same: only the clock is slowed down.
 //   <idle/>    – said once about the same open tasks, it is the agent's decision and it is not told again.
 //   A Stop     – it rests until a person's line, answer or resume, or until its manager was let go on.
@@ -53,22 +53,24 @@ interface Kept { rests?: number | boolean; empty?: number; told?: string; at?: n
 /** How long it sleeps at least after this many turns in a row that changed nothing. */
 export const restAfter = (empty: number, max: number): number => (empty < 1 ? 0 : Math.min(max, MINUTE * 2 ** Math.min(empty - 1, 20)));
 
-/** Tells the agent of open work that nothing brings it back to; whether it did. */
+/** Counts the turns without any effect, for every agent; in Full Autark tells it of open work that nothing brings it back to. Whether it did. */
 export function goOn(s: RuntimeServices, turn: EndedTurn): boolean {
   const { agentId } = turn;
-  if (turn.aside || !inFullAutark(s, agentId)) return false;
+  if (turn.aside) return false;
+  const full = inFullAutark(s, agentId);
   const kv = new KvRepo(s.db);
   const now = s.clock.now();
   const was = kv.get<Kept>(NS, agentId) ?? {};
   const keep = (value: Kept) => kv.set(NS, agentId, { ...value, at: now }, now);
   s.wakes.cancelKey?.(agentId, GO_ON_KEY); // what an earlier turn left open is judged anew
-  if (turn.stopped) { keep({ ...was, rests: now }); return false; }
+  if (turn.stopped) { keep(full ? { ...was, rests: now } : was); return false; }
   if (turn.stop !== 'done') { keep(was); return false; }
 
   const empty = turn.effect || turn.asked ? 0 : (was.empty ?? 0) + 1;
   const rest = restAfter(empty, ALARM_REST_MAX);
   s.waits?.notBefore(agentId, was.at, rest ? now + rest : undefined);
 
+  if (!full) { keep({ ...was, empty }); return false; }
   const letGo = turn.asked || (s.org.get(agentId)?.goesOnAt ?? 0) > Number(was.rests ?? 0);
   if (was.rests && !letGo) { keep({ ...was, empty }); return false; }
   const open = wakesAnyway(s, agentId) ? [] : openWork(s, agentId, now);

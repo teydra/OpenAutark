@@ -78,7 +78,6 @@ import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { mainUpTo, markSeen } from './held-chat.ts';
 import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
 import { settleRead } from './read-wakes.ts'; // 6.1.39
-import { inFullAutark } from '../security/full-autark.ts';
 import { threadEvent } from '../tasks/thread.ts';
 import { madeAny } from '../tasks/made-in-run.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
@@ -331,12 +330,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status, { had, readTo, answer }); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  try { // Full Autark: open work that nothing will wake a manager for (go-on.ts). An alarm's turn that only ran commands was a look, as far as anyone can tell
+  try { // Turns without any effect sleep longer; in Full Autark also: open work that nothing will wake a manager for (go-on.ts). An alarm's turn that only ran commands was a look, as far as anyone can tell
     goOn(services, {
       agentId, conversationId, stop, stopped: request.control.stopKind === 'human', idle: ended.idle, aside: !!plan.split || !!plan.callId,
       effect: (attempt.tools ?? []).some((use) => effectful(use) && !(request.reason === 'schedule' && isShellCall(use.name))), asked,
     });
-  } catch (error) { services.log.warn('full autark: open work not looked at', { agentId, error: String(error) }); }
+  } catch (error) { services.log.warn('the end of a turn was not looked at for open work', { agentId, error: String(error) }); }
   // A busy or lost session can recover once. Other known errors without a wait need a person.
   const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {
@@ -345,10 +344,10 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   };
 }
 
-/** Full Autark: whether a person asked for this turn – their line, answer or resume (looked up only where the mode runs). */
+/** Whether a person asked for this turn – their line, answer or resume (go-on.ts). */
 function askedByPerson(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, cursor: number): boolean {
   try {
-    if (plan.split || !inFullAutark(services, plan.agent.id)) return false;
+    if (plan.split) return false;
     return request.reason === 'manual' || request.reason === 'answer' || personLine(services, plan, request, cursor) !== undefined;
   } catch { return false; }
 }

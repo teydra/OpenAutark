@@ -82,6 +82,7 @@ import type { EngineId } from '../../shared/model/providers.ts';
 import type { OfferedLines, TurnControl } from './turn-types.ts';
 import { appendContext } from '../context/context-file.ts';
 import { markHad } from '../chat/had-line.ts';
+import { letGoIdle } from '../waits/let-go.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
@@ -271,6 +272,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   try { said = services.secrets.redact(text); } catch { /* never stored unmasked: the note stands without the words */ }
   try { services.runs.item(run.runId, { kind: 'note', data: said === undefined ? note : { ...note, ['relayed' in note ? 'text' : 'said']: said }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
   try { if (said !== undefined) appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: said }); } catch { /* the record is best effort */ }
+  letGoIdle(run.runId); // it reads this at its next step: one that only waits takes it now
   return 'all';
 }
 

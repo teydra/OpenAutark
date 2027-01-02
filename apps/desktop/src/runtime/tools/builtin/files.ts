@@ -404,14 +404,14 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `Ends the command after this long, at most ${MAX_COMMAND_SECONDS}. Without it ${DEFAULT_COMMAND_SECONDS}, and one still working then goes on, up to that most.` }, env: { ...ENV_SCHEMA },
         background: { type: 'boolean', description: 'true: answered at once, with its id and its log file. Its output comes to me by itself when it ends, and so does a word after 5 min without a sign of work, which stops nothing. For what I know takes minutes, and for servers.' },
-        seconds: { type: 'integer', minimum: 1, maximum: MAX_STAY_SECONDS, description: `How long I stay with this call before it goes on by itself, default ${CALL_SECONDS}. Nothing else of mine moves meanwhile; a message or a call for me ends the stay.` },
+        seconds: { type: 'integer', minimum: 1, maximum: MAX_STAY_SECONDS, description: `How long I stay with this call before it goes on by itself, default ${CALL_SECONDS}, with wait ${MAX_STAY_SECONDS}. Nothing else of mine moves meanwhile; a message or a call for me ends the stay.` },
         stop: { type: 'string', maxLength: 40, description: 'Ends a running call of mine by its id, whatever tool it is of.' },
-        wait: { type: 'string', maxLength: 40, description: 'The id of a running call of mine: how it stands and its output so far, or its result when it ends within seconds. Its output comes without this too.' },
+        wait: { type: 'string', maxLength: 40, description: 'The id of a running call of mine, when I have nothing else to do until it ends: its result, or how it stands and its output so far after seconds, and at once when anything comes in for me. Its output comes without this too.' },
       },
       additionalProperties: false,
     },
     category: 'write_system', remote: true, waitsOn: 'screen', wire: batchWire,
-    stays: (args) => (args.stop || args.wait ? 'end' : args.background ? 0 : args.seconds), here: (args, ctx) => isOwnCall(args.stop ?? args.wait, ownerKey(ctx)),
+    stays: (args) => (args.stop ? 'end' : args.wait ? 'idle' : args.background ? 0 : args.seconds), here: (args, ctx) => isOwnCall(args.stop ?? args.wait, ownerKey(ctx)),
     // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
     refusedNow: (ctx, args) => (args.commands !== undefined ? batchRefusal(args, ctx.agent?.id) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '', ctx.agent?.id) : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
@@ -419,7 +419,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     async run(args, ctx) {
       if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
       if (args.stop) return stopBackground(args.stop, ownerKey(ctx), ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`Nothing of mine runs as ${args.stop} now.`);
-      if (args.wait) return waitBackground(args.wait, ctx, args.seconds ?? CALL_SECONDS);
+      if (args.wait) return waitBackground(args.wait, ctx, args.seconds ?? MAX_STAY_SECONDS);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);
       const input = { command, cwd: commandCwd(ctx, args.cwd), timeoutSeconds: args.timeoutSeconds, env: args.env, why: args.why };

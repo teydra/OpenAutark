@@ -18,7 +18,7 @@ declare module '../contracts.ts' {
      *  `adbInstalled` – adb is installed on this PC (phone.* can work then, tools/registry.ts);
      *  `inputs` – the person's lines from the phone bubble (3.4.13, phone/bubble-input.ts);
      *  `files` – one step on an app phone's shared storage (phone/app-driver.ts fileStep; the synced folders use it, devices/folders);
-     *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, watch/notification.ts);
+     *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, waits/on/notification.ts);
      *  `fullAccessPipe` – one open command with the shell's rights on a phone with Full access (an app call's sound, calls/app/line.ts);
      *  `callMissing` – what an app call's sound still needs on this phone (phone/app-shell.ts);
      *  `moon` – an app phone's screen for the person's own Moonwalk job there (phone/moon-person.ts). */

@@ -8,6 +8,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 import { holds } from '../../../src/runtime/waits/when.ts';
 import { Waits } from '../../../src/runtime/waits/service.ts';
+import type { EyeOptions } from '../../../src/runtime/waits/on/eye.ts';
 import { wakeTools } from '../../../src/runtime/tools/builtin/wake.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
@@ -21,7 +22,7 @@ export const NODE = process.platform === 'win32' ? `& '${process.execPath}'` : `
 /** What the source does when it is looked at. */
 export type Gives = (args: Record<string, unknown>, signal: AbortSignal) => string | ToolOutput | Promise<string | ToolOutput>;
 
-export function wakeRig(t: { after(fn: () => void | Promise<void>): void }, options: { db?: Db } = {}) {
+export function wakeRig(t: { after(fn: () => void | Promise<void>): void }, options: { db?: Db; eyes?: EyeOptions } = {}) {
   const f = rpcFixture(options);
   if (!f.org.get('ag_ava')) f.org.add(agent('ag_ava', 'Ava'));
   const s = f.services as RuntimeServices;
@@ -41,13 +42,20 @@ export function wakeRig(t: { after(fn: () => void | Promise<void>): void }, opti
   };
   for (const tool of [...wakeTools, ...fileTools({}), probe]) registry.register(tool);
   const timers = { set: () => 0, clear: () => {} };
-  const clock = new RuntimeClock(s, { timers });
-  s.scheduler = clock;
-  const waits = new Waits(s).join(clock);
-  s.waits = waits;
-  const start = () => { clock.start(); waits.start(); };
+  let [clock, waits] = [] as unknown as [RuntimeClock, Waits];
+  const start = () => {
+    clock = new RuntimeClock(s, { timers });
+    s.scheduler = clock;
+    waits = new Waits(s, options.eyes).join(clock);
+    s.waits = waits;
+    clock.start();
+    waits.start();
+  };
   start();
-  const off = async () => { waits.stop(); await clock.stop(); await gone(f.cleanup); };
+  const stop = async () => { waits.stop(); await clock.stop(); };
+  /** The app is closed, `meanwhile` happens, and it opens again on the same data. */
+  const restart = async (meanwhile: () => void = () => {}) => { await stop(); meanwhile(); start(); };
+  const off = async () => { await stop(); await gone(f.cleanup); };
   t.after(off);
   const temp = tempDir('wf-wake-');
   t.after(() => gone(temp.cleanup));
@@ -66,7 +74,7 @@ export function wakeRig(t: { after(fn: () => void | Promise<void>): void }, opti
     }
   };
   const notes = () => s.wakes.list('ag_ava').map((wake) => wake.note ?? '');
-  return { ...f, s, masks, registry, ctx, source, clock, waits, call, pass, notes, dir: temp.dir, off, list: () => waits.list('ag_ava') };
+  return { ...f, s, masks, registry, ctx, source, get clock() { return clock; }, get waits() { return waits; }, call, pass, notes, dir: temp.dir, off, restart, list: () => waits.list('ag_ava') };
 }
 
 /** A process that just ended holds its folder a moment longer on Windows. */

@@ -14,16 +14,16 @@ import { settleRead } from '../../../src/runtime/agents/read-wakes.ts';
 import { bindTurn } from '../../../src/runtime/agents/turn.ts';
 import type { RoutedTurn } from '../../../src/runtime/agents/turn-types.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { agent } from '../chat/harness.ts';
 import { flush, setup, type FakeCall } from '../dispatcher/fakes.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 const pause = async (ms: number) => { await new Promise<void>((resolve) => setTimeout(resolve, ms)); await flush(); };
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const END = (code: number) => new RegExp(`^My background command "npm test" \\(bg_\\w+\\) ended – exit ${code}\\nresult \\d$`);
-const NONE = /^No command bg_\w+ of mine runs or waits to be read here/;
+const NONE = /^Nothing of mine runs here as bg_\w+: it ended and its output was read/;
 const HANDOVER = { handover: 'Next: read the test result. '.repeat(20) };
 
 function fixture() {
@@ -37,7 +37,7 @@ function fixture() {
     ends.push((code) => { out.end(`result ${ends.length}`); setImmediate(() => child.emit('close', code)); });
     return Object.assign(child, { stdout: out, stderr: null, kill: () => true });
   };
-  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+  const tool = shellExec(shell);
   const services = { ...h.services, paths: { workspace: process.cwd() }, secrets: { redact: (text: string) => text } };
   const run = (args: Record<string, unknown>, on: Partial<ToolContext>) => tool.run(args as never, {
     agent: { id: 'ag_anton' }, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => {}, ...on,

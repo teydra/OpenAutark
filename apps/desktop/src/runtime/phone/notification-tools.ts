@@ -3,7 +3,7 @@
 // Signal or any other app (notifications.ts says how they travel; apps/android phoneuse/NoticeBuffer keeps them).
 // Permissions use what exists: reading is the read-only "look" ask; an action is the "tap and swipe in <app>" ask keyed by the
 // notification's package, and a reply that carries text is a message out – the same message switch the tools that send messages
-// pass (needs.more). The watch source for the same buffer is watch/notification.ts. phone.code (16.12.2026) takes the one
+// pass (needs.more). The watch source for the same buffer is waits/on/notification.ts. phone.code (16.12.2026) takes the one
 // sign-in code the agent waits for from that buffer into the vault entry secret://phone-code and returns only the handle.
 // Owns: the two schemas, their asks and summaries. Never: reads or fires anything itself, or falls back to ADB.
 

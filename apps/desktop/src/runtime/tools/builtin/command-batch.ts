@@ -13,8 +13,9 @@
 
 import type { ActionDescription, ToolContext, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
+import { safeRedact } from '../outputs.ts';
 import { clip } from './util.ts';
-import { MAX_COMMAND_SECONDS, runCommand } from './command.ts';
+import { commandWords, MAX_COMMAND_SECONDS, runCommand } from './command.ts';
 import type { Runs } from '../../waits/late.ts';
 import { MAX_RESULT, ShellOutput } from './shell-output.ts';
 import type { ShellSpawn } from './files.ts';
@@ -109,14 +110,16 @@ export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { ite
   const blocks: string[] = new Array(items.length);
   const results: BatchResult[] = new Array(items.length);
   const began = Date.now();
-  const head = (index: number) => `[${index + 1}/${items.length}] ${clipLine(items[index].command)}`;
+  const lines = items.map((item) => clipLine(safeRedact(ctx.services.secrets, item.command))); // masked before it is cut: half a secret is not found any more
+  const head = (index: number) => `[${index + 1}/${items.length}] ${lines[index]}`;
   const skip = (index: number, why: string) => { results[index] = { index: index + 1, exit: '', ms: 0, ok: false, skipped: why }; blocks[index] = `${head(index)} – not run: ${why}`; };
   const running = new Map<number, Runs>();
   let log: ((masked: string) => void) | undefined; // once the list goes on by itself: one for all of it
   const toLog = (index: number, run: Runs) => { if (log) { log(`${head(index)}\n`); run.move?.(log); } };
   const sofar = (index: number) => { const run = running.get(index); return blocks[index] ?? (run && `${head(index)} – ${run.started?.() === undefined ? 'waits for memory' : `running\n${run.sofar?.() ?? ''}`}`); };
+  const command = `${items.length} commands: ${lines.join(' · ')}`;
   ctx.late?.began({
-    command: `${items.length} commands: ${items.map((item) => clipLine(item.command)).join(' · ')}`, started: () => began, spawned: () => running.size > 0 || results.some((item) => !item.skipped),
+    command, words: commandWords(ctx, command, input.why), started: () => began, spawned: () => running.size > 0 || results.some((item) => !item.skipped),
     sofar: () => items.map((_, index) => sofar(index)).filter(Boolean).join('\n\n'),
     move: (to) => { log = to; for (const block of blocks) if (block) to(`${block}\n\n`); for (const [index, run] of running) toLog(index, run); },
   });

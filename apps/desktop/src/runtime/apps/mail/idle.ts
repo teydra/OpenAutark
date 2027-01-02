@@ -248,7 +248,7 @@ export class NewMailWatcher {
     let count = Math.max(0, total - asked); // older than the newest CHECK_MAX: counted as real mail (gone meanwhile: not at all)
     let newest: Envelope | undefined;
     const messageIds: string[] = [];
-    const mails: NonNullable<NewMail['mails']> = []; // 3.4.53: every new message, for watches (watch/mail.ts)
+    const mails: NonNullable<NewMail['mails']> = []; // 3.4.53: every new message, for watches (waits/on/mail.ts)
     for (const u of rows) {
       const row = fetchMap(u.values);
       const env = parseEnvelope(row.get('ENVELOPE'));

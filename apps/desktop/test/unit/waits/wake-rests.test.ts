@@ -1,4 +1,4 @@
-// What holds an alarm back (waits/service.ts): turns without any effect in a row (agents/go-on.ts counts them in Full Autark), and
+// What holds an alarm back (waits/service.ts): turns without any effect in a row (agents/go-on.ts counts them for every agent), and
 // a person's Stop or pause of the agent. What came due meanwhile rings once it may. What an agent waits for is never slowed down.
 // Owns: these assertions only.
 
@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goOn } from '../../../src/runtime/agents/go-on.ts';
 import { signFullAutark } from '../../../src/runtime/security/full-autark.ts';
+import { keepWait } from '../../../src/runtime/waits/record.ts';
 import { wakeRig } from './wake-rig.ts';
 
 const MINUTE = 60_000;
@@ -75,10 +76,33 @@ test('what it waits for reaches it at once, however many rounds were empty', asy
   assert.match(r.notes()[0] ?? '', /the answer[\s\S]*other/);
 });
 
-test('without Full Autark an alarm rings when it was set for', async (t) => {
+test('what one task watches keeps only that task awake: other open work still gets its line', (t) => {
+  const r = rig(t);
+  const todo = (title: string) => r.s.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
+  const page = todo('Watch the page');
+  todo('Write the notes');
+  r.read();
+  keepWait(r.s.db, { id: `${page.id}:1`, agentId: 'ag_ava', taskId: page.id, mode: 'general', note: '', on: { folder: 'C:/in' }, everyMs: MINUTE, again: true, made: 1 }, 1);
+  assert.equal(r.ended({ effect: true }), true);
+  const [line] = r.s.wakes.list('ag_ava').map((wake) => wake.note);
+  assert.match(line!, /"Write the notes"\.$/);
+  assert.doesNotMatch(line!, /Watch the page/);
+});
+
+test('an agent outside Full Autark does not go round either: three empty alarm turns, each sleep longer, and no line', async (t) => {
   const r = rig(t, false);
-  for (let i = 0; i < 6; i++) r.ended();
-  assert.equal(await r.sleeps(), 1);
+  r.s.tasks.create({ title: 'Write the notes', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
+  r.read();
+  r.ended({ effect: true });
+  const slept: number[] = [];
+  for (let round = 0; round < 3; round++) {
+    slept.push(await r.sleeps());
+    await r.pass(slept.at(-1)! * MINUTE, MINUTE);
+    assert.deepEqual(r.notes().map((note) => /look again/.test(note)), [true], 'the alarm, and nothing about open work');
+    r.read();
+  }
+  assert.deepEqual(slept, [1, 2, 4]);
+  assert.equal(await r.sleeps({ asked: true }), 1, 'a person\'s message makes it short again');
 });
 
 for (const [name, off, on] of [

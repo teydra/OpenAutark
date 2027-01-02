@@ -8,7 +8,7 @@
 // phones reach these methods too, except for the desktop row check.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { hookUrl } from '../../watch/hook.ts';
+import { hookUrl } from '../../waits/on/hook.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';

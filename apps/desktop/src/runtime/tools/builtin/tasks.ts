@@ -50,7 +50,7 @@ import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing ans
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, inPrivateCall, internal } from './util.ts';
 import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
-import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
+import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from '../../waits/on/field.ts';
 import { askOf, askedBefore, changedAsk, openAsk, shownPatch } from './tasks-ask.ts';
 import { isQuest } from '../../context/quest-text.ts';
 import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, titleOf, turnTask } from './tasks-util.ts';

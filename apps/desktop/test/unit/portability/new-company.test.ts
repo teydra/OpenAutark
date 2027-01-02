@@ -318,8 +318,8 @@ test('without a desktop app that opens companies: a refusal in plain words, and 
   assert.equal(fs.existsSync(c.dir), false);
 });
 
-test('main.ts starts timed tasks and watches only through afterFirstStart (agents/work-stop.ts)', () => {
+test('main.ts starts timed tasks and what agents wait for only through afterFirstStart (agents/work-stop.ts)', () => {
   const main = fs.readFileSync(path.join(import.meta.dirname, '../../../src/runtime/main.ts'), 'utf8');
-  assert.match(main, /afterFirstStart\(s, \(\) => \{ core\.scheduler\.start\(\); watches\.start\(\); \}\)/);
-  assert.equal(main.match(/(scheduler|watches)\.start\(\)/g)?.length, 2);
+  assert.match(main, /afterFirstStart\(s, \(\) => \{ core\.scheduler\.start\(\); s\.waits\?\.start\(\); \}\)/);
+  assert.equal(main.match(/(scheduler|waits\?)\.start\(\)/g)?.length, 2);
 });

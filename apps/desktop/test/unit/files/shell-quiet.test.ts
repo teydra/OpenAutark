@@ -1,6 +1,7 @@
-// 2.1.204 (23.12.2026): a command that shows no sign of work for five minutes is told to whoever started it – a wait on it ends
-// early, a background one wakes its agent – and nothing is stopped. A time limit nobody chose ends only such a command: one that
-// works goes on up to the most there is, and its agent hears so once (builtin/command.ts, background.ts, command-news.ts).
+// 2.1.204 (23.12.2026): a command that shows no sign of work for five minutes is told to whoever started it – a call or a wait on
+// it ends early, one that goes on by itself wakes its agent – and nothing is stopped. A time limit nobody chose ends only such a
+// command: one that works goes on up to the most there is, and its agent hears so once (builtin/command.ts, background.ts,
+// command-news.ts, waits/late.ts).
 // Owns: these assertions only. Never: starts a real shell or lists real processes.
 
 import { EventEmitter } from 'node:events';
@@ -14,8 +15,9 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import type { UsageRow } from '../../../src/runtime/system/pc-usage.ts';
-import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
+import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 const LIMIT = { timeout: 30_000 };
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
@@ -45,7 +47,7 @@ function fixture(t: TestContext) {
     { pid, parent: 1, name: 'broker', bytes: 1, created: 1, cpuMs: 0, ioBytes: 0 }, { pid: pid + 1, parent: pid, name: 'program', bytes: 1, created: 2, cpuMs: ms, ioBytes: 0 },
   ]) } : undefined;
   const quietCommands = new QuietCommands({ now: () => Date.now(), list });
-  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+  const tool = shellExec(shell);
   const turn = new AbortController();
   const wakes: string[] = [];
   const news: string[] = [];
@@ -53,77 +55,102 @@ function fixture(t: TestContext) {
     paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value, unfinished: () => 0 }, quietCommands, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) },
     splits: { commandStarted: () => true, get: () => undefined, commandEnded: () => true, commandNews: (splitId: string, id: string, text: string) => news.push(`${splitId} ${id} ${text}`) },
   };
-  const run = (args: Record<string, unknown>, extra = {}) => tool.run(args as never, {
+  const run = (args: Record<string, unknown>, extra = {}) => tool.run(args, {
     agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {}, services, ...extra,
-  } as unknown as ToolContext) as Promise<ToolOutput>;
+  } as unknown as ToolContext);
   /** Minute by minute; `work`: the processor time the newest command uses in each. */
   const minutes = async (n: number, work = 0) => { await flush(); for (let i = 0; i < n; i++) { children.at(-1)!.ms += work; t.mock.timers.tick(60_000); await flush(); } };
   /** The answer of a call, or that it still waits. One that is due is awaited itself: it may read a log from the disk first. */
   const now = async (call: Promise<ToolOutput>) => { await flush(); return Promise.race([call.then(textOf), new Promise<string>((resolve) => setImmediate(() => resolve('waits')))]); };
-  /** A command held at its soft wait (5 min of a build): its id. */
+  /** A command whose call was answered after its minute, while it runs on: its id. */
   const hold = async (args = {}, work = 0) => {
     const first = run({ command: 'npm test', ...args }); await flush();
     children.at(-1)!.say(`step 1\n${'.'.repeat(600)}\n`); // the last 512 characters of a running one are not shown
-    await minutes(5, work);
-    return /wait: "(run_\w+)"/.exec(textOf(await first))![1];
+    await minutes(1, work);
+    return /as (bg_\w+)/.exec(textOf(await first))![1];
   };
+  /** A call that stays ten minutes with its command: it is still open when the command falls silent. */
+  const staying = async (args = {}) => { const call = run({ command: 'npm test', seconds: 600, ...args }); await flush(); return { call }; };
   /** Background: its id. */
   const background = async (args = {}, extra = {}) => { const id = /as (bg_\w+)/.exec(textOf(await run({ command: 'node job.js', background: true, ...args }, extra)))![1]; await flush(); return id; };
   /** What its limit asks for again when a list failed: a few seconds. */
   const looks = async () => { for (let i = 0; i < 4; i++) { t.mock.timers.tick(3_000); await flush(); } };
-  return { run, children, pc, minutes, looks, list, now, hold, background, wakes, news, services, tick: async (ms: number) => { t.mock.timers.tick(ms); await flush(); }, aborted: () => children.at(-1)!.signal!.aborted };
+  return { run, children, pc, minutes, looks, list, now, hold, staying, background, wakes, news, services, tick: async (ms: number) => { t.mock.timers.tick(ms); await flush(); }, aborted: () => children.at(-1)!.signal!.aborted };
 }
 
-test('a wait on a held command that shows no sign of work ends early, with the question and the reason; the next wait stays', LIMIT, async (t) => {
+test('a wait on a command that shows no sign of work ends early, with the reason; the next wait stays', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.hold();
-  const long = f.run({ wait: id, seconds: 3600 });
+  const long = f.run({ wait: id, seconds: 600 });
+  await f.minutes(3);
   assert.equal(await f.now(long), 'waits');
-  await f.minutes(2);
+  await f.minutes(3);
   const said = textOf(await long);
-  assert.match(said, /^No sign of work: the command still runs after \d+ s\. Do you want to keep waiting\?\nIt shows no sign of work/);
+  assert.match(said, new RegExp(`^${id} still runs after \\d+ s; it has not ended\\. It shows no sign of work`));
   assert.match(said, QUIET);
-  assert.match(said, new RegExp(`\\{wait: "${id}", background: true\\}[\\s\\S]*\\{stop: "${id}"\\} ends it\\.[\\s\\S]*Its time limit comes in \\d+ s; if it still works then, it goes on, up to 3600 s in all\\. The end of my turn ends it\\.[\\s\\S]*step 1`));
-  assert.equal(f.aborted(), false, 'nothing is stopped');
+  assert.match(said, new RegExp(`shell\\.exec \\{stop: "${id}"\\} ends it\\. I need not wait for it: its output comes to me by itself\\. Output so far:\\nstep 1`));
+  assert.deepEqual([f.aborted(), f.wakes], [false, []], 'nothing is stopped, and the wait was told, so no wake says it again');
   const again = f.run({ wait: id, seconds: 120 });
   await f.minutes(1);
   assert.equal(await f.now(again), 'waits', 'told once: the agent chose to wait on');
   await f.minutes(1);
-  assert.match(textOf(await again), /^Timeout reached: the command still runs/);
+  const next = textOf(await again);
+  assert.match(next, /still runs after \d+ s/);
+  assert.doesNotMatch(next, /no sign of work/);
   const last = f.run({ wait: id }); await flush();
   f.children[0].say('done\n'); f.children[0].close(0);
   assert.match(textOf(await last), /exit 0\nstep 1\n\.+\ndone/);
+  await flush();
+  assert.deepEqual(f.wakes, [], 'read by the wait: its end wakes nobody');
 });
 
-test('one that works keeps the wait its agent asked for', LIMIT, async (t) => {
+test('a call that still stays when its command falls silent is answered then, with the reason, and no wake says it again', LIMIT, async (t) => {
+  const f = fixture(t);
+  const { call } = await f.staying();
+  f.children[0].say('step 1\n');
+  await f.minutes(3);
+  assert.equal(await f.now(call), 'waits');
+  await f.minutes(5);
+  const said = textOf(await call);
+  assert.match(said, /^No sign of work: still running after \d+ s, as bg_\w+; nothing was stopped, it goes on by itself\. It shows no sign of work/);
+  assert.match(said, QUIET);
+  await f.minutes(20);
+  assert.deepEqual([f.wakes, f.aborted()], [[], false]);
+});
+
+test('one that works keeps the wait its agent asked for, and a wait that is open when its usual limit passes says once that it goes on', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.hold({}, 400);
-  const long = f.run({ wait: id, seconds: 1200 });
-  await f.minutes(19, 400);
-  assert.equal(await f.now(long), 'waits');
+  await f.minutes(50, 400);
+  const long = f.run({ wait: id, seconds: 600 });
+  await f.minutes(9, 400);
+  assert.equal(await f.now(long), 'waits', 'the limit has passed, and that ends no wait');
   await f.minutes(1, 400);
   const said = textOf(await long);
-  assert.match(said, /^Timeout reached: the command still runs after 1500 s/);
-  assert.match(said, /\nIt still worked when its usual time limit of 600 s came\. Nobody had chosen that limit, so it goes on, up to 3600 s at most\.\n/, 'and says once that it went on');
-  assert.match(said, /Its time limit ends it in 2100 s; so does the end of my turn\./);
+  assert.match(said, /still runs after 3660 s; it has not ended\. It still worked when its usual time limit of 3600 s came\. Nobody had chosen that limit, so it goes on, up to 86400 s at most\. /);
   const short = f.run({ wait: id, seconds: 1 });
   await f.minutes(1, 400);
   const next = textOf(await short);
-  assert.match(next, /^Timeout reached/);
+  assert.match(next, /still runs after/);
   assert.doesNotMatch(next, /usual time limit/);
+  assert.deepEqual([f.wakes, f.aborted()], [[], false]);
 });
 
-test('a word that came while no call waited opens the next one; an end that came too says it all', LIMIT, async (t) => {
+test('a word that came while no call waited wakes its agent and is not said again by the next wait; an end that came too says it all', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.hold();
-  await f.minutes(3);
-  assert.match(textOf(await f.run({ wait: id })), QUIET, 'at once');
-  const other = await f.hold();
-  await f.minutes(3);
-  f.children[1].close(0); await flush();
-  const end = textOf(await f.run({ wait: other }));
-  assert.match(end, /exit 0/);
-  assert.doesNotMatch(end, /no sign of work/);
+  await f.minutes(7);
+  await come(f.wakes);
+  assert.match(f.wakes[0], QUIET);
+  const next = f.run({ wait: id, seconds: 1 }); await flush(); await f.tick(1_000);
+  assert.doesNotMatch(textOf(await next), /no sign of work/);
+  await f.hold();
+  await f.minutes(7);
+  await come(f.wakes, 2);
+  f.children[1].close(0);
+  await come(f.wakes, 3);
+  assert.match(f.wakes[2], /ended – exit 0/);
+  assert.doesNotMatch(f.wakes[2], /no sign of work/);
 });
 
 test('a background command that falls silent wakes its agent once, with its last output; it runs on, and its end comes as always', LIMIT, async (t) => {
@@ -220,11 +247,14 @@ test('a limit that was given holds to the second, also for one that works; so do
 
   f.pc.lists = false;
   const id = await f.hold();
-  const wait = f.run({ wait: id, seconds: 3600 });
-  await f.minutes(5);
+  await f.minutes(55);
+  const wait = f.run({ wait: id, seconds: 600 });
+  await f.minutes(4);
   await f.looks();
   assert.equal(f.aborted(), true);
-  assert.match(textOf(await wait), /after its time limit of 600 s and ended/, 'and it does not claim a silence nobody looked for');
+  const said = textOf(await wait);
+  assert.match(said, /after its time limit of 3600 s and ended/);
+  assert.doesNotMatch(said, /no sign of work/, 'and it does not claim a silence nobody looked for');
 });
 
 test('a command that waits for memory has not started: nothing is said of it, and its quiet time begins with its start', LIMIT, async (t) => {
@@ -244,32 +274,19 @@ test('a command that waits for memory has not started: nothing is said of it, an
   assert.equal(f.aborted(), false);
 });
 
-test('moved to the background: what was not read yet is in the answer, and the most is that of the background', LIMIT, async (t) => {
-  const f = fixture(t);
-  const id = await f.hold();
-  await f.minutes(3);
-  assert.match(textOf(await f.run({ wait: id, background: true })), QUIET);
-  await f.minutes(70, 400);
-  await come(f.wakes);
-  assert.match(f.wakes[0], /usual time limit of 3600 s came.*up to 86400 s/);
-  const given = await f.hold({}, 400);
-  await f.run({ wait: given, background: true, timeoutSeconds: 900 });
-  await f.minutes(15, 400);
-  assert.equal(f.aborted(), true);
-});
-
 test('a silent command does not go on past its usual limit only because the PC slept or its first look came late', LIMIT, async (t) => {
   const f = fixture(t);
-  const slept = await f.hold();
+  await f.hold();
   await f.minutes(4);
   t.mock.timers.setTime(Date.now() + 3600_000); await flush();
   await f.looks();
   assert.equal(f.children[0].signal!.aborted, true);
-  assert.match(textOf(await f.run({ wait: slept })), /after its time limit of 600 s and ended/, 'and no silence is claimed');
+  await come(f.wakes);
+  assert.match(f.wakes.at(-1)!, /after its time limit of 3600 s and ended/, 'and no silence is claimed');
 
   f.pc.lists = false;
   await f.hold();
-  await f.minutes(4);
+  await f.minutes(58);
   f.pc.lists = true;
   await f.minutes(1);
   await f.looks();
@@ -279,7 +296,7 @@ test('a silent command does not go on past its usual limit only because the PC s
 test('a build that goes on again half a minute before its limit is not ended by an older look', LIMIT, async (t) => {
   const f = fixture(t);
   await f.hold();
-  await f.minutes(4);
+  await f.minutes(58);
   await f.tick(35_000);
   await f.list(); // somebody else lists now
   f.children[0].ms += 15_000;
@@ -291,7 +308,7 @@ test('a build that goes on again half a minute before its limit is not ended by 
 test('a short burst of work in the last minute before the usual limit keeps a command that was reported silent', LIMIT, async (t) => {
   const f = fixture(t);
   await f.hold();
-  await f.minutes(4); // reported at 6 min; its next regular look would come after the limit
+  await f.minutes(58); // reported long before; its next regular look would come after the limit
   await f.minutes(1, 180);
   await f.looks();
   assert.equal(f.aborted(), false);
@@ -299,41 +316,33 @@ test('a short burst of work in the last minute before the usual limit keeps a co
 
 test('the time it takes to judge the usual limit comes out of the most there is', LIMIT, async (t) => {
   const f = fixture(t);
-  const id = await f.hold();
-  await f.minutes(4);
+  await f.hold();
+  await f.minutes(58);
   f.pc.lists = false;
   await f.minutes(1);
   f.pc.lists = true;
   f.children[0].ms += 2_000;
   await f.tick(3_000);
   assert.equal(f.aborted(), false, 'it works, seen 3 s after its limit');
-  await f.tick(2_996_000);
+  await f.tick((86_400 - 3600 - 3 - 1) * 1000);
   assert.equal(f.aborted(), false);
   await f.tick(1_000);
-  assert.equal(f.aborted(), true, '3600 s after its start');
-  assert.match(textOf(await f.run({ wait: id })), /after its time limit of 3600 s and ended/);
-});
-
-test('moved with a time limit of its own while the usual one is judged: that answer ends it no more', LIMIT, async (t) => {
-  const f = fixture(t);
-  const id = await f.hold();
-  await f.minutes(4);
-  f.pc.lists = false;
-  await f.minutes(1);
-  await f.run({ wait: id, background: true, timeoutSeconds: 900 });
-  await f.looks();
-  assert.equal(f.aborted(), false);
-  await f.minutes(15);
-  assert.equal(f.aborted(), true);
+  assert.equal(f.aborted(), true, '86400 s after its start');
+  const end = () => f.wakes.some((wake) => /after its time limit of 86400 s and ended/.test(wake));
+  for (let i = 0; i < 100 && !end(); i++) await flush();
+  assert.ok(end(), f.wakes.join('\n---\n'));
 });
 
 test('silence that is five minutes old just when the limit comes is told once, with the end', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.hold({}, 400);
-  const wait = f.run({ wait: id, seconds: 3600 });
+  await f.minutes(54, 400);
+  const wait = f.run({ wait: id, seconds: 600 });
   await f.minutes(5);
   await f.looks();
-  assert.match(textOf(await wait), /after its time limit of 600 s, because it had shown no sign of work for 5 min[\s\S]*\nexit timeout\n/);
+  assert.match(textOf(await wait), /after its time limit of 3600 s, because it had shown no sign of work for 5 min[\s\S]*\nexit timeout\n/);
+  await flush();
+  assert.deepEqual(f.wakes, []);
 
   await f.background();
   await f.minutes(55, 400);
@@ -378,10 +387,10 @@ test('the question a silent command hangs on: a waiting call shows it once the c
   const id = await f.hold(LONG);
   f.children[0].say(QUESTION);
   await f.minutes(1);
-  const before = await look(f, id);
-  assert.match(before, /its last 512 characters not shown yet\]$/, 'asking alone shows nothing');
-  assert.doesNotMatch(before, /Overwrite/);
-  const long = f.run({ wait: id, seconds: 3600 });
+  let before = '';
+  for (let i = 0; i < 100 && !before.includes('step 1'); i++) before = await look(f, id); // its log is written in real time
+  assert.match(before, /Output so far:\nstep 1\n\.+$/, 'asking alone shows only its whole lines');
+  const long = f.run({ wait: id, seconds: 600 });
   await f.minutes(7);
   const said = textOf(await long);
   assert.match(said, QUIET);
@@ -389,8 +398,7 @@ test('the question a silent command hangs on: a waiting call shows it once the c
   assert.match(said, /run it again so that it asks nothing, with a flag such as -y or its input given\..*This is the only word of it until it ends, or works again and then falls silent for twice as long\./);
   f.children[0].say('y\nnow the next');
   const after = await look(f, id);
-  assert.match(after, /its last 512 characters not shown yet\]$/);
-  assert.doesNotMatch(after, /Overwrite|now the next/);
+  assert.doesNotMatch(after, /now the next/, 'new output: the line it has not ended is hidden again');
 });
 
 test('a background command: its word and a wait on it end with the question, and new output hides it again', LIMIT, async (t) => {
@@ -408,29 +416,31 @@ test('a background command: its word and a wait on it end with the question, and
   assert.match(await look(f, id), /Output so far:\npacking$/);
 });
 
-test('moved to the background while its silence was not read yet: the answer has the question, which its log does not', LIMIT, async (t) => {
+test('a call that is answered because its command fell silent has the question, which its log does not', LIMIT, async (t) => {
   const f = fixture(t);
-  const id = await f.hold(LONG);
+  const { call } = await f.staying(LONG);
   f.children[0].say(QUESTION);
   await f.minutes(8);
-  assert.ok(textOf(await f.run({ wait: id, background: true })).includes(`Its last line, not in the log yet: ${QUESTION}`));
+  const said = textOf(await call);
+  assert.match(said, QUIET);
+  assert.ok(said.endsWith(`Output so far:\n${QUESTION}`), said.slice(-300));
 });
 
-test('and a stored secret in that line comes masked there, half of one not at all; a line that is whole stands in the log alone', LIMIT, async (t) => {
+test('and a stored secret in that line comes masked there, half of one not at all', LIMIT, async (t) => {
   const f = masked(fixture(t));
-  const moved = async (end: string) => {
-    const id = await f.hold(LONG);
+  const leaving = async (end: string) => {
+    const { call } = await f.staying(LONG);
     f.children.at(-1)!.say(end);
     await f.minutes(8);
-    const said = textOf(await f.run({ wait: id, background: true }));
+    const said = textOf(await call);
     f.children.at(-1)!.close(0); await flush();
     return said;
   };
-  assert.match(await moved(`Use ${catalog}`), /Its last line, not in the log yet: Use secret:\/\/fixture\n/);
-  const half = await moved(`Use ${catalog.slice(0, 20)}`);
+  const whole = await leaving(`Use ${catalog}`);
+  assert.ok(whole.endsWith('Output so far:\nUse secret://fixture') && !whole.includes(catalog), whole.slice(-300));
+  const half = await leaving(`Use ${catalog.slice(0, 20)}`);
   assert.match(half, /shows no sign of work/);
   assert.ok(!half.includes(catalog.slice(0, 9)), half);
-  assert.doesNotMatch(await moved('packing\n'), /not in the log yet/);
 });
 
 test('at the end of a silent command a stored secret and a key come masked, and half of one not at all', LIMIT, async (t) => {
@@ -447,8 +457,9 @@ test('at the end of a silent command a stored secret and a key come masked, and 
     await come(f.wakes, from + 2);
     const id = await f.hold(LONG);
     f.children.at(-1)!.say(end);
+    const wait = f.run({ wait: id, seconds: 600 });
     await f.minutes(8);
-    const said = textOf(await f.run({ wait: id }));
+    const said = textOf(await wait);
     f.children.at(-1)!.close(0); await flush();
     return [word, said];
   };
@@ -465,10 +476,12 @@ test('at the end of a silent command a stored secret and a key come masked, and 
 test('silent or not: a call with a secret in its env stays withheld, and so does output the masker fails on', LIMIT, async (t) => {
   const f = masked(fixture(t));
   const env = { env: { FIXTURE: 'secret://fixture' } };
-  const id = await f.hold({ ...env, ...LONG });
+  const { call } = await f.staying({ ...env, ...LONG });
   f.children[0].say(QUESTION);
   await f.minutes(8);
-  assert.match(textOf(await f.run({ wait: id })), /no sign of work[\s\S]*Output so far:\n\[command output withheld\]$/);
+  const said = textOf(await call);
+  assert.match(said, /no sign of work[\s\S]*Output so far:\n\[command output withheld\]$/);
+  assert.doesNotMatch(await look(f, /as (bg_\w+)/.exec(said)![1]), /Overwrite/, 'nor does a later look show it');
   await f.background(env);
   f.children[1].say(QUESTION);
   await f.minutes(8);

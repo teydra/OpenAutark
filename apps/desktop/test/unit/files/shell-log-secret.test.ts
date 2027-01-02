@@ -4,13 +4,18 @@
 // Owns: these assertions only. Never: starts a real shell, or holds a real value.
 
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { handleFor, maskKeyShapes, Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { News } from '../../../src/runtime/tools/builtin/command-news.ts';
-import { runCommand, takeHeld } from '../../../src/runtime/tools/builtin/command.ts';
+import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { CALL_SECONDS, type Runs } from '../../../src/runtime/waits/late.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 const LIMIT = { timeout: 30_000 };
 const WORD = 'orangeviolet:rest?of(it)all';
@@ -51,7 +56,21 @@ function fixture(t: TestContext, stored: Record<string, string> = { word: WORD, 
     asks: () => asks,
     start: (extra: Record<string, unknown>) => runCommand(shell, ctx, { ...input, ...extra }),
     log,
+    /** A call as waits/late.ts makes it, with no log yet; `move` is what happens when it is answered and the command goes on. */
+    goes: () => {
+      let runs: Runs | undefined;
+      const done = runCommand(shell, { ...ctx, late: { news: new News(), began: (one) => { runs = one; }, gone: () => false } }, { ...input, timeoutSeconds: 3600 });
+      return { done, move: () => runs!.move!(log) };
+    },
+    /** shell.exec itself, whose call is answered after CALL_SECONDS while the command runs. */
+    call: () => shellExec(shell).run({ command: input.command, timeoutSeconds: 3600 }, { ...ctx, services: { ...ctx.services, paths: { workspace: input.cwd, data: dataDir(t) }, wakes: { wake() {} } } } as unknown as ToolContext),
   };
+}
+/** A folder of its own for what a call that goes on writes. */
+function dataDir(t: TestContext) {
+  const data = mkdtempSync(path.join(os.tmpdir(), 'log-secret-'));
+  t.after(() => rmSync(data, { recursive: true, force: true, maxRetries: 5 }));
+  return data;
 }
 /** Started in the background; its end is awaited through `done`, so that starting it does not wait for it. */
 async function begun(t: TestContext, stored?: Record<string, string>) {
@@ -131,14 +150,11 @@ test('ended from outside in the middle of a value: a note, and on the other pipe
 test('moved to the background in the middle of a value: its log opens without it, also where the output outgrew its budget', LIMIT, async (t) => {
   for (const before of ['step 1\n', `${'y'.repeat(99)}\n`.repeat(6_000)]) {
     const f = fixture(t);
-    const first = f.start({ timeoutSeconds: 3600, soft: true });
+    const one = f.goes();
     await flush();
     f.out(before);
     f.out(`${LINES.slice(0, 20).join('\n')}\n`);
-    t.mock.timers.tick(600_000);
-    const id = /wait: "(run_\w+)"/.exec(textOf(await first))![1];
-    const one = takeHeld(id, 'ag_ada')!;
-    one.move(1200, f.log);
+    one.move();
     assert.doesNotMatch(f.written(), /synthetic/);
     f.out(`${LINES.slice(20).join('\n')}\nstep 2\n`);
     f.ends();
@@ -150,13 +166,16 @@ test('moved to the background in the middle of a value: its log opens without it
 
 test('what a call shows of a command that still works, or that its limit ended: no half of a value longer than the usual cut', LIMIT, async (t) => {
   const f = fixture(t);
-  const first = f.start({ timeoutSeconds: 3600, soft: true });
+  const first = f.call();
   await flush();
   f.out(`${'step\n'.repeat(3_000)}${MANY.slice(0, 1_000)}`);
-  t.mock.timers.tick(600_000);
+  t.mock.timers.tick(CALL_SECONDS * 1000);
   const running = textOf(await first);
+  assert.match(running, /^Still running/);
   assert.match(running, /step\n[\s\S]*its last 8000 characters not shown yet\]/);
   assert.doesNotMatch(running, /synthetic/);
+  f.ends();
+  await flush();
   const g = fixture(t);
   const done = g.start({ timeoutSeconds: 5 });
   await flush();
@@ -215,12 +234,10 @@ for (const [name, value, stored] of ENDS_LIKE_A_START) {
     assert.match(s.written(), NOTE);
     assert.ok(!clear(s.written()), s.written());
     const m = fixture(t, stored);
-    const first = m.start({ timeoutSeconds: 3600, soft: true });
+    const one = m.goes();
     await flush();
     m.out(`step 1\ntoken ${value}\n`);
-    t.mock.timers.tick(600_000);
-    const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
-    one.move(1200, m.log);
+    one.move();
     assert.ok(!clear(m.written()), m.written());
     m.out('done\n');
     m.ends();
@@ -269,13 +286,11 @@ test('moved to the background with a value whose label, or whose first lines, ca
     [LINES.map((line) => `${line}\n`), { many: MANY, last: `${LINES.at(-1)}\nand more of another` }, 'secret://many\n'],
   ] as [string[], Record<string, string>, string][]) {
     const f = fixture(t, stored);
-    const first = f.start({ timeoutSeconds: 3600, soft: true });
+    const one = f.goes();
     await flush();
     f.out('step 1\n');
     for (const piece of pieces) f.out(piece);
-    t.mock.timers.tick(600_000);
-    const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
-    one.move(1200, f.log);
+    one.move();
     assert.ok(!/4912|synthetic/.test(f.written()), f.written());
     f.out('done\n');
     f.ends();
@@ -324,12 +339,10 @@ test('cut at every place, a background log says what the masked whole says', LIM
 
 test('the label before the move to the background, on its own pipe, or before a Stop: its number is in no log', LIMIT, async (t) => {
   const m = fixture(t, PINS);
-  const first = m.start({ timeoutSeconds: 3600, soft: true });
+  const one = m.goes();
   await flush();
   m.out('step 1\nPIN:\n');
-  t.mock.timers.tick(600_000);
-  const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
-  one.move(1200, m.log);
+  one.move();
   m.out('4233\n');
   m.ends();
   await one.done;
@@ -407,13 +420,11 @@ test('a key right behind a very long line, cut anywhere in its first line: no li
 
 test('moved to the background after more than it keeps whole: the end of what came is in the log, masked', LIMIT, async (t) => {
   const f = fixture(t, PINS);
-  const first = f.start({ timeoutSeconds: 3600, soft: true });
+  const one = f.goes();
   await flush();
   f.out(`${'y'.repeat(99)}\n`.repeat(6_000));
   f.out('PIN:\n4233\nstep 2\n');
-  t.mock.timers.tick(600_000);
-  const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
-  one.move(1200, f.log);
+  one.move();
   f.out('step 3\n');
   f.ends();
   await one.done;
@@ -431,9 +442,9 @@ test('a short value of the env withholds the part it shows in, and no part after
   assert.match(f.written(), /^one\n\[Output withheld: [^\]]+\]two\nthree\n$/);
 });
 
-test('a waited command has no log: its pieces are not looked at one by one', LIMIT, async (t) => {
+test('a command still in its call has no log: its pieces are not looked at one by one', LIMIT, async (t) => {
   const f = fixture(t);
-  const first = f.start({ timeoutSeconds: 3600, soft: true });
+  const one = f.goes();
   await flush();
   f.breaks(true); // every question to the redactor would throw, and be counted
   const before = f.asks();
@@ -441,7 +452,7 @@ test('a waited command has no log: its pieces are not looked at one by one', LIM
   assert.equal(f.asks(), before);
   f.breaks(false);
   f.ends();
-  await first;
+  await one.done;
 });
 
 test('what never ends to look like a start does not hold the log up for good', LIMIT, async (t) => {
