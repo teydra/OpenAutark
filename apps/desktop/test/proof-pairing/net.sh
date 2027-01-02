@@ -5,6 +5,9 @@
 #
 #   net.sh up                 two namespaces on one bridge, both with a way out
 #   net.sh block NAME...      each NAME answers with loopback inside both namespaces (their own /etc/hosts)
+#   net.sh refuse NAME...     the same for a side with a resolver of its own, which reads no /etc/hosts (an emulator's Android):
+#                             on the way out of both, the question for the name and a TLS greeting with it are refused
+#   net.sh refused            how many packets that stopped so far
 #   net.sh apart | together   the two sides cannot / can reach each other directly (the internet stays)
 #   net.sh check apart|together [NAME...]   shows that the blocked meeting server does not answer and the link is as said
 #   net.sh exit               do both sides leave by one public address? (yes, no, not known)
@@ -52,6 +55,19 @@ block() {
     } | sudo tee "/etc/netns/$ns/hosts" > /dev/null
   done
 }
+
+# Not the question to a name server, and not the greeting either, should the address be known from before.
+refuse() {
+  local name
+  for name in "$@"; do
+    name=${name%%.*} # a name in a DNS question is cut at its dots
+    sudo iptables -I FORWARD -i "$BRIDGE" -p udp --dport 53 -m string --algo bm --icase --string "$name" -j REJECT
+    sudo iptables -I FORWARD -i "$BRIDGE" -p tcp --dport 53 -m string --algo bm --icase --string "$name" -j REJECT --reject-with tcp-reset
+    sudo iptables -I FORWARD -i "$BRIDGE" -p tcp --dport 443 -m string --algo bm --icase --string "$name" -j REJECT --reject-with tcp-reset
+  done
+}
+
+refused() { sudo iptables -L FORWARD -v -n -x | awk '/STRING match/ { sum += $1 } END { print sum + 0 }'; }
 
 # Isolated bridge ports pass nothing to each other, only to the bridge itself: the way out stays.
 link() {
@@ -121,11 +137,13 @@ down() {
 case "${1:-}" in
   up) up ;;
   block) shift; block "$@" ;;
+  refuse) shift; refuse "$@" ;;
+  refused) refused ;;
   apart) link on ;;
   together) link off ;;
   check) shift; : "${1:?apart or together}"; check "$@" ;;
   exit) same_exit ;;
   passes) passes ;;
   down) down ;;
-  *) echo "usage: net.sh up|block NAME...|apart|together|check apart|together|exit|passes|down" >&2; exit 2 ;;
+  *) echo "usage: net.sh up|block NAME...|refuse NAME...|refused|apart|together|check apart|together|exit|passes|down" >&2; exit 2 ;;
 esac
