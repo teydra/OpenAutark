@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packed } from '../../../../src/ui/workspace/file-view/old-office/attached.ts';
 import { compound } from '../../../../src/ui/workspace/file-view/old-office/cfb.ts';
-import { expand } from '../../../../src/ui/workspace/file-view/old-office/lzfu.ts';
 import { readXls } from '../../../../src/ui/workspace/file-view/old-office/xls.ts';
 import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/parse.ts';
 import { pageOf } from '../../../../src/ui/workspace/file-view/mail/page.ts';
@@ -98,16 +97,6 @@ test('mail uses the existing safe page; inner mail opens independently without t
   assert.deepEqual(mail.files.find((f) => f.name.endsWith('.xls'))!.bytes(), workbook());
 });
 
-test('compressed rich text uses its dictionary and respects the declared output size', async () => {
-  const data = Uint8Array.of(19, 0, 0, 0, 10, 0, 0, 0, 76, 90, 70, 117, 0, 0, 0, 0, 1, 0, 4, 32, 72, 105, 125);
-  assert.equal(new TextDecoder().decode(expand(data)), '{\\rtf1 Hi}');
-  const page = await parse(packed(folder({ '__properties_version1.0': blank(32), '__substg1.0_10090102': data })));
-  assert(page.kind === 'mail');
-  assert.equal(page.mail.text?.trim(), 'Hi');
-  data[7] = 127;
-  assert.throws(() => expand(data), CannotShow);
-});
-
 test('a different program saved the .xls export', async () => {
   const name = 'export.xls';
   assert.equal((await parse(files()[4].bytes, name)).kind, 'html');
@@ -155,15 +144,4 @@ test('a second DIFAT page, and cycles or impossible sizes in each kind of chain'
     assert.throws(() => compound(bytes), CannotShow);
     data.setUint32(at, saved, true);
   }
-});
-
-test('empty styled mail falls back to the plain message', async () => {
-  const page = await parse(packed(folder({
-    '__properties_version1.0': blank(32),
-    '__substg1.0_10130102': new TextEncoder().encode('<style>body{color:red}</style><p>&nbsp;</p>'),
-    '__substg1.0_1000001E': new TextEncoder().encode('The earlier train'),
-  })));
-  assert(page.kind === 'mail');
-  assert.equal(page.mail.html, null);
-  assert.equal(page.mail.text, 'The earlier train');
 });

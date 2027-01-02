@@ -209,8 +209,6 @@ export const lockedOds = (): Bytes => packed([ODS_KIND, { name: 'content.xml', d
 /** Text the way an older Windows program writes it. */
 export const latin = (text: string): Bytes => Uint8Array.from(text, (letter) => (letter === '€' ? 0x80 : letter.charCodeAt(0)));
 export const members = (): Bytes => latin(['Nr.;Name;Telefon;Beitrag;Bemerkung', '007;Müller;+43 660 0000000;1.000,50;"zahlt jährlich; per Rechnung"', '008;Größl;0660/0000001;-20,00;"erste Zeile\r\nzweite Zeile"', '009;"Der ""Neue""";;€ 15;'].join('\r\n'));
-const orders = (rows: number): Bytes => utf8(['id,date,item,amount', ...Array.from({ length: rows }, (_, at) => `${String(at + 1).padStart(6, '0')},2026-${String(1 + (at % 12)).padStart(2, '0')}-${String(1 + (at % 28)).padStart(2, '0')},${ITEMS[at % 8]},${(at * 1.25).toFixed(2)}`)].join('\n'));
-
 /** The old container with a locked workbook inside. */
 export const locked = (): Bytes => {
   const bytes = new Uint8Array(1536);
@@ -219,18 +217,3 @@ export const locked = (): Bytes => {
   return bytes;
 };
 export const damaged = (): Bytes => budget().slice(0, 1800);
-
-export function files(): { name: string; mime: string; bytes: Uint8Array }[] {
-  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  return [
-    { name: 'Club budget 2026.xlsx', mime: XLSX, bytes: budget() },
-    { name: 'Everything at once.xlsx', mime: XLSX, bytes: everything() },
-    { name: 'Readings.xlsx', mime: XLSX, bytes: long() },
-    { name: 'Reise.ods', mime: 'application/vnd.oasis.opendocument.spreadsheet', bytes: trip() },
-    { name: 'Mitglieder.csv', mime: 'text/csv', bytes: members() },
-    { name: 'orders.csv', mime: 'text/csv', bytes: orders(5_000) },
-    { name: 'stock.tsv', mime: 'text/tab-separated-values', bytes: utf8('Item\tShelf\tLeft\nBolts, small\tA-01\t0120\nNuts\tA-02\t85\n') },
-    { name: 'Locked.xlsx', mime: XLSX, bytes: locked() },
-    { name: 'Damaged.xlsx', mime: XLSX, bytes: damaged() },
-  ];
-}

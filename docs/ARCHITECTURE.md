@@ -2427,15 +2427,16 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `WORKFORCE_TEST_DATA` or the demo engine – skips the default, `devices/connect.ts` `meetingAddress`; the copy in the
   TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and the port it is dialed at from
   outside (the one its router opened, else its own); the server shares the address it sees only between two PCs that
-  pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
-  cannot read or alter the traffic. **Protocol 2** (P5, `services/remote-relay/src/company.ts`; v1 stays served until the
+  pinned each other; they then talk directly. It passes no data on: it hands one complete offer and its answer from one
+  device to the other (`{t:'intro'}`). An app from before 0.3.77-beta.6 still registers, but an introduction to or from it is
+  answered `update_required` and every older way to send data `direct_only`. **Protocol 2** (P5, `services/remote-relay/src/company.ts`; v1 stays served until the
   version floor): a device registers with its company certificate, the server derives the Company ID and groups presence by
   company, finds devices under the Company ID and under the Personal IDs a device answers for (its user's; on a CEO user's
   device every user's, ≤ 256), and gives removed fingerprints (sent with the hello) no presence; pairing messages stay sealed
-  end to end. **Numbers of people** (23.12.2026, `numbers.ts`, `asks.ts`; off without `RELAY_NUMBERS_ACCOUNT`): a device takes a
+  end to end. **Numbers of people** (23.12.2026, `numbers.ts`; off without `RELAY_NUMBERS_ACCOUNT`): a device takes a
   9-digit number that follows from its person's root key, proves with a chain of signatures that it belongs to that person,
-  and is found under the number on a connection of its own; new devices ask it to be let in, the server only passes the
-  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
+  and is found under the number on a connection of its own; new devices ask to be let in over the direct channel. Stored
+  (Firestore, `number-store.ts`): number, hash of the root key. Client side: `devices/rendezvous/{service,relay-client,direct-intros,pc-rtc}.ts`. It runs on its own port (`src/main.ts`; bundled by the
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
@@ -2911,28 +2912,18 @@ port); between PCs WebRTC through both NATs, agreed on through the server (`rend
 `rendezvous/rtc.ts`: werift 0.27.0 pinned exactly, STUN only from `devices.stun` – default `stun:stun.cloudflare.com:3478`,
 may be empty, werift's own Google default off –, `devices.rtc` switches it off, UDP only, loopback, 0/8, link-local,
 multicast, broadcast and ports below 1024 dropped, data only from checked candidate pairs, werift's SCTP throw caught,
-no offer without these guards; phones have no WebRTC way since 02.12.2026) – the dialer's first sealed tunnel frame is `{t:'rtc-pc', op:'offer'}`, the
-receiver answers, the tunnel closes once the data channel opens and the mesh runs its pinned handshake over it,
-`reach.ts`/`mesh.accept(socket, expect)`; a PC that failed goes straight to the tunnel for 30 min); the encrypted
-tunnel as the last fallback. The server (`services/remote-relay`) gives tunnels a daily budget per device key, per
-source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) and has an emergency stop
-(`RELAY_TUNNELS=off`). Past the budget of a device or a source nobody is cut off (23.12.2026): its tunnels stay and new ones
-open, but what it sends goes through the slow lane (`src/slow-lane.ts`), one small rate that all such devices share
-(24,000 bytes a second together, 16,000 for one; small frames before big ones, so a chat goes on beside a file). Past the
-total or while stopped a tunnel opens only as a 64 KiB signalling tunnel (one per
-minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
-Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
-(`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
+no offer without these guards) – one offer and one answer, then the mesh runs its pinned handshake over the data channel,
+`reach.ts`/`mesh.accept(socket, expect)`. The server (`services/remote-relay`) has no tunnel and passes no data on; without a
+direct way the two do not connect. Settings › Devices › Connection says how devices connect and links
+openautark.com/privacy/#meeting-server; a server of one's own is the shipped `app/meet.mjs` or the container from the public
 source. Sound and pictures of a call that find no direct way go through a PC of the company (`runtime/calls/relay`; off on a PC
-with `devices.meetingRelay: false`), else through a media relay (TURN) the server's operator names; for that one the
-server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`). Guests of a
+with `devices.meetingRelay: false`); the meeting server hands out no relay login (`shared/model/media-relay.ts`). Guests of a
 meeting get theirs from a PC of the company only, once they are let in (`ui/meeting/guest-link.ts`). Two devices, or a guest and
 the host, whose direct try over the public relays failed make a second one through the same PC (`runtime/devices/pass.ts`): a
 room of its own with one login for each side, given back when the link ends; a phone asks its PC for it with `phone.pass`. That
 PC's port is open while the app runs. Host and guest find each
 other without the server: the page openautark.com/meet/3/ and the app's own Finder meet over public relays
-(`runtime/devices/guest-doors.ts`, `ui/meeting/guest-endpoint.ts`, `shared/link/find`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
-them). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
+(`runtime/devices/guest-doors.ts`, `ui/meeting/guest-endpoint.ts`, `shared/link/find`). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
 running work never changes an agent: a step travels with the running runs only (`agent.activity`, `activity.changed`, §4.2) – a per-step
 `agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 

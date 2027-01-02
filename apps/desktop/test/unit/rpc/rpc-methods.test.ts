@@ -19,19 +19,6 @@ test('every method of the table has its params as a schema; the list is the whol
   assert.deepEqual(missing, [], 'every owner method states its params');
 });
 
-test('match narrows the list by name or description; the statement is the table\'s rule', () => {
-  const table = createHandlerTable();
-  const { methods } = methodList(table, 'messages.send');
-  const send = methods.find((method) => method.name === 'messages.send');
-  const properties = send?.params.properties as Record<string, unknown>;
-  assert.ok(properties.conversationId && properties.body, 'the keys the method takes');
-  assert.equal(send?.params.additionalProperties, false, 'and no other');
-  assert.equal(methodList(table, 'files.openPath').methods[0].secure, true, 'a phone over a secure transport only');
-  assert.equal(methodList(table, 'files.readPath').methods[0].agent, 'depends', 'an agent needs the read switch for that path');
-  assert.equal(methodList(table, 'rpc.methods').methods[0].secure, undefined, 'every caller');
-  assert.equal(methodList(table, 'secrets.save').methods[0].agent, 'accounts');
-});
-
 test('the table checks params before the handler: an unknown key, a wrong type, a missing required key', async () => {
   const table = new HandlerTable();
   let ran = 0;

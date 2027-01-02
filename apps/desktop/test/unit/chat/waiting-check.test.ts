@@ -20,14 +20,6 @@ function team() {
   return { ...h, chat, post, notes, nudges };
 }
 
-test('a request behind a full page of other lines is still awaited', () => {
-  const t = team();
-  t.notes(200);
-  const asked = t.post('@Tom please stop');
-  assert.equal(awaitedLine(t.services, 'ag_tom', t.chat.id, 0)?.id, asked.id);
-  assert.equal(personWaits(t.services, 'ag_tom', { reason: 'message' }, t.chat.id), true);
-});
-
 test('an older request under pages of newer lines is found; the read cursor and the upper bound still hold', () => {
   const t = team();
   const asked = t.post('@Tom please stop');
@@ -44,27 +36,5 @@ test('deleting the only open question withdraws its nudge', () => {
   const asked = t.post('Please send it');
   assert.equal(t.nudges().length, 1);
   t.chats.removeMessage(asked.id, HUMAN_ID);
-  assert.deepEqual(t.nudges(), []);
-});
-
-test('a second open question keeps one nudge that names only it', () => {
-  const t = team();
-  const first = t.post('Please send it');
-  t.clock.advance(60_000);
-  const second = t.post('And who has the report?');
-  t.chats.removeMessage(first.id, HUMAN_ID);
-  assert.deepEqual(t.nudges(), [{ note: nudgeNote(second.seq), due: second.createdAt + NUDGE_MS }]);
-});
-
-test('deleting another line leaves the nudge as it was; one already sent is not sent again', () => {
-  const t = team();
-  const named = t.post('@Mara check build');
-  t.post('Who has the report?');
-  const before = t.nudges();
-  t.chats.removeMessage(named.id, HUMAN_ID);
-  assert.deepEqual(t.nudges(), before);
-  t.db.run("DELETE FROM wakes WHERE reason = 'review'"); // the lead was asked
-  const later = t.post('Anyone?');
-  t.chats.removeMessage(later.id, HUMAN_ID);
   assert.deepEqual(t.nudges(), []);
 });

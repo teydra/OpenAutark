@@ -2,7 +2,7 @@
 // composer). From the tasks already in the cache – no second record: the to-do anchored to the message gives its task
 // (its parent, else itself). Nothing in the task's own room (the room is the task), nothing for a reminder or mini-app.
 // Also the chat an ask's line stands in (lineRoomOf).
-// Owns: these lookups (test/unit/task-center/ask-task-row.test.ts). Never: imports the store, rpc or the DOM.
+// Owns: these lookups. Never: imports the store, rpc or the DOM.
 
 import { roomOf, type TaskView } from '../../shared/model/tasks.ts';
 

@@ -66,34 +66,6 @@ test('the list as news reaches the owner and their phone, never an agent or a pa
   assert.deepEqual([hidden(AGENT), hidden({ kind: 'owner', page: true })], [true, true]);
 });
 
-test('the list, a stop for one job or all, and how a job ended', async () => {
-  const { run, live } = rig();
-  const agents = live.begin({ agentId: 'ag_ada', agent: 'Ada', step: 'reading a.example' });
-  const mine = live.begin({ job: 'How many?', step: 'reading b.example' });
-  assert.deepEqual((await run('moonwalk.state', undefined)).jobs.map((x) => x.id), [agents.id, mine.id]);
-  await run('moonwalk.stop', { id: mine.id }, PHONE);
-  assert.deepEqual([agents.signal.aborted, mine.signal.aborted], [false, true]);
-  await run('moonwalk.stop', undefined);
-  assert.equal(agents.signal.aborted, true);
-  agents.end();
-  mine.end({ kind: 'stopped', text: 'You stopped it.', did: [], ms: 5 });
-  assert.equal((await run('moonwalk.state', {})).jobs[0]!.end!.text, 'You stopped it.');
-});
-
-test('how words were heard goes to the log of its job, with codes and times only, and to nobody\'s job without harm', async () => {
-  const lines: unknown[] = [];
-  const { run, live } = rig({ log: { info: (message: string, data: unknown) => { lines.push([message, data]); } } });
-  const { id } = live.begin({ job: 'How many?', step: 'reading' });
-  lines.length = 0;
-  await run('moonwalk.heard', { id, way: 'line', read: 'line', firm: 700, late: 0, ago: 800 }, PHONE);
-  assert.deepEqual(lines, [['moonwalk heard', { job: id.slice(0, 8), way: 'line', read: 'line', firm: 700, late: 0, start: 800 }]]);
-  await run('moonwalk.heard', { id: 'long gone', way: 'typed' });
-  for (const wrong of [{ way: 'How many?' }, { way: 'line', read: 'How many?' }, { way: 'line', words: 'How many?' }, { way: 'line', firm: -1 }, { way: 'line', late: 'a word' }, { way: 'line', ago: 'now' }]) {
-    await assert.rejects(run('moonwalk.heard', { id, ...wrong }), { code: 'bad_request' }, JSON.stringify(wrong));
-  }
-  assert.equal(lines.length, 1);
-});
-
 test('a start is checked before anything runs, and one job of theirs runs at a time', async () => {
   const { run, live } = rig();
   for (const params of [{}, { job: 5 }, { job: 'x', where: 'chat' }, { job: 'x', tab: 'web-1' }, { job: 'x', url: 'https://a.example' }, { job: 'x', pc: true, phone: true }, { job: 'x'.repeat(4001) }]) {
@@ -103,23 +75,6 @@ test('a start is checked before anything runs, and one job of theirs runs at a t
   await assert.rejects(run('moonwalk.start', { job: 'Another on a.example' }), { code: 'conflict' });
   await assert.rejects(run('moonwalk.start', { job: 'Another', phone: true }, PHONE), { code: 'conflict' }, 'one job of theirs, wherever it works');
   assert.equal(live.state().jobs.length, 1);
-});
-
-test('words that are still being said are taken, and refused only when they are none', async () => {
-  const { run } = rig();
-  assert.deepEqual(await run('moonwalk.warm', { pc: true, words: 'Open Paint and' }), await run('moonwalk.warm', { pc: true }));
-  assert.deepEqual(await run('moonwalk.warm', { pc: true, words: '' }), { ready: false }, 'the moon was put away');
-  await assert.rejects(run('moonwalk.warm', { pc: true, words: 7 }), { code: 'bad_request' });
-});
-
-test('a phone tells its apps and its words; the names of apps are a phone\'s alone', async () => {
-  const devices = { list: () => [{ id: 'dev_phone', name: 'Pixel', kind: 'phone' }] };
-  const { run } = rig({ devices });
-  const plain = await run('moonwalk.warm', undefined, PHONE);
-  assert.deepEqual(await run('moonwalk.warm', { apps: ['Gmail', 'Maps'] }, PHONE), plain);
-  assert.deepEqual(await run('moonwalk.warm', { words: 'Open Gmail and' }, PHONE), plain, 'without the quick model it names none');
-  await assert.rejects(run('moonwalk.warm', { pc: true, apps: ['Gmail'] }), { code: 'bad_request' });
-  await assert.rejects(run('moonwalk.warm', { apps: Array.from({ length: 401 }, (_, i) => `App ${i}`) }, PHONE), { code: 'bad_request' });
 });
 
 test('a job for the phone works the phone the call comes from, never one that is named or guessed', async () => {

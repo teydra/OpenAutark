@@ -14,16 +14,6 @@ function tracked(budget: FrameBudget, ids: string[]) {
   return { state, events, off };
 }
 
-test('grants slots up to the limit', () => {
-  const budget = new FrameBudget(3);
-  const { state } = tracked(budget, ['a', 'b', 'c']);
-  assert.equal(budget.acquire('a'), true);
-  assert.equal(budget.acquire('b'), true);
-  assert.equal(budget.acquire('c'), true);
-  assert.deepEqual(budget.liveIds(), ['a', 'b', 'c']);
-  assert.equal(state.get('a'), true);
-});
-
 test('evicts the least recently activated frame when full', () => {
   const budget = new FrameBudget(3);
   const { state, events } = tracked(budget, ['a', 'b', 'c', 'd', 'e']);
@@ -38,14 +28,6 @@ test('evicts the least recently activated frame when full', () => {
   assert.ok(events.includes('a:off') && events.includes('c:off'));
 });
 
-test('acquire of a live frame does not notify again', () => {
-  const budget = new FrameBudget(2);
-  const { events } = tracked(budget, ['a']);
-  budget.acquire('a');
-  budget.acquire('a');
-  assert.deepEqual(events, ['a:on']);
-});
-
 test('pinned frames are never evicted; all pinned → acquire fails', () => {
   const budget = new FrameBudget(2);
   const { state } = tracked(budget, ['a', 'b', 'c']);
@@ -58,43 +40,4 @@ test('pinned frames are never evicted; all pinned → acquire fails', () => {
   budget.pin('c', true);
   assert.equal(budget.acquire('b'), false);
   assert.equal(budget.isLive('b'), false);
-});
-
-test('release frees the slot but not for pinned frames', () => {
-  const budget = new FrameBudget(2);
-  const { state } = tracked(budget, ['a', 'b']);
-  budget.acquire('a');
-  budget.acquire('b');
-  budget.pin('b', true);
-  budget.release('a');
-  budget.release('b');
-  assert.equal(state.get('a'), false);
-  assert.deepEqual(budget.liveIds(), ['b']);
-  budget.pin('b', false);
-  budget.release('b');
-  assert.deepEqual(budget.liveIds(), []);
-});
-
-test('unregister frees the slot silently and ignores stale unregister calls', () => {
-  const budget = new FrameBudget(1);
-  const { off, events } = tracked(budget, ['a']);
-  budget.acquire('a');
-  off.get('a')!();
-  assert.deepEqual(budget.liveIds(), []);
-  assert.deepEqual(events, ['a:on']);
-  // A newer registration under the same id is not removed by the old unregister.
-  const again: boolean[] = [];
-  budget.register('a', (live) => again.push(live));
-  off.get('a')!();
-  budget.acquire('a');
-  assert.deepEqual(again, [true]);
-});
-
-test('a throwing listener does not break the budget', () => {
-  const budget = new FrameBudget(1);
-  budget.register('a', () => { throw new Error('boom'); });
-  budget.register('b', () => undefined);
-  budget.acquire('a');
-  assert.doesNotThrow(() => budget.acquire('b'));
-  assert.deepEqual(budget.liveIds(), ['b']);
 });

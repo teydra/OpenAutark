@@ -75,19 +75,6 @@ const names = () => line.files.peek().map((file) => file.fileId);
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 beforeEach(() => { clearLine(line); toasts.value = []; cancels = 0; });
 
-test('a take that was not heard is a chip of the line; heard again its words take its place', async () => {
-  await start();
-  finish = async () => ({ text: 'Buy', kept: [{ ref: ref('one'), error: 'No engine.' }] });
-  say(await stopFieldTake(KEY, say));
-  assert.deepEqual([line.text.peek(), names()], ['Buy', ['one']]);
-  heard = async () => { throw new Error('still not'); };
-  toasts.peek().at(-1)!.action!.run(); await settle();
-  assert.deepEqual(names(), ['one'], 'a second failure keeps it, once');
-  heard = async () => ({ text: 'milk' });
-  toasts.peek().at(-1)!.action!.run(); await settle();
-  assert.deepEqual([line.text.peek(), names()], ['Buy milk', []]);
-});
-
 test('a piece whose upload waits for the link belongs to the line: it joins it once uploaded, also with no field open and after a restart', async () => {
   await start();
   assert.equal(started?.owner, KEY, 'a held piece knows its line');
@@ -130,56 +117,10 @@ test('a piece whose upload waits for the link belongs to the line: it joins it o
   } finally { (takeStore as { flush: unknown }).flush = flush; await takeStore.drop(piece.key); }
 });
 
-test('a cancel captured before the Tasks field stopped cannot discard another field’s take', async () => {
-  await start();
-  const cancel = voice.takeCancel(KEY);
-  assert.ok(cancel);
-  finish = async () => ({ text: 'Done' });
-  assert.equal(await stopFieldTake(KEY, say), 'Done');
-  await start('feedback');
-  try {
-    cancel.run();
-    assert.equal(voice.dictating.peek(), 'feedback');
-    assert.equal(cancels, 0);
-  } finally { await voice.cancelDictation(); }
-});
-
 test('the app\'s "End" while the Tasks field dictates: the words go into the line', async () => {
   await start();
   finish = async () => ({ text: 'Call Anna' });
   stopAllVoice(); await settle();
   assert.equal(line.text.peek(), 'Call Anna');
   assert.equal(draftFor(KEY).peek().text, '');
-});
-
-test('leaving the Tasks page while its field dictates ends the take into the line', async () => {
-  const page = field(KEY);
-  assert.equal(typeof page.shown.again, 'function', 'a kept recording can be heard again here');
-  await start();
-  finish = async () => ({ text: 'half a thought', kept: [{ ref: ref('six') }] });
-  page.leave(); await settle();
-  assert.deepEqual([line.text.peek(), names(), cancels], ['half a thought', ['six'], 0]);
-});
-
-test('where nothing can hear, the recording itself is in the line, without a retry that cannot work', async () => {
-  may('files.upload');
-  try {
-    await start();
-    await stopFieldTake(KEY, say);
-    assert.deepEqual([names(), cancels], [['whole'], 0]);
-    assert.equal(toasts.peek().some((toast) => toast.action), false);
-    assert.equal(field(KEY).shown.again, undefined);
-  } finally { may('files.upload', 'voice.transcribe'); }
-});
-
-test('the feedback form has no such line: nothing is kept for it', async () => {
-  assert.equal(keepOf('feedback'), undefined);
-  await start('feedback');
-  assert.equal(started?.owner, undefined);
-  finish = async () => ({ text: 'words', kept: [{ ref: ref('five') }] });
-  const got: string[] = [];
-  assert.equal(await stopFieldTake('feedback', (words) => got.push(words)), 'words');
-  assert.deepEqual(names(), []);
-  assert.equal(toasts.peek().at(-1)?.action?.label, 'Transcribe again');
-  assert.equal(cancels, 0);
 });

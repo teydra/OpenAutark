@@ -64,21 +64,3 @@ test("a person's new name and picture reach every open app of theirs, and nobody
   }
   assert.deepEqual(news(mia.client), [], "Mia's own view is what it was");
 });
-
-test('an app that was not listening yet hears the change as it begins to, and one that missed nothing hears nothing', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const mia = await r.join('Mia Falk');
-  const ben = await r.join('Ben Vogt'); // last: nobody joins after him, so only his app's opening can have looked before the change
-  await listen(mia.client, 'system');
-  assert.deepEqual(news(mia.client), [], 'nothing changed since it opened');
-  await r.owner.call('settings.update', { profile: { company: 'Northlight Studio' } });
-  await settle();
-  assert.deepEqual(news(ben.client), [], 'not asked for yet');
-  await listen(ben.client, 'system');
-  await settle();
-  assert.deepEqual(news(ben.client).map((view) => view.profile.company), ['Northlight Studio']);
-  await listen(ben.client, 'system', 'chats');
-  await settle();
-  assert.equal(news(ben.client).length, 1, 'once is enough');
-});

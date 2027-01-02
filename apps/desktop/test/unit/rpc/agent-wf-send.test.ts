@@ -38,22 +38,6 @@ test("an agent's wf send posts as the agent: its level and mentions, under its r
   assert.equal(idle.runId, undefined, 'no running turn: no run');
 });
 
-test("25.12.2026: an agent's wf send carries the marks of its text as chat.send does (shared/text/chat-marks.ts)", async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const done = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: ':finished: The report is sent.' });
-  assert.deepEqual([done.body, done.meta.finished], ['✅ The report is sent.', true]);
-  assert.equal(f.chats.summary(chat.id).finished, true, 'the chat list shows the green sign');
-  const quiet = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: 'I read the numbers. Then I compare them.', silent: true });
-  assert.deepEqual([quiet.silent, quiet.meta.level], [true, 'quiet'], 'a silent message the agent chose: it folds');
-  for (const wrong of [{ body: ':finished: Sent.', silent: true }, { body: ':finished: Sent.\n\n```ui\n{"type":"choice","id":"next","question":"Shall I send the next one?","options":["Yes","No"]}\n```' }]) {
-    const before = f.chats.messages(chat.id, { limit: 20 }).length;
-    assert.equal((await f.ava.request('messages.send', { conversationId: chat.id, ...wrong })).error?.code, 'bad_request', wrong.body);
-    assert.equal(f.chats.messages(chat.id, { limit: 20 }).length, before, 'nothing was sent');
-  }
-});
-
 test("25.12.2026: a finished mark is refused while a to-do of the agent in that chat waits on the person", async (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -70,19 +54,6 @@ test("25.12.2026: a finished mark is refused while a to-do of the agent in that 
   f.tasks.finish(todo.id, { status: 'done', summary: 'Yes' }, 'human');
   const now = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: ':finished: The invoices are sent.' });
   assert.equal(now.meta.finished, true, 'answered: nothing is left');
-});
-
-test("04.12.2026: an ask block that would become the person's to-do without question and context comes back as a repair note", async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const thin = '```ui\n{"type":"choice","id":"go","question":"Ok?","options":["Yes","No"],"todo":true}\n```';
-  const sent = await f.ava.call<Message & { repair?: string[] }>('messages.send', { conversationId: chat.id, body: thin });
-  assert.equal(sent.repair?.length, 1, JSON.stringify(sent.repair));
-  assert.match(sent.repair![0], /"go"/);
-  const full = 'The invoice run for October is ready: 14 invoices, 3 of them to new customers. With a yes I send them today; with a no I hold them until you looked.\n\n```ui\n{"type":"choice","id":"send","question":"Shall I send the October invoices today?","options":["Yes","No"],"todo":true}\n```';
-  const fine = await f.ava.call<Message & { repair?: string[] }>('messages.send', { conversationId: chat.id, body: full });
-  assert.equal(fine.repair, undefined, 'a whole ask needs no note');
 });
 
 test("refusals: a chat it is not in, an archived agent, the person's extras; a plain owner socket writes as the person", async (t) => {

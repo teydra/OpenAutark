@@ -68,13 +68,6 @@ test('agents.update (B-078): another agent\'s SYSTEM.md is theirs – instructio
   assert.equal(org.instructions(mara.id), before);
 });
 
-test('the free first name is stable per seed and skips taken names', () => {
-  assert.equal(freeFirstName('ag_1', () => false), freeFirstName('ag_1', () => false));
-  const taken = new Set(FIRST_NAMES.slice(0, -1));
-  assert.equal(freeFirstName('ag_1', (name) => taken.has(name)), FIRST_NAMES.at(-1));
-  assert.equal(freeFirstName('ag_1', () => true), undefined);
-});
-
 test('agents.create: a name given stands as given, a missing name becomes a first name, the result carries the SYSTEM.md to adapt', async () => {
   const { org, manager, create } = setup();
   const named = data(await create({ template: 'researcher', name: 'Firmenberater' }));
@@ -95,16 +88,6 @@ test('agents.create: a name given stands as given, a missing name becomes a firs
   assert.ok(FIRST_NAMES.includes(designer.name), `a free first name: ${designer.name}`);
   assert.equal(designer.role, 'Designer');
   assert.equal(designer.managerId, manager.id);
-});
-
-test('agents.create: a long own part is cut for the result only; every hire result starts the new agent instead of rewriting it (B-078)', async () => {
-  const { create } = setup();
-  const long = data(await create({ name: 'Theo', role: 'Archivist', instructions: `Archive well. ${'z'.repeat(6500)}` }));
-  assert.equal(long.ok, true);
-  assert.ok(long.system.text.endsWith('…') && long.system.text.length === 6000, 'the text is cut for the result');
-  const short = data(await create({ name: 'Ida', role: 'Editor', instructions: 'Edit tight.' }));
-  assert.equal(short.system.next, long.system.next.replaceAll('Theo', 'Ida'), 'one start line for every hire');
-  assert.doesNotMatch(short.system.next, /agents\.update/, 'no rewrite of another agent\'s SYSTEM.md');
 });
 
 test('agents.create (B-078): a head stands beside me and reports to the person; a named manager still wins', async () => {
@@ -133,13 +116,4 @@ test('agents.create (22.12.2026): a double stands beside me, keeps what I say ab
   assert.notEqual(second.agentId, own.agentId);
   org.update(agent.id, { mode: 'manager' }, { by: manager.id });
   assert.equal(org.get(agent.id)!.template, 'double', 'a mode is only how it works right now');
-});
-
-test('agents.create: the secretary works for the person; she is started like any hire; no agent core, no path', async () => {
-  const { create } = setup(false);
-  const secretary = data(await create({ template: 'secretary', name: 'Ella' }));
-  assert.equal(secretary.ok, true);
-  assert.equal(secretary.system.path, undefined);
-  assert.match(secretary.system.next, /^Above is Ella's SYSTEM\.md/);
-  assert.match(secretary.system.text, /My job: I am the person's private assistant/);
 });

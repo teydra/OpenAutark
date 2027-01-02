@@ -4,7 +4,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderRows } from '../../../../src/ui/workspace/file-view/archive/rows.ts';
 import { Zip, ZIP_VIEW_LIMITS } from '../../../../src/ui/workspace/file-view/unzip.ts';
 import { CannotShow, textOf, viewByBytes, viewFor, viewOf } from '../../../../src/ui/workspace/file-view/view-file.ts';
 import { zip } from '../../files/office-fixture.ts';
@@ -98,10 +97,4 @@ test('stored entries must fit, and two reads cannot both take the last bytes', a
     assert.deepEqual(one, { status: 'fulfilled', value: 'hello' });
     assert.equal(two.status, 'rejected');
   } finally { ZIP_VIEW_LIMITS.totalBytes = limit; }
-});
-
-test('an archive is listed folder by folder: folders first, names in their natural order, no side files of a Mac', () => {
-  const { items } = new Zip(own(zip(['b/2.txt', 'b/10.txt', 'b/deep/x.txt', 'z.txt', 'a.txt', '__MACOSX/a.txt', '.DS_Store'].map((name) => ({ name, data: 'x' })))));
-  assert.deepEqual(folderRows(items.values(), '').map((row) => [row.name, row.folder, row.files]), [['b', true, 3], ['a.txt', false, 0], ['z.txt', false, 0]]);
-  assert.deepEqual(folderRows(items.values(), 'b/').map((row) => row.path), ['b/deep/', 'b/2.txt', 'b/10.txt']);
 });

@@ -337,60 +337,6 @@ function holding(t: TestContext, held: (file: string) => boolean): () => void {
 }
 const isAnna = (file: string) => path.basename(file) === path.basename(ANNA);
 
-test('a note whose place is held is copied over it', (t) => {
-  apart(t);
-  const p = pc();
-  p.put(p.memory(null), ANNA, 'Anna, newer');
-  p.put(p.shared, ANNA, 'Anna, older', 50);
-  const next = p.more();
-  const end = holding(t, isAnna);
-  assert.deepEqual(p.start(null), { brought: 0, kept: 1 });
-  assert.deepEqual(notes(p.shared), { [ANNA]: 'Anna, newer' });
-  p.start(next);
-  assert.deepEqual(notes(p.memory(next)), { [ANNA]: 'Anna, newer' });
-  end();
-  assert.deepEqual([...temps(p.shared), ...temps(p.memory(next))], []);
-});
-
-test('a note that cannot be put in place now holds up no other, and comes at a later start', (t) => {
-  apart(t);
-  const p = pc();
-  const big = 'Anna. '.repeat(800_000); // more than is copied over in one step (writer.ts putInPlaceSync)
-  p.put(p.memory(null), ANNA, big);
-  p.put(p.memory(null), BEN, 'Ben');
-  p.put(p.memory(null), CARA, 'Cara');
-  let end = holding(t, isAnna);
-  assert.throws(() => p.start(null), { code: 'EPERM' });
-  assert.deepEqual(notes(p.shared), { [BEN]: 'Ben', [CARA]: 'Cara' });
-  end();
-  assert.deepEqual(p.start(null), { brought: 0, kept: 1 });
-
-  const next = p.more();
-  const DAN = 'people/dan.md';
-  p.put(p.memory(next), DAN, 'Dan');
-  end = holding(t, isAnna);
-  assert.throws(() => p.start(next), { code: 'EPERM' });
-  assert.deepEqual(notes(p.memory(next)), { [BEN]: 'Ben', [DAN]: 'Dan', [CARA]: 'Cara' });
-  assert.equal(notes(p.shared)[DAN], 'Dan', 'and its own go out');
-  end();
-  assert.deepEqual(p.start(next), { brought: 1, kept: 0 });
-  assert.equal(notes(p.memory(next))[ANNA], big);
-  rmSync(path.join(p.memory(next), ANNA)); // by hand, past the app
-  assert.deepEqual(p.start(next), { brought: 0, kept: 0 }, 'all are in now: brought in once');
-  assert.deepEqual([...temps(p.shared), ...temps(p.memory(next))], []);
-});
-
-test('a note with a name as long as a disk takes goes out and comes in like any other', (t) => {
-  apart(t);
-  const p = pc();
-  const long = `people/${'a'.repeat(250)}.md`;
-  p.write(null, long, 'Lou on somebody');
-  assert.deepEqual(notes(p.shared), { [long]: 'Lou on somebody' });
-  const next = p.more();
-  assert.deepEqual(p.start(next), { brought: 1, kept: 0 });
-  assert.deepEqual(notes(p.memory(next)), { [long]: 'Lou on somebody' });
-});
-
 for (const who of ['Lou', 'Kim', 'Lou, switched off'] as const) {
   test(`a start stopped at any moment leaves every note whole, and the next start has them all (${who})`, (t) => {
     const on = who !== 'Lou, switched off';

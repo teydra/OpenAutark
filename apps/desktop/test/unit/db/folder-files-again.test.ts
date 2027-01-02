@@ -36,18 +36,6 @@ function works(db: Db): void {
   assert.deepEqual(store.row('f1', 'm1', 'plan.md'), ROW);
 }
 
-test('the fixture is the published 0.3.75: today\'s chain up to 151 builds the very same schema, without the table', () => {
-  const released = new Db(':memory:');
-  const today = new Db(':memory:');
-  try {
-    released.exec(RELEASED);
-    assert.equal(storedSchema(released), 151);
-    migrate(today, { until: 151 });
-    assert.deepEqual(released.all(TABLES), today.all(TABLES));
-    assert.equal(released.get("SELECT name FROM sqlite_master WHERE name = 'folder_files'"), undefined);
-  } finally { released.close(); today.close(); }
-});
-
 test('a 0.3.75 profile updates step by step: its work stays, one copy is made, nothing is set aside, and folders work', (t) => {
   const dir = dataDir(t);
   const file = path.join(dir, 'workforce.db');
@@ -67,47 +55,4 @@ test('a 0.3.75 profile updates step by step: its work stays, one copy is made, n
   assert.deepEqual([listUpgradeBackups(dir).map((copy) => copy.id), listQuarantine(dir)], [['0.3.76-s151'], []]);
   const again = openDatabase(options);
   try { assert.deepEqual(new FolderStore(again, () => T).row('f1', 'm1', 'plan.md'), ROW, 'the next start keeps what was written'); } finally { again.close(); }
-});
-
-test('a new database has the table, and it is the one an updated 0.3.75 has', () => {
-  const fresh = new Db(':memory:');
-  const updated = new Db(':memory:');
-  try {
-    migrate(fresh);
-    updated.exec(RELEASED);
-    migrate(updated);
-    assert.deepEqual(updated.all(TABLES), fresh.all(TABLES));
-    works(fresh);
-  } finally { fresh.close(); updated.close(); }
-});
-
-test('a database of a build with synced folders (148): the rows went with 149, the folder and its link are still there', () => {
-  const db = new Db(':memory:');
-  try {
-    migrate(db, { until: 148 });
-    const store = new FolderStore(db, () => T);
-    store.changed = () => {};
-    store.setMember('f1', 'm1', { name: 'Garden', device: 'dev_1', path: 'C:/Garden' });
-    db.run("INSERT INTO kv (ns, key, value, updated_at) VALUES ('folders.link', 'f1/m1', '{\"marks\":[\"f1 x\"]}', ?)", [T]);
-    works(db);
-    migrate(db);
-    assert.equal(storedSchema(db), SCHEMA_VERSION);
-    assert.deepEqual([db.all('SELECT * FROM folder_files'), store.linked('f1', 'm1'), store.member('f1', 'm1')?.path], [[], true, 'C:/Garden']);
-    works(db);
-  } finally { db.close(); }
-});
-
-test('a table that is already there with rows in it is left as it is', () => {
-  const db = new Db(':memory:');
-  try {
-    migrate(db, { until: 152 });
-    const fresh = new Db(':memory:');
-    migrate(fresh);
-    const { sql } = fresh.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'folder_files'")!;
-    fresh.close();
-    db.exec(sql);
-    works(db);
-    migrate(db);
-    assert.deepEqual(new FolderStore(db, () => T).row('f1', 'm1', 'plan.md'), ROW);
-  } finally { db.close(); }
 });

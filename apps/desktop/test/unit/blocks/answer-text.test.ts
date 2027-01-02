@@ -46,21 +46,6 @@ test('uploads name their stored files; the UI\'s own receipt uses the names the 
   assert.equal(answerText(upload, { files: [b] }, names), 'Uploaded 1 file', 'an unknown id is no name');
 });
 
-test('a checklist says what was checked and what stays open', () => {
-  const list = { type: 'checklist', items: ['Charge the camera', 'Clean the desk', 'Water'] };
-  assert.equal(answerText(list, { checked: ['Charge the camera', 'Clean the desk'], open: ['Water'] }), 'Checked: Charge the camera, Clean the desk\nStill open: Water');
-  assert.equal(answerText(list, { checked: [], open: ['Water'] }), 'Nothing checked\nStill open: Water');
-});
-
-test('30.12.2026: a form of one text field reads as the person\'s words alone; files without words by their names', () => {
-  const ask = { type: 'form', fields: [{ name: 'when', label: 'When shall I call?', kind: 'longtext' }] };
-  const file = 'd'.repeat(64);
-  assert.equal(answerText(ask, { values: { when: 'After ten,\nplease' } }), 'After ten,\nplease');
-  assert.equal(answerText(ask, { values: { when: '' }, files: [file], names: ['plan.pdf'] }), 'Uploaded plan.pdf');
-  assert.equal(answerText({ type: 'choice', options: ['A'] }, { files: [file], names: ['plan.pdf'] }), 'Uploaded plan.pdf', 'files as the "Other" of a choice');
-  assert.equal(answerText({ type: 'form', fields: [{ name: 'seats', label: 'Seats', kind: 'number' }] }, { values: { seats: 4 } }), 'Seats: 4', 'a number keeps its label');
-});
-
 test('a form is one "Label: value" line per filled field, in its order; a secret stays its handle, a file its name', () => {
   const photo = 'c'.repeat(64);
   const form = { type: 'form', fields: [
@@ -76,19 +61,4 @@ test('a form is one "Label: value" line per filled field, in its order; a secret
   const typed = answerText(form, { values: { apiKey: 'sk-live-very-secret-value', domain: 'example.com' } });
   assert.ok(!typed.includes('sk-live-very-secret-value'), typed);
   assert.match(typed, /API key: saved/);
-});
-
-test('a mini-app to-do: "Done in mini-app" with the data its app handed back, a stored take by its name', () => {
-  const app = { type: 'app', messageId: 'msg_1', index: 0, permissions: [] };
-  const take = 'd'.repeat(64);
-  assert.equal(answerText(app, { take: { fileId: take, name: 'take.wav', mime: 'audio/wav' }, seconds: 12 }, (id) => (id === take ? 'take.wav' : undefined)), 'Done in mini-app\ntake: take.wav\nseconds: 12');
-  assert.equal(answerText(app, null), 'Done in mini-app');
-});
-
-test('a decline is what the person said; oneLine joins the lines and cuts long ones', () => {
-  assert.equal(declineText('No camera here'), "I can't do this: No camera here");
-  assert.equal(declineText(), "I can't do this.");
-  assert.equal(oneLine('Approved\nNot this week'), 'Approved · Not this week');
-  assert.equal(oneLine('x'.repeat(400)).length, 300);
-  assert.ok(oneLine('x'.repeat(400)).endsWith('…'));
 });

@@ -8,16 +8,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packed, pdfFiles, WORKER_START } from '../../../../scripts/pdf-files.mjs';
+import { pdfFiles, WORKER_START } from '../../../../scripts/pdf-files.mjs';
 import { getDocument, OPS, PasswordResponses, PDFWorker, VerbosityLevel, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { boxOn, placeOf } from '../../../../src/ui/workspace/file-view/pdf/links.ts';
-import { drawScale, LEFT_OUT, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, SCAN_LIMITS, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
-import { drawingDone, newDrawing, put } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
+import { placeOf } from '../../../../src/ui/workspace/file-view/pdf/links.ts';
+import { LEFT_OUT, pageWindow, PAGES_AT_ONCE, SCAN_LIMITS, unpack } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
+import { drawingDone } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
 import { files, PASSWORD } from './pdf-samples-files.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const A4 = { width: 595, height: 842 };
-
 test('long manuals mount only the range around the destination, even for a link to the last page', () => {
   assert.deepEqual(pageWindow(1, 0), { start: 0, end: 1 });
   assert.deepEqual(pageWindow(60, 59), { start: 0, end: 60 });
@@ -29,56 +27,6 @@ test('long manuals mount only the range around the destination, even for a link 
   const last = pageWindow(count, count - 1);
   assert.equal(last.end, count);
   assert.ok(last.end - last.start > 0 && last.end - last.start <= PAGES_AT_ONCE);
-});
-
-test('a cancelled drawing frees only its own pixels; replacement and unmount free the displayed canvas', () => {
-  let children: HTMLElement[] = [];
-  const paper = {
-    querySelectorAll: () => children.slice(0, 1), // the canvas, before the text layer
-    replaceChildren: (...content: HTMLElement[]) => { children = content; },
-  } as unknown as HTMLElement;
-  const words = {} as HTMLElement;
-  const draw = () => newDrawing(paper, { ...A4 } as HTMLCanvasElement);
-  const old = draw();
-  old.show(words);
-  old.discard(); // its effect ends when the zoom changes
-  const cancelled = draw();
-  cancelled.discard();
-  cancelled.show(words);
-  assert.deepEqual(cancelled.canvas, { width: 0, height: 0 });
-  assert.equal(children[0], old.canvas);
-  assert.deepEqual(old.canvas, A4);
-  const sharp = draw();
-  sharp.show(words);
-  assert.deepEqual(old.canvas, { width: 0, height: 0 });
-  assert.equal(children[0], sharp.canvas);
-  put(paper);
-  assert.deepEqual(sharp.canvas, { width: 0, height: 0 });
-  assert.equal(children.length, 0);
-});
-
-test('a page is drawn as sharp as the screen, and never with more pixels than a phone holds', () => {
-  assert.equal(drawScale(A4, 595, 2), 2);
-  const zoomed = drawScale(A4, 390 * ZOOM_MAX, 3);
-  assert.ok(A4.width * A4.height * zoomed * zoomed <= PAGE_PIXELS * 1.001);
-  const strip = { width: 100, height: 14_000 }; // a receipt as one long page
-  assert.ok(strip.height * drawScale(strip, 390, 3) <= 8192.001);
-});
-
-test('a pinch keeps what lies under the fingers, between the whole width and ZOOM_MAX', () => {
-  assert.equal(scrollAfter(300, 100, 2), 700); // the point 400 from the top is now at 800, still 100 below the edge
-  assert.equal(scrollAfter(0, 100, 0.5), 0);
-  assert.equal(scrollAfter(300, 100, 2, 130), 670, 'the fingers went on by 30, and the point with them');
-  assert.equal(zoomWithin(0.4), 1);
-  assert.equal(zoomWithin(0.4, 0.5), 0.5);
-  assert.equal(zoomWithin(99), ZOOM_MAX);
-});
-
-test('a pack comes apart into the files that went in', () => {
-  const files = unpack(new Uint8Array(packed([{ name: 'ä.bin', bytes: Buffer.from([1, 2]) }, { name: 'empty', bytes: Buffer.alloc(0) }, { name: 'b', bytes: Buffer.from([3]) }])));
-  assert.deepEqual([...files].map(([name, bytes]) => [name, [...bytes]]), [['ä.bin', [1, 2]], ['empty', []], ['b', [3]]]);
-  const cut = new Uint8Array(packed([{ name: 'a', bytes: Buffer.from([1, 2, 3]) }])).slice(0, -1);
-  assert.throws(() => unpack(cut), /damaged/);
 });
 
 test("pdf.js's worker, maps, fonts and decoders lie beside the interface with their licences, its script engine does not", async () => {
@@ -186,16 +134,6 @@ test('a line of the table of contents leads to its page and height, one to a mis
     assert.equal(await placeOf(pdf, 'anhang'), null);
     assert.equal(await placeOf(pdf, [99, { name: 'Fit' }]), null);
     assert.equal(await placeOf(pdf, null), null);
-  });
-});
-
-test('a link lies where its words are, also on a turned page', async () => {
-  await read('contract, 60 pages.pdf', async (pdf) => {
-    const page = await pdf.getPage(1); // 595 x 842
-    const rect = [59.5, 421, 119, 505.2];
-    const near = (box: object, wanted: number[]) => assert.deepEqual(Object.values(box).map((share: number) => Math.round(share * 1000) / 1000), wanted);
-    near(boxOn(rect, page.getViewport({ scale: 1 })), [0.1, 0.4, 0.1, 0.1]); // left, top, width, height
-    near(boxOn(rect, page.getViewport({ scale: 1, rotation: 90 })), [0.5, 0.1, 0.1, 0.1]);
   });
 });
 

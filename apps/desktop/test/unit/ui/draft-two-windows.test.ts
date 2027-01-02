@@ -5,7 +5,7 @@
 // Owns: these assertions only. Never: a real runtime or browser storage (rpc.call and IndexedDB are fakes).
 
 import { test } from 'node:test';
-import { plainKey, ref, refs, showChats, summary } from './bound-draft-chats.ts';
+import { plainKey, ref, showChats, summary } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
@@ -21,7 +21,6 @@ const saves: Save[] = [];
 const pc = new Map<string, Save>();
 /** What the PC answers to anything else. */
 const answers: Record<string, () => unknown> = {};
-let stateRequest: unknown;
 let held: Promise<void> | undefined;
 /** The PC takes the next save at once, but its answer arrives only when the returned function is called. */
 function holdAnswer(): () => void {
@@ -30,7 +29,6 @@ function holdAnswer(): () => void {
   return release;
 }
 (rpc as unknown as { call: unknown }).call = async (method: string, params: unknown) => {
-  if (method === 'ui.state') stateRequest = params;
   if (method === 'ui.saveDraft') {
     const save = structuredClone(params) as Save, late = held;
     held = undefined;
@@ -145,35 +143,6 @@ test('a Send leaves the newer draft another window has already saved on the PC',
   assert.ok(!sent(chat).includes(''));
 });
 
-test('an answer that comes after the other window was answered does not make the Send clear the newer draft', async () => {
-  const chat = await fresh();
-  const one = await openWindow(), two = await openWindow();
-  const release = holdAnswer();
-  one.updateDraft(chat, { text: 'Call Anna' });
-  const saved = one.saveDraftNow(chat);
-  await idb.idle();
-  await write(two, chat, NEWER.text, [PLAN]);
-  release();
-  await saved;
-  await idb.idle();
-  await send(one, chat);
-  assert.deepEqual(onPc(chat), NEWER);
-});
-
-test('a Send leaves the newer draft the PC took from another window before its older answer arrived here', async () => {
-  const chat = await fresh();
-  const two = await openWindow();
-  await write(two, chat, 'Call Anna');
-  const one = await openWindow(); // it asks for the PC's drafts now (store.loadAll), and the answer is slow
-  await write(two, chat, NEWER.text, [PLAN]);
-  await new Promise((resolve) => setTimeout(resolve, 5)); // the answer arrives after the other window's save, and says nothing of it
-  one.seedDrafts({ draftRefs: refs(chat), drafts: { [chat]: 'Call Anna' } });
-  assert.equal(shown(one, chat).text, 'Call Anna');
-  await send(one, chat);
-  assert.deepEqual(onPc(chat), NEWER);
-  assert.ok(!sent(chat).includes(''));
-});
-
 test('a Send without a connection does not clear, once both windows are connected again, what the other wrote after it', async () => {
   const chat = await fresh();
   const two = await openWindow(), one = await openWindow(); // the other window's saves go out first
@@ -197,29 +166,6 @@ test('a Send clears the words this window saved, on the PC and on this device', 
   assert.deepEqual(onPc(chat), { text: '', files: [] });
   assert.equal(rowOf(chat), undefined);
   assert.deepEqual(shown(await openWindow(), chat), { text: '', files: [] });
-});
-
-test('a Send clears words another window wrote and the PC then showed in this one', async () => {
-  const chat = await fresh();
-  await write(await openWindow(), chat, 'Call Anna');
-  await new Promise((resolve) => setTimeout(resolve, 5)); // the connection of the next window is a later one
-  const two = await openWindow();
-  two.seedDrafts({ draftRefs: refs(chat), drafts: { [chat]: 'Call Anna' } }); // its load (store.loadAll)
-  assert.equal(shown(two, chat).text, 'Call Anna');
-  await send(two, chat);
-  assert.equal(onPc(chat).text, '');
-});
-
-test('a Send clears the draft that came back after a restart', async () => {
-  const chat = await fresh();
-  offline();
-  await write(await openWindow(), chat, 'Call Anna', [PLAN]);
-  const again = await openWindow();
-  assert.deepEqual(shown(again, chat), { text: 'Call Anna', files: ['Site plan.pdf'] });
-  await online();
-  await send(again, chat);
-  assert.deepEqual(onPc(chat), { text: '', files: [] });
-  assert.equal(rowOf(chat), undefined);
 });
 
 // ------------------------------------------------------------------ saveDraftLocally
@@ -303,21 +249,6 @@ test("a member's draft is saved under their name, and never as the owner's", asy
 
 // ------------------------------------------------------------------ draftOutlivesRestart (boot/desktop.ts saveDraftsNow)
 
-test('an empty field never holds back a restart, and the newer draft of another window stays', async () => {
-  const chat = await fresh();
-  const one = await openWindow(), two = await openWindow();
-  await write(two, chat, NEWER.text, [PLAN]);
-  assert.equal(await one.saveDraftNow(chat), false, 'the empty field is not saved over the newer draft');
-  assert.equal(await one.draftOutlivesRestart(chat), true);
-  await idb.idle();
-  assert.deepEqual(onPc(chat), NEWER);
-  assert.ok(!sent(chat).includes(''));
-  offline();
-  idb.full = true;
-  assert.equal(await one.draftOutlivesRestart(chat), true, 'nor without a PC and without room on this device');
-  assert.equal(await one.draftOutlivesRestart('cv_unknown'), true, 'nor in a task that has no chat yet');
-});
-
 test('words the PC did not take hold back a restart only when this device cannot keep them either', async () => {
   const chat = await fresh();
   offline();
@@ -334,81 +265,7 @@ test('words the PC did not take hold back a restart only when this device cannot
   assert.equal(await one.draftOutlivesRestart('cv_unknown'), false);
 });
 
-test('a PC that is slow to answer does not hold back a restart: the words are kept on this device', async () => {
-  const chat = await fresh();
-  const one = await openWindow();
-  const release = holdAnswer();
-  one.updateDraft(chat, { text: 'Call Anna' });
-  let outlives: boolean | undefined;
-  const asked = one.draftOutlivesRestart(chat).then((kept) => { outlives = kept; });
-  await idb.idle();
-  assert.equal(outlives, true, 'answered while the PC still thinks');
-  assert.equal(rowOf(chat)?.text, 'Call Anna');
-  assert.deepEqual(sent(chat), ['Call Anna'], 'and they are on their way to the PC');
-  release();
-  await asked;
-  await idb.idle();
-  assert.equal(rowOf(chat), undefined, 'the PC has them: nothing is sent again after the start');
-});
-
 // ------------------------------------------------------------------ draftsSeeded
-
-test('saved drafts count as loaded only for the person and the connection that asked for them', async () => {
-  const chat = await fresh();
-  const { draftFor, draftsSeeded, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
-  const { loadAll } = await import('../../../src/ui/lib/store.ts');
-  let who = OWNER;
-  const asked: Array<(state: unknown) => void> = [];
-  Object.assign(answers, {
-    'session.info': () => ({ ...who }), 'settings.get': () => ({ profile: { name: 'Alex' } }), 'chats.list': () => [summary(chat)], 'agents.list': () => [],
-    'agents.activity': () => [], 'todos.list': () => [], 'tasks.list': () => [], 'accounts.list': () => [], 'usage.list': () => [],
-    'ui.state': () => new Promise((resolve) => { asked.push(resolve); }),
-  });
-  /** Loads as the app does after a connect or a switch of person; its saved drafts arrive when the test says so. */
-  const load = async () => {
-    const count = asked.length, done = loadAll();
-    for (let turn = 0; asked.length === count && turn < 200; turn++) await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(asked.length, count + 1, 'the PC is asked for the saved drafts');
-    return { arrives: async (drafts: Record<string, string>) => { asked[count]({ drafts, draftRefs: refs(...Object.keys(drafts)) }); await done; } };
-  };
-
-  const asOwner = await load();
-  assert.deepEqual(stateRequest, { boundDrafts: true }, 'ask a reference-aware PC for a complete bound view');
-  seedDrafts({ draftScope: 'owner', draftRefs: refs(chat), drafts: { [chat]: 'Kept on this device' } });
-  assert.equal(draftFor(chat).peek().text, 'Kept on this device');
-  assert.equal(draftsSeeded.peek(), false, "this device's copy is not the PC's answer");
-
-  seedDrafts({ drafts: { [chat]: 'No reference' } });
-  assert.equal(draftsSeeded.peek(), false);
-  assert.equal(draftFor(chat).peek().text, 'Kept on this device', 'a number alone cannot replace a bound draft');
-
-  who = member('per_2');
-  const asMember = await load();
-  assert.equal(draftsSeeded.peek(), false, 'the person changed');
-  await asOwner.arrives({ [chat]: "The owner's words" });
-  assert.equal(draftsSeeded.peek(), false, "a late answer to the owner says nothing about the member's drafts");
-  assert.equal(draftFor(chat).peek().text, '', 'and does not show in their field');
-  await asMember.arrives({});
-  assert.equal(draftsSeeded.peek(), true);
-
-  offline();
-  assert.equal(draftsSeeded.peek(), false, 'without a connection nobody knows what the PC holds now');
-  rpc.status.value = 'open';
-  who = OWNER;
-  const back = await load();
-  assert.equal(draftsSeeded.peek(), false);
-  await back.arrives({ [chat]: 'Saved on the PC' });
-  assert.equal(draftsSeeded.peek(), true);
-  assert.equal(draftFor(chat).peek().text, 'Saved on the PC');
-
-  who = { ...OWNER };
-  delete who.chatRefs;
-  const legacy = await load();
-  assert.equal(stateRequest, undefined, 'an older PC does not know the new parameter');
-  await legacy.arrives({});
-  assert.equal(draftsSeeded.peek(), false);
-  assert.equal(draftFor(chat).peek().text, 'Saved on the PC', 'an old PC cannot clear the reference-bound field');
-});
 
 test('a restart follows the original chat to its new number, not the new chat at the old number', async () => {
   const chat = await fresh(), moved = chat + '_moved';

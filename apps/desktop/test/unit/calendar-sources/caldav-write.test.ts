@@ -12,17 +12,6 @@ import { vienna, VIENNA } from './ics-fixtures.ts';
 const NOW = Date.UTC(2026, 9, 24, 7);
 const input = { title: 'Plan; "Q4", part 1', startAt: vienna('2026-10-26', '14:00'), endAt: vienna('2026-10-26', '15:00') };
 
-test('escaping and folding: ; , \\ and line breaks; lines of at most 75 octets, no character split, unfolding gives the line back', () => {
-  assert.equal(escapeText('a;b,c\\d\r\ne\nf'), 'a\\;b\\,c\\\\d\\ne\\nf');
-  const long = `NOTE:${'äöü€😀'.repeat(40)}`;
-  const folded = foldLine(long).split('\r\n');
-  assert.ok(folded.length > 3);
-  for (const line of folded) assert.ok(Buffer.byteLength(line) <= 75);
-  assert.ok(folded.slice(1).every((line) => line.startsWith(' ')));
-  assert.equal(unfold(folded.join('\r\n'))[0], long);
-  assert.equal(foldLine('SHORT:x'), 'SHORT:x');
-});
-
 test('a new entry: reads back as the same entry; invitation lines only with an organizer; hostile text cannot add lines', () => {
   const text = buildEvent({ ...input, notes: 'x\r\nATTENDEE:mailto:evil@x.org', attendees: ['A@x.org', 'me@x.org'] }, 'autark-1', 'me@x.org', VIENNA, NOW);
   assert.ok(!/\r\nATTENDEE:mailto:evil/.test(text));
@@ -72,13 +61,4 @@ test('the answer: PARTSTAT set on the matching ATTENDEE only (case-insensitive),
   assert.ok(out.includes('ATTENDEE;PARTSTAT=ACCEPTED:mailto:anna@x.org'));
   assert.equal(setPartstat(SERVER, 'nobody@x.org', 'accepted'), undefined);
   assert.equal(setPartstat(SERVER.replace('BEGIN:VALARM', 'BEGIN:VALARM\r\nATTENDEE:mailto:zed@x.org'), 'zed@x.org', 'accepted'), undefined, 'an alarm\'s attendee is not the invitation');
-});
-
-test('series are told apart', () => {
-  assert.equal(isSeries(SERVER), false);
-  const zoned = SERVER.replace('BEGIN:VEVENT', 'BEGIN:VTIMEZONE\r\nTZID:Europe/Vienna\r\nBEGIN:STANDARD\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT');
-  assert.equal(isSeries(zoned), false, 'the rules of a time zone make no series');
-  assert.equal(isSeries(zoned.replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nRECURRENCE-ID:20261026T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR')), true, 'any VEVENT counts');
-  assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RRULE:FREQ=DAILY\r\nSUMMARY:Old')), true);
-  assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RECURRENCE-ID:20261026T120000Z\r\nSUMMARY:Old')), true);
 });

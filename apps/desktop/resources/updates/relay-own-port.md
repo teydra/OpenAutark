@@ -1,0 +1,1 @@
+- **The PC that passes meetings and devices on has a port of its own: 47815.** Before, it asked for 47814, which the search for your own devices nearby uses too, so it always moved on to another one. Only if you opened 47814 in your router or firewall by hand for this: open 47815 (UDP and TCP) instead. Everyone else has nothing to do.

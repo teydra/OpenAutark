@@ -293,7 +293,7 @@ export class PortMap {
 
 /**
  * The peer listener's: a second PC in the same home finds 47812 taken at the router and gets an outside port of its own,
- * clear of those the meeting relay asks for (calls/relay/relay-host.ts: 47814 and the few after it).
+ * clear of those the meeting relay asks for (calls/relay/relay-host.ts: 47815 and the few after it).
  */
 export function peerPortMap(deps: PortMapDeps): PortMap { return new PortMap({ spare: 8, spareAt: 20, ...deps }); }
 

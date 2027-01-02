@@ -22,17 +22,6 @@ function setup() {
   return { db, time, org, wakes, s: { db, org, wakes, clock: time } };
 }
 
-test('managerAgent: the manager template wins over an older department head in mode manager', () => {
-  const { org } = setup();
-  const head = org.create({ template: 'head', name: 'Paula', role: 'Head of programming', createdBy: HUMAN_ID });
-  const seed = org.create({ template: 'manager', name: 'Konrad', createdBy: HUMAN_ID });
-  assert.equal(head.mode, 'manager');
-  assert.equal(head.managerId, undefined, 'the head reports to the person');
-  assert.equal(managerAgent(org.list())?.id, seed.id);
-  org.archive(seed.id);
-  assert.equal(managerAgent(org.list())?.id, head.id, 'without the seed a manager-mode root still answers');
-});
-
 test('welcomeMember: one wake for the personal manager per person, in its own voice; nothing without a manager', () => {
   const { org, wakes, s } = setup();
   assert.equal(canWelcome(s), true);

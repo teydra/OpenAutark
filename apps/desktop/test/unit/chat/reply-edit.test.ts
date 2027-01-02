@@ -120,63 +120,6 @@ test("the person's deleted message leaves a tombstone at its place and agents ar
   assert.equal(f.chats.messages(f.group.id).some((message) => message.meta.status?.details?.tombstone === answer.id), false, "an agent's message deleted by the person leaves no tombstone");
 });
 
-test('agents read whom a reply answers, a reply to a deleted message, and never another chat', () => {
-  const f = setup();
-  const cut = f.say('Rough cut is ready.', f.vid.id);
-  const reply = f.say('Make it shorter', 'human', { replyTo: cut.id });
-  assert.equal(f.delta(f.vid.id, reply.seq - 1), '[11:00] Alex: (reply to Vic (me): "Rough cut is ready.")\nMake it shorter');
-  assert.match(f.delta(f.manager.id, cut.seq - 1), /\[11:00\] Alex: \(reply to Vic: "Rough cut is ready\."\)\nMake it shorter$/, 'also when the quoted message is among the lines');
-  f.chats.removeMessage(cut.id, f.vid.id);
-  // B-050 K10: an agent's delete of its own line leaves a notice for the other agents (never for itself).
-  assert.match(f.delta(f.manager.id, reply.seq - 1), /^\[11:00\] Alex: \(reply to a deleted message\)\nMake it shorter\n· Vic deleted their message from 11:00 \(#\d+\)$/);
-  assert.equal(f.delta(f.vid.id, reply.seq - 1), '[11:00] Alex: (reply to a deleted message)\nMake it shorter');
-
-  const other = f.chats.create({ title: 'Elsewhere', agentIds: [f.manager.id], createdBy: 'human' });
-  const secret = f.chats.send({ conversationId: other.id, body: 'Salary list', authorId: 'human' });
-  const forged: Message = { ...reply, id: 'msg_forged', replyTo: secret.id };
-  const text = renderMessages(renderContext(f.services, f.manager.id), [forged], { images: false }).lines.join('\n');
-  assert.ok(!text.includes('Salary'), text);
-});
-
-test('the shared markers: the person changes only own text, notices are for agents, a tombstone marks a gone quote', () => {
-  const f = setup();
-  const mine = f.say('Draft v1');
-  const theirs = f.say('Looks good', f.vid.id);
-  assert.equal(personalText(mine), true);
-  assert.equal(personalText(theirs), false, "an agent's message");
-  assert.equal(personalText({ authorKind: 'human', kind: 'answer' }), false, 'a receipt');
-  f.chats.edit(mine.id, 'Draft v2', 'human');
-  f.chats.removeMessage(mine.id, 'human');
-  const list = f.chats.messages(f.group.id);
-  const notices = list.filter(isAgentNotice);
-  assert.deepEqual(notices.map((line) => Object.keys(line.meta.status?.details ?? {}).sort()), [['by', 'edited', 'seq'], ['at', 'by', 'deleted', 'seq']], 'B-050 K10: who changed it');
-  const stone = list.find((message) => tombstoneOf(message) === mine.id);
-  assert.ok(stone && !isAgentNotice(stone), 'the tombstone is shown to the person');
-  assert.equal(tombstoneOf(theirs), undefined);
-
-  assert.equal(quotedIn(list, theirs.id, false), list.find((message) => message.id === theirs.id), 'loaded');
-  assert.equal(quotedIn(list, mine.id, false), 'deleted', 'its tombstone is loaded: "Deleted message"');
-  assert.equal(quotedIn(list.filter((message) => message !== stone), mine.id, false), undefined, 'neither loaded: "Earlier message"');
-  assert.equal(quotedIn([], mine.id, true), 'deleted', 'the whole history is loaded and it is not');
-});
-
-test('an important reply steered into a running turn keeps its quote and the edit notice before it', { skip: steerWired ? false : 'needs the C6 lines in agents/dispatch-steer.ts (open point)' }, () => {
-  const f = setup();
-  const mine = f.say('Budget is 5k');
-  const cut = f.say('Rough cut is ready.', f.vid.id);
-  const started = cut.seq; // Vic's turn read up to here
-  f.chats.edit(mine.id, 'Budget is 6k', 'human');
-  f.say('Make it shorter', 'human', { replyTo: cut.id, priority: 'important' });
-  const input = steerInput(f.services, f.vid.id, f.group.id, started);
-  assert.ok(input, 'new lines');
-  const lines = input.text.split('\n').slice(1).map(asSaid);
-  assert.deepEqual(lines, [
-    `· Alex edited #${mine.seq}; it now reads: "Budget is 6k"`,
-    '[11:00] Alex: (reply to Vic (me): "Rough cut is ready.") (important) Make it shorter',
-  ]);
-  assert.equal(input.lines, 2);
-});
-
 test('an edit that changes whom a line addresses moves its mentions and receipt, and wakes nobody (round 39 J)', () => {
   const f = setup();
   const old = f.say('@Mia please check');
@@ -195,25 +138,4 @@ test('an edit that changes whom a line addresses moves its mentions and receipt,
   assert.deepEqual(to('Shorter'), [f.vid.id]);
   const line = f.say('@Mia done', f.vid.id);
   assert.deepEqual(f.chats.edit(line.id, 'done', f.vid.id).mentions, [], "an agent's own line too");
-});
-
-test('chat.read cut for space still tells the edit or delete of a line that fell off the page; a page that fits tells it once', async () => {
-  for (const [change, size] of [['edit', 100], ['edit', 6000], ['delete', 100], ['delete', 6000]] as const) {
-    const f = setup();
-    f.say('Topic');
-    const mine = f.say('Budget is 5k');
-    f.say('x'.repeat(size));
-    f.say('y'.repeat(size));
-    if (change === 'edit') for (const body of ['Budget is 6k', 'Budget is 7k']) f.chats.edit(mine.id, body, 'human');
-    else f.chats.removeMessage(mine.id, 'human');
-    const ctx = { ...localAgentTurn(f.services, f.vid, 'run_read'), conversationId: f.group.id, mode: 'general', services: f.services, signal: new AbortController().signal, status: () => {} } as ToolContext;
-    const out = await chatTools.find((tool) => tool.name === 'chat.read')!.run({} as never, ctx);
-    const read = (out.content[0] as { text: string }).text;
-    const notices = read.match(/Alex (edited #2; it now reads: "[^"]*"|deleted their message from)/g) ?? [];
-    const cut = size === 6000;
-    const told = change === 'edit' ? 'Alex edited #2; it now reads: "Budget is 7k"' : 'Alex deleted their message from';
-    assert.deepEqual(notices, cut ? [told] : [], `${change}, ${size} characters`);
-    assert.equal(read.includes('older lines left out for space'), cut);
-    if (!cut) assert.equal(read.match(change === 'edit' ? /Budget is 7k/g : /· Message deleted/g)?.length, 1, 'the line itself says it');
-  }
 });

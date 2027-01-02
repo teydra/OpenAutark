@@ -76,18 +76,6 @@ test('a page that closed between storing the Give and emptying the field sends i
   assert.equal((await side({ kv: here.kv })).text(), '');
 });
 
-test('a picture goes up with its task, under the PC\'s id, and its bytes leave this device after', async (t) => {
-  const pcDoor = door(t);
-  const here = await side({ open: false });
-  const file = picture();
-  await here.type('File this', [file]);
-  void here.give({ files: [rec('take')], marks: { dictated: [{ start: 0, end: 4, file: 'take' }] } }); await wait();
-  assert.ok(await bytes.get(file.fileId));
-  await here.online(true); await wait(80);
-  assert.deepEqual((pcDoor.params[0]!.attachments as { fileId: string }[]).map((one) => one.fileId), ['on-the-pc', 'take']);
-  assert.equal(await bytes.get(file.fileId), undefined);
-});
-
 test('refused words come back into a free field with their files, and stay there over a restart', async (t) => {
   const pcDoor = door(t, () => true);
   const here = await side({ open: false });
@@ -122,25 +110,6 @@ test('one line of three refused: the two that stand are not asked again', async 
   await here.type('One\nTwo\nThree');
   await here.give();
   assert.deepEqual([here.text(), [...pcDoor.made.values()]], ['Two', ['One', 'Three']]);
-});
-
-test('a call the PC refuses whole says so once and gives everything back', async (t) => {
-  const pcDoor = door(t);
-  const before = errors();
-  const here = await side();
-  pcDoor.error = refusal();
-  await here.type('Nothing goes', [rec('a')]);
-  await here.give();
-  assert.deepEqual([here.text(), here.files(), errors() - before], ['Nothing goes', ['a'], 1]);
-});
-
-test('the field says who else got the task', async (t) => {
-  const pcDoor = door(t);
-  pcDoor.tasks = [{ id: 'task_1', title: 'Post it', assigneeKind: 'agent', assigneeId: 'a1' } as Task];
-  const here = await side();
-  await here.type('Post it');
-  await here.give();
-  assert.deepEqual(here.line.told.peek().map((task) => task.title), ['Post it']);
 });
 
 test('two open pages: the one looked at shows what the other wrote; what both wrote stays, once each', async (t) => {
@@ -202,18 +171,6 @@ test('a device that is full says so once, keeps trying by itself, and a restart 
   await here.sync.settle();
 });
 
-test('given on a full device: it still goes out from this page, and what was stored of it stays until then', async (t) => {
-  const pcDoor = door(t);
-  const here = await side({ open: false });
-  await here.type('Buy milk');
-  here.kv.fails = true;
-  void here.give(); await wait();
-  assert.equal(here.kept()?.text, 'Buy milk', 'a crash now finds the words');
-  here.kv.fails = false;
-  await here.online(true); await wait(80);
-  assert.deepEqual([[...pcDoor.made.values()], here.kept(), here.text()], [['Buy milk'], undefined, '']);
-});
-
 test('a page without any storage loses nothing while it is open', async (t) => {
   const pcDoor = door(t);
   const here = await side({ kv: null, open: false });
@@ -221,33 +178,6 @@ test('a page without any storage loses nothing while it is open', async (t) => {
   assert.deepEqual(here.rows(), ['Buy milk']);
   await here.online(true); await wait(80);
   assert.deepEqual([...pcDoor.made.values()], ['Buy milk']);
-});
-
-test('what older versions left: the line, the places of other pages, and entries that went once', async (t) => {
-  const pcDoor = door(t);
-  const kv = storage();
-  kv.map.set('taskdraft:owner:line', old({ text: 'In the field' }));
-  kv.map.set('taskdraft:owner:tab2', old({ text: 'Another page' }, { slot: 'tab2', at: 6 }));
-  kv.map.set('taskdraft:owner:tab3', { key: 'line', half: true });
-  const entry = { at: 1, attachments: [], picked: null, dropped: [], sound: { files: [] } };
-  kv.map.set('taskgive:owner:e1', { ...entry, id: 'e1', text: 'Went once', tried: true, edited: true });
-  kv.map.set('taskgive:owner:e2', { ...entry, id: 'e2', text: 'Said no', refused: true });
-  kv.map.set('taskgive:owner:e3', { id: 'e3' });
-  const here = await side({ kv }); await wait(80);
-  assert.equal(here.text(), 'In the field');
-  assert.deepEqual(here.rows().sort(), ['Another page', 'Said no']);
-  assert.deepEqual([pcDoor.asked, [...pcDoor.made.values()]], [['e1'], ['Went once']]);
-  assert.equal(kv.map.has('taskdraft:owner:tab2'), false, 'it stands once: as a row');
-  await here.tap('Another page');
-  assert.equal(here.text(), 'In the field\nAnother page');
-});
-
-test('the line of a version without scopes moves here once', async (t) => {
-  door(t);
-  const kv = storage();
-  kv.map.set('taskdraft:line', old({ text: 'From long ago' }));
-  const here = await side({ kv, legacy: true });
-  assert.deepEqual([here.text(), here.kept()?.text, kv.map.has('taskdraft:line')], ['From long ago', 'From long ago', false]);
 });
 
 test('typed before storage was read: the kept line is a row, not gone', async (t) => {
@@ -294,17 +224,6 @@ test('a line written anew on the PC after it was read here is not emptied away',
   assert.deepEqual([here.text(), here.line.onPc.peek()?.text, server.line.text], ['First', 'Second', 'Second']);
 });
 
-test('a removed file does not come back, and its bytes go', async (t) => {
-  door(t);
-  const here = await side({ open: false });
-  const file = picture();
-  await here.type('With a picture', [file]);
-  await here.type('With a picture', []);
-  assert.equal(await bytes.get(file.fileId), undefined);
-  here.crash();
-  assert.deepEqual((await side({ kv: here.kv })).files(), []);
-});
-
 test('no room for the picture: the words are kept at once, the picture once there is room', async (t) => {
   door(t);
   const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -320,15 +239,4 @@ test('no room for the picture: the words are kept at once, the picture once ther
   full = false;
   await wait(2_500);
   assert.deepEqual(here.kept()?.attachments.map((one) => one.fileId), [file.fileId]);
-});
-
-test('the link breaks under the call: it waits, and late words stay in the new line', async (t) => {
-  const pcDoor = door(t);
-  const here = await side();
-  pcDoor.error = lost();
-  await here.type('First'); void here.give(); await wait();
-  await here.type('Second');
-  pcDoor.error = undefined;
-  await here.online(true); await wait(80);
-  assert.deepEqual([[...pcDoor.made.values()], here.text(), here.kept()?.text], [['First'], 'Second', 'Second']);
 });

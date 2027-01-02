@@ -25,6 +25,7 @@ import { isRecord, letGo, readJsonLines } from '../shared.ts';
 import { interrupt } from './kept.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
 import { chatEndAnswer } from './chat-end.ts';
+import { clockAnswer } from './clock.ts';
 import { hooksInit } from './turn-hooks.ts';
 import type { LiveHook } from './live-hook.ts';
 
@@ -165,7 +166,7 @@ export class ClaudeTurns {
     const first = `${JSON.stringify(user)}\n`;
     const own = () => input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), ...(input.earlier?.length ? { earlier: input.earlier } : {}), stdin: user, ...(live ? { hook: live.answers } : {}) });
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
-    const asks = Boolean(host || input.ends || live); // the CLI may still ask on this stream: for a step, whether a sent message ends the turn, or for the live text
+    const asks = Boolean(host || input.ends || live || input.clock); // the CLI may still ask on this stream: for a step, whether a sent message ends the turn, for the live text or the time
     let late: NodeJS.Timeout | undefined;
     let broken = false;
     let interrupted = false;
@@ -191,7 +192,7 @@ export class ClaudeTurns {
         if (isRecord(message) && message.type === 'control_response') this.answered(input.runId, message); // B-080: set_model
         if (host?.(message)) return;
         if (stdin && !stdin.destroyed && !stdin.writableEnded) { // only count a hook answer when we can write it
-          const answer = live?.answer(message, !parser.state.modelCalls && !parser.state.done) ?? (input.ends ? chatEndAnswer(message, input.ends) : undefined);
+          const answer = live?.answer(message, !parser.state.modelCalls && !parser.state.done) ?? (input.ends ? chatEndAnswer(message, input.ends) : undefined) ?? (input.clock ? clockAnswer(message, input.clock) : undefined);
           if (answer !== undefined) { stdin.write(answer); return; }
         }
         if (isRecord(message) && message.type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
@@ -239,7 +240,7 @@ export class ClaudeTurns {
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
       stdin?.on('error', () => {});
-      const hooks = hooksInit(Boolean(input.ends), live);
+      const hooks = hooksInit(Boolean(input.ends), live, Boolean(input.clock));
       if (hooks) stdin?.write(hooks);
       stdin?.write(first);
       if (input.signal.aborted) onAbort();

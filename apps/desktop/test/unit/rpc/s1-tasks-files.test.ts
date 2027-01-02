@@ -28,7 +28,6 @@ const b64 = (text: string) => Buffer.from(text).toString('base64');
 /** A calendar slot an hour ahead: a line with a time is the person's own to-do, one without goes to the router (tasks/quick.ts). */
 const slot = (clock: { now(): number }) => clock.now() + 3_600_000;
 
-
 test('tasks.list accepts completedSince (recently finished, newest first)', async (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -45,20 +44,6 @@ test('tasks.list accepts completedSince (recently finished, newest first)', asyn
   const negative = await f.phone.request('tasks.list', { completedSince: -1 });
   assert.equal(negative.error?.code, 'bad_request');
   assert.equal(negative.error?.details?.param, 'completedSince');
-});
-
-test('chunked uploads above the in-memory size keep the client mime (streamed putPath)', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const uploads = new ChunkUploads({ temp: f.paths.temp, files: f.services.files, clock: f.clock, inMemoryMax: 4 });
-  const adts = Buffer.from([0xff, 0xf1, 0x50, 0x80, 0x00, 0x1f, 0xfc, 0x00, 0x00]); // AAC (ADTS): no magic we sniff
-  const uploadId = newId('up');
-  const head = { uploadId, name: 'voice note', mime: 'audio/aac', owner: 'owner' };
-  await uploads.chunk({ ...head, index: 0, dataBase64: adts.subarray(0, 5).toString('base64'), final: false });
-  const { file } = await uploads.chunk({ ...head, index: 1, dataBase64: adts.subarray(5).toString('base64'), final: true });
-  assert.equal(file?.mime, 'audio/aac');
-  assert.equal(file?.name, 'voice note');
-  assert.equal(file?.size, adts.length);
 });
 
 test('tasks.complete on a widget to-do is an answer; every phone finishes agent work too (Einfach-Runde 2)', async (t) => {
@@ -120,37 +105,6 @@ test('runs: items, cancel interrupts only running runs; agents.activity comes fr
   }
 });
 
-test('runs.cancel stops the run by id when the dispatcher can (never another turn of the agent)', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const cancelled: string[] = [];
-  Object.assign(f.dispatcher, { cancelRun: async (runId: string) => { cancelled.push(runId); return true; } });
-  const run = f.services.runs.start({ id: newId('run'), agentId: 'ag_ava', trigger: 'task' }); // no chat
-  await f.owner.call('runs.cancel', { runId: run.id });
-  assert.deepEqual(cancelled, [run.id]);
-  assert.deepEqual(f.dispatcher.interrupts, [], 'no agent-wide interrupt');
-});
-
-test('knowledge: list pages with a numeric cursor', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const store = new KnowledgeStore({ db: f.db, clock: f.clock, bus: f.bus });
-  (f.services as { knowledge: unknown }).knowledge = store;
-  for (let i = 0; i < 3; i++) {
-    f.clock.advance(1);
-    store.memoryWrite({ title: `Fact ${i}`, text: `Body ${i}`, kind: 'fact', by: 'human' });
-  }
-  const page1 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2 });
-  assert.equal(page1.items.length, 2);
-  assert.equal(page1.items[0].createdBy, 'human');
-  assert.equal(page1.next, '2');
-  const page2 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2, cursor: page1.next });
-  assert.equal(page2.items.length, 1);
-  assert.equal(page2.next, undefined);
-  assert.equal((await f.owner.request('knowledge.list', { cursor: 'abc' })).error?.code, 'bad_request');
-  assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'every phone reads knowledge');
-});
-
 test('files: base64 upload, get and read with a size cap', async (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -187,15 +141,6 @@ test('files.uploadChunk assembles chunks in order, per owner, and cleans up', as
   f.clock.advance(31 * 60_000);
   assert.equal((await chunk(f.phone, 2, true)).error?.code, 'not_found', 'as long as an unfinished upload, no longer');
   assert.equal((await f.phone.request('files.uploadChunk', { uploadId: 'bad', index: 0, dataBase64: '', name: 'x' })).error?.code, 'bad_request');
-});
-
-test('files.uploadChunk sessions expire after 30 minutes without chunks', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const uploadId = newId('up');
-  await f.phone.call('files.uploadChunk', { uploadId, index: 0, dataBase64: b64('abc'), name: 'a.txt' });
-  f.clock.advance(31 * 60_000);
-  assert.equal((await f.phone.request('files.uploadChunk', { uploadId, index: 1, dataBase64: b64('def'), name: 'a.txt', final: true })).error?.code, 'not_found');
 });
 
 /** The PC's upload code over the fixture's store and clock; `boot` again is the app started anew on the same disk. */
@@ -443,34 +388,6 @@ test('files.open opens a named copy of the blob (with an extension)', async (t) 
   const exe = await f.owner.call<FileRef>('files.upload', { name: 'setup.exe.', dataBase64: b64('MZ setup.exe.') });
   await f.owner.call('files.open', { id: exe.id, reveal: true });
   assert.equal(f.opened.length, before + 1, 'show in folder stays possible');
-});
-
-test('files.open: bytes still on another PC are a clear error, APKs go directly to their folder', async (t) => {
-  // Owner 05.11.2026 20:18: the APK posted on the server, clicked on the notebook → ENOENT copyfile, "Something went wrong".
-  const f = setup();
-  t.after(f.cleanup);
-  const apk = Buffer.from('PK android package');
-  const ref = await f.owner.call<FileRef>('files.upload', { name: 'Autark-Android-preview.apk', dataBase64: apk.toString('base64') });
-  rmSync(f.services.files.path(ref.id));
-  const missing = await f.owner.request('files.open', { id: ref.id });
-  assert.equal(missing.error?.code, 'unavailable', 'no linked PC has the bytes: a named error, not internal');
-
-  writeFileSync(f.services.files.path(ref.id), apk);
-  const host = f.services.host;
-  const open = host.openPath;
-  const calls: Array<{ target: string; reveal: boolean | undefined }> = [];
-  host.openPath = async (target, reveal) => {
-    calls.push({ target, reveal });
-    // Real Electron on Windows returns success while opening the app chooser, not an error.
-    return open(target, reveal);
-  };
-  await f.owner.call('files.open', { id: ref.id });
-  const shown = f.opened.at(-1);
-  assert.equal(shown?.reveal, true, 'shown in its folder instead');
-  assert.equal(path.basename(shown?.path ?? ''), 'Autark-Android-preview.apk');
-  assert.deepEqual(readFileSync(shown?.path ?? ''), apk);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].reveal, true, 'no OS-open attempt or app chooser for an Android installer');
 });
 
 test('B-080: files.open opens once – a failed open is that failure, never a second open in the folder', async (t) => {

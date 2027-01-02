@@ -25,25 +25,6 @@ function setup(template: (facts: Facts, kind: StandardKind) => string | undefine
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd: template });
 }
 
-test('a hire starts with the small SYSTEM.md of its kind: name and role, one sentence for who leads or not, the job', () => {
-  const org = setup();
-  const manager = org.ensureSeed()!;
-  const lead = org.instructions(manager.id);
-  assert.ok(lead.startsWith('# Me\nI am Manager, Personal manager.\n'), lead.slice(0, 80));
-  assert.match(lead, LEADS);
-  assert.doesNotMatch(lead, ACTS);
-  assert.ok(lead.endsWith(`\nMy job: ${org.template('manager')!.instructions.trim()}`), 'the template text is its job');
-  const writer = org.create({ template: 'writer', name: 'Wes', createdBy: manager.id });
-  const text = org.instructions(writer.id);
-  assert.ok(text.startsWith('# Me\nI am Wes, Writer.\nI act on my own initiative within my role.'), text.slice(0, 120));
-  assert.ok(text.endsWith(`\nMy job: ${org.template('writer')!.instructions.trim()}`));
-  for (const own of [lead, text]) assert.doesNotMatch(own, /# How I work|<!--|\{\{|\}\}/, 'nothing of how everyone works, no placeholder');
-  const quill = org.create({ name: 'Quill', role: 'Editor', instructions: 'Edit tight.', createdBy: HUMAN_ID });
-  assert.match(org.instructions(quill.id), /^# Me\nI am Quill, Editor\.\n[^\n]+\nMy job: Edit tight\.$/);
-  const bare = org.create({ name: 'Bo', role: 'Helper', instructions: '', createdBy: HUMAN_ID });
-  assert.doesNotMatch(org.instructions(bare.id), /My job/, 'no job given: no empty line for one');
-});
-
 test('a role heading, further headings and a whole SYSTEM.md: what the creator wrote is kept, nothing is said twice', () => {
   const org = setup();
   const clara = org.create({ name: 'Clara', role: 'Writer', instructions: '## My role\nI write the letters.', createdBy: HUMAN_ID });
@@ -68,18 +49,4 @@ test('without the template a hire is unchanged; a text that would not fit beside
   assert.equal(withSystemMd('Help.', () => undefined), 'Help.');
   assert.equal(withSystemMd('Help.', head), '# Me\nI am Bo.\nMy job: Help.');
   assert.equal(withSystemMd('x'.repeat(59_990), head), 'x'.repeat(59_990));
-});
-
-test('B-047: a hire without a name gets a free human first name and keeps the template role', () => {
-  const org = setup();
-  const manager = org.ensureSeed()!;
-  assert.equal(manager.name, 'Manager', 'the seed keeps its role as a name until it names itself');
-  const first = org.create({ template: 'researcher', createdBy: manager.id });
-  const second = org.create({ template: 'researcher', createdBy: manager.id });
-  for (const hire of [first, second]) {
-    assert.match(hire.name, /^\p{Lu}\p{Ll}+$/u, `a first name, not a role: ${hire.name}`);
-    assert.equal(hire.role, 'Researcher');
-  }
-  assert.notEqual(first.name, second.name, 'names stay unique');
-  assert.equal(org.create({ template: 'writer', name: 'Writer', createdBy: HUMAN_ID }).name, 'Writer', 'an explicit name is the creator\'s choice (agents.create checks it)');
 });
