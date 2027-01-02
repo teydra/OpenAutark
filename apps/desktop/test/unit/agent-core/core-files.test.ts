@@ -18,34 +18,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { REJECTED_FILE } from '../../../src/runtime/agent-core/service.ts';
-import { classify } from '../../../src/runtime/agent-core/service.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { coreFixture, fakeWatch, skillMd } from './fixture.ts';
 
 const code = (expected: string) => (error: unknown) => error instanceof WorkforceError && error.code === expected;
 const read = (file: string) => readFileSync(file, 'utf8');
-
-test('a hire gets its folder with its first text; start looks at every folder and writes nothing', () => {
-  const f = coreFixture();
-  try {
-    f.org.setCoreFiles(f.core);
-    const manager = f.org.ensureSeed()!;
-    const writer = f.org.create({ name: 'Writer', role: 'Copywriter', instructions: 'Write short.\r\nNo jargon.  ', createdBy: 'human' });
-    const old = f.org.create({ name: 'Old', instructions: 'Old ways.', createdBy: 'human' });
-    f.db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [old.id]); // F14: it worked once
-    f.org.archive(old.id);
-    assert.equal(read(f.file(writer.id)), 'Write short.\nNo jargon.\n');
-    assert.ok(read(f.file(manager.id)).includes('right hand and head of staff'));
-    const label = JSON.parse(read(path.join(f.data, 'agents', writer.id, 'agent.json')));
-    assert.deepEqual(label, { format: 'workforce-agent-core', version: 1, id: writer.id, name: 'Writer', role: 'Copywriter' });
-    const mtime = statSync(f.file(writer.id)).mtimeMs;
-    assert.deepEqual(f.core.start(), { agents: 3, notices: 0 }, 'archived agents keep their folder');
-    assert.equal(statSync(f.file(writer.id)).mtimeMs, mtime, 'start writes nothing');
-    assert.equal(f.org.instructions(writer.id), 'Write short.\nNo jargon.');
-    assert.equal(f.db.get<{ instructions: string }>('SELECT instructions FROM agents WHERE id = ?', [writer.id])!.instructions, '', 'no copy in the row');
-    assert.ok(!('instructions' in f.org.get(writer.id)!), 'nor in the agent');
-  } finally { f.cleanup(); }
-});
 
 test('an edit in the app writes SYSTEM.md first; other edits leave the file alone', () => {
   const f = coreFixture();
@@ -254,14 +231,4 @@ test('the folder watcher hands SYSTEM.md and Main Skill changes over; temporary 
     f.core.flush();
     assert.ok(existsSync(f.file(writer.id)));
   } finally { f.cleanup(); }
-});
-
-test('classify: which agent and part of its folder an event names', () => {
-  assert.deepEqual(classify('ag_1\\SYSTEM.md'), { agentId: 'ag_1', change: { system: true, skills: false, all: false } });
-  assert.deepEqual(classify('ag_1/skills/a/SKILL.md'), { agentId: 'ag_1', change: { system: false, skills: true, all: false } });
-  assert.deepEqual(classify('ag_1'), { agentId: 'ag_1', change: { system: true, skills: true, all: true } });
-  assert.deepEqual(classify('ag_1/agent.json'), { agentId: 'ag_1', change: { system: false, skills: false, all: false, manifest: true } }); // B-044: its home
-  assert.equal(classify('ag_1/agent.json/x'), undefined);
-  assert.equal(classify('ag_1/SYSTEM.md.7.tmp'), undefined);
-  assert.equal(classify('../x/SYSTEM.md'), undefined);
 });

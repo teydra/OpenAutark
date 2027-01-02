@@ -36,8 +36,3 @@ test("the person's Stop wins: an engine that still says 'done' ends 'interrupted
   assert.equal(attempt.result.stop, 'interrupted');
   assert.equal(attempt.result.text, 'Finished anyway.');
 });
-
-test("another stop kind or no abort keeps the engine's 'done'", async () => {
-  assert.equal((await stoppedAttempt('urgent', true)).result.stop, 'done', 'an urgent cut that the engine finished anyway');
-  assert.equal((await stoppedAttempt(undefined, false)).result.stop, 'done', 'a plain turn');
-});

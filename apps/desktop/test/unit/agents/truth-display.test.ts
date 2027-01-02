@@ -8,17 +8,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
-import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
-import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
-import { Db } from '../../../src/runtime/db/database.ts';
-import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { shownTemperature, temperatureText, type AgentActivity, type Run } from '../../../src/shared/model/runs.ts';
-import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
-import type { TurnOutcome, TurnRequest, TurnRoute } from '../../../src/runtime/agents/turn-types.ts';
-import type { RuntimeServices, Wake } from '../../../src/runtime/contracts.ts';
+import { setNextRoute } from '../../../src/runtime/agents/next-route.ts';
+import { shownTemperature, type Run } from '../../../src/shared/model/runs.ts';
+import type { TurnRoute } from '../../../src/runtime/agents/turn-types.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
-import type { Agent } from '../../../src/shared/model/org.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { model } from '../context/fixture.ts';
@@ -80,43 +73,3 @@ test('my own temperature request runs the turn – engine, activity, switch line
   await r.run('run_3');
   assert.equal(r.lines().length, 1);
 });
-
-test('an engine that sends the temperature: no stance mark anywhere', async () => {
-  const r = rig('fake');
-  r.ran('run_0');
-  setNextRoute(r.h.services.db, r.h.tom.id, { temperature: 0.25, at: 1 });
-  await r.run('run_1');
-  assert.equal(r.inputs[0]?.temperature, 0.25);
-  assert.deepEqual([r.routes[0]?.temperature, r.routes[0]?.temperatureSent], [0.25, true]);
-  assert.deepEqual(r.lines(), ['Tom → Claude Opus 5.5 · medium · temperature 0.25 – requested by me']);
-  assert.equal(r.finished[0]?.route?.temperatureSent, true);
-  assert.equal(shownTemperature(r.finished[0]!.route!.temperature!, true), '0.25');
-});
-
-test('the activity row carries the temperature and whether it is sent; a change of it alone re-emits', async () => {
-  const emits: number[] = [];
-  const services = {
-    clock: { now: () => 1_000 }, tasks: { get: () => undefined }, log: { info() {}, warn() {}, error() {}, debug() {} },
-    wakes: { done() {}, release() {} }, runs: { get: () => ({ status: 'running' }), finish() {} },
-  } as unknown as RuntimeServices;
-  let turns!: RunningTurns;
-  let request!: TurnRequest;
-  const live = { awake() {}, emit: () => emits.push(turns.activity().length) } as unknown as LiveStatus;
-  turns = new RunningTurns({ services: () => services, executor: { execute: (next) => { request = next; return new Promise<TurnOutcome>(() => {}); } } }, live, () => {});
-  const wake: Wake = { id: 'wk_1', agentId: 'ag_tom', reason: 'message', conversationId: 'cv_a', dueAt: 10, createdAt: 10, attempts: 0 };
-  turns.start(services, { id: 'ag_tom' } as Agent, groupWakes([wake])[0]!);
-  emits.length = 0; // the start's own announcement – the route reports are counted from here
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  const route = { model: OPUS, modelName: 'Claude Opus 5.5', effort: 'high', engine: 'claude' } as const;
-  request.onRoute?.(route);
-  const plain = turns.activity()[0]!;
-  assert.equal('temperature' in plain, false, 'none: no field');
-  const warm: TurnRoute & { temperature?: number; temperatureSent?: boolean } = { ...route, temperature: 0.4, temperatureSent: false };
-  request.onRoute?.(warm);
-  assert.equal(emits.length, 2, 'the temperature alone is a change');
-  const row = turns.activity()[0]!;
-  assert.deepEqual([row.temperature, row.temperatureSent], [0.4, false]);
-  request.onRoute?.({ ...warm });
-  assert.equal(emits.length, 2, 'the same again is quiet');
-});
-

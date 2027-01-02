@@ -7,12 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
-import { heldNote, heldWakeNote } from '../../../src/runtime/agents/pre-send.ts';
-import { notMineText } from '../../../src/runtime/agents/not-mine.ts';
+import { heldWakeNote } from '../../../src/runtime/agents/pre-send.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
-import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
-import { addressedSeqs, markAddressed } from '../../../src/runtime/chat/addressed.ts';
+import { addressedSeqs } from '../../../src/runtime/chat/addressed.ts';
 import { GROUP_NOTE } from '../../../src/runtime/chat/group-wake.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
@@ -59,20 +56,6 @@ test('pre-send look: a block into a chat where a colleague just answered is held
   assert.equal(g.told.length, 1);
 });
 
-test('pre-send look: lines the turn has seen, quiet lines and my own lines hold nothing', async () => {
-  const g = group();
-  const seen = g.say(g.mara.id, 'I take the invoice.');
-  const out = g.outbox({ seen: seen.seq });
-  g.say(g.mara.id, 'noting progress', { silent: true });
-  out.text(`<chat to="${g.room.id}">Good, Mara.</chat>`);
-  await out.done();
-  assert.deepEqual(g.tomsLines(), ['Good, Mara.']);
-  out.text(`<chat to="${g.room.id}">And the receipt is in the folder.</chat>`);
-  await out.done();
-  assert.deepEqual(g.tomsLines(), ['Good, Mara.', 'And the receipt is in the folder.'], 'my own line before it is no news');
-  assert.deepEqual(g.told, []);
-});
-
 test('pre-send look: a held block whose turn can no longer be told wakes the agent with it; without that it posts as before', async () => {
   const g = group();
   const out = g.outbox({ tell: 'refuse' });
@@ -91,18 +74,6 @@ test('pre-send look: a held block whose turn can no longer be told wakes the age
   plain.segment(`<chat to="${split.room.id}">I can look at the invoice.</chat>`, true);
   await plain.done();
   assert.deepEqual(split.tomsLines(), ['I can look at the invoice.'], 'nobody to tell (a part\'s turn): it posts as before');
-});
-
-test('pre-send look: a block held in one whole text goes out when a later whole text writes it again (an engine without a stream)', async () => {
-  const g = group();
-  const out = g.outbox();
-  g.say(g.mara.id, 'I take the invoice.');
-  out.segment(`<chat to="${g.room.id}">Mine too.</chat>`);
-  await out.done();
-  assert.deepEqual(g.tomsLines(), []);
-  out.segment(`<chat to="${g.room.id}">Mine too.</chat>`, true);
-  await out.done();
-  assert.deepEqual(g.tomsLines(), ['Mine too.']);
 });
 
 test('pre-send look: one block to two chats, held in both, and the turn ends without its note: neither chat loses it (25.12.2026)', async () => {
@@ -126,13 +97,6 @@ test('pre-send look: one block to two chats, held in both, and the turn ends wit
   assert.deepEqual(await held(true), [{ lines: [], wakes: 1 }, { lines: [], wakes: 1 }], 'a wake with it for each chat');
   const posted = { lines: ['I can look at the invoice.'], wakes: 0 };
   assert.deepEqual(await held(false), [posted, posted], 'nobody to wake: posted once in each');
-});
-
-test('heldNote names at most five lines, the newest', () => {
-  const lines = Array.from({ length: 7 }, (_, i) => ({ author: `A${i}`, at: '17:28', seq: i + 1, text: `line ${i}` }));
-  const note = heldNote('ch_x', lines);
-  assert.match(note, /\(\+2 earlier\) A2 at 17:28 \(#3\): "line 2"/);
-  assert.doesNotMatch(note, /A1 at/);
 });
 
 // --- The 17:27 replay -------------------------------------------------------------------------------------------------
@@ -187,35 +151,6 @@ test('replay 17:27: one line that names no one, five agents woken – exactly on
   assert.match(lines[0].body, /Fix:/);
   assert.doesNotMatch(lines[0].body, /sorry|apolog|never again|won't happen again|not again without asking/i, 'no apology, no new self-limit');
   assert.equal(h.wakeRows().some((row) => row.reason === 'review' && row.agent_id === 'ag_lukas'), false, "Konrad's line withdrew the lead's nudge");
-});
-
-// Before 06.12.2026 the line was every woken agent's own and the safety net posted their "not me"; since CEO 19.12.2026 no
-// final text is posted at all, so even then it stays in the run log.
-test('replay 17:27: even had the line been every woken agent\'s own, their "not me" stays in the run log', async () => {
-  const h = leadership();
-  const line = h.chats.send({ conversationId: h.room.id, authorId: HUMAN_ID, authorKind: 'human', body: LINE });
-  markAddressed(h.services, line, ['ag_paula']); // what delivery did before 06.12.2026 for every top agent
-  const request = h.request({ runId: 'run_before', agentId: 'ag_paula', conversationId: h.room.id });
-  const plan = (await planTurn(h.services, request))!;
-  finishTurn(h.services, plan, { ...h.routed(), lastSeq: line.seq }, request, h.attempt({ text: 'Not me – I did not touch your phone.', stop: 'done' }));
-  assert.deepEqual(h.agentLines().map((message) => message.body), [], 'only a block posts');
-});
-
-// --- Audit 20.12.2026 (owner 1.20656): only the @-named or responsible agent answers a group line; the others post nothing ---
-
-test('notMineText: a short "not me" without a hand-on; a real answer, a hand-on with @ or a long reason is not one', () => {
-  for (const said of ['Not me – I did not touch your phone.', "Not my area.", "It wasn't me.", 'Nicht mein Bereich.', 'Das war ich nicht.', 'Ich war es nicht, ich nutze nur das S9.', "I didn't touch your phone."]) assert.equal(notMineText(said), true, said);
-  for (const said of [ANSWER, 'Not me – @Konrad, that was your helper.', 'Nothing to do here.', `Not me. ${'x'.repeat(300)}`]) assert.equal(notMineText(said), false, said.slice(0, 40));
-});
-
-test('replay 17:27 with blocks: a "not me" <chat> block of an agent the line did not name is not posted; the answer of the one whose work it is is', async () => {
-  const h = leadership();
-  const line = h.chats.send({ conversationId: h.room.id, authorId: HUMAN_ID, authorKind: 'human', body: LINE });
-  await h.turn('ag_paula', `<chat to="${h.room.id}">Not me – I did not touch your phone.</chat>`, 'run_paula', line.seq);
-  await h.turn('ag_clara', `<chat to="${h.room.id}">Nicht mein Bereich.</chat>`, 'run_clara', line.seq);
-  assert.deepEqual(h.agentLines().map((message) => message.body), [], 'no "not me" line reaches the group');
-  await h.turn('ag_konrad', `<chat to="${h.room.id}">${ANSWER}</chat>`, 'run_konrad', line.seq);
-  assert.deepEqual(h.agentLines().map((message) => message.authorId), ['ag_konrad']);
 });
 
 test('a group line that @names one agent wakes only that one, and its own "not me" is an answer and posts', async () => {

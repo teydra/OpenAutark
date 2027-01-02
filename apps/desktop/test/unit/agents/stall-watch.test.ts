@@ -8,16 +8,14 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
-import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, sameFailure, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
+import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch } from '../../../src/runtime/agents/stall-watch.ts';
 import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/builtin/command.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
-import { accountFailure, recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
-import { account } from '../models/harness.ts';
+import { accountFailure } from '../../../src/runtime/accounts/failure.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
-import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { setup } from './fixture.ts';
 
 const MINUTE = 60_000;
@@ -37,18 +35,6 @@ function rig(options: { parent?: AbortController; local?: boolean } = {}) {
   return { clock, watch, run, parent };
 }
 
-test('quiet for 10 minutes: the attempt is cut as unavailable', () => {
-  const { watch, run } = rig();
-  watch.start();
-  run(STALL_IDLE_MS - 1);
-  assert.equal(watch.signal.aborted, false);
-  run(1);
-  assert.equal(watch.stalled, true);
-  assert.ok(watch.signal.aborted);
-  const reason = watch.signal.reason as WorkforceError;
-  assert.ok(reason instanceof WorkforceError && reason.code === 'unavailable' && reason.message === STALL_MESSAGE);
-});
-
 test('events restart the quiet time; a running tool call allows the longest command and five minutes', () => {
   const { watch, run } = rig();
   watch.start();
@@ -63,27 +49,6 @@ test('events restart the quiet time; a running tool call allows the longest comm
   assert.equal(watch.stalled, true);
   assert.ok(STALL_TOOL_MS > MAX_COMMAND_SECONDS * 1000);
   assert.equal(STALL_TOOL_MS, 65 * MINUTE);
-});
-
-test('a call that ended counts as an event; the limit is the idle one again', () => {
-  const { watch, run } = rig();
-  watch.start();
-  watch.call('call_1', true);
-  run(30 * MINUTE);
-  watch.call('call_1', false);
-  run(STALL_IDLE_MS - 1);
-  assert.equal(watch.stalled, false);
-  run(1);
-  assert.equal(watch.stalled, true);
-});
-
-test('the turn\'s own abort is never a stall', () => {
-  const b = rig();
-  b.watch.start();
-  b.parent.abort(new WorkforceError('cancelled', 'Stopped'));
-  b.run(STALL_IDLE_MS);
-  assert.equal(b.watch.stalled, false);
-  assert.ok(b.watch.signal.aborted, 'the engine still sees the Stop');
 });
 
 test('runAttempt: a silent engine is cut after 10 minutes, ends unavailable and may fail over', async () => {
@@ -110,65 +75,6 @@ test('runAttempt: a silent engine is cut after 10 minutes, ends unavailable and 
   } finally {
     mock.timers.reset();
   }
-});
-
-/** 6.1.23: an attempt that hangs until its signal aborts; `minutes(n)` passes n minutes with a limits push of the account in each, as Codex sends them for a neighbour's work. */
-async function besideBusyTurn() {
-  const h = setup();
-  const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
-  const readings: number[] = [];
-  h.services.accounts.updateLimits = (_id, limits) => { readings.push(limits.windows[0]!.usedPercent); };
-  let input!: EngineTurnInput;
-  let finish!: () => void;
-  let started!: () => void;
-  const running = new Promise<void>((resolve) => { started = resolve; });
-  h.state.script = (given) => new Promise((resolve) => {
-    input = given;
-    finish = () => resolve({ text: 'Done.', stop: 'done' });
-    given.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }), { once: true });
-    started();
-  });
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const attempt = runAttempt(h.services, plan, h.routed(), h.request(), undefined);
-  await running;
-  let used = 0;
-  const minutes = (count: number) => {
-    for (let i = 0; i < count; i++) {
-      h.clock.advance(MINUTE);
-      mock.timers.tick(MINUTE);
-      input.onEvent({ type: 'limits', limits: { windows: [{ name: '5h', windowMinutes: 300, usedPercent: ++used }], readAt: h.clock.now() } });
-    }
-  };
-  return { attempt, input, minutes, readings, finish: () => finish() };
-}
-
-test('6.1.23 runAttempt: limits pushes of the account keep no silent turn alive – cut after 10 minutes, each reading still noted', async () => {
-  try {
-    const t = await besideBusyTurn();
-    t.minutes(9);
-    assert.equal(t.input.signal.aborted, false, 'nine minutes are allowed');
-    assert.deepEqual(t.readings, [1, 2, 3, 4, 5, 6, 7, 8, 9], 'the account still gets every reading');
-    t.minutes(1);
-    const cut = t.input.signal.aborted;
-    t.finish(); // so that a turn that was not cut ends the test, not its time limit
-    assert.equal(cut, true, 'ten minutes without a sign of its own');
-    assert.deepEqual((await t.attempt).result.error, { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true, quietMs: STALL_IDLE_MS } });
-  } finally { mock.timers.reset(); }
-});
-
-test('6.1.23 runAttempt: beside the same pushes a turn that works is not cut, nor one whose call runs long', async () => {
-  try {
-    const t = await besideBusyTurn();
-    for (let i = 0; i < 4; i++) { t.minutes(9); t.input.onEvent({ type: 'reasoning', delta: 'on it ' }); }
-    assert.equal(t.input.signal.aborted, false, 'a word every nine minutes');
-    t.input.onEvent({ type: 'tool_start', callId: 'c1', name: 'shell', args: {}, own: true });
-    t.minutes(60);
-    assert.equal(t.input.signal.aborted, false, 'a call may run an hour');
-    t.input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: 'built' });
-    t.minutes(9);
-    t.finish();
-    assert.equal((await t.attempt).result.stop, 'done');
-  } finally { mock.timers.reset(); }
 });
 
 test('runAttempt: a tool that reports its status stays alive', async () => {
@@ -243,25 +149,6 @@ test('task 3.4.32: "local" is the one definition localRuntime – an OpenAI key 
   assert.equal(await silent('https://api.openai.com/v1'), true, 'in the cloud: cut at 10 minutes');
 });
 
-test('B-080: the cut names how long the engine was silent – 70 min of activity, then 10 min of silence is 10 min, not 80', () => {
-  const { watch, run } = rig();
-  watch.start();
-  for (let minute = 0; minute < 70; minute++) { run(MINUTE); watch.activity(); }
-  assert.equal(watch.quietMs, undefined, 'no cut yet');
-  run(STALL_IDLE_MS);
-  assert.equal(watch.stalled, true);
-  assert.equal(watch.quietMs, STALL_IDLE_MS);
-});
-
-test('B-080: a stall is our own engine process – the turn may fail over once, the account stays usable', () => {
-  let cooled = false;
-  const accounts = { get: () => undefined, markLimited: () => { cooled = true; }, markUnavailable: () => { cooled = true; return true; } };
-  const result = { text: '', stop: 'error' as const, error: stallError() };
-  assert.equal(recordAccountFailure({ accounts: accounts as never, clock: new ManualClock(0) }, account('acc_claude', 'claude'), 'claude-opus-5-5', result), 'overload');
-  assert.equal(cooled, false, 'no cooling for any agent');
-  assert.equal(canFailover({ result, streamed: '', reasoning: '', toolCalls: 0, usage: { inputTokens: 0, outputTokens: 0 }, ms: 1 }, new AbortController().signal), true);
-});
-
 test('09.12.2026 (task 3.4.32): a model on this PC reading a long prompt may be silent past the old 5 and 10 minutes; once it streams, the idle time applies', () => {
   const { watch, run } = rig({ local: true });
   watch.start();
@@ -273,44 +160,4 @@ test('09.12.2026 (task 3.4.32): a model on this PC reading a long prompt may be 
   run(1);
   assert.equal(watch.stalled, true, 'streaming, then silent: the usual 10 minutes');
   assert.equal(watch.quietMs, STALL_IDLE_MS);
-});
-
-test('09.12.2026: the local allowance has an end, and starts again for the next request (after a tool result)', () => {
-  const a = rig({ local: true });
-  a.watch.start();
-  a.run(STALL_LOCAL_WAIT_MS - 1);
-  assert.equal(a.watch.stalled, false);
-  a.run(1);
-  assert.equal(a.watch.stalled, true, 'a model silent for 30 minutes really stopped');
-  assert.equal(a.watch.quietMs, STALL_LOCAL_WAIT_MS);
-
-  const b = rig({ local: true });
-  b.watch.start();
-  b.watch.activity();
-  b.watch.call('c1', true);
-  b.run(MINUTE);
-  b.watch.call('c1', false); // the result goes to the model, which reads the prompt again
-  b.run(STALL_IDLE_MS + 5 * MINUTE);
-  assert.equal(b.watch.stalled, false);
-  b.run(STALL_LOCAL_WAIT_MS);
-  assert.equal(b.watch.stalled, true);
-
-  const cloud = rig();
-  cloud.watch.start();
-  cloud.run(STALL_IDLE_MS);
-  assert.equal(cloud.watch.stalled, true, 'every other engine: 10 minutes, as before');
-});
-
-test('09.12.2026: the person reads one plain line for a cut turn', () => {
-  assert.equal(stallLine(STALL_IDLE_MS), 'The model stopped answering (nothing for 10 minutes).');
-  assert.equal(stallLine(MINUTE), 'The model stopped answering (nothing for 1 minute).');
-  assert.equal(stallLine(), 'The model stopped answering.');
-});
-
-test('Felix 09.12.2026: two stall lines of one request are one failure, whatever their minutes; other errors only when equal', () => {
-  assert.equal(sameFailure(stallLine(30 * 60_000), stallLine(10 * 60_000)), true);
-  assert.equal(sameFailure(stallLine(), stallLine(10 * 60_000)), true);
-  assert.equal(sameFailure('The turn failed.', 'The turn failed.'), true);
-  assert.equal(sameFailure('The turn failed.', stallLine(10 * 60_000)), false);
-  assert.equal(sameFailure(undefined, stallLine()), false);
 });

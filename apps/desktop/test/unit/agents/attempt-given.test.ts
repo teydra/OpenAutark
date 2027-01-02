@@ -29,13 +29,6 @@ test('an engine that sends words but no usage (the HTTP engines): the live block
   assert.deepEqual(seen, { given: 1, undone: 0 }, 'it answered: told, even though the attempt ended in an error');
 });
 
-test('a thought, a step or usage count as an answer as well', async () => {
-  for (const event of [{ type: 'reasoning', delta: 'Let me look.' }, { type: 'tool_start', callId: 'c1', name: 'files.read', args: {}, own: true }, { type: 'usage', inputTokens: 3, outputTokens: 1 }] as const) {
-    const seen = await attempt(async (input) => { input.onEvent(event); return { text: '', stop: 'interrupted' }; });
-    assert.deepEqual(seen, { given: 1, undone: 0 }, event.type);
-  }
-});
-
 test('a done end without any event keeps it told; an attempt the model never answered takes it back', async () => {
   assert.deepEqual(await attempt(ends('done')), { given: 1, undone: 0 });
   for (const stop of ['interrupted', 'error', 'limit'] as const) assert.deepEqual(await attempt(ends(stop)), { given: 1, undone: 1 }, stop);

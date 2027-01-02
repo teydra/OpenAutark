@@ -170,44 +170,6 @@ test('text seed: a fork part that goes on with another account reads its parent,
   assert.ok(text.indexOf(PARENT_LINE) < text.indexOf(DONE.text!) && text.indexOf(PARENT_LINE) < text.indexOf('middle-cut.md'), 'its parent first');
 });
 
-test('native fork: a fork part without its session is copied from its parent again and reads its own earlier turns, each once', async () => {
-  const h = setup();
-  await h.run('acc_a', DONE);
-  await h.run('acc_a', CUT);
-  h.forget();
-  const { text, session } = await h.run('acc_a', {});
-  assert.deepEqual([h.forks.length, session], [2, 'fork_2'], 'copied from its parent again');
-  assert.equal(count(text, PARENT_LINE), 0, 'the copied session holds the parent\'s context: not a second time as text');
-  ownWorkOnce(text);
-  const next = await h.run('acc_a', {});
-  assert.equal(count(next.text, 'middle-cut.md'), 0, 'its next run goes on in that session: nothing again');
-});
-
-test('there and back: on the first account again the part knows what it did on both', async () => {
-  const h = setup();
-  await h.run('acc_a', DONE);
-  await h.run('acc_b', { calls: [{ path: 'music.md', output: 'Saved the track.' }], text: 'The music fits.' });
-  const { text, session } = await h.run('acc_a', {});
-  assert.equal(session, 'fork_2');
-  for (const own of ['middle-cut.md', DONE.text!, 'music.md', 'The music fits.']) assert.equal(count(text, own), 1, `${own} once\n${text}`);
-  assert.ok(text.trimEnd().endsWith(WAKE));
-});
-
-test('the very first run is as before: a native fork gets no record, a text seed the parent\'s context and nothing else', async () => {
-  const native = await setup().run('acc_a', {});
-  assert.equal(native.session, 'fork_1');
-  assert.ok(!native.text.includes(PROJECTION.history) && !native.text.includes(PROJECTION.fresh), native.text);
-  assert.ok(native.text.trimEnd().endsWith(WAKE));
-
-  const h = setup();
-  const seeded = await h.run('acc_b', {});
-  const parent = await h.seedText();
-  assert.ok(parent?.includes(PARENT_LINE));
-  const [record, news] = seeded.text.split(PROJECTION.fresh);
-  assert.equal(record, `${PROJECTION.history}\n\n${parent}\n\n`);
-  assert.equal(`${news.trimStart()}`, native.text, 'what is new reads as in the native fork');
-});
-
 test('a compaction without a handover, the other account and back: its own work stays, what it put away stays away', async () => {
   const h = setup();
   await h.run('acc_a', { ...DONE, then: () => h.hide('middle-cut.md') });

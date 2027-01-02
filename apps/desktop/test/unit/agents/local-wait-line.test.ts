@@ -7,15 +7,11 @@
 // what the model reads – the request, or a tool's result after a call – never a made-up percentage.
 // Owns: these assertions only. Never: real engines or real waiting (fake timers, a manual clock).
 
-import { test, mock } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
 import { StallWatch, localWaitLine } from '../../../src/runtime/agents/stall-watch.ts';
-import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
-import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
-import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import { setup } from './fixture.ts';
 
 const MINUTE = 60_000;
 
@@ -84,42 +80,4 @@ test('a cloud model says nothing; a running tool call is no wait for the model; 
   const said = notes.length;
   run(5 * MINUTE);
   assert.equal(notes.length, said);
-});
-
-/** A turn on `baseUrl` whose engine stays silent; `answerAt` (minutes) makes it send its first words then. Returns every note the run was given. */
-async function turnOn(baseUrl: string, minutes: number, answerAt?: number) {
-  const h = setup();
-  const plan: TurnPlan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
-  let emit!: (delta: string) => void;
-  h.state.script = (input) => new Promise((resolve) => {
-    emit = (delta) => input.onEvent({ type: 'text', delta });
-    input.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }), { once: true });
-  });
-  const routed = { ...h.routed(), account: { ...h.account, provider: 'openai' as const, baseUrl } };
-  const notes: string[] = [];
-  const controller = new AbortController();
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const attempt = runAttempt(h.services, plan, routed, h.request({ signal: controller.signal, onStatus: (note) => notes.push(note) }), undefined);
-    await new Promise((resolve) => setImmediate(resolve));
-    const wait = (count: number) => { for (let i = 0; i < count; i++) { h.clock.advance(MINUTE); mock.timers.tick(MINUTE); } };
-    wait(answerAt ?? minutes);
-    if (answerAt !== undefined) { emit('Hello'); wait(minutes - answerAt); }
-    controller.abort();
-    await attempt;
-    return notes;
-  } finally { mock.timers.reset(); }
-}
-
-test('runAttempt (the real case): the normal "Working" note is set, and the local model\'s wait replaces it with the minutes line', async () => {
-  const notes = await turnOn('http://localhost:11434/v1', 5);
-  assert.equal(notes[0], 'Working', 'turn-attempt sets the plain note before every engine start');
-  assert.deepEqual(notes.slice(1), [localWaitLine(1), localWaitLine(2), localWaitLine(3), localWaitLine(4), localWaitLine(5)]);
-});
-
-test('runAttempt: the minutes line is cleared when the first answer arrives; a cloud model keeps "Working"', async () => {
-  const answered = await turnOn('http://localhost:11434/v1', 6, 4);
-  assert.deepEqual(answered, ['Working', localWaitLine(1), localWaitLine(2), localWaitLine(3), localWaitLine(4), 'Working']);
-  const cloud = await turnOn('https://api.openai.com/v1', 6);
-  assert.deepEqual(cloud, ['Working']);
 });

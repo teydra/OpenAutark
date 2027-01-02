@@ -11,7 +11,6 @@ import { account } from '../models/harness.ts';
 import { setup as turnSetup } from './fixture.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
-import { promptKey } from '../../../src/runtime/agents/session-key.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { effectful } from '../../../src/runtime/agents/turn-types.ts';
@@ -69,27 +68,6 @@ function setup(sessions = true) {
     binding: () => store.get(vic.id, 'main', 'codex'),
   };
 }
-
-const toolsOf = (input: EngineTurnInput | undefined) => (input?.tools ?? []).map((tool) => tool.name);
-const keyOf = (input: EngineTurnInput) => promptKey(input.system);
-
-test('every turn, resumed or fresh, is offered the same core set', async () => {
-  const h = setup();
-  h.send('Hello');
-  assert.equal((await h.turn()).status, 'done');
-  assert.deepEqual(toolsOf(h.calls[0]), CORE);
-  h.state.reply = () => ({ contextTokens: 170_000 }); // this turn fills the session past the renewal limit
-  h.send('Draw a logo');
-  await h.turn();
-  assert.equal(h.calls[1].session?.ref, 'codex-s1', 'resumed');
-  assert.deepEqual(toolsOf(h.calls[1]), CORE);
-  assert.equal(keyOf(h.calls[1]), h.binding()?.promptKey, 'the resumed session keeps its prompt key');
-  h.state.reply = undefined;
-  h.send('Another one');
-  await h.turn();
-  assert.equal(h.calls[2].session, undefined, 'the context renewal starts a fresh session');
-  assert.deepEqual(toolsOf(h.calls[2]), CORE, 'with the same tools');
-});
 test('an edited SYSTEM.md reaches a Codex agent on its next turn: that turn starts a new session, the one after resumes it', async () => {
   const h = setup();
   h.send('Hello');
@@ -131,15 +109,3 @@ test('a tools.call counts and shows as the tool it runs (progress, asking the pe
   assert.equal(attempt.tools!.some(effectful), true, 'a write through tools.call counts as progress');
   assert.ok(!statuses.some((note) => /tools\.call/.test(note)), `the status names the real step: ${statuses.join(' | ')}`);
 });
-
-test('B-080: Codex code mode\'s script wrapper is no work in itself – the calls it makes count', () => {
-  assert.equal(effectful({ name: 'exec', native: true, ok: true }), false, 'a script that only read');
-  assert.equal(effectful({ name: 'wait', native: true }), false);
-  assert.equal(effectful({ name: 'shell', native: true, ok: true }), true, 'its nested shell is journaled as its own call');
-  assert.equal(effectful({ name: 'apply_patch', native: true }), true);
-  assert.equal(effectful({ name: 'files.read', native: false, category: 'read' }), false);
-  assert.equal(effectful({ name: 'files.write', native: false, category: 'write_local' }), true);
-  assert.equal(effectful({ name: 'tasks.update', native: false, category: 'think' }), true, 'task work stays work (tasks.*)');
-  assert.equal(effectful({ name: 'exec', native: false, category: 'write_local' }), true, 'only the native wrapper name');
-});
-

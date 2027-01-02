@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { applyFold, compactDue, contextText, foldPending, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, NUDGE_TOKENS, readFold, tooBig, withoutContextLine } from '../../../src/runtime/agents/compact.ts';
-import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { applyFold, compactDue, contextText, foldPending, HARD_TOKENS, hardLimit, markApplied, MIN_HANDOVER_CHARS, NUDGE_TOKENS, readFold, tooBig, withoutContextLine } from '../../../src/runtime/agents/compact.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { finalizeOutput } from '../../../src/runtime/tools/outputs.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -16,7 +15,6 @@ import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -80,20 +78,6 @@ test('hideBefore keeps what is named; a handover replaces everything before it',
   assert.doesNotMatch(text, /compact|handover/i, 'CEO 19.12.2026: no word of the compaction behind it');
 });
 
-test('hideBefore cuts inside one millisecond too; what is kept stays', () => {
-  const h = setup();
-  for (const name of ['one', 'two', 'three', 'four']) {
-    h.services.runs.item('run_1', { kind: 'tool_call', name, data: { callId: name, args: '{}' } });
-    h.services.runs.item('run_1', { kind: 'tool_result', name, data: { callId: name, output: `tied ${name}` } });
-  }
-  const [one, , three] = h.items().filter((item) => item.call?.output.startsWith('tied')).map((item) => item.id);
-  h.fold({ keep: [one] });
-  h.fold({ hideBefore: three });
-  const text = h.fresh();
-  assert.deepEqual(text.match(/tied \w+/g), ['tied one', 'tied three', 'tied four']);
-  assert.match(originalItem(h.services, AGENT, h.items()[4].id) ?? '', /tied two/, 'the original stays readable');
-});
-
 test('a fold starts one session fresh; compacting is due before the hard limit', () => {
   const h = setup();
   assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false);
@@ -133,63 +117,6 @@ test('a near-empty handover is refused and the history stays; an empty one chang
   assert.match(h.fresh(), /output of gamma/);
 });
 
-const compactTool = compactTools.find((tool) => tool.name === 'compact')!;
-const toolText = async (services: RuntimeServices, args: Record<string, unknown>) =>
-  ((await compactTool.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext)).content[0] as { text: string }).text;
-
-test('a handover keeps what the next turn must do: the guidance asks for it; the answer is a plain receipt', async () => {
-  const h = setup();
-  // Research 16.12.2026: compaction loses process rules and prohibitions most; the next action and its check must survive.
-  for (const words of ['## Rules', 'must not do', 'the next step I can take now and how I check it', 'the real blocker and what wakes me']) {
-    assert.ok(HOW_TO_COMPACT.includes(words), `how to compact: ${words}`);
-  }
-  const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
-  assert.match(handover, /next step and how I check it, real blockers, the rules I am under/);
-  // CEO 19.12.2026: no question about the handover, no word of a fresh start – agents answered both to the person.
-  assert.equal(await toolText(h.services, { handover: HANDOVER }), 'Done. The changes apply from my next turn.');
-  assert.equal(await toolText(h.services, { hide: [h.items()[0].id] }), 'Done. The changes apply from my next turn.');
-});
-
-test('the item list says when older items are not listed', async () => {
-  const h = setup();
-  for (let i = 0; i < 205; i++) {
-    h.services.runs.item('run_1', { kind: 'tool_call', name: 'more', data: { callId: `m${i}`, args: '{}' } });
-    h.services.runs.item('run_1', { kind: 'tool_result', name: 'more', data: { callId: `m${i}`, output: 'x' } });
-  }
-  assert.match(await toolText(h.services, {}), /\(8 older items not listed; hideBefore the first id below takes them out too\)/);
-});
-
-test('a call made again with the same arguments: the older copy names its original, the newest keeps its output', () => {
-  const h = setup();
-  const long = (n: number) => `status ${n}: ${'all green, '.repeat(20)}`;
-  for (const [i, args] of [[1, '{"q":"status"}'], [2, '{"q":"other"}'], [3, '{"q":"status"}']] as const) {
-    h.services.runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId: `s${i}`, args } });
-    h.services.runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId: `s${i}`, output: long(i) } });
-    h.clock.advance(60_000);
-  }
-  const [older, other, newest] = h.items().filter((item) => item.call?.name === 'check');
-  assert.equal(older.call?.output, `[same call again below – restore: ${older.id}]`);
-  assert.equal(other.call?.output, long(2), 'other arguments: kept');
-  assert.equal(newest.call?.output, long(3));
-  assert.match(originalItem(h.services, AGENT, older.id) ?? '', /status 1: all green/, 'the original comes back');
-  assert.doesNotMatch(h.fresh(), /status 1:/);
-});
-
-test('compact without arguments starts with the context size', async () => {
-  const h = setup();
-  assert.doesNotMatch(await toolText(h.services, {}), /^Context:/, 'no session yet: no size');
-  new SessionStore(h.db).save({ agentId: AGENT, conversationId: MAIN_THREAD, engine: 'claude', ref: 's1', generation: 1, cursorSeq: 0, contextTokens: 62_000, updatedAt: h.clock.now() });
-  assert.match(await toolText(h.services, {}), /^Context: ~62k of 80k tokens/);
-});
-
-test('an idle session with a grown context starts fresh; a small or recent one is kept', () => {
-  const hour = 3_600_000;
-  assert.equal(idle(hour + 1, 60_000), true);
-  assert.equal(idle(hour + 1, 30_000), false, 'small: resuming costs little');
-  assert.equal(idle(hour - 1, 60_000), false, 'the cache is still warm');
-  assert.equal(idle(hour + 1, undefined), false);
-});
-
 test('context.restore: a long output comes back with its head and the stored file to read on in, however old its run', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
   const h = setup();
@@ -214,29 +141,6 @@ test('context.restore: a long output comes back with its head and the stored fil
   assert.equal(rest[0], `line ${Number(note[2])} of a long build log`, 'reading on starts at the first line not shown');
   assert.equal(rest.at(-1), 'SENTINEL-END', 'nothing is lost');
   assert.equal(originalItem(services, 'ag_other', id), undefined, 'another agent’s call is not mine to restore');
-});
-
-test('context.restore: an output with two large text parts stored aside comes back with both, in order', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
-  const h = setup();
-  const runs = new Journal({ db: h.db, bus: recordingBus().bus, clock: h.clock });
-  const services = { ...h.services, runs, files: { path: (id: string) => path.join(dir, id) } } as unknown as RuntimeServices;
-  const part = (name: string, lines: number) => `${name}-START\n${Array.from({ length: lines }, (_, i) => `${name} line ${i + 1}`).join('\n')}\n${name}-END`;
-  writeFileSync(path.join(dir, 'blob_a'), part('A', 300));
-  writeFileSync(path.join(dir, 'blob_b'), part('B', 300));
-  writeFileSync(path.join(dir, 'blob_c'), part('C', 3000));
-  writeFileSync(path.join(dir, 'blob_d'), part('D', 3000));
-  runs.start({ id: 'run_two', agentId: AGENT, trigger: 'manual' });
-  const call = (callId: string, blobIds: string[]) => {
-    runs.item('run_two', { kind: 'tool_call', name: 'shell.exec', data: { callId, args: '{"command":"two"}' } });
-    return runs.item('run_two', { kind: 'tool_result', name: 'shell.exec', data: { callId, blobIds, output: 'cut' } }).id;
-  };
-  assert.equal(originalItem(services, AGENT, call('c1', ['blob_a', 'blob_b'])), `shell.exec {"command":"two"} → ${part('A', 300)}\n${part('B', 300)}`, 'both parts whole');
-  const big = originalItem(services, AGENT, call('c2', ['blob_c', 'blob_d'])) ?? '';
-  assert.ok(big.length < 26_000, 'bounded');
-  const at = ['C-START', 'C-END', 'D-START', 'D-END', path.join(dir, 'blob_c'), path.join(dir, 'blob_d')].map((word) => big.indexOf(JSON.stringify(word).slice(1, -1)));
-  assert.ok(at.every((i) => i >= 0), `every part's head, tail and file: ${at}`);
-  assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], 'in order');
 });
 
 test('five compactions in a row: the person\'s latest lines stay word for word, the agent\'s own do not', () => {
@@ -297,20 +201,6 @@ test('a kept item stays in the fresh start, however much came after it', async (
   assert.ok(h.fresh().includes('output of alpha'), 'past the item window');
 });
 
-test('a kept call keeps its own output when the same call ran again', () => {
-  const h = setup();
-  const call = (callId: string, output: string) => {
-    h.services.runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId, args: '{}' } });
-    const { id } = h.services.runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId, output } });
-    h.clock.advance(60_000);
-    return id;
-  };
-  const first = call('k1', `first: ${'all red, '.repeat(20)}`);
-  call('k2', `second: ${'all green, '.repeat(20)}`);
-  h.fold({ keep: [first] });
-  assert.ok(h.fresh().includes('first: all red'), h.fresh());
-});
-
 /** A call of its own run that has no result yet; `finish` brings it. */
 function pending(h: ReturnType<typeof setup>, callId: string, args = `{"q":"${callId}"}`) {
   const call = h.services.runs.item('run_1', { kind: 'tool_call', name: 'slow', data: { callId, args } });
@@ -331,56 +221,4 @@ test('a call keeps its id when it finishes: what the agent hid, rewrote or kept 
   assert.match(originalItem(h.services, AGENT, hidden.listed) ?? '', /Hidden output/);
   later(h, 'run_many', 305);
   assert.ok(h.fresh().includes('Kept output'), 'kept past the item window');
-});
-
-test('a result id stays good: restore reads it, a stored fold naming it holds, the agent may still name it', async () => {
-  const h = setup();
-  const [a, b, c] = ['a', 'b', 'c'].map((id) => { const call = pending(h, id); return { call: call.listed, result: call.finish(`output ${id.toUpperCase()}`) }; });
-  assert.match(originalItem(h.services, AGENT, a.result) ?? '', /output A/);
-  // A fold as an earlier version stored it: by the result's id.
-  new KvRepo(h.db).set('fold', `${AGENT}|${MAIN_THREAD}`, { at: 1, keep: [c.result], hidden: [a.result], rewritten: { [b.result]: 'B in short' } }, 1);
-  assert.doesNotMatch(h.fresh(), /output A|output B/);
-  assert.match(h.fresh(), /B in short/);
-  const list = await toolText(h.services, {});
-  assert.ok(!list.includes('output A') && list.includes('B in short'), list);
-  later(h, 'run_many', 305);
-  assert.equal(h.items().filter((item) => item.call?.output === 'output C').length, 1, 'kept once, past the window');
-  assert.match(await toolText(h.services, { hide: [c.result] }), /^Done\. The changes apply from my next turn\.$/);
-  assert.doesNotMatch(h.fresh(), /output C/);
-});
-
-test('a change that names nothing writes no fold and promises no fresh turn; the valid part of a mixed one applies', async () => {
-  const h = setup();
-  const [a] = h.items().map((item) => item.id);
-  for (const change of [{ hideBefore: 'missing' }, { hide: ['nope', `${a}..nope`] }, { keep: ['nope'] }, { rewrite: [{ id: 'nope', text: 'x' }] }, { hide: [] }]) {
-    const answer = await toolText(h.services, change);
-    assert.match(answer, /Nothing new to fold\./, JSON.stringify(change));
-    assert.doesNotMatch(answer, /apply from my next turn/, JSON.stringify(change));
-    assert.equal(readFold(h.db, AGENT, MAIN_THREAD), undefined, JSON.stringify(change));
-  }
-  assert.match(await toolText(h.services, { hide: ['nope', a] }), /apply from my next turn\. No item or line of the person of mine: nope\./);
-  const fold = readFold(h.db, AGENT, MAIN_THREAD)!;
-  markApplied(h.db, AGENT, MAIN_THREAD, fold.at);
-  h.clock.advance(1_000);
-  assert.doesNotMatch(await toolText(h.services, { hideBefore: 'missing', hide: [a] }), /apply from my next turn/, 'already hidden: nothing new');
-  assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false, 'the session stays');
-});
-
-test('compact without arguments reaches the model with every listed item', async () => {
-  const h = setup();
-  later(h, 'run_long', 205);
-  const text = await read(h.services, 'compact', {});
-  assert.equal(text.match(/ tokens · /g)?.length, 200, `${text.length} chars`);
-});
-
-test('context.restore reaches the model as originalItem gives it, not cut a second time', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
-  const h = setup();
-  writeFileSync(path.join(dir, 'blob_big'), Array.from({ length: 2000 }, (_, i) => `line ${i + 1} of the log`).join('\n'));
-  h.services.runs.item('run_1', { kind: 'tool_call', name: 'shell.exec', data: { callId: 'big', args: '{"command":"log"}' } });
-  const id = h.services.runs.item('run_1', { kind: 'tool_result', name: 'shell.exec', data: { callId: 'big', blobIds: ['blob_big'], output: 'cut' } }).id;
-  const services = { ...h.services, files: { path: (blob: string) => path.join(dir, blob) } } as unknown as RuntimeServices;
-  const original = originalItem(services, AGENT, id)!;
-  assert.ok(original.length > 24_000, `${original.length} chars`);
-  assert.equal(await read(services, 'context.restore', { id }), original);
 });

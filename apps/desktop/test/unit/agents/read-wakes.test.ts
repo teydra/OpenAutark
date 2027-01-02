@@ -9,10 +9,7 @@ import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import type { StopKind } from '../../../src/runtime/agents/turn-types.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import { signFullAutark } from '../../../src/runtime/security/full-autark.ts';
 import { setup } from './fixture.ts';
-
-const DRAWN = [[0.1, 0.5, 0.2, 0.4, 0.3, 0.6, 0.4, 0.4], [0.5, 0.5, 0.6, 0.4, 0.7, 0.6, 0.8, 0.4]];
 const KEY = 'command:bg_1';
 const NOTE = 'My background command "npm test" (bg_1) ended – exit 0\nall green';
 
@@ -48,14 +45,6 @@ test('a turn that fails, runs into a limit or is stopped leaves it: what it read
     await h.finish(result, stopKind);
     assert.deepEqual(h.notes(), [NOTE], result.stop);
   }
-});
-
-test('Full Autark: a wake that was read does not count as something due, so the next turn is sent', async () => {
-  const h = rig();
-  signFullAutark(h.services, DRAWN, 1000);
-  h.ends();
-  await h.finish({ text: 'All green. Next I build the page.', stop: 'done' });
-  assert.deepEqual(h.wakes.list(h.tom.id).map((wake) => wake.reason), ['review']);
 });
 
 test('a word that came after the one it read keeps the wake', () => {

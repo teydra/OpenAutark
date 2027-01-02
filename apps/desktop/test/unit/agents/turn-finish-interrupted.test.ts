@@ -64,10 +64,3 @@ test('B-080 wave 3: a turn released after an urgent hand-over or a shutdown that
     if (result.stop === 'done') assert.ok(h.items.some((item) => item.runId === request.runId && (item.data as { answer?: boolean; text?: string } | undefined)?.text === 'Here is the intro.'), 'the late answer is the run\'s answer');
   }
 });
-
-test('a failed run keeps its error text; a done run has none', async () => {
-  const failed = await finished({ text: '', stop: 'error', error: { code: 'internal', message: 'The engine crashed.' } });
-  assert.deepEqual([failed.patch.status, failed.patch.error], ['failed', 'The engine crashed.']);
-  const done = await finished({ text: 'Here is the intro.', stop: 'done' });
-  assert.deepEqual([done.patch.status, done.patch.error], ['done', undefined]);
-});

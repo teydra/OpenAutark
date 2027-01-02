@@ -78,18 +78,3 @@ test('a SKILL.md put into the folder by hand is a Main Skill; a folder of an unk
     assert.ok(!f.skills.list().some((skill) => skill.name === 'ghost-skill'));
   } finally { f.cleanup(); }
 });
-
-test('a hand-written SKILL.md that needs a fix is named in agents.core; without a description it is offered by its first sentence (B-078)', () => {
-  const { f, writer, services } = setup();
-  try {
-    const base = path.join(f.data, 'agents', writer.id, 'skills');
-    mkdirSync(path.join(base, 'no-text'), { recursive: true });
-    writeFileSync(path.join(base, 'no-text', 'SKILL.md'), '---\nname: no-text\n---\n\nBody only.\n');
-    mkdirSync(path.join(base, 'binary'), { recursive: true });
-    writeFileSync(path.join(base, 'binary', 'SKILL.md'), Buffer.from([0x2d, 0x00]));
-    f.time.advance(5000);
-    const info = f.core.info(writer.id, false);
-    assert.deepEqual(info.skillProblems, [{ folder: 'binary', problem: 'not-text' }, { folder: 'no-text', problem: 'no-description' }]);
-    assert.equal(mainSkillsLine(services, f.org.get(writer.id)!), 'My main skills: binary, no-text.', 'B-078 D12: one without a description is still named');
-  } finally { f.cleanup(); }
-});

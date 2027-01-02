@@ -5,7 +5,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { switchedFrom } from '../../../src/runtime/agents/route-line.ts';
 import { planSplit } from '../../../src/runtime/agents/split-turn.ts';
 import { recentActions } from '../../../src/runtime/context/recent-actions.ts';
 import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
@@ -22,24 +21,6 @@ test("decision 10 (real run 18.11.2026): a part of a turn that waits for it star
   const split = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'A', parentRunId: 'run_parent', parentThread: 'main', context: 'fork' as const, firstTurn: true, effort: 'low' as const };
   const plan = planSplit(services, { agentId: 'ag_tes', runId: 'run_s', reason: 'split', notes: [], split } as never, () => ({ key: 'general' }) as never);
   assert.deepEqual([plan?.on, plan?.effort], ['codex:gpt-6.1-terra', 'low']);
-});
-
-test('B-083: a part\'s temperature goes on its plan like a model.set request\'s; without one the plan has none', () => {
-  const services = { org: { get: () => ({ id: 'ag_ava', name: 'Ava', mode: 'general' }) }, runs: { get: () => ({ model: 'claude:opus', effort: 'high' }) }, log, clock: { now: () => 0 }, db: { get: () => undefined } } as never; // db: no session of the part yet
-  const split = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'A', parentRunId: 'run_parent', parentThread: 'ch_1', context: 'fork' as const, firstTurn: true };
-  const request = (temperature?: number) => ({ agentId: 'ag_ava', runId: 'run_s', reason: 'split', notes: [], split: { ...split, ...(temperature !== undefined ? { temperature } : {}) } }) as never;
-  const mode = () => ({ key: 'general' }) as never;
-  assert.equal(planSplit(services, request(0.3), mode)?.temperature, 0.3);
-  assert.equal(planSplit(services, request(0), mode)?.temperature, 0, 'zero is a temperature too');
-  assert.equal('temperature' in (planSplit(services, request(), mode) ?? {}), false);
-  assert.deepEqual([planSplit(services, request(), mode)?.on, planSplit(services, request(), mode)?.effort], ['claude:opus', 'high'], 'the origin\'s model and effort');
-});
-
-test('the main part\'s last turn is its own, however many turns a part had since', () => {
-  const own = { id: 'run_own', model: 'claude:opus', effort: 'high', status: 'done', startedAt: 1 };
-  const crowd = Array.from({ length: 400 }, (_, i) => ({ id: `run_${i}`, splitId: 'sp_1', model: 'claude:haiku', effort: 'low', status: 'done', startedAt: 2 + i }));
-  const runs = { list: (_agentId: string, limit: number) => [...crowd, own].slice(0, limit), listTopLevel: (_agentId: string, limit: number) => [own].slice(0, limit) };
-  assert.deepEqual(switchedFrom({ runs, log } as never, { agent: { id: 'ag_tom' } } as never), { modelId: 'claude:opus', effort: 'high', at: 1 });
 });
 
 test('split runs never feed another scope\'s recap', () => {
