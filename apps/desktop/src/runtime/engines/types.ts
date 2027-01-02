@@ -167,7 +167,7 @@ export interface EngineTurnInput {
   /**
    * The time now, for the model's next request: "14:05", with the day in front once it changed (context/time.ts runClock). Asked when
    * tool results go back, never when a tool is called, and appended behind them, so nothing before it changes: Claude Code through a
-   * hook (claude/clock.ts), Codex as an item of its own (codex/clock.ts), the HTTP engines after the results (http/base.ts).
+   * hook (claude/clock.ts), Codex as an item of its own (codex/clock.ts), the HTTP engines as the last line of the last result (http/base.ts).
    */
   clock?: () => string;
 }

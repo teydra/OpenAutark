@@ -1,5 +1,5 @@
-// The time with every request of a turn: taken when a tool's result goes back, behind the results, never in them. Claude Code
-// through its hook, our own tool loop behind the results; an engine that cannot gets it from the hub. Codex: codex-code-mode.test.ts.
+// The time with every request of a turn: taken when a tool's result goes back, behind what the tool said. Claude Code through
+// its hook, our own tool loop at the end of the last result; an engine that cannot gets it from the hub. Codex: codex-code-mode.test.ts.
 // Owns: these assertions only. Never: real engines or the network beyond loopback.
 
 import { test } from 'node:test';
@@ -44,7 +44,7 @@ test('Claude Code: its hook after a step\'s tools gets the time of that moment',
   assert.deepEqual(lines.find((line) => line.type === 'control_response').response.response, { hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: '14:09' } });
 });
 
-test('our own tool loop: the time stands behind the results in the next request, the result itself stays as it was', async (t) => {
+test('our own tool loop: the last result ends with the time after the tool, and no line stands beside the results', async (t) => {
   const { at, clock } = moving();
   const message = { id: 'msg_1', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } };
   const server = await serve((_req, res, index) => sendSse(res, [
@@ -63,9 +63,8 @@ test('our own tool loop: the time stands behind the results in the next request,
     callTool: async () => { at.text = '14:09'; return { content: [{ type: 'text', text: '{"id":1}' }] }; },
   });
   assert.equal((await engine.run(input)).stop, 'done');
-  const [result, time] = server.requests[1]!.body.messages.at(-1).content;
-  assert.match(JSON.stringify(result.content), /^(?!.*14:)/, 'nothing in the result');
-  assert.equal(time.text, 'Time: 14:09');
+  const content = server.requests[1]!.body.messages.at(-1).content;
+  assert.deepEqual(content.map((block: any) => [block.type, block.content[0].text]), [['tool_result', '{"id":1}\nTime: 14:09']]);
 });
 
 test('the hub: a part of its own behind the result, only for an engine that cannot give the time itself', async () => {
