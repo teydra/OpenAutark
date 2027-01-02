@@ -25,7 +25,8 @@ const START_MS = 20_000;
 const END_MS = 4_000;
 const gone = () => new WorkforceError('unavailable', 'The browser of this seat is closed.');
 const STEERED = [
-  '--remote-debugging-pipe', '--no-startup-window', '--headless=new', '--window-size=1280,860', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
+  '--remote-debugging-pipe', '--no-startup-window', '--lang=en-US', // the words of meeting-steps.ts
+  '--headless=new', '--window-size=1280,860', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
   '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
 ];
 export const PLAIN = ['--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble'];

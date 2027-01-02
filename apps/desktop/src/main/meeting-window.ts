@@ -7,8 +7,9 @@
 // it for the sound (bridge-window.ts); main carries the one offer and answer between them. Where the service wants a person
 // (a sign-in, a passcode, a test for humans, and always in Zoom) that window comes to the front and the person joins there by
 // hand (28.12.2026); while it shows, nothing is pressed for them.
-// Google Meet lets only signed-in people in and takes no app's own window for a sign-in: where the PC has Chrome or Edge, a seat
-// there is a page of that browser instead (2.1.2027, meeting-browser-page.ts), looked at and pressed the same way.
+// Google Meet lets only signed-in people in and takes no app's own window for a sign-in; Teams sends a guest in such a window to
+// an empty page. Where the PC has Chrome or Edge, a seat in either is a page of that browser instead (2.1.2027,
+// meeting-browser-page.ts), looked at and pressed the same way.
 // Owns: those windows, where they may go, what they may reach – this PC's screen and microphone only in the moment an agent
 // shares them. Never: chooses the screen or window (capture-source.ts), signs in or answers a test for humans itself, hosts a
 // meeting, or imports electron values (desktop.ts injects them).
@@ -140,8 +141,8 @@ export class MeetingWindows {
     if (meeting.service === 'zoom' && !camera) throw refuse(ZOOM_PERSON);
     if (this.seats.has(id)) throw refuse('This seat is taken.');
     const state: Omit<OpenSeat, 'page'> = { meeting, name: guestName(meeting.service, name), entered: false, sharing: false, armed: null, roster: [], filming: 0, person: camera, shown: false };
-    if (browser && meeting.service === 'meet') {
-      if ([...this.seats.values()].some((one) => one.browser?.profile === browser.profile)) throw new WorkforceError('unavailable', 'This PC is already in a Google Meet meeting. Leave that one first.');
+    if (browser) {
+      if ([...this.seats.values()].some((one) => one.browser?.profile === browser.profile)) throw new WorkforceError('unavailable', `This PC is already in a ${meetingName(meeting)} meeting. Leave that one first.`);
       const back = () => Object.assign(state, { shown: false, entered: false, filming: 0, knocked: undefined });
       const init: BrowserPageInit = { ...browser, script: this.deps.seatScript(), url: meeting.url, back };
       state.browser = this.deps.browserPage?.(init) ?? new BrowserPage(init);
@@ -244,8 +245,8 @@ export class MeetingWindows {
     }
     if (seen.phase === 'in') seat.entered = true;
     if (seen.phase === 'waiting') seat.knocked = true;
-    // Meet says no to a guest before anybody there was asked: with an account it goes on.
-    if (seen.phase === 'refused' && seat.browser && !seat.knocked && !seat.browser.signedIn()) return { ...seen, phase: 'signin' };
+    // Meet says no to a guest before anybody there was asked: with an account it goes on. Teams says it when it wants one.
+    if (seen.phase === 'refused' && seat.meeting.service === 'meet' && seat.browser && !seat.knocked && !seat.browser.signedIn()) return { ...seen, phase: 'signin' };
     if (seat.bridge) await this.bridged(seat, seen.phase === 'in');
     // Teams and the PC's own browser always have the camera: an agent's own seat shows the agent's name on it.
     else if (seat.meeting.service === 'teams' || seat.browser) await this.page(seat, 'roster', [seat.name]).catch(() => undefined);
@@ -265,7 +266,7 @@ export class MeetingWindows {
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {
     if (!seat.entered) throw refuse('Not in the meeting yet.');
-    if (seat.browser) throw refuse('Sharing a screen into Google Meet does not work yet. Share it in the Autark call instead.');
+    if (seat.browser) throw refuse(`Sharing a screen into ${meetingName(seat.meeting)} does not work yet. Share it in the Autark call instead.`);
     if (sound.pc && this.deps.platform !== 'win32') throw refuse("This PC's sound can be shared on Windows only; share without it.");
     const { source, crop, shown } = await pickSource(this.deps, picture);
     // An area is the whole screen cut by the seat's own page code, which a stranger's page could get around.

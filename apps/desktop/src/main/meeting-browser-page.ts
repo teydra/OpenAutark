@@ -55,6 +55,12 @@ function closePlain(child: ChildProcess): void {
   else child.kill('SIGTERM');
 }
 
+/** Where a person signs in for this meeting: at Google, or in Teams itself, which takes work and personal accounts. */
+function signInAt(meeting: string): string {
+  const { hostname, origin } = new URL(meeting);
+  return hostname === 'meet.google.com' ? `https://accounts.google.com/ServiceLogin?continue=${encodeURIComponent(meeting)}` : `${origin}/v2/`;
+}
+
 /** A profile belongs to one running browser: the next seat starts once the last one's has ended. */
 const held = new Map<string, Promise<void>>();
 
@@ -128,15 +134,14 @@ export class BrowserPage implements SeatPage {
     void browser.end();
   }
 
-  /** The person's own sign-in. Resolves once they are signed in or have closed the window. */
+  /** The person's own sign-in. Resolves once they have closed the window; a Google account signed in closes it by itself. */
   private async person(): Promise<void> {
     const { file, profile, url, spawn = spawnDesktopApp } = this.init;
     clearInterval(this.watch);
     await this.browser.end(); // one profile, one browser
     if (this.over) return;
     const before = accounts(profile);
-    const to = `https://accounts.google.com/ServiceLogin?continue=${encodeURIComponent(url)}`;
-    const child = this.plain = spawn(file, [`--user-data-dir=${profile}`, ...PLAIN, '--disable-background-mode', '--new-window', to], { stdio: 'ignore' });
+    const child = this.plain = spawn(file, [`--user-data-dir=${profile}`, ...PLAIN, '--disable-background-mode', '--new-window', signInAt(url)], { stdio: 'ignore' });
     let closing: ReturnType<typeof setTimeout> | undefined;
     const look = setInterval(() => { if (!closing && accounts(profile) > before) closing = setTimeout(() => closePlain(child), SIGNED_MS); }, 1_000);
     look.unref?.();
