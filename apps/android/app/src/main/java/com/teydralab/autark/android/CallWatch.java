@@ -69,8 +69,15 @@ public final class CallWatch {
     /** Whether the person allowed notification access. */
     static boolean access(Context context) { return HandKit.earsOn(context); }
 
-    /** Android's page where the person allows or takes back the access. */
-    static void openAccess(Activity activity) {
+    /** Android's page where the person allows or takes back the access: from Android 11 the add-on's own, before it the list of all apps. */
+    public static void openAccess(Activity activity) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, HandKit.ears(activity).flattenToString()));
+                return;
+            } catch (ActivityNotFoundException | SecurityException none) { /* then the list */ }
+        }
         try { activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
         catch (ActivityNotFoundException | SecurityException none) { Log.w(TAG, "no notification access page: " + none.getClass().getName()); }
     }

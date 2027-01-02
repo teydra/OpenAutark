@@ -216,6 +216,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         incomingCard = new FrameLayout(this);
         root.addView(incomingCard, new LinearLayout.LayoutParams(-1, -2));
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(updates.screen(content), new LinearLayout.LayoutParams(-1, 0, 1)); // in its place while a pressed update runs
         setContentView(root); // first: the window's decor exists before SystemBars asks it for the insets controller
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
@@ -1698,7 +1699,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onStart();
         if (myId != null) optional(() -> Start.hold(this, Start.PAGE, new LoadedCompanies(), MyIdNotice.at(getApplicationContext()))); // My ID, off: person/Start
     }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); SelfUpdate.left(this); DotCall.PHONE.left(); if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }
@@ -1707,6 +1708,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** Back: the pairing levels walk back; a native screen returns to the app; the web UI goes back one layer; with none left the app goes to the background. */
     private void goBack() {
+        if (updates != null && updates.back()) return;
         if (myId != null && myId.back()) return;
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
         if (parked) { backParked(); return; }
