@@ -19,12 +19,13 @@
 import { HUMAN_ID } from '../ids.ts';
 import { isMeeting } from '../model/meeting.ts';
 import { callRecord } from '../model/call.ts';
-import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
 import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, guestAtPlayback, guestLine, holdsPiece, keptQuiet, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged, withdrawn } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
+import { MissingCalls } from './missing-calls.ts';
+import { handsOver, sessionEntries } from './session-state.ts';
 
 export * from './conversation-parts.ts';
 const MAX_TEXT = 32_000;
@@ -40,14 +41,14 @@ export class VoiceSessions {
   private held: { chat: Chat; fileId: string; ticket?: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
   private said = new Map<string, string>(); private readings = new Map<string, string>(); // what others said in any call, and what was read here (places of its own: it pushes no line out): none of it is the person's own
-  private live = new Set<string>(); // the calls in the PC's newest list
-  private cancelMissing: (() => void) | undefined;
+  private readonly missing: MissingCalls; // the PC's newest list of calls
 
   constructor(deps: VoiceSessionsDeps) {
     this.deps = deps;
+    this.missing = new MissingCalls(() => this.chats, (ms, fn) => deps.after(ms, fn), () => this.resync());
     deps.rpc.on('message.created', (message) => this.observe(message));
     deps.rpc.on('message.updated', (message) => this.observe(message));
-    deps.rpc.on('calls.live', ({ calls }) => this.listed(calls));
+    deps.rpc.on('calls.live', ({ calls }) => this.missing.listed(calls));
   }
 
   get active(): boolean { return this.chats.length > 0; }
@@ -61,16 +62,7 @@ export class VoiceSessions {
   }
 
   /** Every talking chat, the listening one first. */
-  sessions(): VoiceSessionEntry[] {
-    return this.chats.map((chat, index) => {
-      const status: VoiceSessionView['status'] = chat.starting ? 'starting'
-        : this.reading?.chat === chat ? 'speaking'
-          : index === 0 && this.transcribing ? 'transcribing'
-            : chat.awaiting || chat.sending ? 'responding' : 'listening';
-      const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, ...voiceAddress(chat), status, listening: index === 0, ...(queued ? { queued } : {}), ...(chat.unheard ? { unheard: true } : {}) };
-    });
-  }
+  sessions(): VoiceSessionEntry[] { return sessionEntries(this.chats, this.reading, this.queue, this.transcribing); }
 
   /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call; `roomPublished`: who could see the chat at the tap. */
   async start(conversationId: string, callId?: string, chatRef?: string, roomPublished?: string): Promise<VoiceSessionView> {
@@ -137,36 +129,13 @@ export class VoiceSessions {
 
   private handsOver(conversationId: string, patient: boolean): Chat | undefined {
     const chat = this.chats.find((one) => one.conversationId === conversationId);
-    if (!chat?.callId || !chat.holder || chat.joined || chat.starting || chat.sending || !noLineOut(chat) || (patient && chat.awaiting)) return undefined;
-    const busy = this.reading?.chat === chat || this.queue.some((one) => one.chat === chat)
-      || this.held.some((one) => one.chat === chat) || (this.transcribing && chat === this.hearing);
-    return busy ? undefined : chat;
+    return chat && handsOver(chat, patient, [this.reading, ...this.queue, ...this.held].some((one) => one?.chat === chat) || (this.transcribing && chat === this.hearing)) ? chat : undefined;
   }
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
     const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.hearing) && !this.held.some((take) => take.chat === chat);
-    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.listed(calls))) this.end(chat, CALL_LOST);
-  }
-
-  /** The PC's list of running calls: a call that was in it and stays out for DROP_GRACE_MS is asked for and ends (two PCs may lose each other for a moment). */
-  private listed(calls: readonly { callId: string }[]): void {
-    const before = this.live;
-    this.live = new Set(calls.map((call) => call.callId));
-    for (const chat of this.chats) if (chat.callId && (before.has(chat.callId) || this.live.has(chat.callId))) chat.listed = true;
-    this.watchMissing();
-  }
-
-  private watchMissing(): void {
-    if (!this.chats.some((chat) => chat.listed && chat.callId && !this.live.has(chat.callId))) {
-      this.cancelMissing?.();
-      this.cancelMissing = undefined;
-      return;
-    }
-    this.cancelMissing ??= this.deps.after(DROP_GRACE_MS, () => {
-      this.cancelMissing = undefined;
-      void this.resync().then(() => this.watchMissing()); // a line was on its way, or no answer came: once more
-    });
+    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.missing.listed(calls))) this.end(chat, CALL_LOST);
   }
 
   /** Ends every chat (the page hid, the microphone failed, a dictation takes the microphone). */
@@ -459,7 +428,7 @@ export class VoiceSessions {
     } else if (!this.reading) this.readNext();
     const mic = this.micId;
     if (mic && this.held.length) void Promise.resolve().then(() => this.drainHeld(mic)); // its reading is over; not at once: a line being heard can end its own chat
-    this.watchMissing(); // nothing waits for a chat that is gone
+    this.missing.watch(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }
 

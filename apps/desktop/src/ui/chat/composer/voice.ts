@@ -1,5 +1,5 @@
 // Voice conversation and dictation – one path on the desktop window and the phone.
-//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
+//   voice:     the page conversation (voice-page.ts holds it; pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
 //              microphone; the chat started, focused or on screen last listens.
 //   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
 //              caret was at the mic press (take-targets.ts), its marks hidden beside it (draft-marks.ts) and its sound
@@ -18,17 +18,16 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
-import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
-import { liveVoice, showVoiceState } from './voice-state.ts';
+import { voiceSessions } from '../../lib/shell-state.ts';
 import { chatTarget, checkChatTarget, resolveChat } from '../../lib/chat-target.ts';
-import { conversations, loaded, shownConversationId } from '../../lib/store.ts';
+import { conversations, loaded } from '../../lib/store.ts';
 import { conversationMap } from '../../lib/chat-map.ts';
 import { isMeeting } from '../../../shared/model/meeting.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
-import { can, negotiated } from '../../lib/session.ts';
+import { negotiated } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
-import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
+import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote } from '../../lib/dictation.ts';
 import { heldKey } from '../../lib/take-store.ts';
 import { claudeLive } from '../../settings/claude-ear.ts';
 import { dropHearLookup, hearFirst } from '../../settings/hear-choice.ts';
@@ -45,29 +44,12 @@ import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, record
 import { awaited, dictating, dictationStarting, setTranscribing, settleIn, stay, takes, track, transcribing, waitFor } from './take-wait.ts';
 import { notStarted } from '../call/lost-pc.ts';
 import { cannotSpeak } from './device-speech.ts';
-import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
+import { ConversationCancelled } from './pwa-conversation.ts';
+import { conversation, stopTalking } from './voice-page.ts';
 
 export { offerRetry, retryField, uploadedChip } from './held-takes.ts';
 export { dictating, dictationStarting, transcribing } from './take-wait.ts';
-
-/** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
-export function conversationAvailable(): boolean {
-  return can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get') && !recordingProblem();
-}
-
-let page: PageConversation | null = null;
-
-/** The page conversation, made on first use; from then on opening a talking chat makes it the listening one. */
-function conversation(): PageConversation {
-  if (page) return page;
-  const made = createBrowserConversation(showVoiceState);
-  page = made;
-  effect(() => {
-    const open = shownConversationId.value;
-    if (open) focusVoice(open);
-  });
-  return made;
-}
+export { addToCall, canHandOverVoice, conversationAvailable, focusVoice, handOverVoice, stopVoice } from './voice-page.ts';
 
 /** Whether an agent is in the chat's running call. */
 const agentIn = (conversationId: string): boolean => liveStates.peek().some((call) => call.conversationId === conversationId && call.state === 'running' && call.agents.some((agent) => agent.role === 'in' || agent.role === 'listening'));
@@ -101,30 +83,6 @@ export async function startVoice(conversationId: string, callId?: string, goesOn
     return false;
   }
 }
-
-/** Makes the conversation running in `conversationId` the listening one (the status line's Talk; opening the chat does it too). */
-export function focusVoice(conversationId: string, chatRef?: string): void {
-  const chat = liveVoice(conversationId, chatRef);
-  if (page && chat?.chatRef && !chat.listening) void page.start(conversationId, undefined, chat.chatRef, chat.roomPublished).catch((error: unknown) => toastError(error));
-}
-
-/** B-081: a pin from the browser as a line of the voice conversation in `conversationId`; false when that chat does not talk here. */
-export function addToCall(conversationId: string, text: string, chatRef?: string): boolean {
-  const chat = liveVoice(conversationId, chatRef);
-  return !!chat?.chatRef && !!page?.add(conversationId, text, chat.chatRef);
-}
-
-/** Ends the conversation in `conversationId` – by default the open chat's, else the listening one. */
-export async function stopVoice(conversationId = voiceSession.peek()?.conversationId): Promise<void> {
-  const entry = voiceSessions.peek().find((chat) => chat.conversationId === conversationId);
-  page?.stop(conversationId, entry?.chatRef);
-}
-
-/** Whether the voice conversation in `conversationId` could give its call to a live voice on this device now (`patient`: not while it waits for a reply). */
-export const canHandOverVoice = (conversationId: string, patient: boolean): boolean => page?.canHandOver(conversationId, patient) ?? false;
-
-/** Ends the voice conversation in `conversationId` without leaving its call, and returns that call for the live voice that goes on with it. */
-export const handOverVoice = (conversationId: string, patient: boolean): string | undefined => page?.handOver(conversationId, patient);
 
 // ------------------------------------------------------------------ dictation
 
@@ -179,7 +137,7 @@ function leaveTakes(now: string): void {
     dictationStarting.value = null;
     dictationCaret.value = null;
     transcribing.value = new Set();
-    page?.stopAll();
+    stopTalking();
     swapOffers(before, now);
   });
   void dictation.leave().then(() => backAgain(before));
@@ -211,7 +169,7 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   startTicket = mine;
   dictationStarting.value = conversationId;
   try {
-    page?.stopAll(); // one microphone at a time
+    stopTalking(); // one microphone at a time
     // Ended by another dictation (the feedback panel's hold-to-talk) – also one that ends while it still starts.
     let started = false;
     let overEarly = false;
