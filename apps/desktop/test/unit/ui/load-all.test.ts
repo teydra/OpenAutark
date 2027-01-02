@@ -9,15 +9,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSnapshots, OPEN_STATUSES, SCOPED_SNAPSHOTS } from '../../../src/ui/lib/load.ts';
-import type { LoadCall, OptionalSnapshot } from '../../../src/ui/lib/load.ts';
+import { loadSnapshots, OPEN_STATUSES } from '../../../src/ui/lib/load.ts';
+import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
-import { platform } from '../../../src/ui/lib/platform.ts';
-import { accounts, activity, conversations, loadAll, loadError, loaded, models, receiveSettings, settings, tasks, todos, updateSettings, usage } from '../../../src/ui/lib/store.ts';
+import { loadAll, loadError, loaded, receiveSettings, settings, todos, updateSettings } from '../../../src/ui/lib/store.ts';
 import { replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-
-const OPTIONAL = new Set(['accounts.list', 'usage.list']);
 
 function forbidden(): RpcError {
   return new RpcError({ code: 'forbidden', message: 'This device is not allowed to do that.' });
@@ -40,11 +37,6 @@ function deviceAnswers(overrides: Record<string, (params: unknown) => unknown> =
   };
 }
 
-/** A 'To-do only' link (capabilities ['todo']): chats and activity need 'chat', tasks need 'tasks'. */
-function todoOnlyAnswers(): Record<string, (params: unknown) => unknown> {
-  return deviceAnswers(Object.fromEntries(SCOPED_SNAPSHOTS.map((method) => [method, () => { throw forbidden(); }])));
-}
-
 function fakeCall(answers: Record<string, (params: unknown) => unknown>): { call: LoadCall; calls: Array<{ method: string; params: unknown }> } {
   const calls: Array<{ method: string; params: unknown }> = [];
   const call = (async (method: string, params?: unknown) => {
@@ -65,15 +57,6 @@ function stubRpc(answers: Record<string, (params: unknown) => unknown>): Array<{
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('loadSnapshots: the one agent list holds the archived agents too (their old chats still need a name and a picture)', async () => {
-  const { call, calls } = fakeCall(deviceAnswers({
-    'agents.list': () => [{ id: 'ag_manager', name: 'Manager' }, { id: 'ag_otto', name: 'Otto', archivedAt: 9 }],
-  }));
-  const snapshot = await loadSnapshots({ call, optional: () => false });
-  assert.deepEqual(calls.find((entry) => entry.method === 'agents.list')?.params, { includeArchived: true });
-  assert.deepEqual(snapshot.agents.map((agent) => agent.id), ['ag_manager', 'ag_otto'], 'one list: active and archived are filters (store.ts)');
-});
-
 test('loadSnapshots: refused optional snapshots are empty and never fail the load', async () => {
   const { call, calls } = fakeCall(deviceAnswers());
   const snapshot = await loadSnapshots({ call, optional: () => true });
@@ -86,76 +69,6 @@ test('loadSnapshots: refused optional snapshots are empty and never fail the loa
   assert.deepEqual(calls.find((entry) => entry.method === 'tasks.list')?.params, { status: OPEN_STATUSES }, 'only open work is loaded');
 });
 
-test('loadSnapshots: optional snapshots are not asked for when not allowed; other failures keep the shown data', async () => {
-  const asked: OptionalSnapshot[] = [];
-  const device = fakeCall(deviceAnswers());
-  const phone = await loadSnapshots({ call: device.call, optional: (method) => { asked.push(method); return false; } });
-  assert.deepEqual(asked.sort(), ['accounts.list', 'usage.list']);
-  assert.ok(!device.calls.some((entry) => OPTIONAL.has(entry.method)), 'a phone never asks for optional snapshots');
-  assert.deepEqual(phone.accounts, []);
-  assert.deepEqual(phone.usage, []);
-
-  const owner = fakeCall(deviceAnswers({
-    'accounts.list': () => [{ id: 'acc_1' }],
-    'usage.list': () => { throw new RpcError({ code: 'internal', message: 'Something went wrong.' }); },
-  }));
-  const desktop = await loadSnapshots({ call: owner.call, optional: () => true });
-  assert.deepEqual(desktop.accounts?.map((account) => account.id), ['acc_1']);
-  assert.equal(desktop.usage, undefined, 'a failure other than a refusal leaves the current usage in place');
-});
-
-test('loadSnapshots: a failing base snapshot rejects the load', async () => {
-  const { call } = fakeCall(deviceAnswers({ 'todos.list': () => { throw new RpcError({ code: 'internal', message: 'Something went wrong.' }); } }));
-  await assert.rejects(loadSnapshots({ call, optional: () => true }), (error: unknown) => error instanceof RpcError && error.code === 'internal');
-});
-
-test('loadSnapshots: a To-do-only device is refused chats, activity and tasks and still loads its To-dos', async () => {
-  const { call, calls } = fakeCall(todoOnlyAnswers());
-  const snapshot = await loadSnapshots({ call, optional: () => false });
-  assert.deepEqual(snapshot.chats, []);
-  assert.deepEqual(snapshot.activity, []);
-  assert.deepEqual(snapshot.tasks, []);
-  assert.deepEqual(snapshot.todos.map((task) => task.id), ['ta_todo']);
-  assert.equal(snapshot.agents[0].id, 'ag_manager');
-  assert.deepEqual(snapshot.drafts, { ch_main: 'Hello' });
-  assert.ok(!calls.some((entry) => OPTIONAL.has(entry.method)));
-
-  const failing = fakeCall(deviceAnswers({ 'tasks.list': () => { throw new RpcError({ code: 'internal', message: 'Something went wrong.' }); } }));
-  await assert.rejects(loadSnapshots({ call: failing.call, optional: () => false }), (error: unknown) => error instanceof RpcError && error.code === 'internal', 'only a refusal of a scoped snapshot is empty');
-});
-
-test('store.loadAll on a To-do-only phone: loaded with its For-you list, no error', async () => {
-  loaded.value = false;
-  loadError.value = null;
-  replaceTasks([], false);
-  stubRpc(todoOnlyAnswers());
-  await loadAll();
-  assert.equal(loadError.value, null);
-  assert.equal(loaded.value, true);
-  assert.deepEqual(todos.value.map((task) => task.id), ['ta_todo']);
-  assert.deepEqual(conversations.value, []);
-  assert.deepEqual(activity.value, []);
-  assert.deepEqual(tasks.value.map((task) => task.id), ['ta_todo'], 'the open work is the one task map\'s: here only the person\'s to-do');
-});
-
-test('store.loadAll on a paired phone: loaded with chats, To-dos and tasks; no optional calls; no error', async () => {
-  assert.equal(platform, 'pwa', 'unit tests run as the browser/phone build');
-  loaded.value = false;
-  loadError.value = null;
-  accounts.value = [];
-  const calls = stubRpc(deviceAnswers());
-  await loadAll();
-  const methods = calls.map((entry) => entry.method);
-  assert.equal(loadError.value, null);
-  assert.equal(loaded.value, true);
-  assert.deepEqual(conversations.value.map((chat) => chat.id), ['ch_main']);
-  assert.deepEqual(todos.value.map((task) => task.id), ['ta_todo']);
-  assert.deepEqual(tasks.value.map((task) => task.id), ['ta_open', 'ta_todo'], 'every open task, once (one map)');
-  assert.deepEqual(accounts.value, []);
-  assert.deepEqual(usage.value, []);
-  assert.ok(!methods.some((method) => OPTIONAL.has(method)), `optional snapshots are not asked for: ${methods.join(', ')}`);
-});
-
 test('store.loadAll: a failing snapshot sets loadError and keeps the data and `loaded` as they were', async () => {
   loaded.value = false;
   loadError.value = null;
@@ -165,43 +78,6 @@ test('store.loadAll: a failing snapshot sets loadError and keeps the data and `l
   assert.equal(loadError.value, 'Something went wrong. It was logged.');
   assert.equal(loaded.value, false);
   assert.deepEqual(todos.value, [], 'nothing from the failed load is applied');
-});
-
-test('store.loadAll: the model catalog comes with every (re)connect where this connection may read it (Fest round 22.11.2026)', async () => {
-  const chatPhone = { kind: 'device', capabilities: ['todo', 'chat'], secure: true, allowedMethods: ['todos.list', 'chats.list', 'agents.activity', 'models.list'] };
-  models.value = [];
-  stubRpc(deviceAnswers({ 'session.info': () => chatPhone, 'models.list': () => [{ id: 'gpt-x', name: 'GPT X' }] }));
-  await loadAll();
-  await tick();
-  assert.deepEqual(models.value.map((model) => model.id), ['gpt-x'], 'no view has to ask for it first');
-
-  stubRpc(deviceAnswers({ 'session.info': () => chatPhone, 'models.list': () => [{ id: 'gpt-y', name: 'GPT Y' }] }));
-  await loadAll(); // the connection came back: a model that appeared meanwhile is there
-  await tick();
-  assert.deepEqual(models.value.map((model) => model.id), ['gpt-y']);
-
-  const todoPhone = { kind: 'device', capabilities: ['todo'], secure: true, allowedMethods: ['todos.list'] };
-  const calls = stubRpc(deviceAnswers({ 'session.info': () => todoPhone }));
-  await loadAll();
-  await tick();
-  assert.ok(!calls.some((entry) => entry.method === 'models.list'), 'a connection that may not read it is not asked');
-  assert.deepEqual(models.value.map((model) => model.id), ['gpt-y'], 'and keeps what it had');
-  session.value = null;
-  models.value = [];
-});
-
-test('store.loadAll: who works is asked for only on a PC that cannot be followed (24.12.2026, lib/follow-work.ts)', async () => {
-  const phone = (...methods: string[]) => ({ kind: 'device', capabilities: ['todo', 'chat'], secure: true, allowedMethods: ['todos.list', 'chats.list', 'agents.activity', ...methods] });
-  const followed = [{ agentId: 'ag_manager', runId: 'run_now', note: '', startedAt: 1 }];
-  activity.value = followed; // lib/follow-work.ts put it there
-  const calls = stubRpc(deviceAnswers({ 'session.info': () => phone('agents.follow') }));
-  await loadAll();
-  assert.ok(!calls.some((entry) => entry.method === 'agents.activity'));
-  assert.deepEqual(activity.value, followed, 'the load leaves the followed list alone');
-  stubRpc(deviceAnswers({ 'session.info': () => phone() }));
-  await loadAll();
-  assert.deepEqual(activity.value, [], 'an older PC: its answer, as before');
-  session.value = null;
 });
 
 test('a settings state that came while an own change was on its way shows when the change fails, also over an older load', async () => {

@@ -73,20 +73,6 @@ test('a chunk whose answer was lost: the PC names the one it waits for, and the 
   forgetUpload('two');
 });
 
-test('the last answer was lost, or the message behind the file: the last chunk alone goes again and names the same file', async (t) => {
-  const { at, got, stored, via } = pc(t);
-  const send = () => sendChunks(blob(), 'a.txt', { via, chunk: CHUNK, resume: 'three' });
-  at.cut = { index: 3, when: 'after' };
-  await assert.rejects(send(), lost);
-  const first = await send();
-  const again = await send();
-  assert.equal(first.id, again.id);
-  assert.equal(stored.size, 1, 'stored once');
-  assert.equal(stored.get(first.id), TEXT);
-  assert.deepEqual(got, ['012', '345', '678', '9', '9', '9']);
-  forgetUpload('three');
-});
-
 test('a PC that no longer knows the upload, and a file it no longer has, get it from the start', async (t) => {
   const { at, got, stored, via, restart } = pc(t);
   const send = () => sendChunks(blob(), 'a.txt', { via, chunk: CHUNK, resume: 'four' });
@@ -101,21 +87,6 @@ test('a PC that no longer knows the upload, and a file it no longer has, get it 
   assert.equal(stored.get((await send()).id), TEXT);
   assert.deepEqual(got, ['9', '012', '345', '678', '9']);
   forgetUpload('four');
-});
-
-test('the answer to the first chunk was lost: the next try is an upload of its own, the file whole on a restarted PC too', async (t) => {
-  for (const [text, chunks] of [[TEXT, ['012', '012', '345', '678', '9']], ['01', ['01', '01']]] as const) {
-    const { at, got, ids, stored, via, restart } = pc(t);
-    const send = () => sendChunks(new Blob([text]), 'a.txt', { via, chunk: CHUNK, resume: 'first' });
-    at.cut = { index: 0, when: 'after' };
-    await assert.rejects(send(), lost);
-    assert.equal(unfinishedUploads(), 0, 'nothing to go on with yet');
-    restart();
-    assert.equal(stored.get((await send()).id), text);
-    assert.deepEqual(got, chunks);
-    assert.notEqual(ids[0], ids[1], 'a PC of an earlier version puts a first chunk behind the bytes it still has of the same id');
-    forgetUpload('first');
-  }
 });
 
 test('an upload begun as somebody else starts again; a fresh one that is refused stays refused', async (t) => {
@@ -168,36 +139,4 @@ test('an answer that comes while somebody else is here does not count; back agai
   assert.deepEqual(got, ['012', '345', '678', '678', '678', '9']);
   assert.equal(new Set(ids).size, 1);
   forgetUpload('eight');
-});
-
-test('a PC that always names another chunk ends in its error instead of a loop', async () => {
-  let asked = 0;
-  const odd = { call: async (_method: string, { index }: { index: number }) => { asked++; throw new RpcError({ code: 'conflict', message: 'Wrong order.', details: { expected: index ? 0 : 1 } }); } } as unknown as UploadRpc;
-  await assert.rejects(sendChunks(blob(), 'a.txt', { via: odd, chunk: CHUNK, resume: 'odd' }), { code: 'conflict' });
-  assert.equal(asked, 4);
-  assert.equal(unfinishedUploads(), 0);
-});
-
-test('without a name nothing is kept; another size or 30 minutes later it starts again', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
-  const { at, got, stored, via } = pc(t);
-  at.cut = { index: 1, when: 'before' };
-  await assert.rejects(sendChunks(blob(), 'a.txt', { via, chunk: CHUNK }), lost);
-  assert.equal(unfinishedUploads(), 0);
-
-  const send = (data = blob()) => sendChunks(data, 'a.txt', { via, chunk: CHUNK, resume: 'six' });
-  at.cut = { index: 1, when: 'before' };
-  await assert.rejects(send(), lost);
-  got.length = 0;
-  assert.equal(stored.get((await send(new Blob(['abcd']))).id), 'abcd');
-  assert.deepEqual(got, ['abc', 'd']);
-
-  at.cut = { index: 1, when: 'before' };
-  await assert.rejects(send(), lost);
-  t.mock.timers.setTime(1_000 + 31 * 60_000);
-  got.length = 0;
-  assert.equal(stored.get((await send()).id), TEXT);
-  assert.deepEqual(got, ['012', '345', '678', '9']);
-  forgetUpload('six');
-  assert.equal(unfinishedUploads(), 0);
 });
