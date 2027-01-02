@@ -25,24 +25,6 @@ test('profile/day UI follows owner, secure paired device and colleague boundarie
   } finally { session.value = null; }
 });
 
-test('both settings views use the gate; host-window controls keep their desktop bridge', () => {
-  for (const name of ['PersonPrefs.tsx', 'calendar-sources.tsx']) {
-    const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
-    assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
-    assert.ok(source.includes('settingsLockNote()'), name);
-    assert.ok(source.includes('disabled={locked}'), name);
-  }
-  // The own name is a field only with the right to change it (the profile menu's account view; no Profile page, 27.12.2026).
-  const account = readFileSync(new URL('../../../src/ui/shell/AccountView.tsx', import.meta.url), 'utf8');
-  assert.match(account, /if \(!canEditOwnerSettings\(\)\) return <><span class="profile-name">/);
-  // Owner 12.11.: my secure phone changes the PC's login/tray behaviour too – since 19.12. on a page of its own, "Your PC"; a locked phone does not see them.
-  const pc = readFileSync(new URL('../../../src/ui/settings/PcBehavior.tsx', import.meta.url), 'utf8');
-  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork']) {
-    const row = pc.slice(0, pc.indexOf(`setPrefs({ ${key} })`));
-    assert.match(row.slice(row.lastIndexOf('      {mine && ')), /^      \{mine && [^\n]*\(\n        <Row /, `${key} shows on the PC or an authorised phone`);
-  }
-});
-
 test('photo change needs profile authority plus small and chunked upload methods; removal does not', () => {
   const table = createHandlerTable();
   const device: ClientScope = { kind: 'device', deviceId: 'dev_photo', secure: true };

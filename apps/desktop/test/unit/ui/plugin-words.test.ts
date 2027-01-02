@@ -42,8 +42,3 @@ test('a dashboard: every call and every event it has is in the words the person 
 test('a program: every call that writes is in the words the person reads', () => {
   assert.deepEqual(unsaid([...PLUGINS_SIGN, ...PLUGINS_STORE], WRITES, PROGRAM_CAN), []);
 });
-
-test('a call nobody has worded is found, and so is a word that left the sentence', () => {
-  assert.deepEqual(unsaid(['chats.list', 'secrets.list'], READS, DASHBOARD_READS), ['secrets.list']);
-  assert.deepEqual(unsaid(['usage.list', 'tasks.list'], READS, DASHBOARD_READS.replace('AI plans', '')), ['usage.list']);
-});

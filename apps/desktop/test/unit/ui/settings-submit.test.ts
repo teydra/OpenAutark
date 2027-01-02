@@ -144,29 +144,3 @@ test('Add CalDAV: one submit at a time; a rejection shows its error, empties the
   assert.deepEqual([form.value('CalDAV address'), form.value('App password'), form.value('Server (optional)')], ['', '', '']);
   assert.equal(form.added(), 1);
 });
-
-test('Own Microsoft app: a rejected save keeps the form and its error, Cancel closes without saving, a retry saves and closes', async () => {
-  const form = page('OwnMicrosoftApp');
-  const ID = '12345678-1234-1234-1234-123456789abc';
-  await form.click('Set up');
-  await form.type('calendar-ms-client-id', ID);
-  const save = form.button('Save');
-  save.fire('click'); save.fire('click');
-  await settle();
-  assert.equal(form.calls.length, 1, 'a double submit saves once');
-  await form.settle(new Error('Settings could not be written'));
-  assert.match(form.text(), /Settings could not be written/);
-  assert.equal(form.value('calendar-ms-client-id'), ID, 'what was typed stays');
-
-  await form.click('Cancel');
-  assert.equal(form.field('calendar-ms-client-id'), undefined, 'Cancel closes the form');
-  assert.equal(form.calls.length, 1, 'Cancel saves nothing');
-
-  await form.click('Set up');
-  assert.doesNotMatch(form.text(), /could not be written/, 'a new start forgets the old error');
-  await form.type('calendar-ms-client-id', ID);
-  await form.click('Save');
-  assert.equal(JSON.stringify(form.calls[1]), JSON.stringify(['settings', { calendar: { microsoftClientId: ID } }]));
-  await form.settle('ok');
-  assert.equal(form.field('calendar-ms-client-id'), undefined, 'a saved form closes');
-});

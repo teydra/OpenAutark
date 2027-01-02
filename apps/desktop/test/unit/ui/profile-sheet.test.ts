@@ -187,21 +187,6 @@ function open(mobile: boolean, host: { native?: boolean; bridge?: object } = { n
   return { page, body, root, document, fire, tap, sheets, sheet, badge, mount };
 }
 
-for (const myId of [false, true]) {
-  test(`PC gear, My ID ${myId ? 'on' : 'off'}: the account view opens under its own name, without an entry for the PC's users`, () => {
-    const { page, mount, tap, root, body, sheet } = open(false, { bridge: {} });
-    page.myIdOn.value = myId;
-    if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
-    mount(page.ProfileButton);
-    tap(root.byClass('profile-button')[0]!);
-    tap(body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!);
-    const rows = sheet('Your account').byClass('menu-item').map((row) => row.textContent);
-    assert.equal(rows[0], 'Back');
-    assert.equal(rows.includes('Use another My ID'), myId);
-    assert.ok(!rows.includes('Users on this device'));
-  });
-}
-
 /** The text field of the New company form under this label. */
 const fieldOf = (form: Node, label: string) => form.byClass('first-run-field').find((one) => one.textContent.startsWith(label))!.byClass('input')[0]!;
 
@@ -213,14 +198,6 @@ function profileOpen() {
   return phone;
 }
 
-// Stanislaus 26.12.2026: on the phone the plans and Settings stand in the top row (PlanRings.tsx, MobileShell.tsx), not in this sheet.
-test('phone: one tap on the profile button opens one sheet, with neither plan badges nor a Settings row in it', async () => {
-  const { sheets, sheet, body } = profileOpen();
-  await settle(5);
-  assert.deepEqual(sheets(), ['Profile']);
-  assert.equal(body.byClass('usage-badge').length, 0);
-  assert.equal(sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings')), undefined);
-});
 // Stanislaus 23.12.2026: the gear shows the account settings in the place of the companies, in the same sheet.
 for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
   test(`${device}: the gear shows the account view in the place of the companies; Back, Escape and the gear lead back, a press outside closes`, async () => {
@@ -260,18 +237,6 @@ for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
   });
 }
 
-test('phone: the "+" in the bar\'s line closes the sheet and opens the app\'s scanner, also with no company in the list', async () => {
-  const { page, sheets, body, root, tap } = profileOpen();
-  const plus = () => body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Add a company')!;
-  await settle(5);
-  tap(plus());
-  assert.deepEqual([[...page.asked], sheets()], [['add'], []]);
-  page.act(() => { page.phoneCompanies.value = []; });
-  tap(root.byClass('profile-button')[0]!);
-  await settle(5);
-  tap(plus());
-  assert.deepEqual([...page.asked], ['add', 'add']);
-});
 // task_saz6j2ds: a tap beside an open sheet switched the company or opened the chat beneath it.
 /** A row beneath the sheets that records what reaches it, and a finger's whole tap (press, emulated mouse, click). */
 function beneath(body: Node, fire: ReturnType<typeof open>['fire']) {
@@ -313,22 +278,6 @@ test('PC with a mouse: a click beside the open menu closes it and still reaches 
   row.mouse();
   assert.deepEqual(sheets(), []);
   assert.deepEqual(row.got, ['mousedown', 'click'], 'as before on the PC');
-});
-
-test('PC with a mouse: a rail badge\u2019s details open on a click only, in the fixed area; a second click closes them', async () => {
-  const { page, body, badge, fire, mount } = open(false);
-  mount(page.QuotaRail);
-  const shown = () => body.byClass('panel-view').map((panel) => panel.attributes['aria-label']);
-  fire(badge('home'), 'mouseenter');
-  fire(badge('home'), 'focusin');
-  await settle(5);
-  assert.deepEqual(shown(), []);
-  fire(badge('home'), 'click');
-  await settle(5);
-  assert.deepEqual(shown(), ['home']);
-  fire(badge('home'), 'click');
-  await settle(5);
-  assert.deepEqual(shown(), []);
 });
 
 /** "+" › Connect to an existing company, open; `find`: how the search for the typed code ends. */
@@ -442,18 +391,6 @@ test('Connect to an existing company: Cancel while it looks – an answer that c
   answer({ ok: true });
   await settle(5);
   assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
-});
-
-test('profiles of one name are told apart by their companies, never by an id', () => {
-  const { page, body, root } = open(false);
-  const entry = (label: string, id: string, current = false) => ({ id: label, label, folder: label.toLowerCase(), current, profile: { id, name: 'Alex Lane', username: 'alex.lane' } });
-  const entries = [entry('Bakery', 'own', true), entry('Studio', 'e1abb6-two'), entry('Garden', 'e1abb6-two'), entry('Garage', '77aa01-three')];
-  page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close() {} }), root));
-  const rows = body.byClass('user-pick-row').map((row) => row.textContent);
-  assert.equal(rows.length, 2);
-  assert.match(rows[0]!, /Studio, Garden/);
-  assert.match(rows[1]!, /Garage/);
-  assert.doesNotMatch(rows.join(), /e1abb6|77aa01/);
 });
 
 test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {

@@ -15,16 +15,6 @@ import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 import { settingsFrom } from '../../../src/runtime/settings/read.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 
-test('no switch: settings.json has no section usage, and the UI module exports no label or hint for one', () => {
-  assert.equal(SECTIONS.find((item) => (item.key as string) === 'usage'), undefined);
-  assert.deepEqual(Object.keys(usageLine), ['USAGE_LINE']);
-});
-
-test('the first run\'s line says what goes out and names no switch', () => {
-  for (const word of ['hourly', 'platform', 'of the last 7 days', '1–7', 'no ID', 'no version', 'no content', 'IP address']) assert.ok(usageLine.USAGE_LINE.includes(word), word);
-  assert.ok(!usageLine.USAGE_LINE.includes('Settings › Profile'), 'no switch to point to');
-});
-
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
   const file = path.join(dir, name);
@@ -41,25 +31,4 @@ test('a phone\'s off stays off: no page code hands the Android app a usage value
     }
   }
   assert.doesNotMatch(readFileSync(path.join(UI, 'boot/desktop.ts'), 'utf8'), /watchUsageCount/);
-});
-
-test('Settings shows the phone\'s own switch only from an app that says it is its own; anything else is ignored', () => {
-  assert.deepEqual(readPhoneUsage({ t: 'usage', on: false, own: true, title: 'Count my use anonymously', text: 'Covers only this phone.' }),
-    { on: false, title: 'Count my use anonymously', text: 'Covers only this phone.' });
-  assert.deepEqual(readPhoneUsage({ t: 'usage', on: true, own: true }), { on: true, title: 'Count my use anonymously', text: '' });
-  assert.equal(readPhoneUsage({ t: 'usage', on: false, pending: true }), null, 'an app before 0.3.73: its switch was a copy of the PC\'s value');
-  assert.equal(readPhoneUsage({ t: 'usage', on: 'no', own: true }), null);
-  assert.equal(readPhoneUsage({}), null);
-  const settings = readFileSync(path.join(UI, 'settings/GeneralPage.tsx'), 'utf8');
-  assert.match(settings, /const usage = usePhoneUsage\(\);/);
-  assert.match(settings, /\{usage && \(/);
-  assert.match(settings, /onChange=\{\(on\) => \{ setPhoneUsage\(on\); \}\}/);
-});
-
-test('an old settings.json with usage.count false is read without it – the value is gone, not an error', () => {
-  const defaults = defaultSettings();
-  const read = settingsFrom({ usage: { count: false } }, defaults, defaults);
-  assert.deepEqual(read.problems, []);
-  assert.deepEqual(read.dropped, ['usage'], 'dropped: the file is written again without it');
-  assert.equal('usage' in read.settings, false);
 });

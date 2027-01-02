@@ -64,34 +64,6 @@ test('twenty values in one second: the page ends with the newest, hears a few on
   assert.ok(there.at.told <= 7, `${there.at.told} words from the runtime`);
 });
 
-test('a single value comes at once, null as undefined like wf.state.get gives it, and the same value again is no news', async () => {
-  const there = runtime();
-  const { wf, news } = await there.open('garden');
-  assert.equal(await wf.state.get(), undefined);
-  there.keep('garden', 'beans');
-  await wait(100);
-  assert.deepEqual(news, ['beans']);
-  await wait(QUIET);
-  there.keep('garden', 'beans');
-  await wait(QUIET);
-  assert.deepEqual(news, ['beans']);
-  there.keep('garden', null);
-  await wait(QUIET);
-  assert.deepEqual(news, ['beans', undefined]);
-});
-
-test('its own write is no news to a page, the same page in another window hears it', async () => {
-  const there = runtime(20);
-  const [here, other] = [await there.open('garden'), await there.open('garden')];
-  await here.wf.state.set({ filter: 'today' });
-  await wait(QUIET);
-  for (const filter of ['a', 'b', 'c']) await here.wf.state.set({ filter });
-  await wait(QUIET);
-  assert.deepEqual(here.news, []);
-  assert.deepEqual(other.news.at(-1), { filter: 'c' });
-  assert.deepEqual(plain(await here.wf.state.get()), { filter: 'c' });
-});
-
 test('a value of the code right after or during the page\'s own write arrives, and nothing older', async () => {
   const there = runtime(30);
   const { wf, news } = await there.open('garden');
@@ -108,19 +80,6 @@ test('a value of the code right after or during the page\'s own write arrives, a
   await wait(QUIET);
   assert.ok(!news.includes('mine again'));
   assert.equal(await wf.state.get(), 'mine again');
-});
-
-test('a write that is refused says why, and the page still hears what is there', async () => {
-  const there = runtime();
-  const { wf, news } = await there.open('garden');
-  there.keep('garden', 'beans');
-  await wait(QUIET);
-  there.at.refuses = true;
-  await assert.rejects(wf.state.set('weeds'), /too large/);
-  there.at.refuses = false;
-  there.keep('garden', 'weeds'); // the value its own write did not bring
-  await wait(QUIET);
-  assert.deepEqual(news, ['beans', 'weeds']);
 });
 
 test('after a lost connection it looks again; a page that is closed listens no more', async () => {

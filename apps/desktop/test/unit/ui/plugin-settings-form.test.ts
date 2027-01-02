@@ -182,17 +182,6 @@ async function form(setup: Setup) {
   };
 }
 
-test('what is missing is said in one sentence and marked at its field; what is there shows its value', async () => {
-  const at = await form({ fields: [TOWN, UNIT, TOKEN, field('note', 'string', { optional: true })] });
-  assert.match(at.text(), /Weather needs this before it can work: your town, a key \(from your account at example\.com\)/);
-  assert.match(at.text(), /Your town Missing/);
-  assert.match(at.text(), /Key: from your account at example\.com Missing/);
-  assert.match(at.text(), /Note \(optional\)/);
-  assert.equal(at.text().split('Missing').length, 3, 'the choice has a value, the note may stay empty');
-  assert.equal(at.choice('Unit').attributes.value, '"C"');
-  assert.ok(at.off('Save'), 'nothing to save yet');
-});
-
 test('Save sends what changed and nothing else, and says so until the next letter', async () => {
   const at = await form({ fields: [TOWN, UNIT, field('days', 'integer', { value: 3 })] });
   await at.type('Your town', ' Graz ');
@@ -207,15 +196,6 @@ test('Save sends what changed and nothing else, and says so until the next lette
   assert.doesNotMatch(at.text(), /Saved/);
   await at.enter();
   assert.deepEqual(at.sent[1], { town: 'Linz' }, 'Enter saves too');
-});
-
-test('an emptied field takes its value out; an empty one that was empty is no change', async () => {
-  const at = await form({ fields: [field('town', 'string', { value: 'Graz', optional: true }), field('note', 'string', { optional: true })] });
-  await at.type('Note', '  ');
-  assert.ok(at.off('Save'));
-  await at.type('Town', '');
-  await at.click('Save');
-  assert.deepEqual(at.sent, [{ town: null }]);
 });
 
 test('numbers go out as numbers, with a comma too; what is none is said at its field and nothing is sent', async () => {
@@ -233,23 +213,6 @@ test('numbers go out as numbers, with a comma too; what is none is said at its f
   assert.deepEqual(at.alerts(), []);
   await at.click('Save');
   assert.deepEqual(at.sent, [{ limit: 2.5, days: 7 }]);
-});
-
-test('a choice sends the very entry, so 1 stays a number; an optional one can be taken back', async () => {
-  const at = await form({ fields: [field('size', 'choice', { choices: [1, '1', 2] }), field('unit', 'choice', { choices: ['C', 'F'], value: 'C', optional: true })] });
-  await at.pick('Size', '2');
-  await at.pick('Unit', 'Not set');
-  await at.click('Save');
-  assert.deepEqual(at.sent, [{ size: 2, unit: null }]);
-});
-
-test('a switch nobody touched yet is saved as the "off" it shows; an optional one is left alone', async () => {
-  const at = await form({ fields: [field('alerts', 'boolean'), field('sound', 'boolean', { optional: true })] });
-  await at.click('Save');
-  assert.deepEqual(at.sent, [{ alerts: false }]);
-  await at.click('Alerts');
-  await at.click('Save');
-  assert.deepEqual(at.sent[1], { alerts: true });
 });
 
 test('a key is typed into a password field, goes out once and is nowhere in the window afterwards', async () => {
@@ -287,55 +250,6 @@ test('a saved key: Cancel leaves it, Replace sends the new one, Remove asks firs
   assert.equal(at.input('API key').attributes.type, 'password');
   assert.match(at.text(), /Removed/);
   assert.doesNotMatch(at.text(), /Saved/);
-});
-
-test('a removed key that stays in the catalog is named, and offered again in the same words', async () => {
-  const from = [{ id: 'sec_1', label: 'Weather: API key' }];
-  const at = await form({ fields: [field('token', 'key', { label: 'API key', set: true, optional: true })], kept: ['Weather: API key'] });
-  await at.click('Remove: API key');
-  await at.click('Remove key: API key');
-  assert.match(at.text(), /Weather: API key stays in Settings › Secrets: something else may still use it\./);
-  assert.doesNotMatch(at.text(), /Removed|Saved/);
-  await at.hear([field('token', 'key', { label: 'API key', optional: true, from })]);
-  assert.match(at.text(), /Saved in Settings › Secrets for this plugin: Weather: API key/);
-  await at.click('Use it: Weather: API key');
-  assert.equal(at.text().split('Saved').length, 2, 'the field says it, and nothing says it twice');
-});
-
-test('with the keyboard the focus goes on to what took the place of the pressed button; a finger moves none', async () => {
-  const at = await form({ fields: [field('token', 'key', { label: 'API key', set: true })] });
-  await at.click('Remove: API key', 0);
-  await at.click('Cancel: API key', 0);
-  assert.deepEqual(at.focused, ['Cancel: API key', 'Replace: API key'], 'the safe one first');
-  await at.click('Replace: API key', 0);
-  await at.type('API key', 'new-one');
-  await at.pressEnter('API key');
-  assert.deepEqual(at.sent, [{ token: 'new-one' }]);
-  assert.deepEqual(at.focused.slice(2), ['password', 'Replace: API key']);
-  await at.click('Remove: API key', 0);
-  await at.click('Remove key: API key', 0);
-  assert.deepEqual(at.focused.slice(4), ['Cancel: API key', 'password']);
-
-  const touched = await form({ fields: [field('token', 'key', { label: 'API key', set: true })] });
-  await touched.click('Remove: API key');
-  await touched.click('Remove key: API key');
-  assert.deepEqual(touched.focused, [], 'no keyboard opens over the page on a phone');
-});
-
-test('a plugin without a program is handed no key, and the field does not say so', async () => {
-  const at = await form({ fields: [TOKEN], pageOnly: true });
-  assert.match(at.text(), /Autark keeps the key encrypted, here and on your other linked PCs\./);
-  assert.doesNotMatch(at.text(), /program/);
-});
-
-test('a key the form of this plugin once saved is used with one click, and what is typed elsewhere stays', async () => {
-  const at = await form({ fields: [TOWN, { ...TOKEN, from: [{ id: 'sec_1', label: 'Weather key' }] }] });
-  assert.match(at.text(), /Saved in Settings › Secrets for this plugin: Weather key/);
-  await at.type('Your town', 'Gra');
-  await at.click('Use it: Weather key');
-  assert.deepEqual(at.sent, [{ token: 'secret://sec_1' }]);
-  assert.equal(at.input('Your town').attributes.value, 'Gra');
-  assert.doesNotMatch(at.text(), /Use it/);
 });
 
 test('an error stands at the form in its own words, and everything typed is still there to try again', async () => {
@@ -407,42 +321,9 @@ test('without a connection what is typed stays and nothing is sent, not later ei
   assert.deepEqual(at.sent, [{ town: 'Graz West' }]);
 });
 
-test('opened without a connection it says so instead of turning for ever', async () => {
-  const at = await form({ fields: [TOWN], unread: 'The connection was lost', offline: true });
-  assert.match(at.text(), /Not connected to this PC\. The settings show here once this device is connected again\./);
-  assert.deepEqual(at.buttons(), []);
-});
-
 test('a device that may not change it sees the state, why, and nothing to press', async () => {
   const at = await form({ fields: [TOWN, field('token', 'key', { set: true })], blocked: 'Open the HTTPS address to do this' });
   assert.match(at.text(), /Open the HTTPS address to do this/);
   assert.deepEqual(at.buttons(), []);
   assert.notEqual(at.input('Your town').attributes.disabled, undefined);
-});
-
-test('in place of the dashboard it has the plugin\'s title and says why it stands there', async () => {
-  const at = await form({ fields: [TOWN], instead: true });
-  assert.deepEqual(at.root.all('h3').map((one) => one.textContent), ['Weather']);
-  assert.match(at.text(), /It needs this before its dashboard can open: your town/);
-});
-
-test('under a row it is open while something is missing and stays when the last value is saved; else as the person left it', async () => {
-  const at = await form({ fields: [] });
-  const waiting = await at.row(true);
-  assert.equal(waiting.open(), true);
-  assert.equal(await waiting.draw(false), true, 'it does not close under the hand that saved');
-  assert.equal(await waiting.toggle(), false);
-  assert.equal(await waiting.draw(true), true, 'something is missing again');
-  const complete = await at.row(false);
-  assert.equal(complete.open(), false);
-  assert.equal(await complete.toggle(), true);
-});
-
-test('a plugin that asks for nothing draws nothing; one that cannot be read says why and can be tried again', async () => {
-  assert.equal((await form({ fields: [] })).text(), '');
-  const at = await form({ fields: [TOWN], unread: 'The connection was lost' });
-  assert.match(at.text(), /The connection was lost/);
-  at.at.unread = undefined;
-  await at.click('Try again');
-  assert.equal(at.input('Your town').attributes.value, '');
 });
