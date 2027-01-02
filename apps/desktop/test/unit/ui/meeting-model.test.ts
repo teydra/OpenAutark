@@ -213,4 +213,12 @@ test('a call whose seat is not in the outside meeting offers the link; one waiti
   assert.equal(outsideLine([line('refused')], 'c2'), undefined);
   assert.equal(outsideLine([line('refused', 'zoom')], 'c1', 'meet'), undefined);
   assert.equal(outsideLine([line('refused', 'zoom')], 'c1', 'zoom')?.open, true);
+  // A person's own seat: its line is theirs alone, and stays although another PC's seat brought the call in later.
+  const own = { meta: { status: { type: 'note', text: 'Ben: signin', details: { callId: 'c1', outside: 'signin', service: 'meet', pc: 'dev_ben' } } } } as never;
+  const inside = (pc?: string) => ({ meta: { status: { type: 'note', text: 'in', details: { callId: 'c1', device: { participant: 'device:outside', ...(pc ? { pc } : {}) } } } } }) as never;
+  assert.equal(outsideLine([own], 'c1', 'meet', 'dev_ben')?.act, 'Finish joining');
+  assert.equal(outsideLine([own], 'c1', 'meet', 'dev_anna'), undefined, 'nobody else gets the button for his seat');
+  assert.equal(outsideLine([own, inside()], 'c1', 'meet', 'dev_ben')?.act, 'Finish joining');
+  assert.equal(outsideLine([own, inside('dev_ben')], 'c1', 'meet', 'dev_ben'), undefined);
+  assert.equal(outsideLine([line('refused'), inside()], 'c1', undefined, 'dev_ben'), undefined, 'the call is in after all');
 });

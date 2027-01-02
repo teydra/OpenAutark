@@ -429,7 +429,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.outsideJoin', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of the PC that holds the call, or a try that ended starts again.',
+    description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of their PC, or a try that ended starts again.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
     additionalProperties: false,
   } }, async (params, ctx) => {

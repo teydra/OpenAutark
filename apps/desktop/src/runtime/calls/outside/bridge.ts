@@ -251,17 +251,22 @@ export class Bridges {
   }
 
   private text(bridge: Bridge): string {
+    return bridgeText(meetingName(bridge.meeting), bridge.phase, bridge.words, bridge.why, !!bridge.browser, this.own(bridge) ? bridge.name : undefined);
+  }
+
+  /** This PC, when the seat brings only its person and another PC holds the call. */
+  private own(bridge: Bridge): string | undefined {
     const pc = thisPc(this.s), holds = quiet(() => this.deps.log.record(bridge.conversationId, bridge.callId)?.pc, undefined) ?? pc;
-    return bridgeText(meetingName(bridge.meeting), bridge.phase, bridge.words, bridge.why, !!bridge.browser, holds === pc ? undefined : bridge.name);
+    return holds === pc ? undefined : pc;
   }
 
   /** Each turn once, as a line of the call: at the door, over, or why not. */
   private tell(bridge: Bridge): void {
     if (bridge.told === bridge.phase || (bridge.told && needsPerson(bridge.told) && needsPerson(bridge.phase))) return; // one step of theirs, however many pages it has
     bridge.told = bridge.phase;
-    const text = this.text(bridge);
+    const text = this.text(bridge), pc = this.own(bridge);
     try {
-      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase, service: bridge.meeting.service } } } });
+      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase, service: bridge.meeting.service, ...(pc ? { pc } : {}) } } } });
     } catch (error) { this.deps.warn('outside bridge: not told', { callId: bridge.callId, error: reason(error) }); }
   }
 

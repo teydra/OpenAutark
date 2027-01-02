@@ -16,7 +16,7 @@ export function OutsideJoin(props: { label: string; conversationId: string; call
   const go = () => {
     setBusy(true);
     void rpc.call('calls.outsideJoin', { conversationId: props.conversationId, callId: props.callId })
-      .then(({ shown }) => { if (shown) pushToast({ title: 'The meeting window is open on the PC that holds this call' }); },
+      .then(({ shown }) => { if (shown) pushToast({ title: 'The meeting window is open on your PC' }); },
         (error: unknown) => toastError(error, 'Could not go on'))
       .finally(() => setBusy(false));
   };
