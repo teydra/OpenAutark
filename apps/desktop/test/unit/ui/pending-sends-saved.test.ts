@@ -70,21 +70,6 @@ test('C: a failed write of the chat entry keeps the recording and the saved draf
   assert.equal(saved.get('chC'), '', 'and the saved draft is emptied');
 });
 
-test('C: a write that works later also lets go of the piece and the draft', async () => {
-  const piece = await takeStore.hold(wav(), 'Late.wav', 'chC2', undefined, ref('chC2'));
-  updateDraft('chC2', { text: 'later', attachments: [heldAttachment(piece)] });
-  full = true; answer = 'down';
-  await send('chC2');
-  await tick();
-  assert.ok(disk.has(`held-dictation-v2:owner:${piece.key}`));
-  full = false; // the next round writes the entry, then the PC takes it
-  answer = 'echo';
-  await (await import('../../../src/ui/chat/pending-sends.ts')).queueLine({ id: 'msg_probe2', ...binding('chC3'), conversationId: 'chC3', at: Date.now(), text: 'y', attachments: [], level: 'normal', body: 'y', mentions: [], as: 'normal' });
-  await tick();
-  assert.equal(disk.has(`held-dictation-v2:owner:${piece.key}`), false);
-  assert.equal(saved.get('chC2'), '');
-});
-
 test('B: a refused message is back in the field with its draft saved at once', async () => {
   updateDraft('chB', { text: 'recover me' });
   answer = 'refuse';

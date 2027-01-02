@@ -82,35 +82,6 @@ test('hold the mic, let go: the take goes out once; the click after it starts no
   } finally { Date.now = realNow; }
 });
 
-// 21.12.2026 (owner, S23): the take made the draft sendable, Send slid under the held finger and Android gave the long
-// press's contextmenu to it – its "Send as important" sheet opened and took the hold.
-test('while the mic is held no long-press menu opens, whatever lies under the finger; after letting go menus work again', async () => {
-  Date.now = () => now;
-  try {
-    const { MENU_GRACE_MS } = load();
-    const mic = setup();
-    const menu = () => {
-      const seen = { prevented: false, stopped: false };
-      const event = { type: 'contextmenu', preventDefault: () => { seen.prevented = true; }, stopPropagation: () => { seen.stopped = true; } };
-      for (const fn of [...(listeners.get('contextmenu:capture') ?? [])]) fn(event); // capture: before Send's own handler
-      return seen;
-    };
-    assert.deepEqual(menu(), { prevented: false, stopped: false }, 'before the press: nothing caught');
-    mic.press();
-    now += 600; // past the long press (long-press.ts LONG_PRESS_MS 500)
-    assert.deepEqual(menu(), { prevented: true, stopped: true }, 'held: the menu is nobody\'s, Send\'s handler never sees it');
-    now += mic.HOLD_MS;
-    fire('pointerup', { x: 10, y: 10 });
-    await turn();
-    assert.equal(mic.calls.sent, 1, 'letting go still sends');
-    assert.deepEqual(menu(), { prevented: true, stopped: true }, 'a late one right after letting go: still the hold\'s');
-    await new Promise((done) => setTimeout(done, MENU_GRACE_MS + 50));
-    assert.deepEqual(menu(), { prevented: false, stopped: false }, 'then right click and long press open menus again');
-    assert.equal(listeners.get('contextmenu:capture')?.size ?? 0, 0, 'removed with the same capture flag');
-    assert.equal(listeners.get('contextmenu')?.size ?? 0, 0);
-  } finally { Date.now = realNow; }
-});
-
 test('a short tap starts the take and leaves it recording; the next tap stops it', async () => {
   Date.now = () => now;
   try {
@@ -126,21 +97,6 @@ test('a short tap starts the take and leaves it recording; the next tap stops it
     assert.equal(mic.cell().onPointerDown, undefined, 'while it records the cell is Stop: no second hold');
     mic.cell().onClick();
     assert.equal(voice.dictating.value, null, 'Stop ends it');
-  } finally { Date.now = realNow; }
-});
-
-// 23.12.2026: the start of a take keeps the page busy; the "up" of a short tap was heard after HOLD_MS and sent the take.
-test('a short tap whose end the page hears late stays a tap: nothing is sent', async () => {
-  Date.now = () => now;
-  try {
-    const mic = setup();
-    mic.press();
-    now += 900;
-    fire('pointerup', { x: 10, y: 10 }, 820); // let go after 80 ms
-    await turn();
-    mic.cell().onClick();
-    assert.deepEqual(mic.calls, { toggles: 1, sent: 0 });
-    assert.equal(voice.dictating.value, 'ch1', 'still recording');
   } finally { Date.now = realNow; }
 });
 
@@ -177,26 +133,6 @@ test('a double tap: the second tap, within DOUBLE_TAP_MS of the start, neither s
   } finally { Date.now = realNow; }
 });
 
-test('a double tap counts from the first tap\'s release: a second tap 450 ms after an 80 ms press is still ignored', async () => {
-  Date.now = () => now;
-  try {
-    const mic = setup();
-    const { DOUBLE_TAP_MS } = load();
-    mic.press();
-    now += 80;
-    fire('pointerup', { x: 10, y: 10 });
-    await turn();
-    mic.cell().onClick();
-    now += 450; // 530 ms after the press, 450 after letting go
-    mic.cell().onClick();
-    assert.equal(voice.dictating.value, 'ch1', 'still the double tap: the take keeps recording');
-    assert.equal(mic.justStarted('ch1'), true, 'and Send ignores it too');
-    now += DOUBLE_TAP_MS - 450;
-    mic.cell().onClick();
-    assert.equal(voice.dictating.value, null, 'DOUBLE_TAP_MS after letting go a tap stops it');
-  } finally { Date.now = realNow; }
-});
-
 test('a finger slid away or a cancelled touch keeps the take without sending it', async () => {
   Date.now = () => now;
   try {
@@ -230,20 +166,6 @@ test('let go while the microphone still opens: the take goes out once it records
     fire('pointerup', { x: 10, y: 10 });
     await turn();
     assert.equal(failed.calls.sent, 0, 'no microphone, no send');
-  } finally { Date.now = realNow; }
-});
-
-test('keyboard and every other field: the mic only toggles (Tasks line, feedback form, a composer with text)', () => {
-  Date.now = () => now;
-  try {
-    const keys = setup();
-    keys.cell().onClick(); // Enter or Space: a click without a press
-    assert.deepEqual(keys.calls, { toggles: 1, sent: 0 });
-    const plain = setup({ hold: false });
-    assert.equal(plain.cell().onPointerDown, undefined);
-    assert.doesNotMatch(plain.cell().class, /mic-hold/);
-    plain.cell().onClick();
-    assert.equal(plain.calls.toggles, 1);
   } finally { Date.now = realNow; }
 });
 

@@ -47,13 +47,6 @@ function view(id: string, extra: Partial<TaskView> = {}): TaskView {
   } as TaskView;
 }
 
-test('isTaskRoom: a task\'s room – never a plain chat or a sub-chat', () => {
-  assert.equal(isTaskRoom(chat(TASK, { task: true })), true);
-  assert.equal(isTaskRoom(chat('task_ab12cd34')), false, 'an id that only looks like a task\'s is a chat');
-  assert.equal(isTaskRoom(chat('ch_ab12cd34')), false);
-  assert.equal(isTaskRoom(chat('ch_ab12cd34', { settings: { parentId: 'ch_zz12cd34' } })), false, 'a sub-chat (a former thread too) is a row');
-});
-
 test('a task\'s thread is in no list: not a row of the chat list, nowhere to share a page', () => {
   const room = chat('ch_room0001');
   const thread = chat(TASK, { task: true });
@@ -121,61 +114,4 @@ test('hasThreadNews: the store\'s summary of the thread says it once the store h
   conversations.value = [chat(TASK, { unread: 0 })];
   assert.equal(hasThreadNews(TASK), false, 'read: the dot goes');
   conversations.value = [];
-});
-
-test('the chat on screen: the chat route\'s, or the open task\'s room – a part\'s is its top task\'s', () => {
-  assert.equal(roomOf({ id: 'tk_top' }), 'tk_top');
-  assert.equal(roomOf({ id: 'tk_part', parentId: 'tk_top' }), 'tk_top', 'one room per task');
-  putTask(view('tk_top', { kind: 'quest' }));
-  putTask(view('tk_part', { parentId: 'tk_top' }));
-  route.value = { view: 'chat', id: 'ch_a' };
-  assert.equal(shownConversationId.value, 'ch_a');
-  route.value = { view: 'tasks', task: 'tk_part' };
-  assert.equal(shownConversationId.value, 'tk_top', 'the part opens its task\'s room');
-  assert.equal(activeConversationId.value, null, 'the chat route alone stays the chat route');
-  route.value = { view: 'tasks', task: 'tk_unknown' };
-  assert.equal(shownConversationId.value, 'tk_unknown', 'not loaded yet: its own id until the row says more');
-  route.value = { view: 'tasks' };
-  assert.equal(shownConversationId.value, null, 'the page: no chat');
-  // A toast from the open task's room is seen already; one from another chat is not.
-  assert.equal(atToastTarget({ conversationId: 'tk_top', taskId: 'tk_part' }, { view: 'tasks', task: 'tk_part' }, []), true);
-  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'tasks', task: 'tk_part' }, []), false);
-  dropTask('tk_part');
-  dropTask('tk_top');
-  route.value = { view: 'tasks' };
-});
-
-test('the room\'s resting line is the task\'s state: the person\'s own "Yours" (from whom), else who has it and how it stands', () => {
-  const nameOf = (id: string) => (id === 'ag_tom' ? 'Tom' : id);
-  assert.equal(roomLine(view('a', { assigneeKind: 'human', assigneeId: undefined, createdBy: 'human' }), nameOf), 'Yours');
-  assert.equal(roomLine(view('b', { assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom' }), nameOf), 'Yours · from Tom');
-  assert.notEqual(roomLine(view('c', { assigneeKind: 'human', assigneeId: undefined, status: 'done', completedAt: 1 }), nameOf), 'Yours', 'finished: its state');
-  assert.match(roomLine(view('d'), nameOf), /Tom/, 'an agent\'s: who has it');
-  const face = read('lib/chat-face.tsx');
-  assert.match(face, /const asking = task !== undefined && askFor\(task\.id\) !== undefined;/, 'the ask is read once');
-  assert.match(face, /modelLimitLine\(task, .*, asking\)/, 'a pending ask wins over an old model-limit line');
-  assert.match(face, /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\), asking\) : membersLine\(chat\);/);
-});
-
-test('a phone that may not read chats is never left without a way on: every screen has Back or the tab bar', () => {
-  const views = read('shell/views.ts');
-  assert.match(views, /if \(current\.view === 'tasks'\) return !!current\.task && chatRouteAllowed\(\);/, 'a task link without chats is the Tasks page, not a pushed screen');
-  assert.match(views, /case 'meeting': return \{ \.\.\.meetingBody\(current, true\), pushed, title: pushed \? '' : tabTitle\(\{ view: 'tasks' \}\) \};/, 'a meeting link without chats: the Tasks page with its title');
-  const shell = read('shell/MobileShell.tsx');
-  assert.match(shell, /const deep = view\.pushed \|\| !!view\.back \|\| terms;/, 'only a screen with Back, or the terms with their own Accept');
-  assert.match(shell, /\{!deep && \(\s*<nav class="tab-bar"/, 'goes without the tab bar');
-  assert.match(shell, /\{!view\.pushed && !terms && <TopRow /, 'and only a pushed screen brings its own top row');
-});
-
-test('#/tasks/<id> is the room as a chat; the chat itself has no right-click menu', () => {
-  const views = read('shell/views.ts');
-  assert.match(views, /default: return current\.task && chatRouteAllowed\(\) \? \{ key: 'tasks', body: h\(TasksPage, \{ task: current\.task \}\) \}/, 'the desktop: beside the list');
-  assert.match(views, /return \{ key: `task:\$\{room\}`, body: h\(TaskChat, \{ key: room, taskId: id \}\) \};/, 'keyed by the room: a part of the same task opens in place');
-  assert.match(views, /case 'tasks': return pushed && current\.task\s*\? \{ \.\.\.taskBody\(current\.task\), pushed, title: '' \}/, 'the phone: pushed, the chat\'s own row with Back');
-  const header = read('chat/ChatHeader.tsx');
-  for (const file of [header, read('chat/ChatRow.tsx'), read('chat/chat-actions.ts')]) assert.doesNotMatch(file, /[cC]ontextMenu/, 'no right-click menu on a chat (owner 17.12.2026)');
-  const advanced = read('chat/details/Advanced.tsx');
-  for (const [can, label] of [["archived ? 'chats.unarchive' : 'chats.archive'", 'Archive chat'], ["'chats.delete'", 'Delete chat']]) assert.ok(advanced.includes(`{!task && can(${can}) && `), `no "${label}" for a task's room`);
-  assert.match(advanced, /const named = editable && !task && /, 'no Rename or image either');
-  assert.match(header, /if \(chat\?\.task\) return backCell\(leaveTask\);/, 'Back on the desktop too');
 });

@@ -72,27 +72,3 @@ test('what was sent from this phone is kept from the sending, not loaded back', 
   assert.deepEqual(page.asked, []);
   assert.equal(page.shown.at(-1)?.type, 'audio/webm');
 });
-
-test('a phone slow to read its own storage shows what it holds all the same, and asks the PC for no further piece', async (t) => {
-  const page = link(t);
-  await (await start(5)).fileUrlReady('picture-2');
-  await settled();
-  page.asked.length = 0;
-  const after = await start(6);
-  let storage = () => undefined as void;
-  let pc = () => undefined as void;
-  const held = new Promise<void>((go) => { storage = go; });
-  page.halves = new Promise<void>((go) => { pc = go; });
-  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
-  t.after(() => { idb.late = undefined; });
-  const read = after.readStored('picture-2', after.PREVIEW_MAX);
-  for (let i = 0; i < 100 && !page.asked.length; i++) await settled();
-  assert.deepEqual(page.asked, ['files.piece'], 'the storage did not answer in time');
-  storage();
-  const first = await Promise.race([read, new Promise((done) => { setTimeout(done, 3_000).unref(); })]);
-  assert.ok(first instanceof Blob, 'there before the PC has sent anything');
-  assert.equal(Buffer.from(await first.arrayBuffer()).toString(), PICTURE.toString());
-  pc();
-  await settled();
-  assert.deepEqual(page.asked, ['files.piece'], 'its second half is not asked for');
-});

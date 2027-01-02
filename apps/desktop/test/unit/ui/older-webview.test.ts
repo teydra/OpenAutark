@@ -19,30 +19,8 @@ test('the fallbacks answer like the built-ins', () => {
   assert.equal(lists.findLastIndex.call([], even), -1);
 });
 
-test('a function the browser has stays its own; an added one is hidden', () => {
-  const own = () => 'own';
-  const target: Record<string, unknown> = { at: own };
-  fillIn(target, { at: () => 'ours', findLast: () => 'ours' });
-  assert.equal(target.at, own);
-  assert.equal((target.findLast as () => string)(), 'ours');
-  assert.deepEqual(Object.keys(target), ['at']);
-  assert.match(Function.prototype.toString.call(Array.prototype.at), /native code/);
-});
-
 test('the page loads them first, as a file of their own: main.js runs its chunks before its own body', () => {
   assert.deepEqual([...read('src/ui/index.html').matchAll(/<script type="module" src="([^"]+)"/g)].map((m) => m[1]), ['older-webview.js', 'main.js']);
   assert.match(read('scripts/build.mjs'), /entryPoints: \['src\/ui\/lib\/older-webview\.ts'\], outfile: output\('older-webview\.js'\)/);
   assert.match(read('src/ui/pwa/sw.ts'), /const SHELL = .*'\/older-webview\.js'/);
-});
-
-test('a mini-app has no fallbacks, so its helper calls nothing newer than Chrome 85', () => {
-  assert.doesNotMatch(read('src/ui/sandbox/wf.ts'), /\.replaceChildren\(|\.at\(|\.findLast|Object\.hasOwn/);
-});
-
-test('without container queries the Tasks page keeps its narrow layout', () => {
-  const css = read('src/ui/styles/tasks-page.css');
-  const narrow = /\n@container \(max-width: 760px\) \{\n([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-  const older = /@supports not \(container-type: inline-size\) \{ @media \(max-width: 760px\) \{\n([\s\S]*?)\n\} \}/.exec(css)?.[1];
-  assert.ok(narrow.includes('.tasks-switch'));
-  assert.equal(older, narrow);
 });

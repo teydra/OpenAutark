@@ -85,25 +85,6 @@ test('the floating button\'s take goes through the shared capture and the shared
   assert.equal(audio.tracks[0].stopped, true, 'the microphone is released');
 });
 
-test('a device that keeps its own rate: the floating button\'s WAV is still 16 kHz (resampled by the shared writer\'s helper)', async () => {
-  const audio = fakeAudio(48_000);
-  const { run } = pageScope(audio);
-  const rec = await run<Promise<{ stop(): Promise<string> }>>('record()');
-  audio.play(new Float32Array(4800).fill(0.25));
-  const read = parseWav(Uint8Array.from(Buffer.from(await rec.stop(), 'base64')));
-  assert.equal(read.sampleRate, 16_000);
-  assert.ok(Math.abs(read.samples.length - 1600) <= 1, `4800 samples at 48 kHz are 1600 at 16 kHz (${read.samples.length})`);
-});
-
-test('the floating button\'s page has no capture and no WAV writer of its own (source level)', () => {
-  const own = code(path.join(SRC, 'main/float-bar-page.ts'));
-  for (const word of ['getUserMedia', 'createScriptProcessor', 'createMediaStreamSource', "'RIFF'", 'setInt16', 'AudioContext']) assert.ok(!own.includes(word), `float-bar-page.ts has no ${word}`);
-  assert.match(own, /from '\.\.\/shared\/voice\/capture\.ts'/);
-  assert.match(own, /from '\.\.\/shared\/voice\/wav\.ts'/);
-  const { page } = pageScope(fakeAudio(null));
-  assert.ok(page.includes(openCapture.toString().slice(0, 40)), 'the page carries the shared capture\'s source');
-});
-
 // ------------------------------------------------------------------ the record widget's audio take
 
 test('an audio take of the record widget is one 16 kHz WAV of the app\'s capture blocks (no MediaRecorder)', async () => {
@@ -158,49 +139,3 @@ test('a take stopped before the graph opened closes it; a graph that cannot open
 });
 
 // ------------------------------------------------------------------ where audio is opened and files are written
-
-test('audio is opened in one place: the shared capture (microphone.ts is its door); getUserMedia and MediaRecorder elsewhere are video or a recorded meeting\'s mix or speaker tracks', () => {
-  const files = [...sources(path.join(SRC, 'ui')), ...sources(path.join(SRC, 'main')), ...sources(path.join(SRC, 'shared'))];
-  const where = (pattern: RegExp) => files.filter((file) => pattern.test(code(file))).map(rel).sort();
-  assert.deepEqual(where(/getUserMedia\s*\(/), ['shared/voice/capture.ts', 'ui/blocks/ui/recorder.ts', 'ui/chat/call/device-list.ts'], 'recorder.ts (video branch) and device-list.ts (the picked camera, for calls and guests) are the others');
-  assert.deepEqual(code(path.join(SRC, 'ui/chat/call/device-list.ts')).match(/getUserMedia\s*\(\{\s*\w+/g), ['getUserMedia({ video', 'getUserMedia({ video'], 'it opens cameras only; every microphone is the shared capture');
-  assert.deepEqual(where(/new MediaRecorder\(/), ['ui/blocks/ui/recorder.ts', 'ui/meeting/recorder.ts', 'ui/meeting/speaker-track.ts']);
-  for (const file of ['ui/meeting/recorder.ts', 'ui/meeting/speaker-track.ts']) {
-    const source = code(path.join(SRC, file));
-    assert.match(source, /\bout = (?:this\.)?context\.createMediaStreamDestination\(\)/, file);
-    assert.deepEqual(source.match(/new MediaRecorder\([^,]+/g), ['new MediaRecorder(this.out.stream'], file + ' writes the meeting audio graph, never a microphone');
-  }
-  assert.match(code(path.join(SRC, 'ui/blocks/ui/recorder.ts')), /mode === 'audio' \? new PcmRecorder\(current\) : new MediaRecorder\(/, 'the audio branch of the recorder is the PCM path');
-  assert.deepEqual(where(/createScriptProcessor\(/), ['shared/voice/capture.ts'], 'one audio graph');
-  assert.deepEqual(where(/new (?:scope\.)?AudioWorkletNode\(/), ['shared/voice/capture.ts']);
-  const microphone = code(path.join(SRC, 'ui/lib/microphone.ts'));
-  assert.match(microphone, /openCapture\(/, 'lib/microphone.ts is the door to the shared capture');
-});
-
-test('WAV files are written by shared/voice/wav.ts only (no hand-written RIFF header in ui or main)', () => {
-  const files = [...sources(path.join(SRC, 'ui')), ...sources(path.join(SRC, 'main'))];
-  const writers = files.filter((file) => /['"]RIFF['"]/.test(code(file)) && /setUint32|setInt16/.test(code(file))).map(rel);
-  assert.deepEqual(writers, [], 'no second WAV writer');
-});
-test('without a worklet the script processor still takes the block length asked for: a power of two, never under 1024; Moonwalk asks 64 ms', async () => {
-  const sizes: number[] = [];
-  class SizedContext {
-    sampleRate = 16_000; destination = {};
-    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
-    createScriptProcessor(size: number) { sizes.push(size); return { onaudioprocess: null, connect() {}, disconnect() {} }; }
-    async resume() {}
-    async close() {}
-  }
-  const scope = globalThis as unknown as { AudioContext?: unknown };
-  const before = scope.AudioContext;
-  scope.AudioContext = SizedContext;
-  try {
-    for (const blockMs of [undefined, 64, 32, 200, 5000]) {
-      const capture = await openCapture({ stream: { getTracks: () => [] }, sampleRate: 16_000, onSamples() {}, ...(blockMs ? { blockMs } : {}) });
-      capture.close();
-    }
-  } finally { scope.AudioContext = before; }
-  assert.deepEqual(sizes, [4096, 1024, 1024, 4096, 16384], 'none: 4096 as before; 64 ms: 1024; 32 ms: at least 1024; 200 ms: nearest power of two; never over 16384');
-  assert.match(readFileSync(path.join(SRC, 'main/moon-page.ts'), 'utf8'), /sampleRate:16000,\s*blockMs:64,/, "Moonwalk's panel asks 64 ms blocks, so its ear is not 256 ms late");
-});

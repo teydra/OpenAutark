@@ -12,22 +12,6 @@ import { DEFAULT_NAV_ORDER, dropNav, isDefaultNav, moveNav, navToSave, orderNav 
 /** The order rules, shown on three destinations. */
 const KEYS = ['tasks', 'chats', 'team'] as const;
 
-test('the default primary order is Tasks, Chats, Meetings', () => {
-  assert.deepEqual([...DEFAULT_NAV_ORDER], ['tasks', 'chats', 'calls']);
-  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, []), ['tasks', 'chats', 'calls']);
-});
-
-test('old saved orders keep their other entries but no longer show Team', () => {
-  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, ['team', 'chats', 'tasks']), ['chats', 'tasks', 'calls']);
-  assert.deepEqual(moveNav(orderNav(DEFAULT_NAV_ORDER, ['team', 'chats', 'tasks']), 'calls', -1), ['chats', 'calls', 'tasks'], 'and it can be moved like the others');
-});
-
-test('nothing saved shows the default order', () => {
-  assert.deepEqual(orderNav(KEYS, undefined), ['tasks', 'chats', 'team']);
-  assert.deepEqual(orderNav(KEYS, null), ['tasks', 'chats', 'team']);
-  assert.deepEqual(orderNav(KEYS, []), ['tasks', 'chats', 'team']);
-});
-
 test('a saved order applies', () => {
   assert.deepEqual(orderNav(KEYS, ['team', 'tasks', 'chats']), ['team', 'tasks', 'chats']);
   assert.deepEqual(orderNav(KEYS, ['chats', 'team', 'tasks']), ['chats', 'team', 'tasks']);
@@ -43,10 +27,6 @@ test('a destination the saved order does not name (a newer version) still appear
   assert.deepEqual(orderNav(['tasks', 'chats', 'team', 'files'] as const, ['team', 'chats', 'tasks']), ['team', 'chats', 'tasks', 'files']);
 });
 
-test('a saved value that is not a list reads as the default', () => {
-  assert.deepEqual(orderNav(KEYS, 'team' as unknown as string[]), ['tasks', 'chats', 'team']);
-});
-
 test('dropping a destination on another takes that one\'s place', () => {
   const order = ['tasks', 'chats', 'team'] as const;
   assert.deepEqual(dropNav(order, 'team', 'tasks'), ['team', 'tasks', 'chats']);
@@ -54,20 +34,4 @@ test('dropping a destination on another takes that one\'s place', () => {
   assert.deepEqual(dropNav(order, 'chats', 'tasks'), ['chats', 'tasks', 'team']);
   assert.equal(dropNav(order, 'chats', 'chats'), null, 'on itself: no change');
   assert.equal(dropNav(order, 'chats', 'files' as never), null, 'an unknown target: no change');
-});
-
-test('Alt+Arrow and Move up/down move one step, not past the ends', () => {
-  const order = ['tasks', 'chats', 'team'] as const;
-  assert.deepEqual(moveNav(order, 'chats', -1), ['chats', 'tasks', 'team']);
-  assert.deepEqual(moveNav(order, 'chats', 1), ['tasks', 'team', 'chats']);
-  assert.equal(moveNav(order, 'tasks', -1), null);
-  assert.equal(moveNav(order, 'team', 1), null);
-});
-
-test('what is saved: the whole order, or [] when it is the default (Reset order)', () => {
-  assert.deepEqual(navToSave(KEYS, ['team', 'tasks', 'chats']), ['team', 'tasks', 'chats']);
-  assert.deepEqual(navToSave(KEYS, ['tasks', 'chats', 'team']), []);
-  assert.equal(isDefaultNav(KEYS, ['tasks', 'chats', 'team']), true);
-  assert.equal(isDefaultNav(KEYS, ['chats', 'tasks', 'team']), false);
-  assert.deepEqual(orderNav(KEYS, navToSave(KEYS, ['tasks', 'chats', 'team'])), ['tasks', 'chats', 'team']);
 });

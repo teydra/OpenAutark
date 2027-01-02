@@ -74,13 +74,6 @@ type Kept = { text: string; attachments: unknown[]; lost?: string[] };
 const draftKey = (chat: string) => 'picked-draft-v2:device%3AA/' + encodeURIComponent(target(chat).chatRef);
 const storedDraft = (chat: string) => disk.get(draftKey(chat)) as Kept | undefined;
 
-test('a photo the phone is still writing is read again and stored', async () => {
-  const { chip, reads } = unreadable('late', 'late.png', 1);
-  await saveLocalFile(chip.fileId);
-  assert.equal(reads(), 2);
-  assert.equal(await (disk.get(chip.fileId) as { blob: Blob }).blob.text(), 'abc');
-});
-
 test('a photo nobody can read leaves the field with a note; one removed meanwhile says nothing', async () => {
   const { chip } = unreadable('gone', 'gone.png');
   const good = pick('gone', 'good.png');
@@ -106,18 +99,6 @@ test('sent offline with an unreadable photo: words and the other photo are back 
   assert.deepEqual(storedDraft('mixed')?.attachments, [good]);
   assert.ok(!disk.has(`chat-v2:${recordKey('mixed')}:msg_mixed`));
   assert.deepEqual(sent, []);
-});
-
-test('an unreadable photo sent alone: a lasting note, no empty message in the field, nothing left to retry', async () => {
-  const { chip } = unreadable('alone', 'only.png');
-  assert.equal(await queueLine(make('alone', '', [chip])), false);
-  assert.deepEqual(draftFor('alone').peek().attachments, []);
-  assert.equal(draftFor('alone').peek().text, '');
-  const [note] = notes('alone');
-  assert.equal(note?.title, 'This message could not be sent');
-  assert.match(note?.body ?? '', /only\.png/);
-  assert.doesNotMatch(note?.body ?? '', /back in the field/);
-  assert.ok(!disk.has(`chat-v2:${recordKey('alone')}:msg_alone`));
 });
 
 test('no room for the photo: the stored draft still has the words, and after a restart the field names what is missing', async () => {

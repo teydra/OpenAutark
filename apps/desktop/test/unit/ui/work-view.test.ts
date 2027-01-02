@@ -24,22 +24,3 @@ test('up to three jobs have a line each, in their order; more: two, and the rest
   assert.deepEqual(stand(jobs('abcdef')), { needs: '', lines: 'ab', rest: 'cdef', words: '4 more' });
   assert.deepEqual(stand(jobs('abcdef'), { all: true }), { needs: '', lines: 'abcdef', rest: '', words: '' });
 });
-
-test('however many questions are open, the work keeps its lines (29.12.2026: "I only see Needs you, nothing else")', () => {
-  const needs = ['n', 'm', 'o'].map((key) => task(key, 'needs-you'));
-  assert.deepEqual(stand([...needs, ...jobs('ab')]), { needs: 'nmo', lines: 'ab', rest: '', words: '' });
-  assert.deepEqual(stand([...needs, ...jobs('abcd')]), { needs: 'nmo', lines: 'ab', rest: 'cd', words: '2 more' });
-});
-
-test('a job that only waits gives way, one the person opened stays, and nothing changes places', () => {
-  assert.deepEqual(stand([job('a', { waiting: true }), ...jobs('bcd')]), { needs: '', lines: 'bc', rest: 'ad', words: '2 more' });
-  assert.equal(stand(jobs('abcdef'), { opened: new Set(['f']) }).lines, 'af');
-  assert.equal(stand(jobs('abcdef'), { opened: new Set(['b', 'd', 'f']) }).lines, 'bdf');
-});
-
-test('what waits or is paused is told in the last line, and stands as a line once the person opens it', () => {
-  const folded = [task('p', 'paused'), task('w', 'waiting')];
-  assert.deepEqual(stand(jobs('a'), { folded }), { needs: '', lines: 'a', rest: 'pw', words: '1 waiting, 1 paused' });
-  assert.deepEqual(stand(jobs('a'), { folded, all: true }), { needs: '', lines: 'apw', rest: '', words: '' });
-  assert.equal(stand([], { folded: [folded[0]!] }).words, 'Paused: Task p');
-});

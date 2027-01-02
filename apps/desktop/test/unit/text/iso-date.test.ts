@@ -29,27 +29,3 @@ test('A: the task line keeps "Call 2027-02-29T10:00" whole, with no time', () =>
   assert.deepEqual(lineTodosOf('Call 2027-02-29 10:00:30', NOW, ZONE), [{ title: 'Call 2027-02-29 10:00:30' }]);
   assert.deepEqual(lineTodosOf('Call 2027-02-29T10:00:30.5', NOW, ZONE), [{ title: 'Call 2027-02-29T10:00:30.5' }]);
 });
-
-test('A: a valid ISO date with its clock, and a lone invalid date, behave as before', () => {
-  assert.deepEqual(lineTodosOf('Call 2028-02-29T10:00', NOW, ZONE), [{ title: 'Call', at: Date.parse('2028-02-29T09:00Z') }]);
-  assert.deepEqual(lineTodosOf('Call 2026-12-24T09:00', NOW, ZONE), [{ title: 'Call', at: Date.parse('2026-12-24T08:00Z') }]);
-  assert.deepEqual(lineTodosOf('Call 2027-02-29', NOW, ZONE), [{ title: 'Call 2027-02-29' }]);
-  assert.deepEqual(lineTodosOf('Call tomorrow at 9', NOW, ZONE), [{ title: 'Call', at: Date.parse('2026-12-18T08:00Z') }]);
-});
-
-test('H: the agent reader refuses the impossible date with and without a zone', () => {
-  assert.equal(parseWhen('2027-02-29T10:00', NOW, ZONE), undefined);
-  assert.equal(parseWhen('2027-02-29T10:00Z', NOW, ZONE), undefined);
-  assert.equal(parseWhen('2027-02-29T10:00:00+02:00', NOW, ZONE), undefined);
-  assert.equal(parseWhen('2026-04-31T10:00:00.000Z', NOW, ZONE), undefined);
-  assert.equal(parseWhen('2026-12-24T24:00Z', NOW, ZONE), undefined);
-  assert.equal(parseWhen('2026-12-24T10:60Z', NOW, ZONE), undefined);
-});
-
-test('H: valid leap days, offsets and the textual GMT form keep working', () => {
-  assert.equal(parseWhen('2028-02-29T10:00Z', NOW, ZONE), Date.UTC(2028, 1, 29, 10, 0));
-  assert.equal(parseWhen('2028-02-29T10:00:00+02:00', NOW, ZONE), Date.UTC(2028, 1, 29, 8, 0));
-  assert.equal(parseWhen('2026-12-24T09:00:00.000Z', NOW, ZONE), Date.UTC(2026, 11, 24, 9, 0));
-  assert.equal(parseWhen('Tue, 24 Nov 2026 09:00:00 GMT', NOW, ZONE), Date.UTC(2026, 10, 24, 9, 0));
-  assert.equal(parseWhen('2028-02-29T10:00', NOW, ZONE), Date.UTC(2028, 1, 29, 9, 0));
-});

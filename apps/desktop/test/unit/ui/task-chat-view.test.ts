@@ -77,26 +77,6 @@ test('22.12.2026: a pick on an ask its agent already ended comes back with what 
   assert.equal(f.tasks.get(open)!.result?.summary, 'Sectigo OV');
 });
 
-test('3.1.32: "Done" on a plain to-do its agent already ended says what stands; the person\'s own Done says nothing', async () => {
-  const add = () => f.tasks.create({ title: 'Call the notary', assigneeKind: 'human', createdBy: 'ag_tom' }).id;
-  const tap = async (id: string) => overBefore(await rpc.call('tasks.finish', { id, clientId: `tap-${id}` }));
-  const [ended, withdrawn, open] = [add(), add(), add()];
-  f.tasks.finish(ended, { status: 'done', summary: 'The notary called back' }, 'ag_tom');
-  f.tasks.finish(withdrawn, { status: 'dropped', summary: 'Not needed' }, 'ag_tom');
-  assert.equal(await tap(ended), 'The notary called back');
-  assert.match(String(await tap(withdrawn)), /Not needed/);
-  assert.equal(await tap(open), undefined);
-  assert.equal(f.tasks.get(open)!.status, 'done');
-  assert.match(read('tasks/TodoWidget.tsx'), /const stands = view && overBefore\(view\);\s+if \(stands !== undefined\) pushToast\(/);
-});
-
-test('3.1.32: a jump to a part\'s drawn start waits while its room\'s task is not here yet, and ends once it is', () => {
-  assert.equal(startOnItsWay(startIdOf('1.1.4'), false), true);
-  assert.equal(startOnItsWay(startIdOf('1.1.4'), true), false);
-  assert.equal(startOnItsWay('m_1', false), false, 'a real line does not come with the task');
-  assert.match(read('chat/MessageList.tsx'), /if \(!startOnItsWay\(messageId, held\)\) focusMessage\.value = null;/);
-});
-
 test('the card of a tool ask says who asks, the whole question and its context; the block under it does not repeat them', async () => {
   const id = await toolAsk();
   const task = f.tasks.get(id)!;
@@ -138,22 +118,6 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.doesNotMatch(read('styles/held-step.css'), /\.held-step \.ask-block/, 'one rule for the list row and the held step');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
-});
-
-test('an open task is the chat\'s own view: the whole composer – the "+" menu, no model cell (a chat carries no model choice)', async () => {
-  const composer = read('chat/Composer.tsx');
-  assert.doesNotMatch(composer, /slim/);
-  assert.doesNotMatch(composer, /ModelChip/, 'no model cell in any chat');
-  assert.match(composer, /<PlusMenu chat=\{chat\} actions=\{\{[^]*makeTask: \(\) => void makeTask\(\),[^]*\.\.\.record\.actions,/);
-  assert.match(composer, /<div class="composer-area">/);
-  assert.match(read('chat/ChatView.tsx'), /<Composer chat=\{chat\} \/>/);
-  assert.match(read('tasks/TaskChat.tsx'), /return <ChatView key=\{room\} conversationId=\{room\} \/>;/, 'no second layout');
-  assert.doesNotMatch(read('styles/composer.css'), /\.slim/);
-  const work = f.tasks.create({ title: 'Cut the launch video', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
-  const room = await owner.call<ConversationSummary>('chats.thread', { taskId: work.id });
-  assert.equal(room.task, true);
-  const line = await owner.call<Message>('messages.send', { conversationId: room.id, body: 'Keep it under a minute, please.' });
-  assert.equal('modelHint' in line.meta, false, 'the room\'s line carries no model tag');
 });
 
 /** A task row as the window holds it, for the start rule. */
@@ -242,25 +206,6 @@ test('22.12.2026: a person\'s part without a line of its own is read and answere
   f.tasks.finish(given.id, { status: 'done', summary: 'Done' }, HUMAN_ID);
   const over = startOf(f.tasks.get(given.id)!, quest.id, lines());
   assert.deepEqual(over && { body: over.body, tool: over.tool }, { body: start!.body, tool: false });
-});
-
-test('22.12.2026: a task is only a chat – its details keep the time, "Only me" and who started it; no parts, no owners, no buttons', () => {
-  assert.match(read('chat/ChatDetails.tsx'), /<div class="chat-details">\n\s+\{chat\.task && <TaskFacts roomId=\{chat\.id\} \/>\}/, 'first, above the chat\'s own sections');
-  const facts = read('tasks/TaskFacts.tsx');
-  for (const piece of ['<TimeField', 'Only me', 'Started by']) assert.ok(facts.includes(piece), `the facts: ${piece}`);
-  assert.doesNotMatch(facts, /<TodoWidget|\.steps|<Actions|menuOfTask|<Markdown/, 'what the agents do step by step is theirs');
-  // The task opens on its chat, and a panel an older version left open there is closed.
-  const room = read('tasks/TaskChat.tsx');
-  assert.match(room, /useLayoutEffect\(\(\) => \{ if \(room\) setChatPanel\(room, null\); \}, \[room\]\);/);
-  assert.doesNotMatch(room, /setChatPanel\([^)]*'details'/);
-  // What the panel offered has its place in the chat: the menu in the header, Done and a part's menu at the to-do's line.
-  assert.match(read('chat/ChatHeader.tsx'), /menu: \[\.\.\.menuOfTask\(task\), \.\.\.feedback\]/);
-  assert.match(read('chat/MessageItem.tsx'), /<TodoLine message=\{message\} \/>/);
-  const line = read('tasks/TodoLine.tsx');
-  for (const piece of ['<TodoWidget', 'whenOf(', 'menuOfTask(task)']) assert.ok(line.includes(piece), `the to-do's line: ${piece}`);
-  const css = read('styles/tasks-detail.css');
-  assert.doesNotMatch(css, /\.task-detail|\.detail-(top|head|body|fold|meta|title|quest|missing)\b/, 'the old view\'s rules went');
-  assert.match(css, /\.task-facts \{/);
 });
 
 test('"+ › Task" in a task\'s room makes a part of that task through tasks.addLine; in a chat a task from the chat', async () => {

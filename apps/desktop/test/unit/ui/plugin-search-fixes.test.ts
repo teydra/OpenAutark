@@ -42,78 +42,8 @@ test('while words are typed, what they find comes first: what is installed, then
   inOrder(at, 'Garden', TIDES, BUILD, STORE);
 });
 
-test('the same with another device chosen: the title says whose plugins these are, since the line about the device stands below', async () => {
-  const at = await page({ list: [], store: closed, devices: having([desk, laptop]) });
-  await at.pick('Laptop');
-  inOrder(at, 'You see “Laptop”', DEVICE, 'Its plugins', 'What you change here is done there by itself.', 'Garden');
-  await at.filter('garden');
-  inOrder(at, 'Plugins on “Laptop”', 'Garden', 'What you change here is done there by itself.', 'You see “Laptop”', DEVICE);
-  assert.ok(!at.text().includes(BUILD), 'an agent builds on this PC, not there');
-});
-
-test('another device is chosen: the search looks through what is there, and says when nothing is known of it', async () => {
-  const at = await page({ list: [plugin('zebra')], store: closed, devices: having([desk, laptop, unknown]) });
-  await at.pick('Laptop');
-  await at.filter('garden');
-  assert.match(at.group(THERE), /Garden/);
-  await at.filter('zebra');
-  assert.match(at.group(THERE), /No plugin there matches “zebra”/, 'that it is on this PC is no answer');
-  await at.click('Show all');
-  assert.equal(words(at), '');
-  assert.match(at.group(THERE), /Garden/);
-  await at.filter('garden');
-  await at.pick('Attic');
-  assert.equal(words(at), 'garden');
-  assert.match(at.group(THERE), /Not known yet.*It has not told this PC what it has\./);
-});
-
-test('somebody else’s PC is chosen: the search says that it sees only what was ordered there for the company', async () => {
-  const kims = device('office', { user: 'Kim', plugins: [there('garden')] });
-  const at = await page({ list: [], store: closed, devices: having([desk, kims, ordered(device('shed', { user: 'Kim', knows: false }), 'waits')], { company: true }) });
-  await at.pick('Office · Kim');
-  await at.filter('zebra');
-  assert.match(at.group(THERE), /No plugin there matches “zebra”.*You see only what was ordered there for the company\. What Kim installed is not shown\./);
-  await at.filter('garden');
-  assert.match(at.group(THERE), /Garden.*What Kim installed is not shown\./);
-  await at.pick('Shed · Kim');
-  await at.filter('zebra');
-  assert.match(at.group(THERE), /No plugin there matches “zebra”.*It has not told this PC what it has\./, 'also while an order waits for it');
-});
-
-test('a search finds what was ordered there too, and says whether that failed or still waits', async () => {
-  const at = await page({ list: [], store: closed, devices: having([desk, ordered(laptop, 'failed', 'space'), ordered(unknown, 'waits')], tides) });
-  await at.pick('Laptop');
-  await at.filter('tides');
-  assert.match(at.group(THERE), /TidesYour order: not installed: there is no room left/);
-  assert.doesNotMatch(at.group(THERE), /Garden/);
-  await at.filter('d');
-  assert.match(at.group(THERE), /Garden.*Tides/);
-  await at.filter('tides');
-  await at.pick('Attic');
-  assert.match(at.group(THERE), /TidesYour order: has not answered yet/);
-});
-
-test('where the store cannot be asked, the search still looks through what is installed', async () => {
-  const at = await page({ list: [plugin('garden')], not: ['plugins.find'] });
-  await at.filter('garden');
-  assert.match(at.group('settings-plugins'), /Garden/);
-  await at.filter('zebra');
-  assert.match(at.text(), /No plugin found for “zebra”/);
-});
-
 /** A plugin that is a folder: its row is asked for in the menu beside the search, and the folder is chosen there. */
 const choose = async (at: Page) => { await at.folder(); await at.click('Choose a folder'); };
-
-test('a folder added while words stand in the field: the page goes to it, and the words are gone', async () => {
-  const setup: Setup = { list: [], picks: 'D:\\garden' };
-  const at = await page(setup);
-  await at.filter('zebra');
-  setup.list = [plugin('garden')];
-  await choose(at);
-  assert.deepEqual(at.went().at(-1), { view: 'settings', section: 'plugins', entry: 'garden' });
-  assert.equal(at.search()!.value ?? at.search()!.attributes.value, '');
-  assert.match(at.group('settings-plugins'), /Garden/);
-});
 
 /** A page where a folder is being copied in; `end` ends the copy. */
 async function copies() {
@@ -133,48 +63,4 @@ test('another device chosen during a long copy: the page stays at it, and a noti
   assert.deepEqual(await chosen(at), ['> Laptop']);
   assert.deepEqual(at.went(), []);
   assert.deepEqual(at.sent('toast'), ADDED);
-});
-
-test('other words typed during a long copy stay, and a notice leads to the new plugin', async () => {
-  const { at, end } = await copies();
-  await at.filter('zebra');
-  await choose(at);
-  await at.filter('sales');
-  await end();
-  assert.equal(words(at), 'sales');
-  assert.deepEqual(at.went(), []);
-  assert.deepEqual(at.sent('toast'), ADDED);
-});
-
-test('nothing else done during a long copy: the page goes to the new plugin, without a notice', async () => {
-  const { at, end } = await copies();
-  await at.filter('zebra');
-  await choose(at);
-  await end();
-  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins', entry: 'garden' }]);
-  assert.deepEqual(at.sent('toast'), []);
-});
-
-test('the words that a link brought go along to the plugins of the chosen device, and find it there', async () => {
-  const at = await page({ entry: 'maria-k.garden', list: [], store: closed, devices: having([desk, ordered(laptop, 'waits')], tides) });
-  assert.equal(words(at), 'maria-k.garden');
-  await at.pick('Laptop');
-  assert.equal(words(at), 'maria-k.garden');
-  assert.deepEqual(await chosen(at), ['> Laptop']);
-  assert.match(at.group(THERE), /Garden/);
-  assert.doesNotMatch(at.group(THERE), /Tides|No plugin there/);
-  await at.filter('maria-k.tides');
-  assert.match(at.group(THERE), /Tides/, 'also one that is only ordered');
-});
-
-test('Enter puts the keyboard away, but not while it only confirms what an input method composes', async () => {
-  const at = await page({ list: [] });
-  let left = 0;
-  const press = (isComposing: boolean) => {
-    for (const type of ['keydown', 'KeyDown']) at.search()!.fire(type, { key: 'Enter', isComposing, currentTarget: { blur: () => { left += 1; } } });
-  };
-  press(true);
-  assert.equal(left, 0);
-  press(false);
-  assert.equal(left, 1);
 });

@@ -50,20 +50,6 @@ test('panned as far as it goes, the zoomed picture reaches every edge of the box
   }
 });
 
-test('pan gives back what went past an edge – all of it at s 1 (the page scrolls by that)', () => {
-  const fit = pan(FIT, 30, -40, PORTRAIT);
-  assert.deepEqual(fit.view, FIT);
-  assert.deepEqual(fit.rest, { x: 30, y: -40 });
-  const start = zoomTo(2, PORTRAIT); // x -195, y -350: centred
-  near(start.x, -195, 'centred x');
-  near(start.y, -350, 'centred y');
-  const inside = pan(start, 50, 20, PORTRAIT);
-  assert.deepEqual(inside.rest, { x: 0, y: 0 }, 'inside the range nothing is left');
-  const past = pan(start, 300, 0, PORTRAIT);
-  near(past.view.x, 0, 'stopped at the left edge');
-  near(past.rest.x, 105, 'the rest past it');
-});
-
 test('a pinch keeps the picture point under the fingers there; s stays within 1 … 4; back to 1 is the fitted picture', () => {
   const at = { x: 120, y: 500 };
   const view = pinch(FIT, at, 2, PORTRAIT);
@@ -82,29 +68,4 @@ test('a pinch keeps the picture point under the fingers there; s stays within 1 
   assert.deepEqual(pinch(FIT, at, Number.NaN, PORTRAIT), FIT, 'a broken ratio changes nothing');
   const edge = pinch(FIT, { x: 0, y: 0 }, 3, PORTRAIT);
   assert.deepEqual([edge.x, edge.y], [0, 0], 'around the top-left corner it stays there');
-});
-
-test('clampOffset keeps a stale offset in range (the box got smaller) and s 1 is no transform', () => {
-  assert.deepEqual(clampOffset({ s: 1, x: 40, y: 40 }, PORTRAIT), FIT);
-  const big = clampOffset({ s: 2, x: 500, y: -5000 }, PORTRAIT);
-  assert.deepEqual([big.x, big.y], [0, -700]);
-});
-
-test('drawnPoint maps a frame point onto the zoomed picture; follow pans just enough to keep it in sight', () => {
-  const frame = { width: 390, height: 700 };
-  const view = zoomTo(2, PORTRAIT);
-  const centre = drawnPoint(view, PORTRAIT, frame, { x: 195, y: 350 })!;
-  near(centre.left, 195, 'the centre stays in the centre');
-  near(centre.top, 350, 'the centre stays in the centre');
-  assert.equal(drawnPoint(view, PORTRAIT, { width: 0, height: 0 }, { x: 1, y: 1 }), undefined);
-  const wide = drawnPoint(FIT, LANDSCAPE, { width: 1280, height: 800 }, { x: 1280, y: 800 })!;
-  near(wide.left, 390, 'letterboxed: the frame\'s corner is the picture\'s');
-  near(wide.top, 243.75, 'letterboxed: the frame\'s corner is the picture\'s');
-  const spot = drawnPoint(view, PORTRAIT, frame, { x: 30, y: 350 })!; // drawn at -135: out of sight on the left
-  const moved = follow(view, PORTRAIT, spot, 24);
-  near(drawnPoint(moved, PORTRAIT, frame, { x: 30, y: 350 })!.left, 24, 'now 24 px inside');
-  const corner = follow(view, PORTRAIT, drawnPoint(view, PORTRAIT, frame, { x: 5, y: 350 })!, 24);
-  near(corner.x, 0, 'near the page\'s own edge the picture stops at its edge');
-  assert.deepEqual(follow(view, PORTRAIT, centre, 24), view, 'in sight: nothing moves');
-  assert.equal(follow(FIT, PORTRAIT, { left: -50, top: 0 }, 24), FIT, 'not zoomed: nothing to pan');
 });

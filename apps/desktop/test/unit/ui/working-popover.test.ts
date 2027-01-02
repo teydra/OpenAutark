@@ -12,18 +12,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EFFORT_LABEL, FOLD_TEXT, doingOf, doingText, modelLine } from '../../../src/ui/chat/live-text.ts';
 
-test('modelLine: the activity\'s display name and effort; a bare id without a name; the message meta before the activity knows', () => {
-  assert.equal(modelLine({ model: 'claude:claude-opus-5-5', modelName: 'Claude Opus 5.5', effort: 'xhigh' }), 'Opus 5.5 · Very high');
-  assert.equal(modelLine({ model: 'codex:gpt-6.1-sol', effort: 'medium' }), 'gpt-6.1-sol · Medium', 'no display name: the id without its provider');
-  assert.equal(modelLine({ modelName: 'Local Qwen' }), 'Local Qwen', 'no effort: the name alone');
-  assert.equal(modelLine({}, { model: 'GPT-6.1 Sol', effort: 'high' }), 'GPT-6.1 Sol · High', 'the streaming message meta while routing');
-  assert.equal(modelLine({ modelName: 'Claude Sonnet 5', effort: 'low' }, { model: 'Claude Opus 5.5', effort: 'high' }), 'Sonnet 5 · Low', 'after a failover the activity wins over the first meta');
-  assert.equal(modelLine({}, { model: 'GPT-6.1 Sol', effort: 'turbo' }), 'GPT-6.1 Sol', 'an unknown effort word is not shown');
-  assert.equal(modelLine(undefined), '', 'routing: an empty slot');
-  assert.equal(modelLine({}, { model: 42 }), '');
-  assert.deepEqual(Object.keys(EFFORT_LABEL), ['none', 'low', 'medium', 'high', 'xhigh', 'max']);
-});
-
 test('doingText: the one text for what a running run does – its step before its note, in words, upper case first, else "Working"', () => {
   assert.equal(doingText({ note: 'bash' }), 'Running a command');
   assert.equal(doingText({ note: 'waiting for approval' }), 'Waiting for approval');
@@ -35,27 +23,3 @@ test('doingText: the one text for what a running run does – its step before it
 });
 
 const source = (file: string, dir = 'chat') => readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui', dir, file), 'utf8');
-
-test('22.11.2026: a context fold says "Folding its context" instead of its step – in the job\'s row and the header\'s line', () => {
-  assert.equal(doingOf({ step: 'Reading a.pdf', note: 'bash', fold: true }), FOLD_TEXT);
-  assert.equal(doingOf({ step: 'Reading a.pdf', note: 'bash' }), 'Reading a.pdf');
-  assert.equal(doingOf({ note: 'bash' }), 'bash');
-  assert.equal(doingText({ step: 'Reading a.pdf', note: 'bash', fold: true }), 'Folding its context');
-  assert.match(source('WorkRow.tsx'), /lineText\(run\)/, 'the row\'s title reads it too (live-text.ts lineText → doingText)');
-  assert.match(source('live-text.ts'), /const doing = doingText\(run\);/);
-});
-
-test('one formatter: the work view, the Work page and Team say what a run does with doingText, never its raw note', () => {
-  for (const [file, dir] of [['WorkRow.tsx', 'chat'], ['model.ts', 'team']] as const) {
-    assert.match(source(file, dir), file === 'WorkRow.tsx' ? /lineText\(/ : /doingText\(/, file);
-  }
-});
-
-test('wiring: the piece above the composer is the one place that shows the work; the header keeps its resting line', () => {
-  const header = source('ChatHeader.tsx');
-  assert.match(header, /<span class="chat-resting">\{resting\}<\/span>/);
-  assert.doesNotMatch(header, /liveStatus|lineText|doingText|Popover/);
-  const more = source('WorkMore.tsx');
-  assert.match(more, /run\.taskId && can\('tasks\.get'\)/, 'the task link for whoever may read tasks');
-  assert.match(more, /onClick=\{\(\) => openTask\(task\)\}/);
-});

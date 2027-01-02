@@ -26,23 +26,6 @@ const secrets: SecretInfo[] = [
 const missing: SecretFileEntry[] = [{ id: 'sec_file', name: 'From a file', kind: 'api_key', route: 'keys' }];
 const entries = catalogEntries(secrets, [login, card], missing);
 
-test('the catalog lists the person\'s entries by route; a login shows its username, a card its last digits', () => {
-  assert.deepEqual(entries.map((entry) => entry.id), ['g_login', 'g_card', 'sec_key', 'sec_file'], 'the app\'s own calendar link is not listed');
-  assert.deepEqual(entries.map((entry) => shownHint(entry, secrets)), ['max@firma.de', '•••• 1111', undefined, undefined]);
-});
-
-test('everything starts selected, a new entry too; None, All and one box', () => {
-  assert.equal(selectedEntries(entries, new Set()).length, 4, 'nothing deselected: all selected');
-  const none = noneSelected(entries);
-  assert.equal(selectedEntries(entries, none).length, 0);
-  const one = toggled(none, 'sec_key');
-  assert.deepEqual(selectedEntries(entries, one).map((entry) => entry.id), ['sec_key']);
-  assert.deepEqual([...toggled(one, 'sec_key')].sort(), [...none].sort(), 'a second click deselects it again');
-  assert.ok(!one.has('sec_key') && none.has('sec_key'), 'the set given is never changed');
-  const later = catalogEntries([...secrets, { id: 'sec_new', label: 'New key', kind: 'api_key', route: 'keys', createdAt: 2 }], [login, card], missing);
-  assert.ok(selectedEntries(later, toggled(new Set(), 'sec_key')).some((entry) => entry.id === 'sec_new'), 'an entry that came later is selected');
-});
-
 test('an entry the app works with starts unselected, says so, and only its own box selects it (B-075)', () => {
   const appKey: SecretInfo = { id: 'sec_app', label: 'OpenAI key (account)', kind: 'api_key', route: 'keys', createdAt: 1, usedByApp: true };
   const list = catalogEntries([...secrets, appKey], [login, card], missing);

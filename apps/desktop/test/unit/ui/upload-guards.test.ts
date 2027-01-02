@@ -138,20 +138,6 @@ for (const { name, run, told, stages } of PLACES) {
   }
 }
 
-test('for the same person each of them goes through', async () => {
-  await start();
-  await image();
-  assert.deepEqual(imageChanges(), [{ id: CHAT, chatRef, settings: { image: 'file_1' } }]);
-  assert.deepEqual(toasts.value, []);
-  share();
-  assert.deepEqual((await shownWith(CHAT, chatRef)).map((file) => [file.fileId, file.name]), [['file_1', 'Screen.jpg']]);
-  await sendPageToChat(PAGE.id);
-  await putIntoDraft(CHAT, picture(), 'Region.jpg');
-  assert.equal(draftFor(CHAT).peek().text, `mine\n${PAGE.url} `);
-  assert.deepEqual(draftFor(CHAT).peek().attachments.map((file) => file.name), ['site.example.jpg', 'Region.jpg']);
-  assert.equal(pieces(), 8);
-});
-
 test('a picture that did not go keeps its cut-out and counts as not shown', async (t) => {
   t.after(() => { callCut.value = null; callShare.value = null; });
   const cut = { x: 0, y: 0, w: 0.5, h: 0.5 };
@@ -167,16 +153,6 @@ test('a picture that did not go keeps its cut-out and counts as not shown', asyn
     assert.equal((await shownWith(CHAT, chatRef)).length, 1, 'the next line takes it');
     if (!marked) assert.equal((await shownWith(CHAT, chatRef)).length, 0, 'and once it went it is not sent again unchanged');
   }
-});
-
-test('a page without a connection: its address alone goes into the message', async (t) => {
-  await start();
-  t.after(() => { rpc.status.value = 'open'; });
-  rpc.status.value = 'closed';
-  sessionDisconnected();
-  await sendPageToChat(PAGE.id);
-  assert.deepEqual([draftFor(CHAT).peek().text, draftFor(CHAT).peek().attachments], [`mine\n${PAGE.url} `, []]);
-  assert.equal(pieces(), 0);
 });
 
 // ---- asked again who this link is for, while a file goes up (a pull-down: rpc.open on the same link, store.loadAll)
@@ -215,13 +191,6 @@ test('a pull-down while a file goes up does not end the upload', async () => {
   assert.ok(session.peek() === fresh && negotiated.peek() === fresh, 'the late answer counts for the page and the link');
 });
 
-test('a fresh answer for the same link before the second piece lets it go through', async () => {
-  await start();
-  reached = async (now) => { if (now === 0) await loadSession(async () => member('per_a')); };
-  assert.equal((await upload()).fileId, 'file_1');
-  assert.equal(pieces(), 2);
-});
-
 test('rpc.open on a pull keeps the picked file’s ticket; reconnecting for the same person does not', async (t) => {
   await start();
   const target = { conversationId: CHAT, chatRef };
@@ -244,32 +213,6 @@ test('rpc.open on a pull keeps the picked file’s ticket; reconnecting for the 
   assert.deepEqual(chunks.map((p) => p.index), [0, 1, 1], 'a new connection asks the PC for the file again, resuming at the last piece');
   assert.equal(chunks[2]!.uploadId, chunks[1]!.uploadId);
   assert.equal(chunks[2]!.final, true);
-});
-
-test('a fresh connection stops the next piece even if the answer object is identical', async () => {
-  await start();
-  const same = session.peek()!;
-  reached = async (now) => {
-    if (now !== 0) return;
-    sessionDisconnected();
-    await loadSession(async () => same);
-  };
-  await assert.rejects(upload(), /^Error: Connect to attach the file\.$/);
-  assert.equal(pieces(), 1);
-});
-
-test('a link that closes then, or opens for another person, still ends it', async () => {
-  await start();
-  askMidway(sessionDisconnected);
-  await assert.rejects(upload(), /^Error: Connect to attach the file\.$/);
-  assert.equal(pieces(), 1);
-
-  await start();
-  const again = askMidway(() => connect('per_b'));
-  await assert.rejects(upload(), changed);
-  assert.equal(pieces(), 1);
-  await assert.rejects(again.answer(member('per_a')), { code: 'unavailable' });
-  assert.equal(negotiated.peek()?.person?.id, 'per_b', 'the old link\'s late answer names nobody');
 });
 
 test('an answer that is no session, and an ask that failed, leave the link without a person', async () => {

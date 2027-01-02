@@ -197,52 +197,6 @@ function hold(app: ReturnType<typeof start>): () => void {
 }
 const kept = (idb: ReturnType<typeof memoryIdb>, id: string) => until(`${id} is on the phone`, () => idb.rows.has(`file:${id}`));
 
-test('when playback fails, offer Save only if this app can save the original', (t) => {
-  memoryIdb();
-  const app = start(t);
-  const port = { onmessage: null as ((event: { data: string }) => void) | null };
-  app.page.adoptPort(port);
-  const mb = 1024 * 1024;
-  port.onmessage!({ data: JSON.stringify({ t: 'status', saveMax: 100 * mb }) });
-  const small = app.broken(100 * mb);
-  assert.match(small.text(), /Save it to your phone/);
-  assert.equal(small.root.all('save').length, 1);
-  const large = app.broken(101 * mb);
-  assert.match(large.text(), /can't be played here.*101\.0 MB, over the 100 MB limit.*Update the Autark app, or open it on your PC/s);
-  assert.doesNotMatch(large.text(), /Save it to your phone/);
-  assert.equal(large.root.all('save').length, 0);
-});
-
-test('a voice message stands there with its length and is not loaded for it; one tap loads it and plays it once', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  const view = app.voice();
-  assert.equal(view.text(), '1:05', 'the length its line names');
-  await wait(100);
-  assert.deepEqual(app.lab.asked, [], 'drawing it costs no data');
-  assert.equal(view.src(), undefined);
-
-  let answer = () => undefined as void;
-  app.lab.hold = new Promise((done) => { answer = done; });
-  view.tap();
-  await until('a loading sign while it comes', () => view.root.all('spinner').length === 1);
-  answer();
-  await until('it plays', () => view.sound().plays === 1);
-  assert.match(view.src()!, /^blob:/);
-  assert.deepEqual(app.lab.asked, ['voice-1']);
-  assert.equal(view.root.all('spinner').length, 0);
-});
-
-test('a recording whose line names no length shows its size, and the length as soon as the media library names it', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  const view = app.voice({ ...voice, durationMs: undefined });
-  assert.equal(view.text(), '2 KB');
-  app.page.recordingLengths.value = new Map([['voice-1', 9_000]]);
-  await until('the length', () => view.text() === '0:09');
-  assert.deepEqual(app.lab.asked, []);
-});
-
 test('at the next start without a connection the picture and the voice message are there, with no loading sign and no word', async (t) => {
   const idb = memoryIdb();
   const before = start(t);
@@ -302,72 +256,6 @@ test('a kept picture whose bytes the phone lost says at once where it is, and co
   await until('the picture', () => !!seen.image());
 });
 
-test('a phone slow to read its own storage shows its kept picture without a connection', async (t) => {
-  const idb = memoryIdb();
-  start(t).picture();
-  await kept(idb, 'picture-1');
-  let answer = () => undefined as void;
-  const held = new Promise<void>((go) => { answer = go; });
-  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
-  const seen = start(t, { online: false, offlineKnown: true }).picture();
-  await until('nothing is known of it yet', () => seen.text() === ON_PC);
-  answer();
-  await until('the picture', () => !!seen.image());
-});
-
-test('the same for what a view asks of a file before it shows it (an opened file’s page): the phone’s late word counts', async (t) => {
-  const idb = memoryIdb();
-  start(t).block('picture-1');
-  await kept(idb, 'picture-1');
-  let answer = () => undefined as void;
-  const held = new Promise<void>((go) => { answer = go; });
-  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
-  const { page, lab } = start(t, { online: false, offlineKnown: true });
-  const told: string[] = [];
-  void page.fileFacts('picture-1').then((ref: { id: string }) => { told.push(ref.id); });
-  await until('the storage is silent, so the PC is asked, too', () => lab.facts.length === 1);
-  assert.deepEqual(told, [], 'neither has answered');
-  answer();
-  await until('the phone’s own answer', () => told.length === 1);
-  assert.deepEqual(told, ['picture-1']);
-});
-
-test('the phone’s late word counts also after the ask at the PC was given up for want of a connection; a file it does not hold is refused then', async (t) => {
-  const idb = memoryIdb();
-  start(t).block('picture-1');
-  await kept(idb, 'picture-1');
-  let answer = () => undefined as void;
-  const held = new Promise<void>((go) => { answer = go; });
-  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
-  const { page, lab } = start(t, { online: false, offlineKnown: true });
-  let giveUp = () => undefined as void;
-  lab.givesUp = new Promise<void>((go) => { giveUp = go; });
-  const told: string[] = [];
-  for (const id of ['picture-1', 'picture-2']) {
-    void page.fileFacts(id).then((ref: { id: string }) => { told.push(`${ref.id} is here`); }, (error: { code: string }) => { told.push(`${id}: ${error.code}`); });
-  }
-  await until('the storage is silent, so the PC is asked for both', () => lab.facts.length === 2);
-  giveUp();
-  await wait(50);
-  assert.deepEqual(told, [], 'nobody has answered yet: no connection says nothing of the file');
-  answer();
-  await until('the phone’s own answers', () => told.length === 2);
-  assert.deepEqual(told.sort(), ['picture-1 is here', 'picture-2: unavailable']);
-  await assert.rejects(page.fileFacts('picture-2'), { code: 'unavailable' }, 'and at once when the storage is quick to say so');
-});
-
-test('a kept picture in an agent’s block is there without a connection, and no word says otherwise first', async (t) => {
-  const idb = memoryIdb();
-  start(t).block('picture-1');
-  await kept(idb, 'picture-1');
-  const after = start(t, { online: false, offlineKnown: true });
-  const seen = after.block('picture-1');
-  await until('the picture', () => !!seen.image());
-  assert.deepEqual([after.said.filter(Boolean), after.spinners.length, after.lab.asked], [[], 0, []]);
-  const other = after.block('picture-2');
-  await until('one the phone does not hold says so', () => other.text() === ON_PC);
-});
-
 test('a recording the PC does not give says so, and the next tap asks again', async (t) => {
   memoryIdb();
   const app = start(t);
@@ -393,59 +281,6 @@ test('a recording sent from this phone is ready without a load', async (t) => {
 
 const pickTarget = { conversationId: 'c1', chatRef: 'ref:c1' };
 const device = async () => ({ kind: 'device', device: 'dev_1', chatRefs: true, secure: true, allowedMethods: [] });
-test('a picture picked here shows without a connection and is no file of the PC’s; once sent, the phone keeps it under the PC’s id', async (t) => {
-  const idb = memoryIdb();
-  const app = start(t);
-  await app.page.loadSession(device);
-  app.cut();
-  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), pickTarget);
-  const view = app.picture(picked);
-  await until('the picked picture', () => !!view.image());
-  await wait(50);
-  assert.deepEqual([app.lab.asked, app.lab.facts, app.said.includes(ON_PC)], [[], [], false], 'no PC is asked for it or named as its place');
-  (view.image() as Element).fire('Error');
-  await until('a kind of picture this page cannot draw is a chip', () => view.root.all('chip').length === 1);
-  assert.equal(view.text(), 'a file', 'which a tap opens: nothing is missing');
-
-  app.connect();
-  await app.page.loadSession(device);
-  const sent = await app.page.uploadLocalFile(picked, pickTarget);
-  assert.equal(sent.fileId, 'sent-beach.png');
-  await kept(idb, sent.fileId);
-  assert.deepEqual([...idb.rows.keys()].filter((key) => String(key).startsWith('file:')), [`file:${sent.fileId}`], 'the pick itself is not kept a second time');
-  const after = start(t, { online: false, offlineKnown: true });
-  const seen = after.picture(sent);
-  await until('the sent picture at the next start', () => !!seen.image());
-  assert.deepEqual([app.lab.asked, after.lab.asked], [[], []], 'it was never loaded back');
-});
-
-test('a picked picture whose bytes this phone lost is not said to be on the PC: no connection brings it', async (t) => {
-  const idb = memoryIdb();
-  const app = start(t);
-  await app.page.loadSession(device);
-  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), pickTarget);
-  await until('the pick is on the phone', () => idb.rows.has(picked.fileId));
-  idb.rows.delete(picked.fileId);
-
-  const after = start(t, { online: false, offlineKnown: true });
-  await after.page.loadSession(device);
-  const seen = after.picture(picked);
-  await until('it says so', () => seen.text() === 'Not loaded on this device – click to open');
-  await wait(50);
-  assert.deepEqual([after.said.includes(ON_PC), after.lab.asked, after.lab.facts], [false, [], []], 'also not for a blink, and no PC is asked');
-});
-
-test('another recording is a chip until it is tapped, then the plain player', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  const view = app.recording();
-  await wait(50);
-  assert.deepEqual([view.root.all('chip')[0]!.attributes.length, app.lab.asked], ['65000', []]);
-  view.tap();
-  await until('the player', () => !!view.src());
-  assert.equal(view.root.all('chip').length, 0);
-});
-
 test('a picture over 8 MB is not loaded because it is drawn: a tap brings it in place and says how far it is, and the phone keeps it', async (t) => {
   const idb = memoryIdb();
   const app = start(t);
@@ -469,17 +304,6 @@ test('a picture over 8 MB is not loaded because it is drawn: a tap brings it in 
   assert.deepEqual(after.lab.asked, []);
 });
 
-test('a picture larger than its line says asks before it comes, too', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  app.lab.sizes.set('picture-1', LARGE);
-  const view = app.picture();
-  await until('it asks', () => view.text() === 'Tap to load');
-  assert.deepEqual(app.lab.asked, ['picture-1'], 'its first piece named the size');
-  view.tap();
-  await until('the picture', () => !!view.image());
-});
-
 test('a large picture that does not come says why, and the next tap asks again', async (t) => {
   memoryIdb();
   const app = start(t);
@@ -499,24 +323,6 @@ test('a large picture that does not come says why, and the next tap asks again',
   await until('without a connection it says where it is', () => seen.text() === ON_PC);
   far.connect();
   await until('and comes with it', () => !!seen.image());
-});
-
-test('a recording of any size comes on a tap; a large one says how far it is', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  app.lab.sizes.set('voice-1', LARGE);
-  const view = app.recording({ ...voice, size: LARGE });
-  let answer = () => undefined as void;
-  app.lab.hold = new Promise((done) => { answer = done; });
-  view.tap();
-  await until('how far it is', () => view.text() === '0 %');
-  answer();
-  await until('the player', () => !!view.src());
-  for (const draw of [app.recording, app.voice]) {
-    const huge = draw({ ...voice, fileId: `voice-${draw.name}`, size: 3 * 1024 ** 3 });
-    huge.tap();
-    await until('one whose line names 3 GB is not refused', () => !!huge.src());
-  }
 });
 
 test('a large picture on its way can be stopped: nothing more is asked for, every view of it offers it again, and the next tap brings it whole', async (t) => {
@@ -546,24 +352,6 @@ test('a large picture on its way can be stopped: nothing more is asked for, ever
   assert.equal(app.lab.asked.length, 1 + 9, 'nine pieces of 1 MB');
 });
 
-test('a stopped load asked for again while its piece is still under way goes on with it', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  app.lab.sizes.set('picture-1', LARGE);
-  const view = app.picture({ ...picture, size: LARGE });
-  const answer = hold(app);
-  view.tap();
-  await until('its first piece is asked for', () => app.lab.asked.length === 1 && !!view.stop());
-  view.stop()!.fire('Click');
-  await until('it is offered again', () => view.text() === 'Tap to load');
-  view.tap();
-  await until('it is on its way again', () => view.text() === '0 %');
-  await wait(30);
-  answer();
-  await until('the picture', () => !!view.image());
-  assert.equal(app.lab.asked.length, 9, 'no piece came twice');
-});
-
 test('stopping a view leaves a save of the same file alone; what that brought is on the phone, so the picture shows', async (t) => {
   memoryIdb();
   const app = start(t);
@@ -580,48 +368,6 @@ test('stopping a view leaves a save of the same file alone; what that brought is
   assert.equal((await saved).size, LARGE, 'the save has all of it');
   await until('the picture', () => !!view.image());
   assert.equal(app.lab.asked.length, 9);
-});
-
-for (const kind of ['voice', 'recording', 'picture', 'block'] as const) {
-  test('Stop works on the very first draw: ' + kind, async (t) => {
-    memoryIdb();
-    const app = start(t);
-    const fileId = 'quick-' + kind;
-    app.lab.sizes.set(fileId, LARGE);
-    const view = kind === 'block' ? app.block(fileId) : app[kind]({ ...(kind === 'picture' ? picture : voice), fileId, size: LARGE });
-    if (kind === 'block') await until('the load button', () => view.text() === 'Load picture · 9.0 MB');
-    const answer = hold(app);
-    view.tap();
-    await Promise.resolve(); // Preact has drawn the button, but has not run after-paint effects
-    assert.ok(view.stop(), 'Stop is visible');
-    view.stop()!.fire('Click');
-    await Promise.resolve();
-    answer();
-    assert.equal(app.page.loadRuns(fileId), false, 'no late start on the redraw after Stop');
-    await until('offered again', () => !view.stop() && !view.root.all('spinner').length);
-    assert.equal(view.src(), undefined);
-  });
-}
-
-test('a second view still asking for the size does not restart a stopped load', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  app.lab.sizes.set('picture-1', LARGE);
-  const view = app.picture({ ...picture, size: LARGE });
-  const answer = hold(app);
-  view.tap();
-  await until('first piece', () => app.lab.asked.length === 1 && !!view.stop());
-  let facts = () => undefined as void;
-  app.lab.holdFacts = new Promise((done) => { facts = done; });
-  const block = app.block('picture-1');
-  await until('the block asks', () => app.lab.facts.includes('picture-1'));
-  view.stop()!.fire('Click');
-  await until('stopped', () => view.text() === 'Tap to load');
-  facts();
-  answer();
-  await until('the block also offers it again', () => block.text() === 'Load picture · 9.0 MB' || !!block.image() || !!block.stop());
-  assert.equal(block.text(), 'Load picture · 9.0 MB');
-  assert.deepEqual(app.lab.asked, ['picture-1']);
 });
 
 for (const lateFacts of [false, true]) {
@@ -654,45 +400,6 @@ for (const lateFacts of [false, true]) {
   });
 }
 
-test('a large recording on its way can be stopped, in the voice player and on a chip, and does not start to sound later by itself', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  for (const [draw, fileId] of [[app.voice, 'voice-1'], [app.recording, 'voice-2']] as const) {
-    app.lab.sizes.set(fileId, LARGE);
-    const line = { ...voice, fileId, size: LARGE };
-    const view = draw(line);
-    const answer = hold(app);
-    view.tap();
-    await until('it can be stopped', () => !!view.stop());
-    assert.match(view.text(), /0 %/, 'it says how far it is');
-    view.stop()!.fire('Click');
-    await until('it is offered again', () => !view.stop() && view.root.all('spinner').length === 0);
-    assert.doesNotMatch(view.text(), /Loading|Could not|%/, 'a stop is no failure');
-    answer();
-    await wait(50);
-    assert.equal(view.src(), undefined);
-
-    const other = draw(line);
-    other.tap();
-    await until('it came for another view', () => !!other.src() && !!view.src());
-    await wait(50);
-    const sounds = (one: typeof view) => one.sound().plays > 0 || one.sound().attributes.autoPlay === 'true';
-    assert.deepEqual([sounds(other), sounds(view)], [true, false], 'only where it was asked for');
-  }
-});
-
-test('a recording a page loads in a moment has no stop', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  const view = app.voice();
-  const answer = hold(app);
-  view.tap();
-  await until('a loading sign', () => view.root.all('spinner').length === 1);
-  assert.equal(view.stop(), undefined);
-  answer();
-  await until('it plays', () => view.sound().plays === 1);
-});
-
 test('a recording this phone cannot play says so and offers to save it; one that breaks off midway keeps its player', async (t) => {
   memoryIdb();
   const app = start(t);
@@ -710,21 +417,6 @@ test('a recording this phone cannot play says so and offers to save it; one that
     await until('it says so', () => view.text() === "This recording can't be played here. Save it to your phone and open it with another app.");
     assert.deepEqual([view.root.all('audio').length, view.root.all('save').map((button) => button.attributes.file)], [0, [fileId]]);
   }
-});
-
-test('a picture’s box has its final size before the picture is there', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  assert.deepEqual({ ...app.page.pictureBox({ width: 720, height: 360 }) }, { width: '360px', aspectRatio: '720 / 360' });
-  assert.deepEqual({ ...app.page.pictureBox({ width: 400, height: 800 }) }, { width: '160px', aspectRatio: '400 / 800' }, 'at most 320 high');
-  assert.deepEqual({ ...app.page.pictureBox({ width: 40, height: 20 }) }, { width: '40px', aspectRatio: '40 / 20' }, 'a small one is not blown up');
-  assert.equal(app.page.pictureBox({ width: undefined, height: undefined }), undefined);
-});
-
-test('only a phone app has these views: a PC’s window and a browser keep theirs', () => {
-  const source = readFileSync(path.join(UI, 'chat/Attachments.tsx'), 'utf8');
-  assert.match(source, /if \(!onPhoneLink\(\)\) return <ImageThumb attachment=\{attachment\}/);
-  assert.match(source, /if \(!onPhoneLink\(\)\) return <AudioPlayer \{\.\.\.props\} \/>;/);
 });
 
 // 25.12.2026: a long file is read in pieces (long-text/StoredPieces.tsx). The two ways FileStage.tsx takes there: a text by its

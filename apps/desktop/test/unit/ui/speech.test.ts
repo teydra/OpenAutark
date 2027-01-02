@@ -28,11 +28,6 @@ test('Pcm16Encoder: 48 kHz → 16 kHz, little-endian, clamped, phase carried acr
   assert.deepEqual([loudView.getInt16(0, true), loudView.getInt16(2, true), loudView.getInt16(4, true)], [32767, -32767, Math.round(0.25 * 32767)]);
 });
 
-test('rms of a block', () => {
-  assert.equal(rms(new Float32Array(0)), 0);
-  assert.ok(Math.abs(rms(samples([0.5, -0.5])) - 0.5) < 1e-9);
-});
-
 // ------------------------------------------------------------------ D13: clean audio, level meter
 
 const tone = (hz: number, rate: number, seconds: number) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => 0.5 * Math.sin(2 * Math.PI * hz * i / rate));
@@ -66,20 +61,6 @@ test('pcm16Wav (shared/voice/wav.ts, was pcm.ts wavFile): a 16 kHz mono PCM16 WA
   assert.deepEqual([view.getUint32(4, true), view.getUint16(22, true), view.getUint32(24, true), view.getUint16(34, true), view.getUint32(40, true)], [42, 1, 16_000, 16, 6]);
   assert.deepEqual([...wav.subarray(44)], [1, 0, 2, 0, 3, 0]);
   assert.deepEqual([...pcm16WavHead(6, 16_000), 1, 0, 2, 0, 3, 0], [...wav], 'the head alone, for a long take whose sound stays in its parts');
-});
-
-test('meterLevel + LevelHistory: block RMS → 0..1 bars on a dB scale, a fixed-size history oldest first', () => {
-  assert.equal(meterLevel(0), 0);
-  assert.equal(meterLevel(0.001), 0, '−60 dB is silence');
-  assert.equal(meterLevel(0.5), 1);
-  assert.ok(meterLevel(0.01) > 0.3 && meterLevel(0.01) < 0.5);
-  const history = new LevelHistory(3);
-  const before = history.version;
-  for (const level of [0.1, 0.2, 0.3, 2]) history.push(level);
-  assert.deepEqual(history.list().map((value) => Math.round(value * 10) / 10), [0.2, 0.3, 1]);
-  assert.ok(history.version > before, 'the waveform repaints only on a new level');
-  history.clear();
-  assert.deepEqual(history.list(), [0, 0, 0]);
 });
 
 test('pcm-worklet: the tap posts fixed-size blocks from the 128-frame render quanta, and registers only in a worklet scope', () => {

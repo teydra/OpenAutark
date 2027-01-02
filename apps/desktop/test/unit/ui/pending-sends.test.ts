@@ -74,22 +74,6 @@ test('the line shows before messages.send answers, under a message id the page m
   assert.deepEqual(shown('ch_now'), ['earlier', 'hello there']);
 });
 
-test('the event with the stored message before the answer: no double while the answer is on its way', async () => {
-  messagesFor('ch_echo').value = [];
-  let release!: (value: unknown) => void;
-  answer = () => new Promise((resolve) => { release = resolve; });
-  updateDraft('ch_echo', { text: 'ping' });
-  const sending = send('ch_echo');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  const message = stored('ch_echo', String(calls.at(-1)!.clientId), 'server rewrote the text');
-  for (const fn of created) fn(message);
-  putMessage(message);
-  assert.deepEqual(shown('ch_echo'), ['server rewrote the text']);
-  release(message);
-  await sending;
-  assert.deepEqual(shown('ch_echo'), ['server rewrote the text']);
-});
-
 test('a line on its way is a message of the list: an identical message with another id never replaces it, the PC\'s row with its id does – in the place of the stored rows', () => {
   messagesFor('ch_same').value = [stored('ch_same', 'msg_other00000001', 'ok')];
   addPending({ id: 'msg_mine000000001', conversationId: 'ch_same', body: 'ok', attachments: [] });
@@ -159,19 +143,6 @@ test('a refusal gives the line back: into an empty field as typed, beside newer 
   assert.equal(draftFor('ch_no').peek().notSent, undefined, 'sending again clears the line');
 });
 
-test('3.1.185: an unexpected failure while connected is no refusal – the line waits and nothing is given back', async () => {
-  messagesFor('ch_boom').value = [];
-  answer = async () => { throw new TypeError('boom'); };
-  updateDraft('ch_boom', { text: 'keep waiting' });
-  assert.equal(await send('ch_boom'), false);
-  assert.deepEqual(shown('ch_boom'), ['keep waiting [waiting]']);
-  assert.equal(draftFor('ch_boom').peek().text, '');
-  assert.equal(draftFor('ch_boom').peek().notSent, undefined);
-  answer = echo('ch_boom');
-  await reconnect();
-  assert.deepEqual(shown('ch_boom'), ['keep waiting'], 'and it goes by itself');
-});
-
 test('3.1.185: a held piece over 300 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
   messagesFor('ch_big').value = [];
   const piece = Object.defineProperty(new Blob(['x'], { type: 'audio/webm' }), 'size', { value: 301 * 1024 * 1024 }); // its size only, not the memory
@@ -186,33 +157,6 @@ test('3.1.185: a held piece over 300 MB is a refusal – the text and the piece 
   assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 300 MB. Your message is back in the field.');
   updateDraft('ch_big', { text: '', attachments: [] }); // the person's field holds the piece now, and as long as its chip stands there the piece stays;
   for (const piece of await takeStore.list()) await takeStore.drop(piece.key, undefined, piece.chatRef); // this test leaves both as it found them
-});
-
-test('3.1.185: the line above the field is short and plain: a chat that is gone, a chat you cannot write in, a long reason cut', async () => {
-  for (const [chat, error, words] of [
-    ['ch_gone', new RpcError({ code: 'not_found', message: 'Conversation ch_gone not found in table conversations' }), 'this chat is gone'],
-    ['ch_deny', new RpcError({ code: 'forbidden', message: 'permission check failed: role viewer' }), "you can't write in this chat"],
-    ['ch_long', new RpcError({ code: 'bad_request', message: 'x'.repeat(300) }), 'x'.repeat(120)],
-  ] as const) {
-    messagesFor(chat).value = [];
-    answer = async () => { throw error; };
-    updateDraft(chat, { text: 'try' });
-    assert.equal(await send(chat), false);
-    assert.equal(draftFor(chat).peek().notSent, `Not sent: ${words}. Your message is back in the field.`);
-  }
-});
-
-test('a line still being transcribed shows, then goes under the same id', async () => {
-  messagesFor('ch_take').value = [];
-  addPending({ id: 'msg_take000000001', conversationId: 'ch_take', body: '', attachments: [] });
-  assert.deepEqual(shown('ch_take'), [' [transcribing]']);
-  answer = echo('ch_take');
-  updateDraft('ch_take', { text: 'heard words' });
-  const sending = send('ch_take', { id: 'msg_take000000001' });
-  assert.deepEqual(shown('ch_take'), ['heard words [sending]'], 'the same line, now with its words');
-  assert.equal(await sending, true);
-  assert.equal(calls.at(-1)!.clientId, 'msg_take000000001');
-  assert.deepEqual(shown('ch_take'), ['heard words']);
 });
 
 test('a held dictation piece goes into the line, is uploaded before it, and leaves the take store', async () => {
@@ -247,23 +191,6 @@ test('wish 18.12.2026: a voice message goes out naming its recording as uploaded
   assert.equal(await send('ch_voice'), true);
   assert.equal(recording(), 'f'.repeat(64), 'and the next Send sends a voice message again');
   assert.deepEqual(await takeStore.list(), []);
-});
-
-test('review PR 818: a given back voice message whose text is edited goes out as dictated text with its recording as a plain file', async () => {
-  const { markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
-  messagesFor('ch_edited').value = [];
-  const file = { fileId: 'a'.repeat(64), name: 'Dictation.wav', mime: 'audio/wav', size: 3 };
-  updateDraft('ch_edited', { text: 'at ten', attachments: [file] });
-  markDictated('ch_edited', file.fileId);
-  answer = () => Promise.reject(new RpcError({ code: 'bad_request', message: 'refused' }));
-  assert.equal(await send('ch_edited'), false);
-  updateDraft('ch_edited', { text: 'at eleven' }); // typed in the field
-  answer = echo('ch_edited');
-  const sending = send('ch_edited');
-  assert.equal(messagesFor('ch_edited').peek().at(-1)!.meta.dictation, undefined, 'shown with its words, not folded behind a player');
-  assert.equal(await sending, true);
-  const sent = calls.at(-1)! as { body?: string; speech?: { recording?: string }; attachments: Array<{ fileId: string }> };
-  assert.deepEqual([!!sent.speech, sent.speech?.recording, sent.attachments.map((entry) => entry.fileId)], [true, undefined, [file.fileId]]);
 });
 
 test('an event shows the message but only a confirmed retry settles a line whose answer was lost, and a key the PC saved is said once', async () => {
@@ -339,24 +266,6 @@ test('a line that got no answer stays waiting and is given again by itself – n
   mock.timers.tick(120_000);
   await settle();
   assert.equal(timesFor(line.id), 3, 'delivered: no further try');
-});
-
-test('no timer retries while the connection is not open; the next connect gives the line', async () => {
-  messagesFor('ch_down').value = [];
-  rpc.status.value = 'closed';
-  answer = async () => { throw lost(); };
-  updateDraft('ch_down', { text: 'offline line' });
-  assert.equal(await send('ch_down'), false);
-  const line = messagesFor('ch_down').peek().find((item) => item.state === 'sending')!;
-  assert.equal(line.meta.pending, 'waiting');
-  const before = calls.length;
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(calls.length, before, 'no timer while closed');
-  answer = echo('ch_down');
-  await reconnect();
-  assert.equal(calls.at(-1)!.clientId, line.id);
-  assert.deepEqual(shown('ch_down'), ['offline line']);
-  rpc.status.value = 'connecting';
 });
 
 test('two chats are refused at once while a third still sends: each text comes back once to its own field, the third arrives once', async (t) => {

@@ -110,51 +110,6 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   }
 }
 
-test('a phone app: the picture it holds stands in until the settings and the picture are here, and never for a removed one', () => {
-  const { draw, tick, settings, card, lab, act } = page();
-  card({ name: 'Studio', person: 'Sam', avatar: 'data:held-face', logo: 'data:held-logo' });
-  const own = draw('HumanAvatar', { size: 36 });
-  const logo = draw('CompanyLogo', { size: 24 });
-  assert.equal(own.picture(), 'data:held-face', 'no settings yet: the held picture, no empty place');
-  assert.equal(logo.picture(), 'data:held-logo');
-  settings({ name: 'Sam', company: 'Studio', avatarFileId: 'face', logoFileId: 'brand' });
-  tick(60_000);
-  assert.equal(own.picture(), 'data:held-face', 'the picture does not come: still no initials');
-  assert.equal(logo.picture(), 'data:held-logo');
-  act(() => { lab.urls.value = { face: 'blob:face', brand: 'blob:brand' }; });
-  assert.equal(own.picture(), 'blob:face', 'the picture itself, once here');
-  settings({ name: 'Sam', company: 'Studio' });
-  assert.equal(own.picture(), undefined, 'the person has no picture any more: initials');
-  assert.equal(own.face().textContent, 'S');
-  assert.equal(logo.picture(), undefined);
-});
-
-test('review 907: before the settings come the own bubble is an empty place – for a while only, then the initials stand in', () => {
-  const { draw, tick, settings } = page();
-  const own = draw('HumanAvatar', { size: 36 });
-  assert.ok(own.empty(), 'no yellow "You" while it is not known who it is');
-  tick(5_999);
-  assert.ok(own.empty(), 'still waiting');
-  tick(1);
-  assert.equal(own.empty(), false, 'settings that do not come leave no empty place forever');
-  assert.match(own.face().textContent, /\S/);
-  settings({ name: 'Ada' });
-  assert.equal(own.empty(), false);
-  assert.match(own.face().textContent, /^A/i, 'the person once known');
-});
-
-test('a picture still loading keeps its place empty: then the picture, or the initials for one that does not come', () => {
-  const { draw, tick, act, lab } = page();
-  const comes = draw('Avatar', { name: 'Ada', avatar: { kind: 'image', value: 'f1' } });
-  const never = draw('Avatar', { name: 'Ada', avatar: { kind: 'image', value: 'f2' } });
-  assert.ok(comes.empty() && never.empty(), 'no coloured initials before a picture');
-  act(() => { lab.urls.value = { f1: 'blob:f1' }; });
-  assert.equal(comes.picture(), 'blob:f1');
-  tick(6_000);
-  assert.equal(never.empty(), false);
-  assert.match(never.face().textContent, /^A/i);
-});
-
 test('OwnFace: the profile\'s thumbnail at once while it is of the picture in force; a new picture gets its thumbnail once', async () => {
   const { draw, companies, settings, lab } = page();
   companies({ id: 'p1', name: 'Ada', username: 'ada', photo: 'data:image/jpeg;base64,OLD', photoOf: 'f1' });

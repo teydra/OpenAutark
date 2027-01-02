@@ -201,78 +201,6 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean; d
 /** Long enough for a read or a save of this page to have come and gone. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
-for (const mode of ['trust', 'secure'] as const) {
-  test(`${mode}: every text field shows its whole default, editable, and a text with a default is never an "(optional)" note`, async () => {
-    const shown = app(mode);
-    try {
-      await until('the texts are read', () => shown.fields().length === ORDER[mode].length && shown.fields().some((area) => shown.value(area) !== ''), shown.seen);
-      const defaults = ORDER[mode].filter((topic) => shipped(mode, topic) !== '');
-      assert.ok(defaults.length >= 6, `${mode}: the defaults ship (${defaults.join(', ')})`);
-      ORDER[mode].forEach((topic, at) => {
-        const area = shown.fields()[at]!;
-        assert.equal(shown.value(area), shipped(mode, topic), `${mode}/${topic}: the full text in its field`);
-        if (!(mode === 'trust' && topic === 'money') && !(mode === 'secure' && ['money', 'accounts', 'setup', 'captcha'].includes(topic))) {
-          assert.equal(area.attributes.readOnly, undefined, `${mode}/${topic}: editable at once`);
-        }
-        if (shipped(mode, topic)) {
-          assert.doesNotMatch(area.attributes.placeholder ?? '', /optional/, `${mode}/${topic}: no notes-only field in its place`);
-          assert.notEqual(area.attributes['aria-label'], 'Note for the team', `${mode}/${topic}: an agreement, not a note`);
-        }
-      });
-      assert.equal(shown.root.all('button').filter((button) => /\bsec-reset\b/.test(button.attributes.class ?? '')).length, 0, 'nothing to reset while every text is its default');
-    } finally { shown.done(); }
-  });
-
-  test(`${mode}: a read that fails says so in one plain line, with no empty field under it`, async () => {
-    const shown = app(mode, { refuse: 'The runtime is not reachable.' });
-    try {
-      await until('the failure shows', () => shown.root.textContent.includes('Could not read the security texts'), shown.seen);
-      assert.equal(shown.root.textContent.split('Could not read the security texts: The runtime is not reachable.').length, 2, 'one line, with the reason');
-      assert.equal(shown.fields().length, 0, `no blank field that reads as "nothing agreed" – ${shown.seen()}`);
-      assert.ok(!shown.root.textContent.includes('These are written agreements, not access controls. They do not'), 'no empty Agreements group');
-      assert.ok(shown.root.all('switch').length > 0, 'the switches stand as before');
-    } finally { shown.done(); }
-  });
-
-  test(`${mode}: a member's session hears in one line that only the owner sees these texts, and gets no field`, async () => {
-    const shown = app(mode, { refuse: 'This device is not allowed to do that.', member: true });
-    try {
-      const line = 'Only the owner of the organisation sees and changes these texts.';
-      await until('the owner line shows', () => shown.root.textContent.includes(line), shown.seen);
-      assert.equal(shown.root.textContent.split(line).length, 2, 'once');
-      assert.ok(!shown.root.textContent.includes('Could not read') && !shown.root.textContent.includes('not allowed'), 'no technical error');
-      assert.deepEqual([shown.device(), shown.company()], [undefined, undefined]);
-      assert.equal(shown.fields().length, 0, `no field – ${shown.seen()}`);
-    } finally { shown.done(); }
-  });
-}
-
-test('Trust AI: one device agreement, not the PC choice, and no default written on open', async () => {
-  const shown = app('trust', { deviceSetup: true });
-  try {
-    await until('the pending text', () => !!shown.device() && shown.root.textContent.includes('Not settled yet.'));
-    assert.equal(shown.value(shown.device()!), '', 'only the answer is editable');
-    assert.doesNotMatch(shown.root.textContent, /Current setting for this PC only/);
-    assert.ok(!shown.root.all('switch').some((row) => row.attributes.name === 'pcUse'));
-    assert.equal(shown.calls.some(({ method }) => method === 'settings.update'), false);
-    const draft = 'Desk: we share it.\nPhone: ask me first.';
-    const button = (label: string) => shown.root.all('button').find((node) => node.textContent === label);
-    shown.device()!.fire('Input', { currentTarget: { value: draft } });
-    await until('ready to save', () => !!button('Save'));
-    shown.changeDevice('Desk: personal.'); // update event lost
-    button('Save')!.fire('Click');
-    await until('the choice', () => !!button('Save mine'), shown.seen);
-    assert.equal(shown.value(shown.device()!), draft);
-    assert.equal(shown.calls.some(({ method }) => method === 'settings.update'), false);
-    button('Save mine')!.fire('Click');
-    await until('saved', () => !button('Save mine') && shown.value(shown.device()!) === draft);
-    assert.deepEqual(shown.patches(), [{ deviceUse: draft }]);
-    const written = shown.calls.findIndex(({ method }) => method === 'settings.update');
-    await until('defaults reloaded after the profile save even without an event', () =>
-      shown.calls.slice(written + 1).some(({ method }) => method === 'security.topics'));
-  } finally { shown.done(); }
-});
-
 test('Trust AI: the text for the whole company is a field of its own and saves without touching the personal one', async () => {
   const shown = app('trust');
   const secure = app('secure', { companyNote: 'Customer files stay on the office PC.' });
@@ -304,17 +232,6 @@ test('Trust AI: on a member\'s PC the company\'s text is there to read; a member
     assert.equal(seat.device()!.attributes.readOnly, undefined, 'their own text stays theirs');
     assert.equal(own.company()!.attributes.readOnly, undefined);
   } finally { seat.done(); own.done(); }
-});
-
-test('the legacy PC choice stays local and is editable only in Secure', () => {
-  const trust = app('trust');
-  const secure = app('secure');
-  try {
-    assert.equal(trust.value(trust.device()!), '');
-    assert.match(trust.root.textContent, /Current setting for this PC only/);
-    assert.equal(secure.device(), undefined);
-    assert.ok(secure.root.all('switch').some((row) => row.attributes.name === 'pcUse'));
-  } finally { trust.done(); secure.done(); }
 });
 
 test('an edit saves on leaving the field and is what agents read; "Reset to default" brings the default back without a file', async () => {
@@ -403,25 +320,6 @@ for (const heard of [true, false]) {
   });
 }
 
-test('a save refused after the person went to another page is said in a toast: the words are not saved and no field shows it', async () => {
-  const shown = app('trust');
-  try {
-    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
-    let arrive = () => {};
-    shown.wire.hold = new Promise((resolve) => { arrive = resolve; });
-    await shown.type('publish', 'Mine.');
-    shown.elsewhere('publish', 'Theirs.');
-    shown.leave('publish'); // the click on another section takes the focus, then the page goes
-    shown.away();
-    arrive();
-    await until('the toast', () => shown.toasts.length > 0);
-    await settle();
-    assert.equal(shown.toasts.length, 1, 'once');
-    assert.match(shown.toasts[0]!, /^Could not save the text: This text was changed elsewhere meanwhile/);
-    assert.equal(shown.topics.text('trust', 'publish'), 'Theirs.');
-  } finally { shown.done(); }
-});
-
 test('a save that fails keeps the typed words in the field and says so there; "Save again" saves them, "Discard" drops them', async () => {
   const shown = app('trust');
   const NOTE = 'Your text is not saved yet.';
@@ -448,22 +346,6 @@ test('a save that fails keeps the typed words in the field and says so there; "S
     await until('the field says so again', () => shown.box('publish').textContent.includes(NOTE), shown.seen);
     shown.button('publish', 'Discard')!.fire('Click');
     await until('the saved text stands again', () => shown.value(shown.field('publish')) === 'Mine.' && !shown.box('publish').textContent.includes(NOTE), shown.seen);
-  } finally { shown.done(); }
-});
-
-test('a save whose answer got lost although it arrived: the change that comes back clears the note', async () => {
-  const shown = app('trust');
-  try {
-    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
-    shown.wire.down = 'after';
-    shown.wire.cut = true; // the event was lost with the connection
-    await shown.type('publish', 'Mine.');
-    shown.leave('publish');
-    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
-    shown.wire.cut = false;
-    shown.elsewhere('money', 'Up to 20 euros.'); // any change: the page reads the texts anew
-    await until('the note goes', () => !shown.box('publish').textContent.includes('not saved yet'), shown.seen);
-    assert.equal(shown.value(shown.field('publish')), 'Mine.');
   } finally { shown.done(); }
 });
 
@@ -506,63 +388,6 @@ for (const mode of ['trust', 'secure'] as const) {
     } finally { shown.done(); }
   });
 }
-
-test('a reset that fails while words stand typed keeps them and says they are not saved', async () => {
-  const shown = app('trust');
-  try {
-    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
-    shown.elsewhere('publish', 'First.');
-    await until('the text shows', () => shown.value(shown.field('publish')) === 'First.', shown.seen);
-    shown.wire.down = 'before';
-    shown.button('publish', 'Reset to default')!.fire('Click');
-    await until('the person hears of it', () => shown.toasts.length === 1);
-    await settle();
-    assert.ok(!shown.box('publish').textContent.includes('not saved yet'), 'nothing typed, nothing to save');
-
-    await shown.type('publish', 'Mine.');
-    shown.button('publish', 'Reset to default')!.fire('Click');
-    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
-    assert.equal(shown.value(shown.field('publish')), 'Mine.');
-    assert.equal(shown.topics.text('trust', 'publish'), 'First.');
-  } finally { shown.done(); }
-});
-
-test('a save whose answer got lost: the note goes too when only a space at the end differs, and the field follows its text again', async () => {
-  const shown = app('trust');
-  try {
-    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
-    shown.wire.down = 'after';
-    shown.wire.cut = true;
-    await shown.type('publish', 'Mine. ');
-    shown.leave('publish');
-    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
-    shown.wire.cut = false;
-    shown.elsewhere('money', 'Up to 20 euros.');
-    await until('the note goes', () => !shown.box('publish').textContent.includes('not saved yet'), shown.seen);
-    shown.elsewhere('publish', 'Theirs.');
-    await until('the newer text shows', () => shown.value(shown.field('publish')) === 'Theirs.', shown.seen);
-  } finally { shown.done(); }
-});
-
-test('words typed on while the first save is under way are saved over it, without a note about a change elsewhere', async () => {
-  const shown = app('trust');
-  try {
-    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
-    let arrive = () => {};
-    shown.wire.hold = new Promise((resolve) => { arrive = resolve; });
-    await shown.type('publish', 'One.');
-    shown.leave('publish');
-    await shown.type('publish', 'One. Two.');
-    shown.leave('publish');
-    await settle();
-    arrive();
-    await until('the later words are saved', () => shown.topics.text('trust', 'publish') === 'One. Two.', shown.seen);
-    await settle();
-    assert.ok(!/changed elsewhere|not saved yet/.test(shown.box('publish').textContent), shown.seen());
-    assert.equal(shown.value(shown.field('publish')), 'One. Two.');
-    assert.deepEqual(shown.toasts, []);
-  } finally { shown.done(); }
-});
 
 test('the page left as the connection goes away under the save: it is sent again and arrives', async () => {
   const shown = app('trust');

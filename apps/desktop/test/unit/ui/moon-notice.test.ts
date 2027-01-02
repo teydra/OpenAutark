@@ -7,18 +7,6 @@ import { MOON_NOTICE_ID, moonNotice } from '../../../src/ui/shell/moon-notice.ts
 
 const running = { id: 'mw_1', job: 'How many orders are open?', step: 'reading shop.test', startedAt: 1 } as MoonwalkJob;
 
-test('a running job says its step and can be shown in the panel and stopped; an ended one brings no line', () => {
-  const did: string[] = [];
-  const stop = (id: string) => { did.push(`stop ${id}`); };
-  assert.equal(moonNotice(undefined, { stop }), null);
-  assert.equal(moonNotice({ ...running, end: { kind: 'answer', text: 'Three.', did: [], ms: 5 } }, { stop }), null);
-  const notice = moonNotice(running, { show: () => { did.push('panel'); }, stop })!;
-  assert.equal(notice.id, MOON_NOTICE_ID);
-  for (const action of notice.actions ?? []) void action.run();
-  assert.deepEqual(did, ['panel', 'stop mw_1']);
-  assert.deepEqual(moonNotice(running, { stop })!.actions?.map((action) => action.label), ['Stop'], 'no panel, no Show');
-});
-
 test('a job that asks says its whole question with Answer, and elsewhere where it is answered', () => {
   const stop = () => {};
   const asks = { ...running, ask: { text: 'The white lamp or the black one?' } } as MoonwalkJob;

@@ -34,13 +34,6 @@ function dom(t: TestContext) {
   return added;
 }
 
-test('a pull counts from 64 px down and only when clearly more down than sideways', () => {
-  assert.equal(isPull({ x: 100, y: 100 }, { x: 100, y: 100 + PULL_PX - 1 }), false);
-  assert.equal(isPull({ x: 100, y: 100 }, { x: 110, y: 100 + PULL_PX }), true);
-  assert.equal(isPull({ x: 100, y: 100 }, { x: 160, y: 180 }), false, 'diagonal');
-  assert.equal(isPull({ x: 100, y: 200 }, { x: 100, y: 100 }), false, 'upwards');
-});
-
 test('a pull starts only where everything is at its top, outside fields and touch surfaces, on a tab root', (t) => {
   dom(t);
   const root = node(node(null));

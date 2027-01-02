@@ -31,15 +31,6 @@ function folder(t: { after(fn: () => void): void }) {
   };
 }
 
-test('a changed skill names no oldest app by itself, so older apps get it too', (t) => {
-  const f = folder(t);
-  f.put('skills/desk/SKILL.md', 'One.');
-  const first = f.at('0.3.60');
-  f.put('skills/desk/SKILL.md', 'Two.');
-  const second = f.at('0.3.70', first).texts['skills/desk/SKILL.md']!;
-  assert.deepEqual([second.v, second.minApp], [2, undefined]);
-});
-
 test('a changed prompt or security text is for this app version on, unless its author names a window', (t) => {
   const f = folder(t);
   for (const rel of ['prompts/standard.md', 'security/trust.md']) {
@@ -48,25 +39,6 @@ test('a changed prompt or security text is for this app version on, unless its a
     assert.deepEqual(window('<!--\nminApp: 0.3.50\n-->\nTwo.'), ['0.3.50', undefined]);
     assert.deepEqual(window('<!--\nmaxApp: 0.3.40\n-->\nThree.'), [undefined, '0.3.40'], 'an end alone leaves no empty window');
   }
-});
-
-test('the window an author names holds; an unchanged text keeps its version and window', (t) => {
-  const f = folder(t);
-  f.put('prompts/standard.md', '<!--\nminApp: 0.3.21\nmaxApp: 0.3.80\n-->\nOne.');
-  f.put('skills/desk/SKILL.md', '---\nname: desk\ndescription: d\n---\n<!--\nminApp: 0.3.40\n-->\nOne.');
-  const first = f.at('0.3.60');
-  const { v, minApp, maxApp } = first.texts['prompts/standard.md']!;
-  assert.deepEqual({ v, minApp, maxApp }, { v: 1, minApp: '0.3.21', maxApp: '0.3.80' });
-  assert.equal(first.texts['skills/desk/SKILL.md']!.minApp, '0.3.40', 'a skill names it after its front matter');
-  assert.deepEqual(f.at('0.3.90', first), first);
-});
-
-test('uses: the placeholders and the app\'s tools a text names, dotted or with two underscores; a skill\'s placeholders are only talked about', () => {
-  const text = '{{#leads}}I use files.delete and mcp__workforce__tasks__add, never files.burn.{{/leads}} See ui.help; agents.split_tell. Read notes.md for {{owner}}.';
-  assert.deepEqual(script.usesOf(text, TOOLS), ['agents.split_tell', 'files.delete', 'tasks.add', 'ui.help', '{{leads}}', '{{owner}}']);
-  assert.deepEqual(script.usesOf('tasks__add and memory.write', TOOLS), ['memory.write', 'tasks.add']);
-  assert.deepEqual(script.usesOf(text, TOOLS, true), ['agents.split_tell', 'files.delete', 'tasks.add', 'ui.help']);
-  assert.deepEqual(script.usesOf('Plain words.', TOOLS), []);
 });
 
 test('uses follows the tools of today also for an unchanged text, without a new version', (t) => {

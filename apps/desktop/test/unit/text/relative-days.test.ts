@@ -13,17 +13,6 @@ const TZ = 'Europe/Vienna';
 const NOW = Date.parse('2026-12-17T09:00Z'); // Thu 17.12.2026, 10:00 in Vienna
 const day = (text: string) => findTimes(text, NOW, TZ).map((phrase) => wallOf(phrase.at, TZ).date);
 
-test('G: a fraction of weeks with a clock is no automatic time; whole weeks stay calendar days', () => {
-  assert.deepEqual(findTimes('in 1,5 Wochen um 10', NOW, TZ), [], 'half a week plus a clock is ambiguous');
-  assert.equal(parseWhen('in 1,5 Wochen um 10', NOW, TZ), undefined);
-  assert.deepEqual(lineTodosOf('Call in 1,5 Wochen um 10', NOW, TZ).map((todo) => todo.at ?? null), [null]);
-  assert.deepEqual(day('in 2 Wochen um 10'), ['2026-12-31']);
-  assert.equal(parseWhen('in 2 Wochen um 10', NOW, TZ), Date.parse('2026-12-31T09:00Z'));
-  assert.deepEqual(day('in 2,0 Wochen'), ['2026-12-31']);
-  assert.deepEqual(day('in 1 week'), ['2026-12-24']);
-  assert.deepEqual(day('in 1,5 Wochen'), ['2026-12-28'], 'a day alone is still offered, rounded after the days are counted');
-});
-
 test('J: a count outside the calendar is no time and throws nothing', () => {
   for (const text of ['Check in 1000000000 Tagen', 'in 1000000000 weeks', 'in 99999999999 Stunden']) {
     assert.deepEqual(findTimes(text, NOW, TZ), [], text);

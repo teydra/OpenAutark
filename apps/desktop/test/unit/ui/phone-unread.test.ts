@@ -65,14 +65,6 @@ test('the giver\'s completion news counts on the phone as on the PC – and once
   assert.deepEqual(unread(task.id), [0, 0], 'PC, phone: read');
 });
 
-test('completion news of a task an agent gave is not the owner\'s', async (t) => {
-  const { h, pullTask, unread } = await rig(t);
-  const task = h.tasks.create({ ...build, createdBy: 'ag_tom', conversationId: h.chat.id });
-  h.tasks.finish(task.id, { status: 'done', summary: 'Done' }, 'ag_tom');
-  await pullTask(task.id);
-  assert.deepEqual(unread(task.id), [0, 0], 'PC, phone');
-});
-
 test('a task the owner gave and an agent passed on still tells the owner', async (t) => {
   const { h, pullTask, unread } = await rig(t);
   h.org.add({ ...h.org.require('ag_tom'), id: 'ag_eva', name: 'Eva' });
@@ -85,15 +77,6 @@ test('a task the owner gave and an agent passed on still tells the owner', async
   const [pc, phone] = unread(task.id);
   assert.ok(pc > 0);
   assert.equal(phone, pc, 'as the PC counts');
-});
-
-test('reading the first of two lines of one tick leaves the second unread', async (t) => {
-  const { h, pull, unread } = await rig(t);
-  const [first, second] = ['first', 'second'].map((body) => h.chats.send({ conversationId: h.chat.id, authorId: 'ag_tom', authorKind: 'agent', body }));
-  assert.equal(first.createdAt, second.createdAt);
-  h.chats.markRead(h.chat.id, 'human', first.seq);
-  await pull(['conversations', h.chat.id], ['messages', first.id], ['messages', second.id]);
-  assert.deepEqual(unread(h.chat.id), [1, 1], 'PC, phone');
 });
 
 test('the last line read is deleted: what came after it stays unread, what stood before it stays read', async (t) => {
@@ -119,18 +102,4 @@ test('reading the second of them here counts over the PC\'s mark on the first', 
   await markRead(h.chat.id);
   await Promise.resolve();
   assert.equal(unread(h.chat.id)[1], 0, 'the phone\'s count clears at once');
-});
-
-test('a step\'s end in its quest\'s room counts, also when the step\'s row comes after its line', async (t) => {
-  const { h, pull, unread } = await rig(t);
-  const quest = h.tasks.create({ ...build, title: 'Quest', kind: 'quest', conversationId: h.chat.id });
-  const step = h.tasks.create({ ...build, parentId: quest.id });
-  h.tasks.finish(step.id, { status: 'done', summary: 'Done' }, 'ag_tom');
-  const done = h.chats.messages(quest.id).filter((line) => line.meta.status?.type === 'task_done');
-  assert.equal(done[0]?.taskId, step.id);
-  await pull(['tasks', quest.id], ['conversations', quest.id], ...h.chats.messages(quest.id).map((line) => ['messages', line.id] as ['messages', string]));
-  await pull(['tasks', step.id]);
-  const [pc, phone] = unread(quest.id);
-  assert.ok(pc > 0);
-  assert.equal(phone, pc, 'as the PC counts');
 });

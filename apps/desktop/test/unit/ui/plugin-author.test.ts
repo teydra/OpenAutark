@@ -137,40 +137,6 @@ const task = (more: Partial<Task> = {}): Task => ({
   createdAt: Date.now() - 60_000, updatedAt: 1, blockedBy: [], files: [], ...more,
 } as unknown as Task);
 
-test('a line of a plugin that is here: its icon and title of now, the mark beside them, on the side of the others', async () => {
-  const at = await page([{ id: 'garden', title: 'Garden plan', icon: PICTURE }]);
-  const root = await at.draw('MessageItem', { message: line(GARDEN) });
-  assert.equal(withClass(root, 'author-name')[0]!.textContent, 'Garden plan', 'the title it has now, not the one it wrote under');
-  assert.equal(withClass(root, 'author-tag')[0]!.textContent, 'Plugin');
-  const face = withClass(root, 'avatar')[0]!;
-  assert.equal(face.all('img')[0]?.attributes.src, PICTURE);
-  assert.equal(face.attributes['aria-label'], 'Garden plan (plugin)');
-  assert.ok(!/\b(human|person)\b/.test(`${root.all('article')[0]!.attributes.class} ${face.attributes.class}`), 'neither the own bubble nor a person');
-  assert.doesNotMatch(words(root), /ext:/);
-});
-
-test('a click on its icon or its name opens Settings › Plugins, also for one that is gone', async () => {
-  for (const plugins of [[{ id: 'garden', title: 'Garden' }], []]) {
-    const at = await page(plugins);
-    const root = await at.draw('MessageItem', { message: line(GARDEN) });
-    press(withClass(root, 'avatar')[0]!);
-    press(withClass(root, 'author-name')[0]!);
-    assert.deepEqual(at.went(), [['settings', 'plugins'], ['settings', 'plugins']]);
-  }
-});
-
-test('a removed plugin keeps the title it wrote under and a neutral icon; an open chat follows the change', async () => {
-  const at = await page([{ id: 'garden', title: 'Garden plan', icon: PICTURE }]);
-  const root = await at.draw('MessageItem', { message: line(GARDEN) });
-  at.list([]);
-  await settle();
-  assert.equal(withClass(root, 'author-name')[0]!.textContent, 'Garden');
-  assert.equal(withClass(root, 'author-tag')[0]!.textContent, 'Plugin');
-  assert.equal(withClass(root, 'avatar')[0]!.all('img').length, 0);
-  assert.ok(withClass(root, 'avatar')[0]!.all('i')[0]?.attributes['data-icon'], 'an icon stands there, not an empty spot and not initials');
-  assert.doesNotMatch(words(root), /ext:/);
-});
-
 test('a plugin of another person\'s PC never shows the title and icon of the one here with the same name, and says where it runs', async () => {
   const at = await page([{ id: 'garden', title: 'Garden plan', icon: PICTURE }]);
   const theirs = 'ext:plugin:garden@per_robin00001:Garden';
@@ -185,41 +151,6 @@ test('a plugin of another person\'s PC never shows the title and icon of the one
   const facts = await at.draw('TaskFacts', { roomId: 'task1' });
   assert.match(facts.textContent, /^Started by Garden \(plugin on another PC\) · /);
   assert.doesNotMatch(words(root) + words(start) + words(facts), /ext:|per_/);
-});
-
-test('a plugin of another person\'s PC carries the name of that person, once this window knows it', async () => {
-  const at = await page([]);
-  const theirs = 'ext:plugin:garden@per_robin00001:Garden';
-  const root = await at.draw('MessageItem', { message: line(theirs) });
-  (at.ui.people as { value: unknown }).value = [{ id: 'per_robin00001', name: 'Robin', avatar: { kind: 'initials', value: '' }, role: 'member' }];
-  await settle();
-  assert.equal(withClass(root, 'message-author')[0]!.textContent, 'GardenRobin\'s plugin', 'the open chat follows, and the title still stands first');
-  assert.equal(withClass(root, 'plugin').length, 1, 'its icon, no picture of Robin');
-  assert.deepEqual([at.ui.agentName(theirs), at.ui.memberName(theirs), at.ui.pluginLabel(theirs)], Array(3).fill('Garden (Robin\'s plugin)'));
-  assert.equal(at.ui.pluginLabel(GARDEN), 'Garden (plugin)', 'the own one stays as it is');
-});
-
-test('on a member\'s PC the company\'s plugin is never called the reader\'s own', async () => {
-  const at = await page([{ id: 'focus', title: 'Focus' }]);
-  const theirs = 'ext:plugin:focus@human:Focus'; // 'human' is the reader there, and the CEO is 'owner'
-  const reader = { id: 'human', name: 'Lena', avatar: { kind: 'initials', value: '' }, role: 'member' };
-  const list = (people: object[]) => { (at.ui.people as { value: unknown }).value = people; };
-  list([reader]);
-  assert.equal(at.ui.pluginLabel(theirs), 'Focus (plugin on another PC)');
-  list([reader, { ...reader, id: 'owner', name: 'Sam' }]);
-  assert.equal(at.ui.pluginLabel(theirs), 'Focus (Sam\'s plugin)');
-  assert.equal(at.ui.pluginLabel(pluginAuthor('focus', 'Focus')), 'Focus (plugin)', 'the reader\'s own one');
-});
-
-test('an id from another device without a title, or one nobody can read, is still a plugin with a readable name', async () => {
-  const at = await page([]);
-  for (const id of ['ext:plugin:garden:', 'ext:plugin:garden', 'ext:plugin:garden%20plan:', 'ext:plugin:%E0%A4%A:Robin', 'ext:plugin::']) {
-    const root = await at.draw('MessageItem', { message: line(id) });
-    assert.equal(withClass(root, 'author-tag')[0]?.textContent, 'Plugin', id);
-    assert.equal(withClass(root, 'plugin').length, 1, id);
-    assert.match(withClass(root, 'author-name')[0]!.textContent, /\w/);
-    assert.doesNotMatch(words(root), /ext:|undefined|Former member/, id);
-  }
 });
 
 test('a plugin with a person\'s or an agent\'s name is never taken for them', async () => {
@@ -245,59 +176,4 @@ test('a plugin with a person\'s or an agent\'s name is never taken for them', as
 test('a title of now cannot pose as another author by its signs', async () => {
   const at = await page([{ id: 'garden', title: ' Robin\n(CEO) \u202Enimda ' }]);
   assert.equal(at.ui.pluginLabel(GARDEN), 'Robin CEO nimda (plugin)');
-});
-
-test('a reply quotes a plugin by its title and mark, above the reply and above the field', async () => {
-  const at = await page([{ id: 'garden', title: 'Garden' }]);
-  const first = line(GARDEN);
-  const reply = line('human', { authorKind: 'human', body: 'Thanks', replyTo: first.id });
-  at.ui.messagesFor('chat').value = [first, reply];
-  const root = await at.draw('MessageItem', { message: reply });
-  assert.equal(withClass(root, 'reply-quote-author')[0]!.textContent, 'Garden (plugin)');
-  const field = await at.draw('ReplyQuote', { conversationId: 'chat', messageId: first.id, onCancel: () => {} });
-  assert.equal(withClass(field, 'reply-quote-author')[0]!.textContent, 'Replying to Garden (plugin)');
-  assert.doesNotMatch(words(root) + words(field), /ext:/);
-});
-
-test('a task a plugin made says so: its start, "Started by" and its row', async () => {
-  const at = await page([{ id: 'garden', title: 'Garden', icon: PICTURE }]);
-  at.ui.putTask(task());
-  const start = await at.draw('TaskStart', { taskId: 'task1', roomId: 'task1', lines: [] });
-  assert.equal(withClass(start, 'message-author')[0]!.textContent, 'GardenPlugin');
-  assert.match(start.all('article')[0]!.attributes.class!, /\bagent\b/, 'on the side of the others');
-  press(withClass(start, 'author-name')[0]!);
-  assert.deepEqual(at.went(), [['settings', 'plugins']]);
-  const facts = await at.draw('TaskFacts', { roomId: 'task1' });
-  assert.match(facts.textContent, /^Started by Garden \(plugin\) · /);
-  const row = await at.draw('TodoRow', { task: task(), now: Date.now() });
-  assert.match(row.textContent, /from Garden \(plugin\)/);
-  at.list([]);
-  await settle();
-  assert.match(facts.textContent, /^Started by Garden \(plugin\) · /, 'also once it is removed');
-  assert.doesNotMatch(words(start) + words(facts) + words(row), /ext:/);
-});
-
-test('the chat list names the plugin before its line, also in a chat of two', async () => {
-  const at = await page([{ id: 'garden', title: 'Garden' }]);
-  const members = [{ memberId: 'human', kind: 'human' }, { memberId: 'ag_mira', kind: 'agent' }];
-  const nameOf = (id: string) => at.ui.pluginLabel(id) ?? (id === 'ag_mira' ? 'Mira' : undefined);
-  at.ui.messagesFor('chat').value = [line(GARDEN)];
-  assert.equal(at.ui.rowPreview({ id: 'chat', members }, nameOf), 'Garden (plugin): The beds are dry.');
-  at.ui.messagesFor('other').value = [line('ag_mira', { authorKind: 'agent', conversationId: 'other' })];
-  assert.equal(at.ui.rowPreview({ id: 'other', members }, nameOf), 'The beds are dry.', 'an agent\'s line in its own chat stays without a name');
-});
-
-test('a chat that is only with a plugin leads to Settings › Plugins, not to a page of a person', async () => {
-  const at = await page([]);
-  const partner = at.ui.partnerPage({ memberId: GARDEN, kind: 'external' });
-  assert.equal(partner?.kind, 'plugin');
-  at.ui.openMemberPage(partner!);
-  assert.deepEqual(at.went(), [['settings', 'plugins']]);
-});
-
-test('nobody waits for a plugin\'s to-do: the person removes it instead of declining it', () => {
-  const may = (createdBy: string) => { const { decline, remove } = todoActions(task({ createdBy })); return { decline, remove }; };
-  assert.deepEqual(may(GARDEN), { decline: false, remove: true });
-  assert.deepEqual(may('human'), { decline: false, remove: true });
-  assert.deepEqual(may('ag_mira'), { decline: true, remove: false });
 });

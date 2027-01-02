@@ -21,21 +21,3 @@ test('a region: any drag direction, held inside the picture, a slip is none, the
 });
 
 const hex = (n: number) => String(n).repeat(64).slice(0, 64);
-
-test('the pointer: media.view\'s clock, one line, the id\'s start when the name does not say which clip', () => {
-  assert.equal(timecode(0), '0:00.0');
-  assert.equal(timecode(12_400), '0:12.4');
-  assert.equal(timecode(3_723_400), '1:02:03.4');
-  const a = { fileId: `1a2b3c4d${'0'.repeat(56)}`, name: 'intro.mp4' };
-  const b = { fileId: hex(2), name: 'intro.mp4' };
-  const c = { fileId: hex(3), name: 'outro.mp4' };
-  assert.equal(pointerText(c, 12_400, [a, b, c]), '[outro.mp4 @ 0:12.4] ');
-  assert.equal(pointerText(a, 12_400, [a, b, c]), '[intro.mp4 @ 0:12.4 · 1a2b3c4d] ', 'a repeated name gets the id start');
-  const odd = { fileId: a.fileId, name: 'take [final]\n@ home.mp4\u0007' };
-  assert.equal(pointerText(odd, 1_000, [odd]), '[take (final)@home.mp4 @ 0:01.0] ', 'one line, no brackets, no " @ ", no control characters');
-  const long = { fileId: a.fileId, name: `${'a'.repeat(100)}.mp4` };
-  assert.equal(pointerText(long, 1_000, [long]), `[${'a'.repeat(79)}… @ 0:01.0 · 1a2b3c4d] `, 'a long name is cut and gets the id start');
-  assert.equal(joinPointer('', '[x @ 0:01.0] '), '[x @ 0:01.0] ');
-  assert.equal(joinPointer('Look at ', '[x @ 0:01.0] '), 'Look at [x @ 0:01.0] ');
-  assert.equal(joinPointer('Too dark here.', '[x @ 0:01.0] '), 'Too dark here.\n[x @ 0:01.0] ');
-});

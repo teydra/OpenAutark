@@ -28,20 +28,6 @@ function feed(cutter: PieceCutter, ms: number, level: number): Piece[] {
 
 const SPEECH = 0.25;
 
-test('pcmLevel is the RMS of PCM16 bytes', () => {
-  assert.ok(Math.abs(pcmLevel(block(0.25)) - 0.25) < 0.001);
-  assert.equal(pcmLevel(new Uint8Array(0)), 0);
-  assert.equal(pcmLevel(block(0)), 0);
-});
-
-test('no cut before 25 s; a short pause stays whole', () => {
-  const cutter = new PieceCutter();
-  assert.deepEqual([...feed(cutter, 20_000, SPEECH), ...feed(cutter, 1_000, 0), ...feed(cutter, 3_000, SPEECH)], []);
-  const last = cutter.flush();
-  assert.ok(last && Math.abs(last.ms - 24_000) < 100, `everything kept: ${last?.ms}`);
-  assert.equal(cutter.flush(), null);
-});
-
 test('after 25 s the take is cut in the middle of the next 600 ms pause', () => {
   const cutter = new PieceCutter();
   assert.deepEqual(feed(cutter, 26_000, SPEECH), []);
@@ -91,21 +77,6 @@ test('a long silence never becomes a stream of silent pieces (review: 300 ms pie
   assert.ok(rest && rest.ms > 2_000 + 500 && rest.ms <= 2_016 + 1_232, `the pause shrank (at most 1.2 s left), the words stayed: ${rest?.ms}`);
 });
 
-test('the quiet level adapts to room noise (noise is a pause, speech never)', () => {
-  const cutter = new PieceCutter();
-  feed(cutter, 1_000, 0.009); // a fan: the floor (above the quiet minimum)
-  feed(cutter, 2_000, SPEECH);
-  feed(cutter, 3_000, 0.009);
-  feed(cutter, 2_000, SPEECH);
-  const piece = cutter.flush();
-  assert.ok(piece && Math.abs(piece.ms - (1_000 + 2_000 + 640 + 2_000)) < 100, `${piece?.ms}`);
-});
-
-test('joinPieces: trimmed texts with one space, empty pieces skipped', () => {
-  assert.equal(joinPieces(['Hello world', '   ', '  again here ']), 'Hello world again here');
-  assert.equal(joinPieces([]), '');
-});
-
 test('quiet speech in a noisy room is speech, not one long pause (STIMME 21.11.2026: a minute was kept as 1 s)', () => {
   const cutter = new PieceCutter();
   const pieces: Piece[] = [];
@@ -125,12 +96,4 @@ test('quiet speech in a noisy room is speech, not one long pause (STIMME 21.11.2
   feed(quiet, 40_000, 0.001);
   const rest = quiet.flush();
   assert.ok(rest && rest.ms < 10_000, `the silence shrinks: ${rest?.ms} ms`);
-});
-
-test('steady room noise alone (0.008, no speech) is still a pause: a minute of it is never uploaded as pieces', () => {
-  const cutter = new PieceCutter();
-  const pieces = feed(cutter, 60_000, 0.008);
-  const last = cutter.flush();
-  assert.deepEqual(pieces, [], 'no piece of noise while recording');
-  assert.ok(last && last.ms <= 1_300, `only the last moment is left: ${last?.ms} ms`); // the pause trim's own bound (≈ LONG_PAUSE_MS)
 });

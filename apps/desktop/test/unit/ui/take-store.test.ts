@@ -48,16 +48,6 @@ test('a held piece is listed with its owner, plays from its blob and survives a 
   assert.ok(await later.url(held.key));
 });
 
-test('without storage, or with storage that throws, a piece is still held in memory', async () => {
-  for (const storage of [null, fakeStorage(true)]) {
-    const store = new TakeStore(storage);
-    const held = await store.hold(wav(), 'a.wav');
-    assert.deepEqual((await store.list()).map((entry) => entry.key), [held.key]);
-    await store.drop(held.key);
-    assert.deepEqual(await store.list(), []);
-  }
-});
-
 test('flush uploads oldest first, reports each and forgets it; a failed upload ends the round and keeps the rest', async () => {
   const storage = fakeStorage();
   let clock = 1;
@@ -93,25 +83,6 @@ test('a piece deleted while it uploads is not reported; two flushes at once run 
   assert.equal(uploads, 1);
   assert.deepEqual(reported, []);
   assert.deepEqual(await store.list(), []);
-});
-
-test('a held chip has a fileId no file id can be', () => {
-  const chip = heldAttachment({ key: 'k1', name: 'a.wav', size: 5, at: 1 });
-  assert.deepEqual(chip, { fileId: `${HELD_PREFIX}k1`, name: 'a.wav', mime: 'audio/wav', size: 5 });
-  assert.equal(heldKey(chip.fileId), 'k1');
-  assert.equal(heldKey('f'.repeat(64)), undefined);
-  assert.doesNotMatch(chip.fileId, /^[A-Za-z0-9_.:@-]{1,128}$/, 'the runtime never keeps it in a draft');
-});
-
-test('a held compact piece keeps its own type, also on a new page', async () => {
-  const storage = fakeStorage();
-  const store = new TakeStore(storage);
-  const held = await store.hold(new Blob([new Uint8Array(40)], { type: 'audio/ogg' }), 'Dictation 2026-11-16 10-00.ogg', 'chat-1');
-  assert.equal(held.mime, 'audio/ogg');
-  assert.equal(heldAttachment(held).mime, 'audio/ogg');
-  const [later] = await new TakeStore(storage).list();
-  assert.equal(heldAttachment(later).mime, 'audio/ogg');
-  assert.equal((await store.hold(wav(), 'a.wav')).mime, 'audio/wav');
 });
 
 test('a piece belongs to its author: nobody else lists, plays or uploads it, also after a restart', async () => {

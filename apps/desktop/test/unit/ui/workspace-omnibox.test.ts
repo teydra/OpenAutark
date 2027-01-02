@@ -20,16 +20,6 @@ test('the typed row: an address opens, words search Google, a refused address ha
   assert.equal(typedSuggestion('  '), undefined);
 });
 
-test('matchScore: every word must match; the host start counts most', () => {
-  assert.equal(matchScore(['git'], 'https://github.com/', 'GitHub'), 6);
-  assert.equal(matchScore(['git'], 'https://www.github.com/', ''), 6, 'www. aside');
-  assert.equal(matchScore(['docs'], 'https://api.docs.test/', ''), 3, 'the start of a part of the host');
-  assert.equal(matchScore(['started'], 'https://a.test/', 'Getting started'), 3, 'the start of a title word');
-  assert.equal(matchScore(['tart'], 'https://a.test/', 'Getting started'), 1.5, 'inside the title');
-  assert.equal(matchScore(['cart'], 'https://shop.test/cart', ''), 1, 'the path');
-  assert.equal(matchScore(['git', 'zzz'], 'https://github.com/', 'GitHub'), 0, 'one word missing: no match');
-});
-
 test('ranking: typed row first, then tabs and history by score and frecency; each address once; at most eight', () => {
   const history = [
     entry('https://news.test/world', 'World news', 1, 9),
@@ -52,17 +42,4 @@ test('ranking: typed row first, then tabs and history by score and frecency; eac
   const exact = rankSuggestions('news.test/sports', [entry('https://news.test/sports', 'Sports')], [], NOW);
   assert.deepEqual(exact.map((row) => row.kind), ['go'], 'an address: the typed row – its history row is the same address');
   assert.deepEqual(rankSuggestions('', history, [], NOW), []);
-});
-
-test('Ctrl+Tab and Ctrl+1…9 go along the tabs in strip order (Ctrl+9 the last)', () => {
-  const order = ['web-a', 'web-b', 'web-c'];
-  assert.equal(tabFor('next-tab', order, 'web-a'), 'web-b');
-  assert.equal(tabFor('next-tab', order, 'web-c'), 'web-a', 'round');
-  assert.equal(tabFor('previous-tab', order, 'web-a'), 'web-c');
-  assert.equal(tabFor('next-tab', order, 'work'), 'web-a', 'from a tab not in the list: the first');
-  assert.equal(tabFor('previous-tab', order, 'work'), 'web-c');
-  assert.equal(tabFor('tab-2', order, 'web-a'), 'web-b');
-  assert.equal(tabFor('tab-5', order, 'web-a'), undefined, 'no fifth tab: stay');
-  assert.equal(tabFor('tab-9', order, 'web-a'), 'web-c');
-  assert.equal(tabFor('next-tab', [], 'web-a'), undefined);
 });

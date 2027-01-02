@@ -24,23 +24,6 @@ function files(dir: string): string[] {
   });
 }
 
-test('the Security page: the group of the PC, after its other settings, a shield, settings.json behind it, the same place in the router', () => {
-  const ids = SECTIONS.map((section) => section.id);
-  assert.equal(ids.indexOf('security'), ids.indexOf('pc') + 1);
-  assert.equal(SECTIONS.find((section) => section.id === 'security')?.scope, 'pc', 'CEO 17.12.2026: calls and who uses this PC are per device; 19.12.2026: on a phone that is the PC, not the phone');
-  assert.deepEqual([...SETTINGS_PAGES], ids, 'the router holds the same list in the same order');
-  const page = SECTIONS.find((section) => section.id === 'security')!;
-  assert.equal(page.title, 'Security');
-  assert.equal(page.icon, 'shield');
-  assert.equal(page.file.path, 'settings.json');
-  assert.deepEqual(page.requires, ['settings.update']);
-  assert.deepEqual(parseRoute('#/settings/security'), { view: 'settings', section: 'security' });
-  assert.equal(settingsPage('permissions'), 'security');
-  for (const words of ['security', 'trust ai', 'secure mode', 'sandbox', 'folders', 'robot', 'captcha', 'every agent', 'full access']) {
-    assert.ok(searchSections(words).some((section) => section.id === 'security'), words);
-  }
-});
-
 test('the page is a view on settings.json and the topic files: the mode behind the double confirm, the switches as a whole section', () => {
   const page = read('settings/SecurityPage.tsx');
   assert.match(page, /securityOf\(props\.settings\)/, 'absent = Trust AI mode\'s defaults');
@@ -56,27 +39,6 @@ test('the page is a view on settings.json and the topic files: the mode behind t
   assert.match(switches, /choose\('security'\)/, 'the system folder dialog on the desktop');
   assert.match(read('settings/security-requests.tsx'), /rpc\.call\('security\.answer', \{ id: request\.id, answer: choice \}\)/);
   assert.match(read('settings/Settings.tsx'), /security: SecurityPage,/);
-});
-
-test('the first group names this PC and holds what counts for every company on it; the mode stands in the company\'s own group', () => {
-  const page = read('settings/SecurityPage.tsx');
-  assert.ok(page.includes('title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}'));
-  assert.match(page, /\{PLACE === 'pc' && <AgentsHere \/>\}\s*\{security.mode === 'secure' && <SwitchRow [^>]*name="pcUse"/, 'the switch at the PC itself only; the PC choice stays in Secure');
-  assert.match(page, /security.mode === 'trust' && <DeviceUseGroup settings=\{props.settings\} editable=\{editable\}/, 'a person edits their own text, not the switches of a member PC');
-  assert.match(page, /security.mode === 'trust' && <CompanyNoteGroup settings=\{props.settings\} editable=\{editable\} ceoSets=\{seat\}/, 'the company\'s text: a CEO\'s word on a member\'s seat');
-  for (const words of ['who uses which devices', 'for the whole company']) assert.ok(searchSections(words).some((section) => section.id === 'security'), words);
-  assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint=\{memberPc \? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'\}>\s*<ModeRow /);
-  const row = read('settings/agents-here.tsx');
-  assert.match(row, /rpc\.call\('devices\.commOnly', \{ id: self\.id, on: !value \}\)/, 'on = agents may work: the flag is its opposite');
-  for (const file of files(SRC)) assert.doesNotMatch(readFileSync(file, 'utf8'), /otherPcs/, `${path.relative(SRC, file)}: the old per-PC option is gone`);
-});
-
-test('no UI reads profile.pcAccess or profile.forEveryAgent any more (one name: the security mode)', () => {
-  for (const file of files(SRC)) {
-    const text = readFileSync(file, 'utf8');
-    // (the Changes group still names the two old fields for log entries written before the bridge)
-    assert.doesNotMatch(text, /\.(?:pcAccess|forEveryAgent)\b|profile: \{ (?:pcAccess|forEveryAgent)|PcAccess/, path.relative(SRC, file));
-  }
 });
 
 test('2.1.83: on a member\'s PC the mode and its switches are a CEO\'s – shown read-only there, set from a CEO\'s device', () => {

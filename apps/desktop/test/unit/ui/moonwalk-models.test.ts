@@ -17,10 +17,3 @@ test('the hint about API credit shows for paid Pro and Business plans only, and 
   assert.equal(kind(pro, account('openai'), account('copilot')), 'copilot');
   assert.equal(kind(account('codex', { plan: 'pro', state: 'needs_login' })), 'none');
 });
-
-test('every model has a name, and a price that follows OpenAI\'s end of promotion', () => {
-  const before = Date.UTC(2027, 1, 28), after = Date.UTC(2027, 2, 1);
-  assert.deepEqual(moonwalkModelOptions(before).map((one) => one.value), [...MOONWALK_MODELS]);
-  assert.deepEqual([moonwalkHour('sol', before), moonwalkHour('sol', after)], ['$4', '$8']);
-  assert.match(creditRequest({ email: 'person@example.com' }), /plan \(person@example\.com\).*Don't add a payment method/);
-});

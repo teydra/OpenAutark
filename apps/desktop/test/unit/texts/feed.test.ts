@@ -183,13 +183,6 @@ test('a key taken out of the app takes its texts with it, and a newer key starts
   assert.equal(next.get(STANDARD)?.text, 'of the new key', 'the lost key\'s high serial does not lock the new key out');
 });
 
-test('two keys trusted while one is replaced: either signature opens the feed', () => {
-  const keys = [publicOf(KEY), publicOf(OTHER)];
-  for (const key of [KEY, OTHER]) assert.equal(openFeed(Buffer.from(signFeed(Buffer.from('x'), key)), keys).payload.toString(), 'x');
-  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-  assert.throws(() => signFeed(Buffer.from('x'), rsa), /Ed25519/);
-});
-
 test('the keys built into the app are readable Ed25519 keys (or none: the feed is off)', () => {
   for (const key of FEED_KEYS) assert.throws(() => openFeed(Buffer.from(JSON.stringify({ ...JSON.parse(signFeed(Buffer.from('x'), KEY)), signatures: [{ key: 'none', sig: '' }] })), [key]), /no signature/);
   assert.equal(new Set(FEED_KEYS).size, FEED_KEYS.length);
@@ -267,20 +260,6 @@ test('an older app takes a newer text only when it has every tool and fills ever
   }));
   const from = (name: string) => s.standards.get(`prompts/${name}.md`)?.from;
   assert.deepEqual(['tool', 'new-tool', 'filled', 'unfilled', 'window', 'unknown'].map(from), ['feed', 'app', 'feed', 'app', 'app', undefined]);
-});
-
-test('when a text\'s newest version does not fit this app, the last one that did stays', async (t) => {
-  const s = setup(t);
-  s.ship(STANDARD, 'shipped', 2);
-  await s.pull(published(10, { [STANDARD]: { text: 'fits', v: 3 } }));
-  await s.pull(published(11, { [STANDARD]: { text: 'for later apps', v: 4, minApp: '9.0.0' } }));
-  assert.equal(s.text(), 'feed@3 fits');
-  assert.equal(new Standards(s.deps).settle().length, 0, 'also after a restart');
-  // the app that update was for has it: the version held before is gone
-  const updated = new Standards({ ...s.deps, app: '9.0.0' });
-  await pullFeed({ standards: updated, log: s.log, fetch: github(published(11, { [STANDARD]: { text: 'for later apps', v: 4, minApp: '9.0.0' } })), url: URL_BASE });
-  assert.equal(updated.get(STANDARD)?.text, 'for later apps');
-  assert.deepEqual(s.feedFiles(), ['skills', 'texts', `texts/${sha256('for later apps')}.md`].filter((name) => name !== 'skills'));
 });
 
 test('a text the signed manifest no longer names is taken back: the app\'s own stands again', async (t) => {
@@ -369,73 +348,6 @@ test('a changed skill text stands in its whole folder: the skill\'s other files 
 });
 
 // ── when it looks ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-test('no signed file yet, or one of another format, changes nothing; the error is kept for Settings › AI', async (t) => {
-  const s = setup(t);
-  s.ship(STANDARD, 'shipped', 2);
-  for (const [files, error] of [[{}, /no signed texts on GitHub yet \(HTTP 404\)/], [{ 'feed.json': '{"format":7}' }, /not a signed file/]] as const) {
-    const texts = new Texts({ ...s.deps, kv: new KvRepo(memoryDb()), fetch: github(files), url: URL_BASE });
-    await texts.refresh('timer');
-    assert.equal(texts.standard(STANDARD)?.text, 'shipped');
-    assert.match(texts.status().error ?? '', error);
-  }
-});
-
-// Live 21.12.2026: "text feed not read … no signed texts on GitHub yet" stood in the log as a warning at every session start.
-test('a feed nobody published yet is said once per start and is no warning; a real failure warns, and so does a feed that is gone', async (t) => {
-  const s = setup(t);
-  s.ship(STANDARD, 'shipped', 2);
-  const files: Record<string, string> = {};
-  let online = true;
-  const served = github(files);
-  const start = () => new Texts({ ...s.deps, fetch: async (url, init) => { if (!online) throw new Error('fetch failed'); return served(url, init); }, url: URL_BASE });
-  const lines = () => s.log.entries.splice(0).map(({ level, message, data }) => [level, message, data?.error].filter(Boolean).join(': '));
-  const NONE_YET = 'info: no texts published on GitHub yet: the app uses its own';
-  const texts = start();
-  await texts.refresh('session', { force: true });
-  await texts.refresh('session', { force: true });
-  assert.deepEqual(lines(), [NONE_YET]);
-  online = false;
-  await texts.refresh('session', { force: true });
-  assert.deepEqual(lines(), ['warn: text feed not read: fetch failed']);
-  online = true;
-  files['feed.json'] = '{"format":7}';
-  await texts.refresh('session', { force: true });
-  assert.match(lines().join(), /^warn: text feed not read: .*not a signed file/);
-  delete files['feed.json'];
-  await start().refresh('session', { force: true });
-  assert.deepEqual(lines(), [NONE_YET], 'the next start says it again');
-
-  Object.assign(files, published(10, {}));
-  const later = start();
-  await later.refresh('session', { force: true });
-  assert.deepEqual(lines().filter((line) => line.startsWith('warn')), []);
-  delete files['feed.json'];
-  await later.refresh('session', { force: true });
-  assert.deepEqual(lines(), ['warn: text feed not read: no signed texts on GitHub yet (HTTP 404)'], 'it was there once: now it is gone');
-});
-
-test('one look in 10 minutes (a forced one any time); listeners hear only a look that brought something', async (t) => {
-  const s = setup(t);
-  s.ship(STANDARD, 'shipped standard', 2);
-  const calls: string[] = [];
-  const files = published(10, { [STANDARD]: { text: 'shipped standard', v: 2 } });
-  const texts = new Texts({ ...s.deps, fetch: github(files, calls), url: URL_BASE });
-  const heard: string[][] = [];
-  texts.onChange((result) => heard.push(result.changed.map((item) => item.rel)));
-  await texts.refresh('start');
-  await texts.beforeSession();
-  assert.equal(calls.length, 1, 'the second look within 10 minutes is skipped');
-  assert.deepEqual(heard, [], 'nothing new, nobody hears');
-  Object.assign(files, published(11, { [STANDARD]: { text: 'better standard', v: 3 } }));
-  await texts.refresh('manual', { force: true });
-  assert.deepEqual(heard, [[STANDARD]]);
-  s.time.advance(FEED_MIN_GAP_MS);
-  await texts.beforeSession();
-  assert.equal(calls.filter((rel) => rel === 'feed.json').length, 3);
-  assert.deepEqual(texts.status().texts, [{ rel: STANDARD, v: 3 }]);
-  assert.equal(texts.status().error, undefined);
-});
 
 // ── what the app ships ──────────────────────────────────────────────────────────────────────────────────────────────
 

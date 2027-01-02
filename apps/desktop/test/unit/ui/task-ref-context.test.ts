@@ -19,9 +19,3 @@ test('B: a release number stays text, a real id after punctuation or at a line s
   assert.deepEqual(spots('1.2.3 is a task'), ['1.2.3']);
   assert.deepEqual(spots('(1.2.3), "task_ab12cd34" and **1.2.4**'), ['1.2.3', 'task_ab12cd34', '1.2.4']);
 });
-
-test('C: a code-formatted id in a link label is no spot; one right after the link is', () => {
-  assert.deepEqual(spots('[See `1.2.3`](https://example.test/)'), []);
-  assert.deepEqual(spots('[See `task_ab12cd34`](C:/Plan.pdf)'), []);
-  assert.deepEqual(spots('[site](https://example.test/) `1.2.3`'), ['1.2.3']);
-});

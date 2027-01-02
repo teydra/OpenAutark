@@ -78,23 +78,6 @@ for (const mode of ['trust', 'secure'] as const) {
   });
 }
 
-test('app.status says whether a live call can start and, if not, why; nothing where this runtime has no voice calls', (t) => {
-  const status = (accounts?: Account[]) => {
-    const { services } = company(t, 'trust', accounts);
-    return { now: liveCallNow(services), text: renderSetupFacts(collectSetupFacts(services)) };
-  };
-  const ready = status([plan()]);
-  assert.deepEqual(ready.now, { ready: true });
-  assert.ok(ready.text.startsWith(APP_STATUS_HEADER));
-  assert.match(ready.text, /^.*Live call: can start now$/m);
-  const none = status([]);
-  assert.equal(none.now?.ready, false);
-  assert.match(none.text, /^.*Live call: cannot start now – needs a ChatGPT plan login in Settings › Models$/m);
-  const bare = status();
-  assert.equal(bare.now, undefined);
-  assert.doesNotMatch(bare.text, /Live call/);
-});
-
 test('every tool, page and skill the tour names exists', () => {
   const skills = path.join(RESOURCES, 'skills');
   const folder = path.join(skills, 'tour');

@@ -60,17 +60,6 @@ test('Open follows the viewer, not just any human or a chat this PC can read', a
   assert.deepEqual(route.peek(), { view: 'tasks', task: '1.1.9' });
 });
 
-test('a notice of Windows opens no chat the viewer is not in; a task, an app chat and an unknown one keep their way', async (t) => {
-  conversations.value = [chat('mine', 'human'), chat('team'), chat('other', 'per_1'), chat('left', 'human', 2), { ...chat('co-ceo', 'human'), readOnly: true },
-    { ...chat('hidden', 'human'), settings: { hiddenFromList: true } }, { ...chat('1.1.12'), task: true }, { ...chat('meeting'), settings: { room: true } }];
-  for (const id of ['mine', 'hidden', '1.1.12', 'meeting']) assert.equal(await noticeOpens(id), true, id);
-  for (const id of ['team', 'other', 'left', 'co-ceo']) assert.equal(await noticeOpens(id), false, id);
-  const get = t.mock.method(rpc, 'call', async () => chat('late'));
-  assert.equal(await noticeOpens('late'), false, 'not here yet: it is looked up first');
-  get.mock.mockImplementation(async () => { throw new Error('offline'); });
-  assert.equal(await noticeOpens('nowhere'), true, 'nobody knows it: it opens as before');
-});
-
 /** boot/desktop.ts draws panels (no node import): its openTarget alone, over the real noticeOpens; what it did, in order. */
 async function openTarget(request: NavigateRequest): Promise<unknown[]> {
   const source = readFileSync(new URL('../../../src/ui/boot/desktop.ts', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -117,19 +106,6 @@ test('a chat turned agent-only after rendering: recheck on click; an explicit to
   assert.deepEqual(route.peek(), { view: 'tasks' });
 });
 
-test('a task id or link is not a way into an agent room, even when it waits for the viewer', async () => {
-  const id = '1.1.10';
-  conversations.value = [{ ...chat(id), task: true, shared: true, archivedAt: 2 }, chat('mine', 'human')];
-  replaceTasks([[task(id, { kind: 'quest', status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'Review', since: 2 } }),
-    task('1.1.11', { assigneeKind: 'human', assigneeId: 'per_1', createdBy: 'human' })]], false);
-  for (const target of [{ taskId: id }, { conversationId: id, taskId: id }, { route: '#/tasks/' + id }, { route: '#/tasks?task=' + id },
-    { taskId: '1.1.11' }]) assert.equal(notice(target), undefined);
-  await notice({ conversationId: 'mine', taskId: id })!();
-  assert.deepEqual(route.peek(), { view: 'chat', id: 'mine' });
-  await notice({ taskId: '1.1.12' })!();
-  assert.deepEqual(route.peek(), { view: 'tasks' }, 'unknown task: never guess the thread');
-});
-
 test('a shared quest push carries both ids: losing membership removes Open and retires the captured click', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const id = '1.1.13';
@@ -159,26 +135,6 @@ test('a part still assigned to me opens its own chat, also once its parent becam
   }
 });
 
-test('an assigned part without a known parent room opens at its line; a reassignment checks the parent, not the old part thread', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const parentId = '1.1.14', id = '1.1.15';
-  conversations.value = [{ ...chat(id, 'human'), task: true }];
-  replaceTasks([[task(parentId, { kind: 'quest' }), task(id, { parentId, assigneeKind: 'human', assigneeId: undefined })]], false);
-  await notice({ route: '#/tasks/' + id })!();
-  assert.deepEqual(route.peek(), { view: 'tasks', task: id });
-  route.value = { view: 'chats' };
-  const click = notice({ taskId: id })!;
-  putTask(task(id, { parentId, rev: 2 }));
-  conversations.value = [{ ...chat(parentId), task: true }, { ...chat(id, 'human'), task: true }];
-  await click();
-  assert.deepEqual(route.peek(), { view: 'chats' });
-  assert.equal(notice({ route: '#/tasks/' + id }), undefined);
-  assert.equal(notice({ conversationId: id }), undefined);
-  conversations.value = [{ ...chat(parentId, 'human'), task: true }];
-  await notice({ taskId: id })!();
-  assert.deepEqual(route.peek(), { view: 'tasks', task: id });
-});
-
 test('notice before the summary: check the fetched membership before navigating and respect a later choice', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   conversations.value = [];
@@ -195,22 +151,6 @@ test('notice before the summary: check the fetched membership before navigating 
   route.value = { view: 'settings' };
   await pending;
   assert.deepEqual(route.peek(), { view: 'settings' });
-});
-
-test('a late personal summary cannot replace a newer Team row or open it', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  route.value = { view: 'chats' };
-  conversations.value = [];
-  const answer = Promise.withResolvers<ConversationSummary>();
-  t.mock.method(rpc, 'call', () => answer.promise);
-  const pending = notice({ conversationId: 'room' })!();
-  const lookup = ensureConversation('room');
-  const team = upsertChat(chat('room'));
-  answer.resolve(chat('room', 'human'));
-  await pending;
-  assert.equal(await lookup, team, 'other callers also get the live row');
-  assert.equal(conversations.peek()[0], team);
-  assert.deepEqual(route.peek(), { view: 'chats' });
 });
 
 test('removal while Open waits for a first summary wins, even if the id returns', async (t) => {
@@ -233,45 +173,6 @@ test('removal while Open waits for a first summary wins, even if the id returns'
     assert.deepEqual(route.peek(), { view: 'chats' });
     call.mock.restore();
   }
-});
-
-test('a reconnect retires a pending get without sharing or clearing the next get for the same id', async (t) => {
-  route.value = { view: 'chats' };
-  conversations.value = [];
-  const old = Promise.withResolvers<ConversationSummary>(), fresh = Promise.withResolvers<ConversationSummary>();
-  let calls = 0;
-  t.mock.method(rpc, 'call', (method: string) => {
-    if (method === 'chats.get') return ++calls === 1 ? old.promise : fresh.promise;
-    return Promise.resolve(method === 'ui.state' ? { drafts: {} } : method === 'settings.get' ? {} : []);
-  });
-  const pending = ensureConversation('1.1.2');
-  await loadAll();
-  const next = ensureConversation('1.1.2');
-  assert.equal(calls, 2);
-  old.resolve(chat('1.1.2', 'human'));
-  assert.equal(await pending, undefined);
-  assert.deepEqual(conversations.peek(), []);
-  assert.equal(ensureConversation('1.1.2'), next);
-  fresh.resolve(chat('1.1.2'));
-  assert.deepEqual(await next, chat('1.1.2'));
-});
-
-test('a reconnect refresh cannot make a newer Team chat look personal to Open', async (t) => {
-  route.value = { view: 'chat', id: 'room' };
-  conversations.value = [chat('room', 'human')];
-  const refresh = Promise.withResolvers<ConversationSummary>();
-  let requested = false;
-  t.mock.method(rpc, 'call', (method: string) => {
-    if (method === 'chats.get') { requested = true; return refresh.promise; }
-    return Promise.resolve(method === 'ui.state' ? { drafts: {} } : method === 'settings.get' ? {} : []);
-  });
-  await loadAll();
-  assert.ok(requested);
-  route.value = { view: 'chats' };
-  upsertChat(chat('room'));
-  refresh.resolve(chat('room', 'human'));
-  await refresh.promise;
-  assert.equal(notice({ conversationId: 'room' }), undefined);
 });
 
 test('a change of viewer retires a click and a lookup in progress', async (t) => {

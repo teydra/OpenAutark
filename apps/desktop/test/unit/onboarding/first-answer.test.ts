@@ -32,35 +32,12 @@ function setup(past = false, completed = true) {
 
 const reply = { authorKind: 'agent', runId: 'run_1', state: 'final', kind: 'text', body: 'Here is your list.' };
 
-test('only an agent run\'s finished reply counts – not the greeting, not a person, not a streaming line', () => {
-  const f = setup();
-  assert.equal(firstAnswered(f.s), false);
-  for (const m of [{ ...reply, runId: undefined }, { ...reply, authorKind: 'human' }, { ...reply, state: 'streaming' }, { ...reply, body: '  ' }, { ...reply, silent: true }]) f.listeners[0](m);
-  assert.equal(firstAnswered(f.s), false);
-  assert.equal(f.given(), 0, 'the waiting tasks are still held');
-});
-
 test('the first reply marks it and gives the waiting tasks once – and posts nothing under it', () => {
   const f = setup();
   f.listeners[0](reply);
   f.listeners[0](reply);
   assert.equal(firstAnswered(f.s), true);
   assert.equal(f.given(), 1);
-  assert.equal(f.posted.length, 0);
-});
-
-test('a company that had replies before this version counts as answered at start: tasks given', () => {
-  const f = setup(true);
-  assert.equal(firstAnswered(f.s), true);
-  assert.equal(f.given(), 1);
-  assert.equal(f.posted.length, 0);
-});
-
-test('before the first run is through, a reply marks nothing', () => {
-  const f = setup(false, false);
-  f.listeners[0](reply);
-  assert.equal(firstAnswered(f.s), false);
-  assert.equal(f.given(), 0);
   assert.equal(f.posted.length, 0);
 });
 

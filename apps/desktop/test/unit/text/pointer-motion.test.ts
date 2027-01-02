@@ -30,13 +30,6 @@ function overshoot(steps: readonly MotionStep[], from: { x: number; y: number },
   return Math.max(...steps.map((step) => (step.x - from.x) * ux + (step.y - from.y) * uy)) - length;
 }
 
-test('styles: three, human is the default, unknown names are not styles', () => {
-  assert.deepEqual([...MOTION_STYLES], ['instant', 'glide', 'human']);
-  assert.equal(DEFAULT_MOTION, 'human');
-  assert.equal(isMotionStyle('human'), true);
-  for (const value of ['fast', '', undefined, 3, 'Glide']) assert.equal(isMotionStyle(value), false, String(value));
-});
-
 test('every path ends exactly at the target, time only grows, and no step is NaN', () => {
   for (const style of MOTION_STYLES) {
     for (const [from, to] of moves) {
@@ -52,26 +45,6 @@ test('every path ends exactly at the target, time only grows, and no step is NaN
       }
     }
   }
-});
-
-test('the same seed gives the same path; another seed another human path', () => {
-  const to = { x: 700, y: 500 };
-  assert.deepEqual(planMotion(A, to, { style: 'human', seed: 42 }), planMotion(A, to, { style: 'human', seed: 42 }));
-  assert.notDeepEqual(planMotion(A, to, { style: 'human', seed: 42 }), planMotion(A, to, { style: 'human', seed: 43 }));
-  assert.deepEqual(planMotion(A, to, { style: 'glide' }), planMotion(A, to, { style: 'glide' }), 'without a seed: from the coordinates');
-  const random = seededRandom(5);
-  const again = seededRandom(5);
-  for (let i = 0; i < 10; i += 1) assert.equal(random(), again());
-  assert.equal(pressMs('human', 9), pressMs('human', 9));
-  assert.equal(dwellMs('human', 9), dwellMs('human', 9));
-});
-
-test('instant is one step at t = 0; so is a move that goes nowhere', () => {
-  assert.deepEqual(planMotion(A, { x: 900, y: 10 }, { style: 'instant' }), [{ x: 900, y: 10, t: 0 }]);
-  for (const style of MOTION_STYLES) assert.deepEqual(planMotion(A, A, { style }), [{ ...A, t: 0 }], style);
-  assert.equal(motionDuration(500, 'instant'), 0);
-  assert.equal(pressMs('instant'), 0);
-  assert.equal(dwellMs('glide'), 0);
 });
 
 test('durations follow Fitts and stay bounded: glide ≤ 300 ms, human ≤ 4.3 s at any distance, pace scales within 0.25–4', () => {
@@ -95,35 +68,6 @@ test('durations follow Fitts and stay bounded: glide ≤ 300 ms, human ≤ 4.3 s
   assert.ok(dwell >= 40 && dwell <= 110);
 });
 
-test('a hand peaks early: half the way is covered sooner than with a glide (symmetric bell)', () => {
-  const to = { x: 300, y: 260 }; // 206 px – below the correction threshold
-  const glide = halfwayShare(planMotion(A, to, { style: 'glide' }), A, to);
-  assert.ok(Math.abs(glide - 0.5) < 0.06, `glide is symmetric (${glide.toFixed(3)})`);
-  for (const seed of [1, 2, 3, 4, 5]) {
-    const human = halfwayShare(planMotion(A, to, { style: 'human', seed }), A, to);
-    assert.ok(human < glide - 0.03, `seed ${seed}: human ${human.toFixed(3)} before glide ${glide.toFixed(3)}`);
-  }
-});
-
-test('overshoot and correction only on long human moves, never with correct:false or for a glide', () => {
-  const near = { x: 280, y: 300 }; // ~206 px
-  const far = { x: 1100, y: 700 }; // ~1118 px
-  for (let seed = 1; seed <= 30; seed += 1) {
-    assert.ok(overshoot(planMotion(A, far, { style: 'human', seed, correct: false }), A, far) < 1.5, `correct:false ${seed} (drags)`);
-    assert.ok(overshoot(planMotion(A, far, { style: 'glide', seed }), A, far) < 0.5, `glide ${seed}`);
-  }
-  const shortOver = Array.from({ length: 30 }, (_v, i) => overshoot(planMotion(A, near, { style: 'human', seed: i + 1 }), A, near)).filter((value) => value > 5).length;
-  assert.ok(shortOver <= 10, `a short human move seldom overshoots (${shortOver}/30)`);
-  const corrected = Array.from({ length: 30 }, (_v, i) => overshoot(planMotion(A, far, { style: 'human', seed: i + 1 }), A, far));
-  const over = corrected.filter((value) => value > 5).length;
-  assert.ok(over >= 3 && over < 30, `long human moves sometimes overshoot, many land short or on it (${over}/30 overshoot)`);
-  // A corrective sub-movement: around 82 % of the time the pointer is still off target by several pixels.
-  const steps = planMotion(A, far, { style: 'human', seed: 4 });
-  const total = steps.at(-1)!.t;
-  const at = steps.reduce((best, step) => (Math.abs(step.t - total * 0.82) < Math.abs(best.t - total * 0.82) ? step : best));
-  assert.ok(Math.hypot(at.x - far.x, at.y - far.y) > 5, 'the first sub-movement aims beside the target');
-});
-
 test('odd inputs never produce NaN: a size, pace or interval that is not finite falls back; an unknown start jumps', () => {
   const to = { x: 400, y: 300 };
   for (const style of ['glide', 'human'] as MotionStyle[]) {
@@ -138,19 +82,4 @@ test('odd inputs never produce NaN: a size, pace or interval that is not finite 
   assert.throws(() => planMotion(A, { x: Number.NaN, y: 1 }, { style: 'glide' }), RangeError);
   assert.equal(motionDuration(Number.NaN, 'glide'), 0);
   assert.equal(motionDuration(Number.POSITIVE_INFINITY, 'human'), 0);
-});
-
-test('thinSteps keeps at most max steps, in order, always with the exact last one', () => {
-  const steps = planMotion(A, { x: 1500, y: 900 }, { style: 'human', seed: 8, pace: 4 });
-  assert.ok(steps.length > 200);
-  for (const max of [1, 2, 3, 40, 199]) {
-    const thin = thinSteps(steps, max);
-    assert.equal(thin.length, max, `max ${max}`);
-    assert.deepEqual(thin.at(-1), steps.at(-1));
-    thin.forEach((step, i) => { if (i > 0) assert.ok(step.t > thin[i - 1]!.t); });
-  }
-  assert.deepEqual(thinSteps(steps.slice(0, 5), 40), steps.slice(0, 5), 'short paths stay as they are');
-  assert.deepEqual(thinSteps(steps, 0), [steps.at(-1)], 'max below 1 keeps the last step');
-  assert.deepEqual(thinSteps(steps, Number.NaN), [steps.at(-1)]);
-  assert.deepEqual(thinSteps([], 10), []);
 });

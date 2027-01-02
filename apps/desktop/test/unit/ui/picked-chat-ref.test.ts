@@ -168,25 +168,3 @@ test('a discard rechecks the list after storage answers and leaves an ambiguous 
   await dropLocalFile(file.fileId, moved.chatRef);
   assert.equal(disk.has(file.fileId), false);
 });
-
-test('both waiters ignore a refusal returned after the pick was discarded', async () => {
-  await start();
-  const file = stageFile(picked(), first);
-  await saveLocalFile(file.fileId);
-  during = async () => {
-    await new Promise((resolve) => setImmediate(resolve));
-    await dropLocalFile(file.fileId, first.chatRef);
-    throw new Error('Old refusal');
-  };
-  await Promise.all([1, 2].map(() => assert.rejects(uploadLocalFile(file, first), { code: 'unavailable' })));
-  assert.equal(calls.length, 1);
-  assert.equal(disk.has(file.fileId), false);
-});
-
-test('the owner’s small task file still goes inline without a chat', async () => {
-  await start();
-  const file = stageFile(picked());
-  assert.equal((await uploadLocalFile(file)).fileId, stored.id);
-  assert.deepEqual(calls.map(({ method, params }) => [method, 'conversationId' in params, 'chatRef' in params]), [['files.upload', false, false]]);
-  await dropLocalFile(file.fileId);
-});

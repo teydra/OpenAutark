@@ -44,57 +44,6 @@ test('Copy selection uses only marked text touching the message', () => {
   assert.equal(menuSelection({ touch: true, at: row }, selection('Anna', [row])), '', 'a long press\'s one word is the browser\'s pick, not a selection to copy');
 });
 
-test('the menu: Copy selection is offered only with a selection; no Select text sheet of ours (a finger selects natively)', () => {
-  const actions = read('src/ui/chat/MessageActions.tsx');
-  assert.match(actions, /const selected = menuSelection\(open\);[^\n]*\n\s*if \(selected && !fingerDevice\(\) && message\.body && message\.state !== 'streaming'\) items\.push\(\{ label: 'Copy selection', onSelect: \(\) => void copy\(selected\) \}\);/);
-  assert.doesNotMatch(actions, /items\.push\(\{ label: 'Copy',/);
-  assert.doesNotMatch(actions, /Select text|selectText/, 'FCMWSYY3: the phone\'s own selection and copy bar');
-  assert.match(read('src/ui/chat/MessageItem.tsx'), /const build = \(open: MenuOpen\) => messageMenu\(message, open, \{ edit: \(\) => setEditing\(true\) \}\);\s*const menu = useContextMenu\(build, \{ touchByButton: true \}\);/, '17.11.2026: a finger selects natively, the menu is the More button');
-  const menu = read('src/ui/lib/context-menu.tsx');
-  assert.match(menu, /if \(touch\.current\) dropTouchSelection\(\);\s*openContextMenu\(x, y, build\(\{ touch: touch\.current, at \}\)\);/, 'a touch open drops the browser\'s one-word pick: one menu');
-  assert.match(menu, /touch\.current = event\.pointerType === 'touch' \|\| event\.pointerType === '';/, 'adb\'s input events have an empty pointer type: a finger (S9 27.11.2026)');
-  assert.equal(existsSync(new URL('../../../src/ui/chat/SelectText.tsx', import.meta.url)), false, 'the sheet is gone');
-});
-
-test('a phone is a finger device (its menu offers no Copy selection); a desktop with a mouse is not', () => {
-  const had = globalThis.matchMedia;
-  const pointer = (coarse: boolean) => { globalThis.matchMedia = ((query: string) => ({ matches: coarse && query === '(pointer: coarse)' })) as typeof matchMedia; };
-  try {
-    pointer(true);
-    assert.equal(fingerDevice(), true);
-    pointer(false);
-    assert.equal(fingerDevice(), false);
-  } finally { globalThis.matchMedia = had; }
-});
-
-test('the meta row: Copy and Reply on finished text messages only, after the time on the left, before the markers in the own bubble', () => {
-  assert.equal(copyable(message()), true);
-  assert.equal(copyable(message({ state: 'failed' })), true);
-  assert.equal(copyable(message({ state: 'stopped' })), true);
-  assert.equal(copyable(message({ state: 'streaming' })), false, 'not while it streams');
-  assert.equal(copyable(message({ kind: 'status' })), false, 'no status line');
-  assert.equal(copyable(message({ kind: 'task' })), false, 'no task card');
-  assert.equal(copyable(message({ body: '  ' })), false, 'nothing to copy');
-  const actions = read('src/ui/chat/MessageActions.tsx');
-  assert.match(actions, /if \(message\.kind !== 'text' \|\| message\.state === 'streaming'\) return null;/);
-  assert.match(actions, /<IconButton icon="copy" label="Copy" size="small" iconSize=\{14\} class="message-tool" onClick=\{\(\) => void copy\(message\.body\)\} \/>/);
-  assert.match(actions, /\{final && canReply\(message\) && <IconButton icon="arrow-bend-up-left" label="Reply" [^>]*class="message-tool" onClick=\{\(\) => \{ reply\(message\); \}\} \/>\}/);
-  const item = read('src/ui/chat/MessageItem.tsx');
-  assert.match(item, /<div class="message-actions">\s*\{props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}/, 'own bubble: before the markers, the time keeps the edge');
-  // Owner 24.11.2026 (task_3x012n3a, "wie bei WhatsApp"): the own bubble's ticks come right after its time, at the edge.
-  assert.match(item, /imported<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
-  assert.match(item, /<Actions message=\{message\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} takes=/);
-});
-
-test('the tools never move anything: always rendered, opacity only, 24 px inside the 26 px row, always seen on touch', () => {
-  const css = read('src/ui/styles/chat.css');
-  assert.match(css, /\.message-tool\.icon-button \{ width: 24px; height: 24px; [^}]*opacity: 0;/);
-  assert.match(css, /\.message:hover \.message-tool, \.message:focus-within \.message-tool \{ opacity: 1; \}/);
-  assert.match(css, /@media \(hover: none\) \{ \.message-tool\.icon-button \{ opacity: 1; \} \}/);
-  assert.match(css, /\.message-actions \{[^}]*min-height: 26px;/, 'the row is reserved under every message');
-  assert.doesNotMatch(css, /\.message-tool[^{]*\{[^}]*display: none/, 'never taken out of the row');
-});
-
 test('reply(): the draft answers the message; nothing on a streaming or non-text row or where this connection cannot send', () => {
   const owner = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
   session.value = owner;

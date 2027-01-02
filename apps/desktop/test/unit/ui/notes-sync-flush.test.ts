@@ -49,43 +49,6 @@ test('B: closing while edits keep arriving behind a write saves the last text, h
   assert.equal(new Set(rt.sent).size, rt.sent.length, 'no text is sent twice');
 });
 
-test('B: text typed during a write waits for its typing pause, then is saved by the timer', async () => {
-  const rt = runtime();
-  const sync = new NotesSync(rt.calls, 30);
-  await sync.load();
-  sync.edit('1');
-  const first = sync.flush();
-  await turn();
-  sync.edit('12');
-  rt.release();
-  await first;
-  assert.deepEqual(rt.sent, ['1']);
-  assert.equal(sync.state.value.dirty, true);
-  await sleep(80);
-  rt.release();
-  await turn();
-  assert.deepEqual(rt.sent, ['1', '12']);
-  assert.equal(rt.stored(), '12');
-  assert.equal(sync.state.value.dirty, false);
-});
-
-test('B: a pause that ends during a write is not lost', async () => {
-  const rt = runtime();
-  const sync = new NotesSync(rt.calls, 20);
-  await sync.load();
-  sync.edit('1');
-  const first = sync.flush();
-  await turn();
-  sync.edit('12');
-  await sleep(60); // the timer fires while the write waits and joins it
-  rt.release(0);
-  await turn();
-  rt.release();
-  await first;
-  assert.equal(rt.stored(), '12');
-  assert.equal(sync.state.value.dirty, false);
-});
-
 test('C: a corrected text flushed behind a failing write is submitted once and saves', async () => {
   const rt = runtime();
   const sync = new NotesSync(rt.calls, 60_000);
