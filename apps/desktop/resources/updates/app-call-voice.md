@@ -1,0 +1,4 @@
+- **On a call from your phone, your AI now speaks freely.** It knows which app the call comes from and who is calling, listens first, and speaks first when nobody says anything. Before, it had one fixed sentence to say.
+- **Join the call your AI is on.** While it talks on a WhatsApp or Signal call for you, open the call's meeting on your PC or another device of yours: you hear both and can speak to the caller. Nobody else can join. On the phone that holds the call you can only listen and read along, because Android keeps the microphone for the calling app.
+- **Its voice reaches the caller more cleanly.** A small click every second is gone, and short delays on the way to the phone no longer cut into words.
+- **A few seconds without your phone no longer end the call for your AI.** It takes the call up again when the phone is back. After 20 seconds it leaves, and the meeting says why.

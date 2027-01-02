@@ -119,8 +119,8 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
 export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID, phoneAudio?: boolean): string | undefined {
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return undefined; // the call log says not_found
-  // A private phone call's meeting holds no live call here: a live call's lines reach its agents' other turns (live/bridge.ts).
-  // `phoneAudio`: the one exception, the owner's AI on their own app call (app/talk.ts; bridge.ts keeps its lines in that chat).
+  // A private phone call's sound stays on the phone: no call of its own here, and nobody else's device in one.
+  // `phoneAudio`: the owner's AI on that call (app/talk.ts), and once it talks there the owner's own devices (call-log.ts attach).
   if (!phoneAudio && isPrivatePhoneCall(chat.settings)) return 'this is a phone call, its sound stays on the phone';
   const members = quiet(() => services.chats.members(conversationId), []);
   // By the person, not by the row: a `human` row of another CEO's meeting is not this PC's person.

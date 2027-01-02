@@ -18,8 +18,8 @@ export const APP_CALL_OPEN_MS = 6 * 60 * 60_000;
 export const OPEN_CALLS_NS = 'appcalls.open';
 /** While an AI talks, its right to is looked at this often (a change of the person's choice is told at once). */
 const TALK_CHECK_MS = 1_000;
-const TALKING = 'Your AI is talking on this call. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. You don’t hear the call on the phone: read along here.';
-const TALKING_ORDINARY = 'Your AI is talking on this call, and the phone’s microphone is off. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. Read along here; “Talk myself” gives the call to you.';
+const TALKING = 'Your AI is talking on this call. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. You don’t hear the call on the phone: join this meeting to hear it and speak, or read along here.';
+const TALKING_ORDINARY = 'Your AI is talking on this call, and the phone’s microphone is off. The call’s sound now goes to the voice provider, and what your AI writes here is said to the caller. Join this meeting to hear it and speak, or read along here; “Talk myself” gives the call to you.';
 export const STOPPED = 'Your AI stopped. The caller hears you now.';
 const LEFT = 'Your AI left the call. The caller hears you now.';
 const ENDED = 'Your AI left the call. Nobody else was on the line, so Autark hung up.';

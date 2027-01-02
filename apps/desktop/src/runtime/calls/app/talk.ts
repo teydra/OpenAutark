@@ -4,14 +4,17 @@
 // answered only once both stand: an app's fast audio (AAudio) passes the line by when the app opened it before the line. One at a time.
 // An ordinary phone call (sim) is answered by its helper itself, which comes first there: it knows at once where a phone cannot do it.
 // An app's helper whose link went comes back: the voice stays on the meeting's call and takes the line up again (AWAY_MS).
+// The owner comes in by the meeting (owner-on-call.ts); when the AI leaves, that call is over for them too.
 // How each of the two ended, on whose side, and how much sound went through stands in the log.
 // Owns: the pair of connections and their end. Never: whether the AI may talk, or the meeting's lines (meetings.ts).
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CommandPipe } from '../../phone/adb-pipe.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import { portLink, type AudioPortDeps, type PortSocket } from '../audio-port/server.ts';
 import { TRANSPORT } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
+import { ownerOnCall, type OwnerOnCall } from './owner-on-call.ts';
 import { callAudio, callLineCommand, endHelper, HANG_UP_MS, simLineCommand, type CallAudio, type Told } from './line.ts';
 
 export interface TalkTarget {
@@ -109,6 +112,7 @@ export class AppCallTalk {
     let early: string | undefined;
     let audio: CallAudio | undefined;
     let callId: string | undefined;
+    let owner: OwnerOnCall | undefined;
     let live = false;
     let heard = false;
     let unheard: ReturnType<typeof setTimeout> | undefined;
@@ -143,6 +147,8 @@ export class AppCallTalk {
       if (audio) audio.close(keep);
       else if (lease) endHelper(lease); // still starting: it must not outlive what stopped it
       loop.audio = undefined;
+      owner?.close();
+      if (callId && isPrivatePhoneCall(s.chats.get(target.meetingId)?.settings)) this.deps.log.end(callId);
       loop.say({ t: 'end' });
       link.close('ended');
     };
@@ -160,13 +166,15 @@ export class AppCallTalk {
       loop.say({ t: 'attach', chatId: target.meetingId, source: `caller:${label}` });
       const refused = await attached;
       if (refused !== undefined) return run.over ? { why: `${CANNOT}: ${refused}` } : fail(`${CANNOT}: ${refused}`);
-      return run.over ? gone() : undefined;
+      if (run.over) return gone();
+      owner = ownerOnCall(s, this.deps.log, { conversationId: target.meetingId, callId: callId! }, { voice: (pcm) => loop.hear(pcm), phone: (pcm) => { if (live) audio?.write(pcm); } });
+      return undefined;
     };
     const hear = (pcm: Uint8Array) => {
       if (!live) return;
       if (away) { clearTimeout(away); away = undefined; }
       if (!heard && pcm.some((byte) => byte !== 0)) { heard = true; clearTimeout(unheard); sim?.heard(undefined); target.sound?.(true); }
-      loop.hear(pcm);
+      owner?.caller(pcm);
     };
     /** The helper on the phone, ready; else why there is none. */
     const helperOn = async (): Promise<string | undefined> => {
@@ -237,7 +245,7 @@ export class AppCallTalk {
       target.sound?.(false);
     }, this.deps.unheardMs ?? UNHEARD_MS);
     unheard.unref();
-    loop.audio = (pcm) => audio?.write(pcm);
+    loop.audio = (pcm) => owner?.ai(pcm);
     silent = setTimeout(() => {
       try { voice.sessionOf(callId!)?.tell(SPEAK_FIRST); } catch { /* the call ends: its 'ended' frame says so */ }
     }, this.deps.firstWordMs ?? FIRST_WORD_MS);

@@ -229,6 +229,7 @@ export function personCanJoinCall(chat: { settings: { room?: boolean } }, member
 
 /** The Audio Port's device key: a program on this PC speaks into and hears a call through it (runtime/calls/audio-port). */
 export const AUDIO_PORT_LEG = 'audio-port';
+export const isPortLeg = (leg: Partial<Pick<CallJoin, 'participant'>>): boolean => leg.participant === `device:${AUDIO_PORT_LEG}`;
 /** The device key of the call's seat in a Meet, Teams or Zoom meeting (runtime/calls/outside/bridge.ts): it has sound, but is nobody's device – it never holds the call nor keeps it running. */
 export const OUTSIDE_LEG = 'outside';
 export const isOutsideLeg = (leg: Pick<CallJoin, 'participant'>): boolean => leg.participant === `device:${OUTSIDE_LEG}`;

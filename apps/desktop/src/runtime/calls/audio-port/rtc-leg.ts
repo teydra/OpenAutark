@@ -1,4 +1,5 @@
-// The media leg of a WebRTC engine when the call's audio comes from the Audio Port – a werift peer in the runtime. One audio
+// The media leg of a WebRTC engine when the call's audio comes from the Audio Port, and of the owner's device on a phone call
+// (app/owner-on-call.ts) – a werift peer in the runtime. One audio
 // line in PCMU 8 kHz (werift has no Opus encoder) plus the 'oai-events' data channel. PCM16 24 kHz goes out one packet per 20 ms
 // (silence fills gaps so the voice hears the end of a turn). Due packets are counted from the clock, not timer ticks: a 20 ms
 // interval fires about every 35 ms on Windows, which sent audio at 57 % speed.
@@ -24,6 +25,8 @@ export interface RuntimeLegOptions {
    * short queue of `maxQueuedMs` (a phone line plays live; old caller audio is dropped first). Same pacing and RTP.
    */
   raw?: { maxQueuedMs: number };
+  /** Servers that tell this PC its public address: for a peer behind another router. */
+  stun?: readonly string[];
   /** The peer failed or closed. */
   onClosed?(why: string): void;
   /** Tests: the timer that paces packets, and the clock (ms, monotonic) that counts how many are due. */
@@ -73,7 +76,7 @@ export class RuntimeLeg {
     this.RtpHeader = werift.RtpHeader;
     allowP384Certificates(werift);
     const pc = new werift.RTCPeerConnection({
-      iceServers: [], iceUseDefaultStunServer: false, bundlePolicy: 'max-bundle', // one transport: the answer bundles audio and the data channel
+      iceServers: (this.options.stun ?? []).map((urls) => ({ urls })), iceUseDefaultStunServer: false, bundlePolicy: 'max-bundle', // one transport: the answer bundles audio and the data channel
       codecs: { audio: [new werift.RTCRtpCodecParameters({ mimeType: 'audio/PCMU', clockRate: 8000, channels: 1, payloadType: 0 })], video: [] },
     } as ConstructorParameters<typeof werift.RTCPeerConnection>[0]);
     this.pc = pc;

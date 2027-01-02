@@ -12,12 +12,13 @@
 // too; two pictures never talk to each other. calls.signal goes only to the exact leg `to`. Each PC is the authority for its own legs (CallLog.live), the row copy for the others'. The
 // receiving PC checks that the sending PC is the device's PC, the call runs here in that chat, and an employee is a member
 // of that chat. Audio never passes here: it goes straight between the devices (ui/chat/call/people-audio.ts).
+// On a phone call the AI's leg (the Audio Port's, app/owner-on-call.ts) is a peer too, for the devices of the person whose phone it is.
 // calls.peers also says whose audio is live (`audio`, read from the row – shared/model/call-audio.ts): a device sends and
 // plays audio only while its own `audio` is true, and plays a peer's only while that peer's `audio` is true (no page or app reads it yet).
 // Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, isPortLeg, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { ConversationSettings, Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
@@ -34,7 +35,7 @@ import { inMeeting, isMeeting, isRestricted } from '../../shared/model/meeting.t
 import { roomEntry } from '../../shared/model/room-topics.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
-import { ownerHere, ownLeg } from './live/call-people.ts';
+import { ownerHere, ownLeg, type LegOwner } from './live/call-people.ts';
 import { isRoomChat as isRoom, personMayJoin } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
 import { admittedNote } from './topics/admission.ts';
@@ -152,8 +153,8 @@ export function recordingToHolder(s: RuntimeServices, pc: string | undefined, co
   if (!noteByPeer(s, pc, conversationId, callId, device, false, false, undefined, recording)) s.chats.send(recordingNote(conversationId, callId, device, recording));
 }
 
-/** A device leg that can hold a room peer connection (not the audio port: it never answers WebRTC). */
-export const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && device.participant !== `device:${AUDIO_PORT_LEG}`;
+/** A device leg that can hold a room peer connection (not the Audio Port: only a phone call's answers WebRTC, lineAndOwner). */
+export const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && !isPortLeg(device);
 
 /** This PC's own legs, as its CallLog holds them; the RPC handlers and wiring.ts pass it. */
 export type LiveLegs = Pick<CallLog, 'live'>;
@@ -175,7 +176,12 @@ function linked(s: RuntimeServices, room: boolean, deviceKey: string, device: Ca
   return deviceKey === 'pc' && device.participant === 'device:pc' && !!device.pc && otherPerson(s, device.pc);
 }
 
-/** Whom the device `deviceKey` of this PC hears and sees in its call (linked). */
+/** One of two legs is the Audio Port's: they talk only on a phone call, and only the devices of the person whose phone it is. */
+function lineAndOwner(s: RuntimeServices, conversationId: string, one: CallJoin, two: CallJoin, owner: LegOwner): boolean {
+  return !!quiet(() => s.chats.get(conversationId)?.settings.source, undefined) && roomLeg(isPortLeg(one) ? two : one) && ownLeg(one, owner) && ownLeg(two, owner);
+}
+
+/** Whom the device `deviceKey` of this PC hears and sees in its call (linked, lineAndOwner). */
 export function callPeers(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, log: LiveLegs): { me: string; audio: boolean; epoch: number; peers: CallPeer[] } {
   const pc = thisPc(s);
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
@@ -190,16 +196,16 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const sound = new Set([...audioLegs(record), ...pictureLegs(record).map(callHolder)]); // what a picture plays is always heard
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
   const room = !!chat && isMeeting(chat.settings);
-  const owner = ownerHere(s);
+  const owner = ownerHere(s), mine = callDevices(record).find((device) => callHolder(device) === me);
   const peers = new Map<string, CallPeer>();
   for (const device of [...callDevices(record), ...pictureLegs(record)]) {
-    const id = callHolder(device), agent = pictureAgent(device);
-    if (id === me || !linked(s, room, deviceKey, device) || goneAgent(s, conversationId, agent) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
+    const id = callHolder(device), agent = pictureAgent(device), port = isPortLeg(device);
+    if (id === me || !(mine && (port || isPortLeg(mine)) ? lineAndOwner(s, conversationId, mine, device, owner) : linked(s, room, deviceKey, device)) || goneAgent(s, conversationId, agent) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
     if (restricted && device.pc && device.pc !== pc) {
       if (!allowed.has(device.pc)) allowed.set(device.pc, takesPart(s, conversationId, device.pc));
       if (!allowed.get(device.pc)) continue;
     }
-    peers.set(id, { id, name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(agent ? { agent } : {}) });
+    peers.set(id, { id, name: port ? device.name : device.person || device.name, ...(!port && ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(agent ? { agent } : {}) });
   }
   return { ...heard, peers: [...peers.values()] };
 }
@@ -284,8 +290,10 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (lost(s, chatId) || agents.some((agent) => goneAgent(s, chatId, agent))) throw new WorkforceError('forbidden', 'This meeting is closed to one of the two.');
   const pictures = agents.filter(Boolean).length;
   if (pictures || meets(s, o.conversationId)) {
-    const devices = [...callDevices(record), ...pictureLegs(record)].filter(roomLeg);
-    if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');
+    const legs = [...callDevices(record), ...pictureLegs(record)];
+    const one = legs.find((leg) => callHolder(leg) === o.from), two = legs.find((leg) => callHolder(leg) === o.to);
+    const talk = one && two && (isPortLeg(one) || isPortLeg(two) ? lineAndOwner(s, o.conversationId, one, two, ownerHere(s)) : roomLeg(one) && roomLeg(two));
+    if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !talk || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');
   } else if (o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) {
     throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
   }

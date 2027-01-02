@@ -133,7 +133,7 @@ test('a private call is one temporary meeting: ringing, answered, ended', async 
   assert.equal(chat.settings.meeting, 'restricted');
   assert.equal(chat.settings.temporary, true);
   assert.equal(chat.settings.room, undefined);
-  assert.deepEqual(chat.settings.source, { kind: 'whatsapp', label: 'WhatsApp' });
+  assert.deepEqual(chat.settings.source, { kind: 'whatsapp', label: 'WhatsApp', named: true });
   assert.equal(companyChat(r.db, id), false);
   assert.match(personMayJoin(r.services, id) ?? '', /stays on the phone/, 'no live call in it: its lines would reach other turns');
   assert.match(r.lines(id).join('\n'), /Ringing on My phone\. The sound of this call stays on that phone\./);
