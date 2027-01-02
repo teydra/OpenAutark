@@ -14,6 +14,7 @@ export type IdPrefix =
   | 'task'
   | 'sch' // schedule
   | 'wk' // wake
+  | 'wt' // what an agent waits for (runtime/waits)
   | 'kn' // knowledge item
   | 'acc' // provider account
   | 'line' // the owner's unsent task line (runtime/tasks/draft.ts)
@@ -67,7 +68,7 @@ function randomPart(length: number): string {
 }
 
 /** Prefixes of what agents and people name – these ids are short. */
-const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'task', 'sch', 'kn', 'acc', 'sec', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl', 'ep', 'cm', 'cj']);
+const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'wt', 'task', 'sch', 'kn', 'acc', 'sec', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl', 'ep', 'cm', 'cj']);
 
 /** Creates a new id: `ch_7f3kq9xm` for what agents name, else time-sortable `msg_01jab3k9z7mx2c4q`. */
 export function newId(prefix: IdPrefix, now: number = Date.now()): string {

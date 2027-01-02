@@ -127,6 +127,22 @@ export interface ToolContext {
   /** Makes the `waitFor` in these arguments ready, undefined without one: set on a local call of a tool with `waitsOn`,
    *  for one that waits first (waitsFirst) or between its own steps (waits/steps.ts). */
   stepWait?(args: Record<string, unknown>): StepWait | undefined;
+  /** Set when a wait calls its source (waits/look.ts). */
+  look?: SourceLook;
+}
+
+/** A look of a wait at its source: no step of a turn, so nothing of it is journaled, kept as a file or counted as work. */
+export interface SourceLook {
+  /** It is not the first: the gate reads the switches as they stand now and asks nobody. */
+  again?: boolean;
+  /** The person was asked for it when the wait was set and allowed it (the registry sets it at the first look). */
+  asked?: boolean;
+  /** Said behind the step when the gate asks: how often it comes again. */
+  says?: string;
+  /** The call passed the gate and starts now. */
+  began?(): void;
+  /** For a command that keeps running: gets its masked output, whole lines at a time. */
+  output?(masked: string): void;
 }
 
 /** Only the runtime starting a turn has the local plan's agent and its run. */

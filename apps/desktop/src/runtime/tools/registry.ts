@@ -55,7 +55,7 @@ import { workChat } from './builtin/util.ts';
 import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
-import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall, lookAgain, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
 import { backLater, forward, normalizeOutput, nothingRan, thrownText } from './call-ends.ts';
@@ -206,6 +206,7 @@ export class Registry implements ToolRegistry {
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
   async call(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, company?: unknown): Promise<ToolOutput> {
     if (name === CALL_TOOL) return this.callThrough(args, base, callId); // B-049 F4
+    if (base.look) return this.pipeline(name, args, base, callId, {}); // a wait counts its source's failures itself (waits/service.ts)
     return this.failed.note(base.runId, name, company === undefined ? args : { company, args }, callId, await this.pipeline(name, args, base, callId, { company })); // the company is part of which call failed
   }
 
@@ -310,7 +311,7 @@ export class Registry implements ToolRegistry {
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's
 
     // The turn's tool boundary follows this call under its id from here (a resend above is the same call).
-    const report = (on: boolean) => { if (callId && !guest) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } }; // a guest's call is no turn here
+    const report = (on: boolean) => { if (callId && !guest && !ctx.look) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } }; // a guest's call is no turn here
     report(true);
     refusal = 'forbidden'; // from here a refusal is a gate's
     const unwelcome = guest && guestGate(ctx); // point 24: what a guest passes first (tools/guest.ts)
@@ -323,9 +324,11 @@ export class Registry implements ToolRegistry {
     let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
       const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate: nobody approves what cannot run
-      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...step, summary: action.summary, ...(placedIn.target ? { company: placedIn.target.dir } : {}) }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      const gate = ctx.look?.again ? lookAgain : gateToolCall;
+      const gated = early ? { refused: early } : await gate(services.security, tool, input, { ...step, summary: action.summary + (ctx.look?.says ?? ''), ...(placedIn.target ? { company: placedIn.target.dir } : {}) }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
+      if (waited && ctx.look) ctx.look.asked = true;
     }
     // Another invocation may have claimed either key while this call waited at a gate.
     const claimed = this.replay(services, ctx.runId, idemKey, tool, elsewhere);
@@ -349,7 +352,7 @@ export class Registry implements ToolRegistry {
   /** A call refused before it runs, journaled as a failed call with its reason (once per call id; without one, only answered). */
   private refuse(services: RuntimeServices, base: Omit<ToolContext, 'services'>, name: string, args: unknown, callId: string, reason: string, argsRefused = false): ToolOutput {
     const output = failure(safeRedact(services.secrets, reason)); // a refusal quotes the argument it refused (an address, a value): masked like any result, journaled and answered alike
-    if (!callId || !base.runId) return output;
+    if (!callId || !base.runId || base.look) return output;
     const idemKey = `${base.runId}:${callId}`;
     const shown = safeRedact(services.secrets, name); // the name asked for is as free as the reason: "Unknown tool" quotes it
     try {
@@ -383,6 +386,10 @@ export class Registry implements ToolRegistry {
   private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; notes: string[] }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
     const { tool, args: input, action, ctx, company, guest, notes } = call;
     const name = tool.name;
+    if (ctx.look) { // a wait's look (waits/look.ts): masked like any output, and nothing else of it stays
+      ctx.look.began?.();
+      try { return redactOutput(company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx, action), services.secrets); } catch (error) { return redactOutput(failure(thrownText(services, name, error)), services.secrets); }
+    }
     // Summaries are redacted too: a tool may echo a filled value.
     const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
     const callItem = safeItem(services, ctx.runId, { kind: 'tool_call', name, data: callData, effectStatus: action.external ? 'pending' : 'none', idemKey });
@@ -442,7 +449,7 @@ export class Registry implements ToolRegistry {
       if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
         return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it and look afterwards (phone.ui_tree, computer.ui_tree, browser.snapshot), or update that PC.`);
       }
-      return failure(error.message + backLater(ctx, error, ctx.deviceId));
+      return failure(error.message + (ctx.look ? '' : backLater(ctx, error, ctx.deviceId)));
     }
     return normalizeOutput(result);
   }

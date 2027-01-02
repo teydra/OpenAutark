@@ -42,6 +42,7 @@ import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskOwnership } from '../tasks/ownership.ts';
 import { TaskTimes } from '../tasks/due.ts';
+import { Waits } from '../waits/service.ts';
 import { MeetingCleanup } from '../calendar/meeting-cleanup.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
@@ -428,6 +429,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskOwnership) s.ownership.start();
   new TaskTimes(s).join(scheduler);
+  s.waits = new Waits(s).join(scheduler); // what agents sleep on; its sources start with the timed tasks (main.ts)
   new MeetingCleanup(s).join(scheduler); // a day after a meeting ends
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });

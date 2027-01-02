@@ -48,11 +48,11 @@ const NS = 'split.command';
 /** `note`: the command ended, and this is what its part reads; none: it runs. `news`: word of one that runs, not read yet. `log`: the file with its whole output. `line`:
  *  the wait on it for the person, made of the whole command, masked (tools/builtin/command.ts commandWords) – `command` is
  *  cut and stays as it was written. `cloud`: a cloud job, `id` its job and `command` its name. `held`: only a person brings its
- *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. `dropped`: its part was stopped before the cloud jobs were there (settle). */
-type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true; dropped?: true };
+ *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. `dropped`: its part was stopped before the cloud jobs were there (settle). `kept`: no command but a wait (waits/service.ts), which outlives a restart. */
+type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true; dropped?: true; kept?: true };
 type Live = { splitId: string; stop: (why: string) => void };
 /** What a part hands over as it starts a command (tools/builtin/background.ts) or a cloud job (cloud/tools.ts); `log` and `line` as in its row. */
-export type StartedCommand = { id: string; command: string; log?: string; line?: string } & ({ cloud: true } | { cloud?: undefined; stop: (why: string) => void });
+export type StartedCommand = { id: string; command: string; log?: string; line?: string } & ({ cloud: true } | { cloud?: undefined; kept?: true; stop: (why: string) => void });
 /** How one command a part left stands: `line` says it in one line, `tail` is the last of its output ('' when there is none). */
 export interface CommandEnd { line: string; tail: string; log?: string }
 type CommandDeps = Pick<SplitServiceDeps, 'clock' | 'dispatcher' | 'log' | 'repo' | 'runs' | 'services'> & { db: Db };
@@ -131,7 +131,7 @@ export class PartCommands {
     if (!split) return false;
     const { id, command: words, log, line, cloud } = command;
     if (cloud && this.stopped(split)) { this.jobs()?.stop(id); return true; } // stopped while its files were read
-    this.kv().set(NS, keyOf({ splitId, id }), { splitId, id, command: words, ...(log ? { log } : {}), ...(line ? { line } : {}), ...(cloud ? { cloud } : {}) } satisfies Row, this.deps.clock.now());
+    this.kv().set(NS, keyOf({ splitId, id }), { splitId, id, command: words, ...(log ? { log } : {}), ...(line ? { line } : {}), ...(cloud ? { cloud } : command.kept ? { kept: true } : {}) } satisfies Row, this.deps.clock.now());
     if (!command.cloud) this.live.set(id, { splitId, stop: command.stop });
     return true;
   }
@@ -386,7 +386,7 @@ export class PartCommands {
       const split = this.deps.repo.getSplit(row.splitId);
       const group = split && this.deps.repo.getGroup(split.groupId);
       if (!split || !group || group.status === 'stopped' || split.status === 'stopped') this.remove(row);
-      else if (row.note === undefined && !row.cloud && !this.live.has(row.id)) {
+      else if (row.note === undefined && !row.cloud && !row.kept && !this.live.has(row.id)) {
         this.kv().set(NS, keyOf(row), { ...row, news: undefined, note: afterRestart(`my background command "${row.command}" (${row.id})`, row.waits) } satisfies Row, this.deps.clock.now());
       }
     }

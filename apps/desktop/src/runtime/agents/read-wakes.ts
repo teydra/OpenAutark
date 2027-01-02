@@ -13,13 +13,15 @@ import { foldedSince } from './compact.ts';
 import type { TurnControl } from './turn-types.ts';
 
 /** Offers `note`, which stands in the wake under `key`, to the agent's own turn when it works on this very task or chat now: it
- *  reads it at its next step. `holds`: it is still what there is to say. A turn on other work is left alone, and one that
- *  compacted would not remember it, also when it did so between the offer and the reading: there the wake brings it. */
-export function offerWake(s: RuntimeServices, to: { agentId: string; taskId?: string; conversationId?: string }, key: string, note: string, holds: () => boolean): void {
+ *  reads it at its next step. `holds`: it is still what there is to say. A turn on other work is left alone – unless `anywhere`:
+ *  what the agent itself set to be told of (waits/deliver.ts) –, and one that compacted would not remember it, also when it did
+ *  so between the offer and the reading: there the wake brings it. */
+export function offerWake(s: RuntimeServices, to: { agentId: string; taskId?: string; conversationId?: string; anywhere?: true }, key: string, note: string, holds: () => boolean): void {
   const lost = (reason: unknown) => s.log?.debug('the note of a wake did not reach the running turn; the wake brings it', { agentId: to.agentId, key, error: String(reason) });
   try {
     const turn = s.dispatcher?.activity?.().find((item) => item.agentId === to.agentId && !item.split);
-    if (!turn || !(to.taskId ? turn.taskId === to.taskId : to.conversationId && !turn.taskId && turn.conversationId === to.conversationId)) return;
+    const here = turn && (to.taskId ? turn.taskId === to.taskId : to.conversationId && !turn.taskId && turn.conversationId === to.conversationId);
+    if (!turn || !(to.anywhere || here)) return;
     const read = () => s.dispatcher.wakesRead?.(turn.runId);
     const unread = () => holds() && s.wakes.hasKey?.(to.agentId, key) !== false && read()?.get(key) !== note && !foldedSince(s.db, to.agentId, MAIN_THREAD, turn.startedAt);
     s.dispatcher.tell?.(to.agentId, turn.runId, () => (unread() ? note : ''), undefined, () => {

@@ -425,6 +425,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       const refused = commandRefusal(ctx, command, cwd, args.env);
       if (refused) return failure(refused);
       const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env, why: args.why };
+      if (ctx.look) return runCommand(shell, ctx, ctx.look.output ? { ...input, timeoutSeconds: args.timeoutSeconds ?? MAX_BACKGROUND_SECONDS, log: ctx.look.output } : input); // a wait's source
       return args.background ? away ?? runInBackground(shell, ctx, input) : runCommand(shell, ctx, { ...input, soft: true });
     },
   });
