@@ -90,3 +90,16 @@ test('a person hears why the worker stopped, and that an answer no page shows is
   assert.equal(unproven.end, 'stopped');
   assert.equal(unproven.plain, 'No page I saw shows this, so it is not confirmed: Eva Graz has +43 660 9.');
 });
+
+test('what was done without leaving words on the page can be told without them; a mere reader is not offered that', async () => {
+  const offer = /answer again without words of the page/;
+  const site = A([B('Play')], { text: ['Beats'], onPress: (s) => s.same({ text: ['Beats', 'Stop'] }) });
+  const beat = await play(site, ['100', '= "The beat plays." "Now playing"', '= "I pressed Play, and it shows Stop now."'], { job: 'Play the beat.' });
+  assert.equal(beat.end, 'answer', beat.answer);
+  assert.match(JSON.stringify(beat.messages), offer);
+
+  const wrong = '= "Eva Graz has +43 660 9." "Eva Graz, +43 660 9"';
+  const read = await play(A([B('More')], { text: ['Eva Graz, +43 660 1'] }), [wrong, wrong]);
+  assert.equal(read.end, 'stopped');
+  assert.doesNotMatch(JSON.stringify(read.messages), offer);
+});

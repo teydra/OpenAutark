@@ -16,7 +16,7 @@ import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { refreshFocus } from '../../../src/runtime/calls/live/voice-focus.ts';
 import { sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
 import { directOrder } from '../../../src/runtime/calls/live/direct-order.ts';
-import { activePage, documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
+import { documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
 
 test('Live: orders, not mentions, in either language', () => {
   for (const [kind, ...lines] of [
@@ -179,16 +179,84 @@ test('Live: a job that needs to know something ends at once, the voice says what
   assert.equal(h.executor.calls.length, 0);
 });
 
-test('Live: a follow-up can only reach the still-active tab of this job', async () => {
+/** A call whose Moonwalk jobs run in `tabs`; each model turn gives the next of `answers`. */
+async function tabCall(answers: string[], tabs: Array<{ id: string; active: boolean; url: string }>) {
   const h = liveSetup();
-  const url = 'https://example.org/';
-  const tabs = [{ id: 'web-1', active: false, url }, { id: 'web-2', active: true, url }];
-  Object.assign(h.services.host, { sideBrowser: async () => ({ ok: true, tabs }) });
-  assert.equal(await activePage(h.services, 'web-1'), undefined);
-  assert.deepEqual(await activePage(h.services, 'web-2'), { id: 'web-2', url });
-  assert.equal(await activePage(h.services, 'closed'), undefined);
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  const url = 'https://beats.example/';
+  const view: MoonView = { id: 1, head: 'Beats', lines: ['Slow beat', 'Fast beat'], raw: url, url, focus: null, ask: false, dialog: null, pending: false, things: [] };
+  const opened: string[] = [];
+  const worked = new Set<string>();
+  const c = await company([plan('acc_plan', 'claude')]);
+  program(c.engine('claude'), (turn) => speaks(turn, [answers.shift() ?? 'x "no answer left in this test"']));
+  const { accounts, catalog, settings, paths, engines } = c.services;
+  Object.assign(h.services, { engines, accounts, catalog, settings, paths, spend: { record() {} }, secrets: { redact: (text: string) => text }, security: { current: () => ({ mode: 'trust' }) } });
+  Object.assign(h.services.host, { sideBrowser: async (call: SideBrowserCall) => {
+    if (call.action === 'open') {
+      opened.push(call.url!);
+      for (const one of tabs) one.active = false;
+      tabs.push({ id: `web-${opened.length}`, active: true, url });
+    }
+    const op = call.moon?.call.op;
+    if (call.moon && call.tab) worked.add(call.tab);
+    return { ok: true, tab: call.tab ?? tabs.at(-1)?.id, tabs: tabs.map((one) => ({ ...one })), ...(call.moon ? { moon: op === 'look' || op === 'go' || op === 'settle' ? { view } : {} } : {}) };
+  } });
+  h.startCall();
+  h.log.records.get('call_1')!.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const say = async (words: string, until: string) => {
+    events.heard(words, 'person-mic');
+    events.delegated(words, 'now');
+    events.inputTurnDone?.(words);
+    for (let i = 0; i < 300 && !session.said.some((line) => line.includes(until)); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    return session.said.find((line) => line.includes(until)) ?? assert.fail(session.said.join('\n'));
+  };
+  return { say, opened, worked, session };
+}
+
+const UNPROVEN = '= "The beat plays." "Now playing"';
+const FAST = '= "The fast beat is there." "Fast beat"';
+const FIRST = 'Moonwalk, play a beat on beats.example.';
+const NEXT = 'Moonwalk, find the fast beat.';
+
+test('Live: an order without a site goes on in the tab of the last job, also when that job ended unconfirmed', async () => {
+  const { say, opened, worked } = await tabCall([UNPROVEN, UNPROVEN, FAST], []);
+  await say(FIRST, 'not confirmed');
+  await say(NEXT, 'The fast beat is there.');
+  assert.deepEqual(opened, ['https://beats.example/']);
+  assert.deepEqual([...worked], ['web-1']);
 });
 
+test('Live: the tab of the last job also outlives the person\'s Stop', async () => {
+  const { say, opened } = await tabCall([FAST, '= "Still the fast one." "Fast beat"'], []);
+  await say(FIRST, 'The fast beat is there.');
+  await say('Stop Moonwalk.', 'No Moonwalk job');
+  await say(NEXT, 'Still the fast one.');
+  assert.deepEqual(opened, ['https://beats.example/']);
+});
+
+test('Live: a page the open call panel covers, or that moved to another address, is still the page of the next order', async () => {
+  const tabs: Array<{ id: string; active: boolean; url: string }> = [];
+  const { say, opened } = await tabCall([FAST, '= "Still the fast one." "Fast beat"'], tabs);
+  await say(FIRST, 'The fast beat is there.');
+  Object.assign(tabs[0], { active: false, url: 'https://beats.example/fast' });
+  await say(NEXT, 'Still the fast one.');
+  assert.deepEqual(opened, ['https://beats.example/']);
+});
+
+test('Live: with another tab in front nothing is pressed, and a closed tab begins a new one', async () => {
+  const tabs: Array<{ id: string; active: boolean; url: string }> = [];
+  const { say, opened, session } = await tabCall([FAST, '= "Found it again." "Fast beat"'], tabs);
+  await say(FIRST, 'The fast beat is there.');
+  tabs[0].active = false;
+  tabs.push({ id: 'mine', active: true, url: 'https://bank.example/' });
+  await say(NEXT, 'Another browser tab is in front');
+  assert.equal(session.said.filter((line) => line.includes('Moonwalk started')).length, 1);
+  tabs.splice(0);
+  await say(NEXT, 'Found it again.');
+  assert.deepEqual(opened, ['https://beats.example/', 'https://www.google.com/']);
+});
 test('Live: a final user transcript resolves split words once; two distinct turns do not form an order', () => {
   const h = liveSetup();
   new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
