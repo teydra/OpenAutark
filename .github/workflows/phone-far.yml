@@ -142,6 +142,7 @@ jobs:
       - name: What the phone reaches
         run: bash apps/android/tools/phonepc/far-net.sh check
       - name: Whether the network passes a packet between phone and PC
+        continue-on-error: true # it explains a red proof, it decides nothing
         run: bash apps/android/tools/phonepc/far-net.sh udp
       - name: Phone and PC
         run: |

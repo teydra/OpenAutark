@@ -110,7 +110,8 @@ udp() {
   fi
   in_pc python3 -I "$pairing/passes.py" "$folder" ppa ppb > "$folder/pc" &
   for _ in $(seq 100); do [[ -s $folder/ppa ]] && break; sleep 0.1; done
-  read -r address port < "$folder/ppa"
+  read -r address port < "$folder/ppa" || true # passes.py ends its line without a newline, which read calls a failure
+  [[ -n ${port:-} ]] || { wait; echo "not known (the PC's side got no STUN answer)"; return; }
   answer=$(phone "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf proof-ppb; sleep 0.5; done | timeout 12 nc -u -p 40000 -w 4 $address $port; true")
   wait
   echo "the PC's side hears the phone: $(cat "$folder/pc"); the phone hears the PC's side: $([[ $answer == *proof-ppa* ]] && echo yes || echo no)"
