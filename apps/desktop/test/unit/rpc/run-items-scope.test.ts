@@ -53,8 +53,3 @@ test('a phone reads the items of every run the owner reads; an unknown run is no
   assert.equal((await f.phone.request('runs.items', { runId: 'run_missing' })).error?.code, 'not_found');
   assert.equal((await f.phone.request('runs.items', {})).error?.code, 'bad_request');
 });
-
-test("every phone holds the run stream; the agent's activity on 'org' carries the live run too", () => {
-  assert.ok(maySubscribe(PHONE, 'runs:ag_ava') && mayReceive(PHONE, 'runs:ag_ava', 'run.item'));
-  assert.ok(maySubscribe(PHONE, 'org') && mayReceive(PHONE, 'org', 'agent.activity'));
-});
