@@ -137,5 +137,5 @@ export const installSteps = {
       <li><strong>Back on the PC,</strong> open <em>Settings → Devices</em>, type the full code shown on the iPhone and choose <em>Accept</em>. The connection is encrypted end to end. In the direct-only version the meeting server helps devices find each other but cannot carry their traffic.</li>
       <li><strong>Turn notifications on</strong> when iOS asks. For now they arrive only while the app is open.</li>
     </ol>
-    <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks and the microphone work, and notifications while the app is open.</p>`,
+    <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks and the microphone work, and notifications while the app is open. Voice calls don’t work in the iPhone app yet; they come with a later version.</p>`,
 };

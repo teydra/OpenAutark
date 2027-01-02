@@ -15,7 +15,7 @@ by themselves.
 - The desktop app and its downloads in this repository's releases (Windows, Mac, Linux), the Android app, the iPhone app
   and the web app a PC serves to a phone.
 - The connection between your own devices: end-to-end encrypted. Since 0.3.78 they connect directly and the meeting server
-  only introduces them; for older versions and today's iPhone app it still forwards encrypted bytes it cannot read.
+  only introduces them; for older versions it still forwards encrypted bytes it cannot read.
 - The release workflows in `.github/workflows/` and the check of `library/` pull requests.
 - Anything in the public library that exposes a secret or personal data: report it the same way, and we take it out of the
   library. Older copies can remain, for example in the Git history, so replace a secret that got out.

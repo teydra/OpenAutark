@@ -116,11 +116,11 @@ export const stores = {
   microsoft: 'https://apps.microsoft.com/store/detail/XPDC6KN7QFTL32',
   play: '',
 };
-// false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
-// data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
+// true: the iPhone app in the App Store (0.3.78, since 1 Jan 2027) joins a company with its Company ID. false brings back the
+// sentence that it does not work there yet (iphoneCodeNote in data/install.mjs).
 export const IPHONE_COMPANY_ID = true;
-// Until Apple has approved the iPhone app that goes with 0.3.78: the App Store still has 0.3.65. Then '' and the sentence
-// leaves /download/, /download/iphone/, the FAQ, the llms texts and facts.json.
+// One sentence for the time a release waits for Apple and the App Store still has an older iPhone app: it stands on /download/,
+// /download/iphone/, in the FAQ, the llms texts and facts.json. '' while the store has the app that goes with the release.
 export const iphoneStoreNote = '';
 
 // Every platform, in the order the site shows them: PC first, then phone.
