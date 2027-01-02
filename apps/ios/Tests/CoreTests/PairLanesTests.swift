@@ -70,7 +70,7 @@ private final class Run {
                     $0.againMs = 300
                     $0.soonMs = 900
                     lanes.value = $0
-                }, codes: { code, _, _, _ in codes.with { $0.append(code) } })
+                }, codes: { code, _, _, _ in self.codes.with { $0.append(code) } })
                 done.value = (paired, nil)
             } catch { done.value = (nil, (error as? AutarkError)?.message ?? "\(error)") }
         }
@@ -114,7 +114,8 @@ final class PairLanesTests: XCTestCase {
         runs = []
     }
 
-    private func run(_ types: Bool = false, online: Bool = false) -> Run {
+    /// Not named run(): that is XCTestCase's own on Apple's platforms.
+    private func pairing(_ types: Bool = false, online: Bool = false) -> Run {
         let run = Run(own, types: types)
         runs.append(run)
         if online { run.online() }
@@ -124,7 +125,7 @@ final class PairLanesTests: XCTestCase {
     private func olderDigits(_ run: Run) -> String { run.pc.remote.code + run.four }
 
     func testByNumber() throws {
-        let run = self.run()
+        let run = self.pairing()
         run.join(own.companyId)
         run.begun()
         XCTAssertEqual(run.shown.value, [.digits(run.four)])
@@ -150,7 +151,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testWithoutOurServer() {
-        let run = self.run()
+        let run = self.pairing()
         run.relay.down = true
         run.join(own.companyId)
         run.begun()
@@ -166,7 +167,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testByQrCode() {
-        let run = self.run(online: true)
+        let run = self.pairing(online: true)
         run.join("", qr: qr)
         run.begun()
         XCTAssertEqual(run.door.places, ["192.168.1.2:47900"])
@@ -178,13 +179,13 @@ final class PairLanesTests: XCTestCase {
         XCTAssertEqual(run.shown.value, [.right(scanned: true)])
         XCTAssertEqual(run.relay.connects, 0, "our server has no part in it")
 
-        let alone = self.run()
+        let alone = self.pairing()
         alone.join("", qr: qr)
         alone.ends()
         XCTAssertEqual(alone.why, PairLanes.noQrDevice)
         XCTAssertTrue(alone.door.stopped)
 
-        let ended = self.run()
+        let ended = self.pairing()
         ended.join("", qr: qr)
         ended.begun()
         ended.door.app?.end("ended")
@@ -201,7 +202,7 @@ final class PairLanesTests: XCTestCase {
 
     /// A PC before the public relays: its eight digits stand beside the four, and typing them there is enough.
     func testAnOlderPc() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.join(own.companyId)
         run.bothWait()
         XCTAssertEqual(Set(run.shown.value.map { "\($0)" }), Set([PairShow.digits(run.four), .older(olderDigits(run))].map { "\($0)" }))
@@ -217,7 +218,7 @@ final class PairLanesTests: XCTestCase {
 
     /// An even older one shows four digits of its own, and they are typed here.
     func testTheOldestPc() {
-        let run = self.run(online: true)
+        let run = self.pairing(online: true)
         run.join(own.companyId)
         eventually(5, "it asks for the other device's digits") { run.codes.value.contains { $0 == nil } }
         XCTAssertTrue(run.shown.value.contains(.digits(run.four)), "the four of the newer version stand there too")
@@ -226,7 +227,7 @@ final class PairLanesTests: XCTestCase {
         run.ends()
         XCTAssertNotNil(run.paired, run.why ?? "")
 
-        let newer = self.run(online: true)
+        let newer = self.pairing(online: true)
         newer.join(own.companyId)
         eventually(5, "it asks for the other device's digits") { newer.codes.value.contains { $0 == nil } }
         newer.found(own) // meanwhile the four were typed on a newer PC
@@ -238,7 +239,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testTheNewWayIsFirst() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.join(own.companyId)
         run.bothWait()
         let eight = olderDigits(run)
@@ -253,7 +254,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testTheOldWayIsFirst() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.join(own.companyId)
         run.bothWait()
         run.pc.remote.typedThere(olderDigits(run))
@@ -267,7 +268,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testDeclined() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.join(own.companyId)
         run.bothWait()
         run.door.app?.end("declined")
@@ -275,7 +276,7 @@ final class PairLanesTests: XCTestCase {
         XCTAssertEqual(run.why, PairLanes.declined)
         eventually(5, "the older one stops showing it") { run.pc.remote.wasCancelled }
 
-        let older = self.run(true, online: true)
+        let older = self.pairing(true, online: true)
         older.join(own.companyId)
         older.bothWait()
         older.pc.remote.decision.complete(false)
@@ -286,14 +287,14 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testWrongDigitsAndNobody() {
-        let wrong = self.run()
+        let wrong = self.pairing()
         wrong.join(own.companyId)
         wrong.begun()
         wrong.door.app?.end("wrong")
         wrong.ends()
         XCTAssertEqual(wrong.why, PairLanes.wrongDigits)
 
-        let nobody = self.run()
+        let nobody = self.pairing()
         nobody.join(own.companyId)
         nobody.begun()
         Thread.sleep(forTimeInterval: 0.7)
@@ -303,7 +304,7 @@ final class PairLanesTests: XCTestCase {
         nobody.ends()
         XCTAssertEqual(nobody.why, PairLanes.nothing)
 
-        let late = self.run()
+        let late = self.pairing()
         late.join(own.companyId)
         late.begun()
         late.found(own)
@@ -313,7 +314,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testAnOlderPcThatComesLater() {
-        let run = self.run(true)
+        let run = self.pairing(true)
         run.join(own.companyId)
         run.begun()
         Thread.sleep(forTimeInterval: 0.4)
@@ -325,7 +326,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testCancelled() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.join(own.companyId)
         run.bothWait()
         run.pairing.cancel()
@@ -334,7 +335,7 @@ final class PairLanesTests: XCTestCase {
         XCTAssertTrue(run.door.stopped)
         eventually(5, "the older PC hears it") { run.pc.remote.wasCancelled }
 
-        let early = self.run() // left while the phone still asks who joins
+        let early = self.pairing() // left while the phone still asks who joins
         early.answersWho = false
         early.join(own.companyId)
         eventually(5, "it asks who joins") { early.asked.value }
@@ -345,7 +346,7 @@ final class PairLanesTests: XCTestCase {
     }
 
     func testACompanyThatIsHereAlready() {
-        let run = self.run()
+        let run = self.pairing()
         run.have = [own.pub]
         run.join(own.companyId)
         run.begun()
@@ -357,7 +358,7 @@ final class PairLanesTests: XCTestCase {
 
     /// Another company with the same nine digits, or a device that gives another company than it proved.
     func testNotThisCompany() {
-        let run = self.run()
+        let run = self.pairing()
         run.join(own.companyId)
         run.begun()
         run.found(own)
@@ -367,7 +368,7 @@ final class PairLanesTests: XCTestCase {
         XCTAssertEqual(run.why, PairLanes.unreadable)
         XCTAssertEqual(run.word.value, "no", "and that device takes it back")
 
-        let elsewhere = self.run()
+        let elsewhere = self.pairing()
         elsewhere.join(FakeCompany(seed: Bytes(repeating: 0xc1, count: 32)).companyId)
         elsewhere.begun()
         elsewhere.found(own)
@@ -379,7 +380,7 @@ final class PairLanesTests: XCTestCase {
 
     /// Nine digits can be an older My ID: only our server knows it, and no company is asked for.
     func testAnOlderMyId() {
-        let run = self.run(true, online: true)
+        let run = self.pairing(true, online: true)
         run.hearFirstMs = 5_000
         run.join(own.personalId(1))
         eventually(5, "its eight digits show") { run.codes.value.contains { $0?.count == 8 } }
