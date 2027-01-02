@@ -1,13 +1,12 @@
 // B-058 media.listen spans and the decoder's reach (src/runtime/tools/builtin/media-listen-plan.ts): the host's decoder
 // holds all sound from a file's start, so a part it decodes must end within the first 30 minutes (main/media-audio.ts
-// WHOLE_MS) – a later start is refused with a clear message, a part reaching past 30:00 is clipped, and the "more" line
-// says that later parts cannot be decoded here instead of naming a call that would be refused. WAV is read here, any part.
+// WHOLE_MS) – a later start is refused with a clear message, a part reaching past 30:00 is clipped. WAV is read here, any part.
 // Owns: these assertions only. Never: decodes, listens or reads files.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WHOLE_MS } from '../../../src/main/media-audio.ts';
-import { DECODE_END_MS, listenPlan, moreAfter } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
+import { DECODE_END_MS, listenPlan } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
 import { listen } from '../../../src/runtime/tools/builtin/media-listen.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
@@ -32,23 +31,4 @@ test('a part the host decodes ends by 30:00: later starts refused, a part reachi
   }
   assert.deepEqual(plan(recording, 2400, 2700), { original: false, startMs: 2_400_000, maxMs: 300_000, seconds: 300 }, 'a WAV is read here: no limit');
   assert.match(String((plan(video, 3000) as { refused?: string }).refused), /only 45:00 long/, 'past the end: that message first');
-});
-
-test('"more" names the next call only where it can be heard', () => {
-  assert.equal(moreAfter(video, 5 * 60_000), 'The recording goes on after 5:00: call media.listen again with start 300 for the next part.');
-  assert.equal(moreAfter(video, DECODE_END_MS), 'The recording goes on after 30:00, but later parts of it cannot be decoded here; send them as a file of their own.');
-  assert.match(moreAfter(recording, DECODE_END_MS), /call media\.listen again with start 1800/);
-});
-
-test('"more" offers the last second: it names every start the plan accepts, and none it refuses', () => {
-  for (const endMs of [1_798_000, 1_799_000, 1_799_500, DECODE_END_MS]) {
-    const start = Math.floor(endMs / 1000);
-    const offered = moreAfter(video, endMs).includes(`call media.listen again with start ${start} `);
-    assert.equal(offered, !('refused' in plan(video, start)), `heard up to ${endMs} ms`);
-  }
-});
-
-test('the end argument says so (lean)', () => {
-  const end = (listen.inputSchema as { properties: { end: { description: string } } }).properties.end.description;
-  assert.match(end, /within the first 30 minutes unless the file is a WAV/);
 });

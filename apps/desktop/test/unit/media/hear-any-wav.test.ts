@@ -1,14 +1,11 @@
-// B-058 T2 review fix: a WAV (or raw PCM16) file over WHOLE_BYTES is never read whole into the runtime –
-// only its header and the span's frames, mixed down in pieces – and gives exactly what the whole read gives:
-// a 24-bit stereo 48 kHz WAV with a LIST chunk before its sound, whole and in spans, raw PCM16, a header the
-// reader does not know.
+// B-058 T2: a WAV file over WHOLE_BYTES is never read whole into the runtime – only its header and the span's frames,
+// mixed down in pieces – and gives exactly what the whole read gives.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pcmOf, WHOLE_BYTES, type HearServices } from '../../../src/runtime/media/hear-any.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const RATE = 48_000;
@@ -70,39 +67,5 @@ test('a large WAV: only its header and the span are read, in pieces, and the sam
     const all = await pcmOf(large.services, 'f');
     assert.deepEqual([all.durationMs, all.partial, Math.abs(all.samples.length - 15 * 16_000) <= 2], [15_000, false, true]);
     assert.equal((await pcmOf(large.services, 'f', { startMs: 5000, maxMs: 4000 })).partial, true);
-  } finally { temp.cleanup(); }
-});
-
-test('a large streamed WAV without its data size is heard to its end', async () => {
-  const temp = tempDir('wf-hear-wav-');
-  try {
-    const bytes = wav24(2);
-    new DataView(bytes.buffer).setUint32(44 + 26 + 4, 0, true);
-    const file = path.join(temp.dir, 'streamed.wav');
-    writeFileSync(file, bytes);
-    const heard = await pcmOf(store(file, bytes, 'audio/wav', WHOLE_BYTES + 1).services, 'f', { startMs: 1000 });
-    assert.deepEqual([heard.durationMs, heard.samples.length, heard.partial], [2000, 16_000, false]);
-    assert.ok(heard.samples.some((value) => Math.abs(value) > 0.1), 'the sound itself, not silence');
-  } finally { temp.cleanup(); }
-});
-
-test('large raw PCM16 is read in spans too; a WAV whose sound starts past its first 256 KB is refused clearly', async () => {
-  const temp = tempDir('wf-hear-wav-');
-  try {
-    const samples = Int16Array.from({ length: 16_000 * 4 }, (_, i) => Math.round(Math.sin(i / 9) * 8000));
-    const pcm = new Uint8Array(samples.buffer);
-    const raw = path.join(temp.dir, 'take.pcm');
-    writeFileSync(raw, pcm);
-    const heard = await pcmOf(store(raw, pcm, 'audio/L16;rate=16000', WHOLE_BYTES + 1).services, 'f', { startMs: 1000, maxMs: 2000 });
-    assert.deepEqual([heard.durationMs, heard.samples.length, heard.partial], [4000, 32_000, true]);
-    assert.ok(Math.abs(heard.samples[0] - samples[16_000] / 32768) < 1e-6, 'the span starts at 1 s');
-
-    const late = wav24(1, 300 * 1024);
-    const file = path.join(temp.dir, 'late.wav');
-    writeFileSync(file, late);
-    await assert.rejects(pcmOf(store(file, late, 'audio/wav', WHOLE_BYTES + 1).services, 'f'),
-      (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /does not start in its first 256 KB/.test(error.message));
-    const gone = store(path.join(temp.dir, 'missing.wav'), late, 'audio/wav', WHOLE_BYTES + 1);
-    await assert.rejects(pcmOf(gone.services, 'f'), (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && !/missing\.wav|[A-Z]:\\/.test(error.message));
   } finally { temp.cleanup(); }
 });

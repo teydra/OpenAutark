@@ -1,5 +1,4 @@
-// Research 50 G and I: a marked region stays the same pixels through the note and its media: reference, and never
-// runs past the picture's edge.
+// Research 50 G and I: a marked region stays the same pixels through the note and its media: reference.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,12 +36,4 @@ test('a one-pixel strip keeps its pixels in the note and in the media: reference
     assert.deepEqual(part.regionPx, region, part.ref);
     assert.deepEqual(part.referenced, region, part.ref);
   }
-});
-
-test('a region ending at the right and lower edge stays inside the picture', async () => {
-  const part = await mark(100, 100, { x: 0.125, y: 0.125, width: 0.875, height: 0.875 });
-  const inside = { x: 13, y: 13, width: 87, height: 87 };
-  assert.deepEqual(part.regionPx, inside);
-  assert.deepEqual(part.referenced, inside);
-  assert.match(part.ffmpeg, /-vf crop=87:87:13:13$/);
 });

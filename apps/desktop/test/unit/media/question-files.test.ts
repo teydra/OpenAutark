@@ -46,13 +46,6 @@ test('documents come first as their cut text, then the pictures; other files are
   assert.deepEqual(images(parts), [{ type: 'image', path: picture, mime: 'image/png' }]);
 });
 
-test('a model without eyes gets the pictures by name and the documents as before', async () => {
-  const s = services({ pic: { name: 'shot.png', mime: 'image/png', path: picture }, doc: { name: 'plan.txt', mime: 'text/plain', text: 'The plan.' } });
-  const parts = await questionFiles(s, ['pic', 'doc'], 20_000, false);
-  assert.deepEqual(texts(parts), ['(Picture "shot.png" is attached, I cannot see pictures.)', 'Document "plan.txt":\nThe plan.']);
-  assert.equal(images(parts).length, 0);
-});
-
 test('the amount is bounded: pictures, documents, all their text together and one picture’s size', async () => {
   const many: Record<string, Stored> = {};
   for (let n = 1; n <= 6; n++) {

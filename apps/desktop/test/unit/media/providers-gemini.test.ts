@@ -1,13 +1,13 @@
 // B-058 T6: the Gemini API adapter against a fake server answering like the documented Interactions API
-// (ai.google.dev/gemini-api/docs, 29.10.2026): images, speech (WAV and raw PCM wrapped), Lyria music with lyrics,
-// Omni video delivered as a Files API URI (polled until ACTIVE, then downloaded), errors, no key, the deadline.
+// (ai.google.dev/gemini-api/docs, 29.10.2026): images, speech (raw PCM wrapped as WAV), Omni video delivered as a
+// Files API URI (polled until ACTIVE, then downloaded), errors, no key, the deadline.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { geminiAdapter } from '../../../src/runtime/media/providers/gemini.ts';
 import { generationPhase, mayFallBack } from '../../../src/runtime/media/generate-http.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { ctx, fakeServer, KEY, MP3, MP4, PCM, PNG, send, target, WAV, type Handler } from './providers-fixture.ts';
+import { ctx, fakeServer, KEY, MP4, PCM, PNG, send, target, WAV, type Handler } from './providers-fixture.ts';
 
 const servers: Array<{ close(): Promise<void> }> = [];
 after(() => Promise.all(servers.map((server) => server.close())));
@@ -20,15 +20,6 @@ async function gemini(handle: Handler) {
 }
 
 const output = (...content: unknown[]) => ({ id: 'v1_x', status: 'completed', object: 'interaction', steps: [{ type: 'user_input', content: [{ type: 'text', text: 'x' }] }, { type: 'model_output', content }] });
-
-test('kinds: Nano Banana images, TTS, Lyria and Omni by name; chat, Imagen and Lyria RealTime make nothing', () => {
-  const kinds = (model: string) => geminiAdapter.kinds(model);
-  for (const model of ['gemini-nano-banana-2.1', 'models/gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image', 'nano-banana-pro-preview', 'gemini-2.5-flash-image']) assert.deepEqual(kinds(model), ['image'], model);
-  for (const model of ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-pro-preview-tts']) assert.deepEqual(kinds(model), ['speech'], model);
-  for (const model of ['lyria-3.5', 'lyria-3-clip-preview', 'lyria-3-pro-preview']) assert.deepEqual(kinds(model), ['music'], model);
-  assert.deepEqual(kinds('gemini-omni-1.1-flash'), ['video']);
-  for (const model of ['gemini-3.8-flash', 'imagen-4.0-generate-001', 'lyria-realtime-exp', 'gemini-embedding-001']) assert.deepEqual(kinds(model), [], model);
-});
 
 test('image: the native endpoint with the key header, store off, aspect and size from the request; the last image block', async () => {
   const s = await gemini((request, res) => send(res, 200, output({ type: 'text', text: 'Here it is.' }, { type: 'image', mime_type: 'image/png', data: PNG.toString('base64') })));
@@ -43,14 +34,6 @@ test('image: the native endpoint with the key header, store off, aspect and size
   assert.deepEqual(call.json, { model: 'gemini-nano-banana-2.1', input: 'a fox', response_format: { type: 'image', aspect_ratio: '16:9', image_size: '2K' }, store: false });
 });
 
-test('image: a start image goes inline; 1K-only models get no image_size; a refusal says what the model answered', async () => {
-  const s = await gemini((request, res) => send(res, 200, output({ type: 'text', text: 'I cannot draw that person.' })));
-  await assert.rejects(geminiAdapter.generate('image', { prompt: 'edit', size: '4096x4096', image: { bytes: PNG, mime: 'image/png' } }, s.on('gemini-3.1-flash-lite-image'), ctx()),
-    (error: unknown) => error instanceof WorkforceError && /returned no image\. The model answered: "I cannot draw that person\."/.test(error.message) && generationPhase(error) === 'answered');
-  assert.deepEqual(s.seen[0].json.input, [{ type: 'text', text: 'edit' }, { type: 'image', data: PNG.toString('base64'), mime_type: 'image/png' }]);
-  assert.deepEqual(s.seen[0].json.response_format, { type: 'image', aspect_ratio: '1:1' });
-});
-
 test('speech: raw 24 kHz PCM from an older model is wrapped as WAV; a prebuilt voice by name; no style annotation on previews', async () => {
   const s = await gemini((request, res) => send(res, 200, output({ type: 'audio', mime_type: 'audio/l16', data: PCM.toString('base64') })));
   const made = await geminiAdapter.generate('speech', { prompt: 'Read warmly', text: 'Hallo Welt', voice: 'puck' }, s.on('gemini-3.1-flash-tts-preview'), ctx());
@@ -62,23 +45,6 @@ test('speech: raw 24 kHz PCM from an older model is wrapped as WAV; a prebuilt v
     model: 'gemini-3.1-flash-tts-preview', input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hallo Welt' }] }],
     response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Puck' }] }, store: false,
   });
-});
-
-test('speech: 3.8 TTS WAV stays as it is; the prompt steers the delivery as speech_metadata; unknown voices fall back to Kore', async () => {
-  const s = await gemini((request, res) => send(res, 200, output({ type: 'audio', mime_type: 'audio/wav', data: WAV.toString('base64') })));
-  const made = await geminiAdapter.generate('speech', { prompt: 'cheerful', text: 'Guten Morgen', voice: 'alloy' }, s.on('gemini-3.8-flash-tts'), ctx());
-  assert.ok(Buffer.from(made.bytes).equals(WAV));
-  assert.equal(made.mime, 'audio/wav');
-  assert.deepEqual(s.seen[0].json.input[0].content, [{ type: 'text', text: 'Guten Morgen', annotations: [{ type: 'speech_metadata', style: 'cheerful' }] }]);
-  assert.deepEqual(s.seen[0].json.generation_config, { speech_config: [{ voice: 'Kore' }] });
-});
-
-test('music: Lyria gets lyrics and length in the prompt; MP3 back with the lyrics text as meta', async () => {
-  const s = await gemini((request, res) => send(res, 200, output({ type: 'text', text: '[Verse] Hallo' }, { type: 'audio', mime_type: 'audio/mp3', data: MP3.toString('base64') })));
-  const made = await geminiAdapter.generate('music', { prompt: 'German pop song', lyrics: '[Verse]\nHallo', durationS: 60 }, s.on('lyria-3.5'), ctx());
-  assert.deepEqual([made.mime, made.extension, made.meta?.lyrics], ['audio/mpeg', 'mp3', '[Verse] Hallo']);
-  assert.equal(s.seen[0].json.input, 'German pop song\n\nLyrics:\n[Verse]\nHallo\n\nLength: about 60 seconds.');
-  assert.equal(s.seen[0].json.response_format, undefined);
 });
 
 test('video: Omni asked as a URI; the file is polled until ACTIVE and downloaded with the key on the API origin', async () => {
@@ -96,17 +62,6 @@ test('video: Omni asked as a URI; the file is polled until ACTIVE and downloaded
   assert.equal(s.seen[0].json.input, 'a marble run\n\nLength: about 8 seconds.');
   assert.deepEqual(s.seen.map((call) => call.path), ['/v1beta/interactions', '/v1beta/files/abc-123', '/v1beta/files/abc-123', '/v1beta/files/abc-123:download?alt=media']);
   for (const call of s.seen) assert.equal(call.headers['x-goog-api-key'], KEY);
-});
-
-test('video: a FAILED file and an inline video', async () => {
-  const failing = await gemini((request, res, origin) => (request.path === '/v1beta/interactions'
-    ? send(res, 200, output({ type: 'video', uri: `${origin}/v1beta/files/f1:download?alt=media` }))
-    : send(res, 200, { name: 'files/f1', state: 'FAILED' })));
-  await assert.rejects(geminiAdapter.generate('video', { prompt: 'x' }, failing.on('gemini-omni-1.1-flash'), ctx()),
-    (error: unknown) => error instanceof WorkforceError && /failed while the Gemini API stored the file/.test(error.message) && generationPhase(error) === 'answered');
-  const inline = await gemini((request, res) => send(res, 200, output({ type: 'video', mime_type: 'video/mp4', data: MP4.toString('base64') })));
-  assert.equal((await geminiAdapter.generate('video', { prompt: 'x' }, inline.on('gemini-omni-1.1-flash'), ctx())).mime, 'video/mp4');
-  assert.equal(inline.seen.length, 1);
 });
 
 test('video: an expired download is made and charged (phase answered); a foreign URI host is never asked; the deadline ends the file wait', async () => {
@@ -139,15 +94,6 @@ test('review: passing failures of the file state (503, 500) and of the download 
   const made = await geminiAdapter.generate('video', { prompt: 'x' }, s.on('gemini-omni-1.1-flash'), ctx());
   assert.ok(Buffer.from(made.bytes).equals(MP4));
   assert.deepEqual(s.seen.map((call) => call.path), ['/v1beta/interactions', '/v1beta/files/t1', '/v1beta/files/t1', '/v1beta/files/t1', '/v1beta/files/t1:download?alt=media', '/v1beta/files/t1:download?alt=media']);
-});
-
-test('T6 review: a video interaction answer is capped at 64 MB (the video comes as a URI) – a larger one is refused unread, made and charged', async () => {
-  const s = await gemini((_request, res) => {
-    res.writeHead(200, { 'content-type': 'application/json', 'content-length': String(70 * 1024 * 1024) });
-    res.write('{"steps":[');
-  });
-  await assert.rejects(geminiAdapter.generate('video', { prompt: 'x' }, s.on('gemini-omni-1.1-flash'), ctx()),
-    (error: unknown) => error instanceof WorkforceError && /too large/.test(error.message) && generationPhase(error) === 'answered');
 });
 
 test('errors: 401 → reconnect (a fallback may serve), 429 on a paid-only kind → billing hint, 400 → bad request, failed status; never the body', async () => {

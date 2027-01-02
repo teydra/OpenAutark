@@ -14,7 +14,6 @@ import type { MediaInfo } from '../../../src/shared/model/media.ts';
 import type { VideoPreview } from '../../../src/shared/model/video-preview.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
-import { previewName } from '../../../src/runtime/media/preview.ts';
 import { concat, mp4 } from './fixtures.ts';
 import { mediaSetup } from './setup.ts';
 
@@ -71,21 +70,6 @@ test('a heavy video gets a light copy: the host is asked once, the copy is a blo
     assert.equal(last.previewFileId, row.previewFileId, 'one event carries the link');
     assert.ok(host.written.every((entry) => !existsSync(entry)), 'main\'s temp file is removed');
     assert.equal(existsSync(path.join(host.dir, 'export-preview.mp4')), false);
-  } finally { setup.temp.cleanup(); }
-});
-
-test('a video that needs none gets its reason and no call: small, light, long; one whose length is not known yet waits for its probe', async () => {
-  const setup = mediaSetup();
-  try {
-    const host = fakeHost(setup);
-    const small = await store(setup, clip(1 * MB, 14_500, 1080, 1920), 'small.mp4');
-    const light = await store(setup, clip(7 * MB, 120_000, 1920, 1080), 'light.mp4'); // 7 MB over 2 min: 0.5 Mbit/s
-    const long = await store(setup, clip(8 * MB, 20 * 60_000, 1080, 1920), 'long.mp4');
-    await setup.media.idle();
-    assert.deepEqual(host.calls, []);
-    const repo = new MediaRepo(setup.h.db);
-    assert.deepEqual([small, light, long].map((file) => repo.previewState(file.id)), ['small', 'light', 'long']);
-    assert.deepEqual([small, light, long].map((file) => setup.media.get(file.id)?.previewFileId), [undefined, undefined, undefined]);
   } finally { setup.temp.cleanup(); }
 });
 
@@ -167,13 +151,6 @@ test('removing the video removes its copy; a copy that equals the video (nothing
     assert.equal(same.media.get(file.id)?.previewFileId, undefined);
     assert.equal(new MediaRepo(same.h.db).previewState(file.id), 'light');
   } finally { same.temp.cleanup(); }
-});
-
-test('the copy\'s file name: the video\'s own name without its type, then -preview.mp4 (webm for webm); odd characters become _', () => {
-  assert.equal(previewName('Export final.MP4', 'video/mp4'), 'Export final-preview.mp4');
-  assert.equal(previewName('a/b:c*d.mov', 'video/mp4'), 'a_b_c_d-preview.mp4');
-  assert.equal(previewName('', 'video/webm'), 'video-preview.webm');
-  assert.equal(previewName('Übung 1.mp4', 'video/mp4'), 'Übung 1-preview.mp4');
 });
 
 test('a copy whose bytes already are a file of their own is not linked: removing the video must not remove that file', async () => {

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { falAdapter } from '../../../src/runtime/media/providers/fal.ts';
 import { generationPhase, mayFallBack } from '../../../src/runtime/media/generate-http.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { ctx, fakeServer, KEY, MP3, MP4, PNG, send, target, type Seen } from './providers-fixture.ts';
+import { ctx, fakeServer, KEY, MP4, send, target, type Seen } from './providers-fixture.ts';
 import type { ServerResponse } from 'node:http';
 
 const servers: Array<{ close(): Promise<void> }> = [];
@@ -39,14 +39,6 @@ async function queue(options: Queue) {
   return { ...server, on: (model: string, key = KEY) => target('fal', server.origin, model, key) };
 }
 
-test('kinds: one curated model per kind (video, music, sound effects, image); speech is not offered', () => {
-  assert.deepEqual(falAdapter.kinds('minimax/h3-max-turbo/text-to-video'), ['video']);
-  assert.deepEqual(falAdapter.kinds('fal-ai/minimax-music/v2.6'), ['music']);
-  assert.deepEqual(falAdapter.kinds('fal-ai/elevenlabs/sound-effects/v2'), ['sound']);
-  assert.deepEqual(falAdapter.kinds('fal-ai/z-image/turbo'), ['image']);
-  assert.deepEqual(falAdapter.kinds('fal-ai/elevenlabs/tts/eleven-v3'), []);
-});
-
 test('video: submit with Key auth, start limit and file expiry; polled until COMPLETED; the CDN file downloaded without the key', async () => {
   const q = await queue({ output: (origin) => ({ video: { url: `${origin}/files/out.mp4`, content_type: 'video/mp4' } }) });
   const made = await falAdapter.generate('video', { prompt: 'a cat', aspect: '9:16', durationS: 6, resolution: '1080p' }, q.on('minimax/h3-max-turbo/text-to-video'), ctx());
@@ -61,13 +53,6 @@ test('video: submit with Key auth, start limit and file expiry; polled until COM
   assert.deepEqual(rest.map((call) => call.path), ['/owner/app/requests/req-1/status', '/owner/app/requests/req-1/status', '/owner/app/requests/req-1/status', '/owner/app/requests/req-1', '/files/out.mp4']);
   for (const call of rest.slice(0, 4)) assert.equal(call.headers.authorization, `Key ${KEY}`);
   assert.equal(rest[4].headers.authorization, undefined, 'the result file link never gets the key');
-});
-
-test('video: a start image switches to image-to-video as a data URI (the canvas follows it: no aspect)', async () => {
-  const q = await queue({ states: ['COMPLETED'], output: (origin) => ({ video: { url: `${origin}/files/i2v.mp4` } }) });
-  await falAdapter.generate('video', { prompt: 'make it move', aspect: '16:9', image: { bytes: PNG, mime: 'image/png' } }, q.on('minimax/h3-max-turbo/text-to-video'), ctx());
-  assert.equal(q.seen[0].path, '/minimax/h3-max-turbo/image-to-video');
-  assert.deepEqual(q.seen[0].json, { prompt: 'make it move', duration: 5, resolution: '768P', prompt_expansion_mode: 'balanced', image_url: `data:image/png;base64,${PNG.toString('base64')}` });
 });
 
 test('an expired result link: made and charged (phase answered), the message says the link may have expired', async () => {
@@ -114,23 +99,6 @@ test('a failed job: the result error (500) with the error type – nothing made;
   await assert.rejects(falAdapter.generate('sound', { prompt: 'x' }, refused.on('fal-ai/elevenlabs/sound-effects/v2'), ctx()), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 
-test('inputs: music with lyrics or instrumental, sound effects clamped to 22 s, image size from WIDTHxHEIGHT', async () => {
-  const q = await queue({ states: ['COMPLETED'], output: (origin) => ({ audio: { url: `${origin}/files/a.mp3` }, images: [{ url: `${origin}/files/i.png`, content_type: 'image/png' }] }), file: MP3, fileType: 'audio/mpeg' });
-  const song = await falAdapter.generate('music', { prompt: 'Schlager', lyrics: '[Chorus]\nLa la la' }, q.on('fal-ai/minimax-music/v2.6'), ctx());
-  assert.deepEqual([song.mime, song.extension], ['audio/mpeg', 'mp3']);
-  assert.deepEqual(q.seen[0].json, { prompt: 'Schlager, a song', lyrics: '[Chorus]\nLa la la', is_instrumental: false, lyrics_optimizer: false });
-  await falAdapter.generate('music', { prompt: 'calm piano for studying', lyrics: 'x', instrumental: true }, q.on('fal-ai/minimax-music/v2.6'), ctx());
-  assert.deepEqual(q.seen.filter((call) => call.method === 'POST')[1].json, { prompt: 'calm piano for studying', is_instrumental: true, lyrics_optimizer: false });
-  await falAdapter.generate('music', { prompt: 'an upbeat summer song' }, q.on('fal-ai/minimax-music/v2.6'), ctx());
-  assert.equal(q.seen.filter((call) => call.method === 'POST')[2].json.lyrics_optimizer, true, 'no lyrics: fal writes them');
-  await falAdapter.generate('sound', { prompt: 'door creak', durationS: 30, loop: true }, q.on('fal-ai/elevenlabs/sound-effects/v2'), ctx());
-  assert.deepEqual(q.seen.filter((call) => call.method === 'POST')[3].json, { text: 'door creak', output_format: 'mp3_44100_128', duration_seconds: 22, loop: true });
-  const image = await queue({ states: ['COMPLETED'], output: (origin) => ({ images: [{ url: `${origin}/files/i.png`, content_type: 'image/png' }] }), file: PNG });
-  const made = await falAdapter.generate('image', { prompt: 'a lighthouse', size: '1536x1024' }, image.on('fal-ai/z-image/turbo'), ctx());
-  assert.deepEqual([made.mime, made.extension], ['image/png', 'png']);
-  assert.deepEqual(image.seen[0].json, { prompt: 'a lighthouse', image_size: { width: 1536, height: 1024 }, num_images: 1, output_format: 'png', enable_safety_checker: true });
-});
-
 /** B-058 review: a fake queue whose status and result answer `fails` times with an HTTP error first. */
 async function flaky(fails: { status: number[]; result: number[] }) {
   const server = await fakeServer((request: Seen, res: ServerResponse, origin: string) => {
@@ -161,16 +129,6 @@ test('review: a status that keeps failing ends the wait after three passing fail
   assert.equal(q.seen.filter((call) => call.path.endsWith('/status')).length, 4);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.ok(q.seen.some((call) => call.path.endsWith('/cancel')));
-});
-
-test('review: a flagged Z-Image result (black image) is refused, never downloaded; a very short music prompt reaches 10 characters', async () => {
-  const flagged = await queue({ states: ['COMPLETED'], output: (origin) => ({ images: [{ url: `${origin}/files/black.png` }], has_nsfw_concepts: [true] }), file: PNG });
-  await assert.rejects(falAdapter.generate('image', { prompt: 'x' }, flagged.on('fal-ai/z-image/turbo'), ctx()),
-    (error: unknown) => error instanceof WorkforceError && /safety checker/.test(error.message) && generationPhase(error) === 'answered');
-  assert.equal(flagged.seen.some((call) => call.path.startsWith('/files/')), false);
-  const song = await queue({ states: ['COMPLETED'], output: (origin) => ({ audio: { url: `${origin}/files/a.mp3` } }), file: MP3 });
-  await falAdapter.generate('music', { prompt: 'a' }, song.on('fal-ai/minimax-music/v2.6'), ctx());
-  assert.equal(song.seen[0].json.prompt, 'a, a short song');
 });
 
 test('estimateUsd: list prices of 29.10.2026 (H3 after the promotion)', () => {

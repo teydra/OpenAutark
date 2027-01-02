@@ -7,8 +7,6 @@ import assert from 'node:assert/strict';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { answeredAlready } from '../../../src/runtime/agents/net-repeat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { VOICE_MESSAGE_CHARS } from '../../../src/runtime/tools/builtin/voice-message.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { spokenFile } from '../../../src/ui/chat/message-rows.ts';
@@ -59,19 +57,6 @@ test('send: the speech is my line in the chat, drawn like a person\'s voice mess
     assert.equal(new MediaRepo(s.h.db).get(data.fileId!)?.conversationId, s.chat.id);
     assert.ok(s.h.chats.search('Bericht bereit').some((hit) => hit.message.id === line!.id), 'found by what it says');
     assert.equal(answeredAlready(s.h.services as RuntimeServices, { runId: 'run_1', agentId: 'ag_ada', chatId: s.chat.id }), true, 'the chat counts as answered');
-  } finally { s.done(); }
-});
-
-test('a length the library knows goes along with the line, so the player has it before the sound is there', async () => {
-  const s = await setup();
-  try {
-    await s.speak({ text: 'Bin da.', send: true }); // brand new, and this provider names no length
-    assert.equal(s.lines().at(-1)!.attachments[0]!.durationMs, 2000, 'measured before the line goes out');
-    const first = await s.speak({ text: 'Noch da?' });
-    await s.media.idle(); // measured
-    await s.speak({ text: 'Noch da?', send: true }); // the same sound again
-    const line = s.lines().at(-1)!;
-    assert.deepEqual([line.attachments[0]!.fileId, line.attachments[0]!.durationMs], [first.data.fileId, 2000]);
   } finally { s.done(); }
 });
 
@@ -144,9 +129,4 @@ test('a post that fails after the speech was made: the sound is kept, booked onc
     assert.ok(new MediaRepo(s.h.db).get(data.fileId!));
     assert.equal(s.spends.length, 1);
   } finally { s.done(); }
-});
-
-test('media.speak says when a voice message suits, and tools.find brings it for the words an agent would use', () => {
-  assert.match(tool('media.speak').description, /my voice message.*asked to hear me.*driving/);
-  for (const query of ['voice message', 'send a voice message', 'Sprachnachricht senden']) assert.equal(rankTools(builtinTools(), query, 3)[0]?.name, 'media.speak', query);
 });

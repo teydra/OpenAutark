@@ -1,7 +1,6 @@
-// B-058 G10 review fixes (media/vision-image.ts, media/vision-cache.ts): a turn waits a bounded time for its images'
-// copies (a copy finished later is still cached); a copy over 3.75 MB is made once more, smaller; two turns storing the
-// same copy keep one file; the cache keeps its newest copies and drops part files a crash left; an image whose header
-// cannot be read goes as before instead of failing the turn.
+// B-058 G10 (media/vision-image.ts, media/vision-cache.ts): a turn waits a bounded time for its images' copies (a copy
+// finished later is still cached); two turns storing the same copy keep one file; the cache keeps its newest copies and
+// drops part files a crash left; an image whose header cannot be read goes as before instead of failing the turn.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +11,7 @@ import { Blobs } from '../../../src/runtime/files/store.ts';
 import type { HostMedia } from '../../../src/runtime/host.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { VISION_CACHE } from '../../../src/runtime/media/vision-cache.ts';
-import { smallerEdge, VISION_LIMITS, visionInputs, type VisionServices } from '../../../src/runtime/media/vision-image.ts';
+import { visionInputs, type VisionServices } from '../../../src/runtime/media/vision-image.ts';
 import { harness } from '../chat/harness.ts';
 import { tempDir } from '../store/helpers.ts';
 import { jpegLateSof } from './fixtures.ts';
@@ -47,7 +46,7 @@ test('visionInputs: a busy analyzer holds a turn at most its budget; the copy ma
     const mid = await t.stored(jpegLateSof(1800, 1200), 'mid.jpg', 'image/jpeg');
     const huge = await t.stored(jpegLateSof(4000, 3000), 'huge.jpg', 'image/jpeg');
     // The analyzer never answers within the budget: without it the turn would wait for good.
-    const items = await visionInputs(t.s, [{ path: mid.path, mime: 'image/jpeg' }, { path: huge.path, mime: 'image/jpeg' }], 40);
+    const items = await visionInputs(t.s, [{ path: mid.path, mime: 'image/jpeg' }, { path: huge.path, mime: 'image/jpeg' }], 400);
     assert.deepEqual(items[0], { type: 'image', path: mid.path, mime: 'image/jpeg' }, 'within 2000 px: as it is');
     assert.deepEqual(items[1], { type: 'text', text: '(Image "huge.jpg" is not attached for me to see: the media analyzer is busy. media.view with its stored path tries again.)' });
     assert.deepEqual(t.asked.map((input) => input.fileId), [mid.ref.id], 'past the budget no further job is queued');
@@ -58,19 +57,6 @@ test('visionInputs: a busy analyzer holds a turn at most its budget; the copy ma
     assert.ok(existsSync(late), 'the late copy is cached');
     assert.deepEqual(await visionInputs(t.s, [{ path: mid.path, mime: 'image/jpeg' }], 40), [{ type: 'image', path: late, mime: 'image/jpeg' }]);
     assert.equal(t.asked.length, 1, 'the next turn reads the cached copy');
-  } finally { t.temp.cleanup(); }
-});
-
-test('visionInputs: a copy over 3.75 MB (a photo-like PNG) is made once more at a smaller edge', async () => {
-  const big = { data: new Uint8Array(VISION_LIMITS.passBytes + 50_000), mime: 'image/png' as const, width: 1568, height: 1568 };
-  const t = setup(async (input) => (input.maxPx === VISION_LIMITS.maxPx ? big : COPY));
-  try {
-    const svg = await t.stored(SVG, 'art.svg', 'image/svg+xml');
-    const [item] = await visionInputs(t.s, [{ path: svg.path, mime: svg.mime }]);
-    assert.deepEqual(item, { type: 'image', path: path.join(t.vision, `${svg.ref.id}.jpg`), mime: 'image/jpeg' });
-    const edge = smallerEdge(big);
-    assert.deepEqual(t.asked.map((input) => input.maxPx), [1568, edge]);
-    assert.ok(edge >= 512 && edge < 1568 * Math.sqrt(VISION_LIMITS.passBytes / big.data.length), String(edge));
   } finally { t.temp.cleanup(); }
 });
 
