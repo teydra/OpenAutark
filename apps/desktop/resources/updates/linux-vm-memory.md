@@ -1,0 +1,1 @@
+- **On a Linux virtual machine, agents no longer wait for memory that is there.** Some hosts take unused memory out of a virtual machine and give it back when a program asks for it. Autark read that as "RAM is full" and let agents wait for minutes. Now it counts the memory the machine gets back.

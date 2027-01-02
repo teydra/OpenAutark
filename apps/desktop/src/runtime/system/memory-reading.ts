@@ -1,6 +1,7 @@
 // What this PC's memory looks like beyond "available RAM" – read by the turn gate (agents/dispatch-memory.ts) and the
 // Memory line of STATUS.md (root/status.ts). The one home of every memory reading (Vera's review of #293):
-// - available RAM: os.freemem, on macOS free + inactive + speculative pages from vm_stat (available()).
+// - available RAM: os.freemem, on macOS free + inactive + speculative pages from vm_stat, on a Linux VM with what its memory
+//   balloon gives back (available()).
 // - Windows: the commit charge – RAM plus page file that programs have been promised. When it runs out, Windows refuses
 //   allocations and programs crash although RAM still looks free (07.12.2026 on studio-server: commit at 98.9 % for an hour,
 //   the "not enough virtual memory" popup at 08:36, Autark gone without a word at 18:36 together with Windows Terminal and
@@ -14,7 +15,7 @@
 // readPrograms, below it, is the one read of the process list (waits/probes.ts asks it whether a program still runs).
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { freemem, totalmem } from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from '../../host/child-process.ts';
@@ -42,10 +43,22 @@ export interface ReadingDeps {
   macLevel?: () => number | undefined;
   /** macOS: `vm_stat` output (tests inject it). */
   vmStat?: () => string | undefined;
+  /** Linux: /proc/vmstat and the virtio balloon's feature bits; undefined without such a balloon (tests inject it). */
+  balloon?: () => BalloonText | undefined;
   /** os.freemem and os.totalmem (tests inject them). */
   freemem?: () => number;
   totalmem?: () => number;
 }
+
+interface BalloonText { vmstat: string; features: string }
+/** Bytes the host holds, and whether the kernel takes them back itself before it ends a program (VIRTIO_BALLOON_F_DEFLATE_ON_OOM). */
+interface Balloon { held: number; onOom: boolean }
+const NO_BALLOON: Balloon = { held: 0, onOom: false };
+/**
+ * So much of a balloon counts as available when only the host can give it back: most hosts do at once, one that is short itself
+ * keeps it. The turn gate's 1 GiB then asks for 512 MiB really free, the mark that holds on Windows beside a known commit.
+ */
+const BALLOON_HOST_ONLY = 512 * MIB;
 
 export class MemoryReadings {
   private commitAt = -Infinity;
@@ -55,6 +68,8 @@ export class MemoryReadings {
   private pressureValue = false;
   private macAt = -Infinity;
   private macBytes = 0;
+  private balloonAt = -Infinity;
+  private balloonValue: Balloon = NO_BALLOON;
   private readonly deps: ReadingDeps;
 
   constructor(deps: ReadingDeps) { this.deps = deps; }
@@ -65,9 +80,14 @@ export class MemoryReadings {
    * rest is cache and inactive pages the system hands out on demand. 26.11.2026 (Felix): with that number every turn on a Mac
    * waited the full 30 s (the 0.3.20 Mac release check timed out on its demo chat). On macOS free + inactive + speculative pages
    * from vm_stat are the memory that is available without swapping, one subprocess per READING_MS; any failure falls back to freemem().
+   * On Linux it adds what a virtual machine's balloon gives back (balloon()).
    */
   available(): number {
     const free = this.deps.freemem ?? freemem;
+    if (this.deps.platform === 'linux') {
+      const { held, onOom } = this.balloon();
+      return held ? Math.min(free() + (onOom ? held : Math.min(held, BALLOON_HOST_ONLY)), this.total()) : free();
+    }
     if (this.deps.platform !== 'darwin') return free();
     const now = this.deps.now();
     if (now - this.macAt < READING_MS && now >= this.macAt) return this.macBytes;
@@ -90,9 +110,24 @@ export class MemoryReadings {
 
   /** What all programs on this PC hold, in the unit pc-usage.ts counts: Windows' commit (undefined while unknown), else RAM. */
   inUse(): number | undefined {
-    if (this.deps.platform !== 'win32') return (this.deps.totalmem ?? totalmem)() - this.available();
+    if (this.deps.platform === 'linux') {
+      const { held, onOom } = this.balloon();
+      return Math.max(0, this.total() - (this.deps.freemem ?? freemem)() - (onOom ? held : 0)); // without onOom the total is already without it
+    }
+    if (this.deps.platform !== 'win32') return this.total() - this.available();
     this.refreshCommit();
     return this.commitValue && this.commitValue.limit - this.commitValue.available;
+  }
+
+  private total(): number { return (this.deps.totalmem ?? totalmem)(); }
+
+  /** Linux: what the host holds in this virtual machine's memory balloon; nothing held elsewhere, without one or unread. */
+  private balloon(): Balloon {
+    const now = this.deps.now();
+    if (now - this.balloonAt < READING_MS && now >= this.balloonAt) return this.balloonValue;
+    this.balloonAt = now;
+    try { this.balloonValue = parseBalloon((this.deps.balloon ?? readBalloon)()); } catch { this.balloonValue = NO_BALLOON; }
+    return this.balloonValue;
   }
 
   /** Linux/macOS: the system already reclaims hard (PSI full avg10 ≥ 10 %, macOS critical) – no turn should start on top. */
@@ -138,6 +173,22 @@ export function parsePsiFull(text: string | undefined): number | undefined {
   const match = /^full\s.*\bavg10=([\d.]+)/m.exec(text ?? '');
   const value = match ? Number(match[1]) : NaN;
   return Number.isFinite(value) ? value : undefined;
+}
+
+/** The balloon from /proc/vmstat (4 KiB pages ever taken minus given back) and the feature bits (a string of 0 and 1, bit 2 is deflate on OOM). */
+function parseBalloon(text: BalloonText | undefined): Balloon {
+  const pages = (name: string) => Number(new RegExp(`^balloon_${name} (\\d+)$`, 'm').exec(text?.vmstat ?? '')?.[1]);
+  const held = (pages('inflate') - pages('deflate')) * 4096;
+  return held > 0 ? { held, onOom: text?.features[2] === '1' } : NO_BALLOON;
+}
+
+/** Only with a virtio device: VMware's balloon counts in /proc/vmstat too, and nothing there says whether its memory comes back. */
+function readBalloon(): BalloonText | undefined {
+  const driver = '/sys/bus/virtio/drivers/virtio_balloon';
+  try {
+    const device = readdirSync(driver).find((name) => /^virtio\d+$/.test(name));
+    return device ? { vmstat: readFileSync('/proc/vmstat', 'utf8'), features: readFileSync(`${driver}/${device}/features`, 'utf8') } : undefined;
+  } catch { return undefined; }
 }
 
 /** Bytes that are free, inactive or speculative in `vm_stat` output; undefined when the output is not in that format. */
