@@ -160,6 +160,16 @@ test('once SMTP accepted the message, a failing Sent copy is a note, not an erro
   } finally { await m.close(); }
 });
 
+test('a mail whose answer never comes, or that is refused, went to the server once: nothing sends it again', async () => {
+  for (const dataReply of ['drop', '451 4.3.0 try again later', '554 5.7.1 no']) {
+    const m = await mailbox('127.0.0.1', { dataReply });
+    try {
+      const sent = await m.conn.callTool('send', { to: 'ann@x.org', subject: 'S', text: 'T' }).then((r) => !r.isError, () => false);
+      assert.deepEqual({ sent, arrived: m.smtp.mails.length }, { sent: false, arrived: 1 }, dataReply);
+    } finally { await m.close(); }
+  }
+});
+
 test('contact stops: envelope recipients, derived replies, refresh and malformed file', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mail-stop-'));
   const file = path.join(dir, 'dnc.json');
