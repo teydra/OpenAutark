@@ -27,9 +27,12 @@ a written record afterwards. They live on the Meetings page.
   such meeting asks each person once, "Invite people and agents who fit the topic?" (only when a connected Claude or ChatGPT plan can do it now: without one, no question and no invitations); nothing they say is used
   before their yes. With no Live agent, short microphone clips may go to ChatGPT for transcription, and a plan
   model compares recent words with names and roles. It never switches on a microphone or skips admission. Try a
-  concrete question from a colleague’s field and give it a minute or two. Muting stops it at once; the answer
+  concrete question from a colleague’s field and give it a minute or two, or ask outright, "Can somebody from design join us?":
+  that is looked at within seconds. Muting stops it at once; the answer
   changes in Settings › Preferences, "Invite people and agents who fit". Invite-only meetings do not do this.
-- **I come into the meeting.** I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
+- **I come into the meeting.** It opens with people only, also when it is opened again. I come in when they say my name
+  (if I belong to the meeting), pick me under "Add to the meeting", or I have something for it: `call.ring` with `room`.
+  I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
   meeting: "Come into the meeting and tell me what's open today." I: `call.invite`, `call.leave`; "step back" keeps me
   listening in the background.
 - **I show my screen and more.** A whole screen of the PC, one window, an area, an image or a video fills my picture,
