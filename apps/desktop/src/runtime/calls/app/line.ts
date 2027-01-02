@@ -19,6 +19,31 @@ export interface CallAudio {
 
   /** Resolves once, when the helper is gone, whoever ended it. */
   readonly over: Promise<void>;
+  /** For the log, and no word of the call in it: which side lost sound. */
+  readonly flow: { toPhone: Flow; fromPhone: Flow };
+}
+
+/** One direction of the sound, in ms: all of it, the part louder than silence and when that first came, the longest wait between
+ *  two pieces; to the phone also what was dropped here, and how often the phone had played all it had. */
+export class Flow {
+  ms = 0;
+  loudMs = 0;
+  firstLoudMs: number | undefined;
+  longestGapMs = 0;
+  droppedMs: number | undefined;
+  ranDry: number | undefined;
+  readonly #start = performance.now();
+  #last: number | undefined;
+
+  count(pcm: Uint8Array): void {
+    const now = performance.now(), ms = pcm.length / BYTES_MS;
+    if (this.#last !== undefined) this.longestGapMs = Math.max(this.longestGapMs, Math.round(now - this.#last));
+    this.#last = now;
+    this.ms += ms;
+    if (!pcm.some((byte, at) => at % 2 === 1 && byte !== 0 && byte !== 255)) return; // high bytes of 0 and 255: within 256 of silence
+    this.loudMs += ms;
+    this.firstLoudMs ??= Math.round(now - this.#start);
+  }
 }
 
 /** What the helper of an ordinary phone call told so far. `build`: the phone's Android. `gone`: it was sent to answer. `last`: its last act; a killed helper has none. `deaf`: this
@@ -29,7 +54,8 @@ const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 const START_MS = 20_000;
 /** A ready helper sends without a pause, silence included: this long without a byte, the link is dead. */
 const QUIET_MS = 5_000;
-/** The helper ends itself after 5 s without a byte from here (a hung computer closes nothing): a silent sample a second. */
+/** The helper ends itself after 5 s without a byte from here (a hung computer closes nothing): a silent sample each second
+ *  without sound. Never between words, where it is a click. */
 const BEAT_MS = 1_000;
 /** Answering, the way onto the line and its second try (SimCallLine) take less. */
 const GO_MS = 25_000;
@@ -42,6 +68,11 @@ const DEAF = 'no sound: ';
 const STOPPED = 'the helper on the phone stopped. If it happens again, update Autark on the phone';
 /** At most half a second waits for the phone: older sound is worth less than a late answer. */
 const WAITING_MAX = 24_000;
+/** PCM16 mono 24 kHz. */
+const BYTES_MS = 48;
+/** The phone plays a hole wherever a piece comes late. So whenever it has played all it had, this much silence goes first, and
+ *  the pieces after it may be that late. */
+const LEAD_MS = 160;
 
 /** The shell command that starts the helper for one app, out of whichever Autark app the phone has. */
 export function callLineCommand(app: string): string {
@@ -71,6 +102,8 @@ export function callAudio(lease: CommandPipe, startMs = START_MS, quietMs = QUIE
   let listener: ((pcm: Uint8Array) => void) | undefined;
   let half: Buffer | undefined;
   let went: ((why?: string) => void) | undefined;
+  let playsUntil = 0;
+  const flow = { toPhone: new Flow(), fromPhone: new Flow() };
   const close = (keep = false) => {
     if (closed) return;
     closed = true;
@@ -101,11 +134,27 @@ export function callAudio(lease: CommandPipe, startMs = START_MS, quietMs = QUIE
     const data = half ? Buffer.concat([half, chunk]) : chunk;
     const whole = data.length - (data.length % 2);
     half = whole < data.length ? data.subarray(whole) : undefined;
-    if (whole && !closed) listener?.(new Uint8Array(data.subarray(0, whole)));
+    if (!whole || closed) return;
+    const pcm = new Uint8Array(data.subarray(0, whole));
+    flow.fromPhone.count(pcm);
+    listener?.(pcm);
   });
   const audio: CallAudio = {
     onAudio: (next) => { listener = next; },
-    write: (pcm) => { if (!closed && stdin?.writable && stdin.writableLength < WAITING_MAX) stdin.write(pcm.subarray(0, pcm.length - (pcm.length % 2))); },
+    write: (piece) => {
+      const pcm = piece.subarray(0, piece.length - (piece.length % 2)), { toPhone } = flow;
+      if (closed || !stdin?.writable || !pcm.length) return;
+      toPhone.count(pcm);
+      if (stdin.writableLength >= WAITING_MAX) { toPhone.droppedMs = (toPhone.droppedMs ?? 0) + pcm.length / BYTES_MS; return; }
+      const now = performance.now();
+      if (playsUntil < now) {
+        toPhone.ranDry = (toPhone.ranDry ?? -1) + 1; // the first time is the start
+        stdin.write(new Uint8Array(LEAD_MS * BYTES_MS));
+        playsUntil = now + LEAD_MS;
+      }
+      stdin.write(pcm);
+      playsUntil += pcm.length / BYTES_MS;
+    },
     close,
     go: () => new Promise((resolve, reject) => {
       if (closed) { reject(new Error(told.error ?? STOPPED)); return; }
@@ -120,6 +169,7 @@ export function callAudio(lease: CommandPipe, startMs = START_MS, quietMs = QUIE
       stdin?.write('go');
     }),
     over,
+    flow,
   };
   return new Promise((resolve, reject) => {
     let said = '';
@@ -131,7 +181,7 @@ export function callAudio(lease: CommandPipe, startMs = START_MS, quietMs = QUIE
       if (why === undefined) {
         ready = true;
         listen();
-        beat = setInterval(() => audio.write(new Uint8Array(2)), BEAT_MS);
+        beat = setInterval(() => { if (!closed && stdin?.writable && playsUntil < performance.now()) stdin.write(new Uint8Array(2)); }, BEAT_MS);
         beat.unref?.();
         resolve(audio);
       }

@@ -116,7 +116,7 @@ export class AiOnCall {
     const label = this.s.chats.get(meetingId)?.settings.source?.label ?? '';
     const deviceId = id.slice(0, id.indexOf('/'));
     const sim = isOrdinary(open) ? { deaf: deafBuild(this.s, deviceId), heard: (deaf: string | undefined) => setDeafBuild(this.s, deviceId, deaf) } : undefined;
-    const started = talk.start({ meetingId, deviceId, agentId: open.helper!.agentId, app: open.helper!.app, label, answer, sound: (heard) => this.sound(id, meetingId, heard), sim }, (left) => void this.left(id, meetingId, left));
+    const started = talk.start({ meetingId, deviceId, agentId: open.helper!.agentId, app: open.helper!.app, label, answer, sound: (heard) => this.sound(id, meetingId, heard), sim }, (left, why) => void this.left(id, meetingId, left, why));
     if (talk.talking(meetingId)) this.guard(id);
     let result: TalkStart;
     try { result = await started; } catch (error) {
@@ -245,10 +245,11 @@ export class AiOnCall {
 
   /** It ended by itself while the call goes on: the owner is on the line again and must know it. Where the AI had answered
    *  alone, an open microphone nobody knows of would stay, so the call ends; the helper of an ordinary one does that itself,
-   *  unless the call was over or the person had taken another (`itself`). */
-  private async left(id: string, meetingId: string, itself?: true): Promise<void> {
+   *  unless the call was over or the person had taken another (`itself`). `why`: what the meeting hears about it first. */
+  private async left(id: string, meetingId: string, itself?: true, why?: string): Promise<void> {
     const open = new KvRepo(this.s.db).get<OpenCall>(OPEN_CALLS_NS, id);
     if (open?.meetingId !== meetingId || !standing(this.s, meetingId)) return;
+    if (why) sayLine(this.s, meetingId, why);
     if (isOrdinary(open)) {
       this.show(open, undefined);
       if (!itself || !open.ended) sayLine(this.s, meetingId, itself ? OVER : ENDED);

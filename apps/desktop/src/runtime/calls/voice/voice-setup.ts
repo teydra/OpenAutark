@@ -112,8 +112,9 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
   const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false, ...speakers };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) {
-    const appCall = source.startsWith('caller:') && isLinkedDeviceCall(s.chats.get(conversationId)?.settings);
-    return { ...base, instructions: outsideInstructions(s, agentId, appCall), history: [] };
+    const chat = source.startsWith('caller:') ? s.chats.get(conversationId) : undefined;
+    const from = isLinkedDeviceCall(chat?.settings) ? chat!.settings.source! : undefined;
+    return { ...base, instructions: outsideInstructions(s, agentId, from && { app: from.label ?? 'phone', ...(from.named ? { caller: chat!.title } : {}) }), history: [] };
   }
   joinVoiceAgent(s, conversationId, agentId, callId); // before the voice reads the room's lines (realtime/setup.ts)
   const others = TRANSPORT[base.engine] === 'socket' ? otherAgents(s, conversationId, agentId, callId) : undefined;

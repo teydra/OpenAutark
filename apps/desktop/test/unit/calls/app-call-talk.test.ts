@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import type { LiveVoiceEngine, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Lease } from '../../../src/runtime/system/supervisor.ts';
@@ -33,7 +33,7 @@ import { LEAVE_LINE, LEAVE_NOTE, CallLimits, IDLE_GRACE_MS, IDLE_MS } from '../.
 
 const WHATSAPP = 'com.whatsapp';
 
-/** `went`: sent to answer an ordinary call. `kept`: closed with the word that the person has the call now. */
+/** `mic`: sound, without the silence before it. `went`: sent to answer an ordinary call. `kept`: closed with the word that the person has the call now. */
 interface Helper { deviceId: string; command: string; stdout: PassThrough; mic: number; beats: number; went: boolean; kept: boolean; closed: boolean; exit(code?: number): void }
 
 /** The phone's adb with shell rights: every pipe is a helper that answers `says` on stderr. */
@@ -54,7 +54,7 @@ function fakePhone() {
         if (String(chunk) === 'go') { helper.went = true; phone.onGo(helper, (word) => stderr.write(word)); }
         else if (chunk.length === 1) helper.kept = true;
         else if (chunk.length === 2) helper.beats++;
-        else helper.mic += chunk.length;
+        else helper.mic += chunk.filter(Boolean).length;
       });
       stdin.on('finish', () => {
         helper.closed = true;
@@ -88,7 +88,7 @@ async function until(check: () => boolean, what: string) {
   assert.ok(check(), what);
 }
 
-async function rig(t: { after(fn: () => void): void }, options: { quietMs?: number; unheardMs?: number } = {}) {
+async function rig(t: { after(fn: () => void): void }, options: { quietMs?: number; unheardMs?: number; firstWordMs?: number; awayMs?: number } = {}) {
   const r = peopleRig({ modules: [appCalls] });
   const pending = new Map<number, () => void>();
   let next = 0;
@@ -110,9 +110,11 @@ async function rig(t: { after(fn: () => void): void }, options: { quietMs?: numb
   const log = new CallLog(() => services);
   const told: string[] = [];
   const configs: string[] = [];
+  const hears: LiveVoiceEvents[] = [];
   const sessions: Array<LiveVoiceSession & { closed: boolean }> = [];
-  const engine = (): LiveVoiceEngine => ({ id: 'codex-live', open: async (config) => {
+  const engine = (): LiveVoiceEngine => ({ id: 'codex-live', open: async (config, events) => {
     configs.push(JSON.stringify(config));
+    hears.push(events);
     const session = { transport: 'webrtc' as const, closed: false, interrupt() {}, inform() {}, tell(text: string) { told.push(text); }, redirect() {}, setQuiet() {}, close() { this.closed = true; } };
     sessions.push(session);
     return { session, answer: 'v=0 answer' };
@@ -123,7 +125,7 @@ async function rig(t: { after(fn: () => void): void }, options: { quietMs?: numb
   services.phones = { ...services.phones, fullAccessPipe: adb.fullAccessPipe } as RuntimeServices['phones'];
   services.devices = { ...services.devices, call: async () => ({ can: [] }) } as RuntimeServices['devices'];
   const legs: FakeLeg[] = [];
-  meetings.talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice, leg: (onAudio) => { const leg = new FakeLeg(onAudio); legs.push(leg); return leg; }, seat: (callId, agentId) => liveHubOf(services)?.setRole(callId, agentId, 'in', 'start'), quietMs: options.quietMs, unheardMs: options.unheardMs }));
+  meetings.talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice, leg: (onAudio) => { const leg = new FakeLeg(onAudio); legs.push(leg); return leg; }, seat: (callId, agentId) => liveHubOf(services)?.setRole(callId, agentId, 'in', 'start'), ...options }));
   t.after(() => { stopAppCalls(r.services); r.cleanup(); });
 
   new DevicesRepo(r.db).upsert({ id: 'dev_own', name: 'My phone', kind: 'phone', publicKey: 'key', fingerprint: 'dev_own', addresses: [], caps: {}, status: 'offline', self: false, pairedAt: r.clock.now(), role: 'client' } as never);
@@ -153,7 +155,7 @@ async function rig(t: { after(fn: () => void): void }, options: { quietMs?: numb
     stopAppCalls(r.services);
     appCallsOf(r.services, timers).talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice }));
   };
-  return { ...r, agent, voice, restart, meetings, adb, legs, log, told, configs, sessions, accounts, fire, phone, on, report, answered, act, talk, lines, callTurn };
+  return { ...r, agent, voice, restart, meetings, adb, legs, log, told, configs, hears, sessions, accounts, fire, phone, on, report, answered, act, talk, lines, callTurn };
 }
 
 test('the owner taps: the voice joins the meeting, then the helper; sound goes both ways; Talk myself ends it', async (t) => {
@@ -171,11 +173,11 @@ test('the owner taps: the voice joins the meeting, then the helper; sound goes b
   assert.equal(r.log.running()[0]!.conversationId, id);
   assert.match(r.lines(id), /Your AI is talking on this call\..*voice provider/);
   assert.match(r.lines(id), /^Call from Caller One$/m);
-  assert.match(r.told.join('\n'), /AI assistant/);
-  assert.match(r.configs[0]!, /I am .{0,60}AI assistant/);
+  const { instructions } = JSON.parse(r.configs[0]!) as { instructions: string };
+  assert.match(instructions, /live call in the app "WhatsApp" on .+’s phone.+shows as the caller: "Caller One".+AI assistant/, 'the voice knows the call it is on');
   assert.match(r.configs[0]!, /I cannot end this call/);
 
-  r.legs[0]!.audio(new Uint8Array(960));
+  r.legs[0]!.audio(new Uint8Array(960).fill(9));
   await until(() => helper.mic === 960, 'the voice reaches the app’s microphone');
   helper.stdout.write(Buffer.alloc(961)); // an odd piece: only whole samples go on
   helper.stdout.write(Buffer.alloc(959));
@@ -220,18 +222,71 @@ test('the chosen agent does the same through call.incoming', async (t) => {
   await until(() => r.adb.helpers[0]!.closed, 'the helper is over');
 });
 
+test('the voice listens first, and speaks first only when nobody says anything', async (t) => {
+  const first = (r: { told: string[] }) => r.told.filter((text) => /speak first now/.test(text)).length;
+  const r = await rig(t, { firstWordMs: 60 });
+  await r.act(await r.answered(), 'talk');
+  assert.deepEqual(r.told, [], 'no sentence to recite');
+  await until(() => first(r) === 1, 'nobody spoke');
+
+  const spoken = await rig(t, { firstWordMs: 60 });
+  await spoken.act(await spoken.answered(), 'talk');
+  spoken.hears[0]!.heardPartial('Hallo?', 'caller:Caller One');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(first(spoken), 0, 'the caller has the word');
+});
+
+test('a call whose caller the phone does not name: the voice knows that', async (t) => {
+  const r = await rig(t);
+  await r.phone.call('appCalls.set', { app: WHATSAPP, mode: 'agent', title: 'Family line' });
+  const id = (await r.report('ringing')).meetingId!;
+  await r.report('active');
+  await settle();
+  await r.act(id, 'talk');
+  assert.match(r.configs[0]!, /does not show who is calling/);
+  assert.doesNotMatch(r.configs[0]!, /Family line/, 'the owner’s own name for these calls is no caller');
+});
+
+test('a short break of the phone: the voice stays and takes the line up again; a long one ends it with the reason', async (t) => {
+  const r = await rig(t, { awayMs: 400 });
+  const id = await r.answered();
+  const logged = r.services.log = new MemoryLogger();
+  await r.act(id, 'talk');
+  r.legs[0]!.audio(new Uint8Array(960).fill(9));
+  await until(() => r.adb.helpers[0]!.mic === 960, 'the voice is heard');
+  r.adb.noAccess = 'the phone is away';
+  r.adb.helpers[0]!.exit(); // the link is gone
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  r.adb.noAccess = undefined;
+  await until(() => r.adb.helpers.length === 2, 'a second helper');
+  const back = r.adb.helpers[1]!;
+  back.stdout.write(Buffer.alloc(960, 9));
+  await until(() => r.legs[0]!.sent === 960, 'the caller reaches the same voice');
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  r.legs[0]!.audio(new Uint8Array(960).fill(9));
+  await until(() => back.mic === 960, 'and hears it');
+  assert.equal(r.talk(id), 'talking');
+  assert.equal(r.sessions.length, 1);
+  assert.match(JSON.stringify(logged.entries), /the helper on the phone ended.{0,200}the connection.{0,100}"toPhone":{"ms":20,"loudMs":20/, 'how much sound went through');
+
+  r.adb.noAccess = 'the phone is away';
+  back.exit();
+  await until(() => /connection to your phone was gone[^]*Your AI left the call/.test(r.lines(id)), 'ended, with the reason');
+  await until(() => r.log.running().length === 0, 'the voice is gone too');
+});
+
 test('it ends by itself while the call goes on: the meeting and the phone say so', async (t) => {
   const r = await rig(t);
   const id = await r.answered();
   const logged = r.services.log = new MemoryLogger();
   const left = () => r.notified.filter((note) => note.conversationId === id && /Your AI left the call\. The caller hears you now\./.test(JSON.stringify(note))).length;
   await r.act(id, 'talk');
-  r.adb.helpers[0]!.exit(); // a crash, or the link is gone
+  r.adb.helpers[0]!.exit(1); // a crash
   await until(() => left() === 1, 'told on the phone');
   assert.match(r.lines(id), /Your AI left the call\. The caller hears you now\./);
   assert.equal(r.talk(id), 'ready');
   await until(() => r.log.running().length === 0, 'the voice is gone too');
-  assert.match(JSON.stringify(logged.entries), /the helper on the phone ended.{0,200}the connection.*the voice left.{0,300}the helper on the phone stopped/, 'the log says who ended it');
+  assert.match(JSON.stringify(logged.entries), /the helper on the phone ended.{0,200}the phone.*the voice left.{0,300}the helper on the phone stopped/, 'the log says who ended it');
 
   await r.act(id, 'talk');
   r.log.end(r.log.running()[0]!.callId); // the voice's side closes
@@ -382,7 +437,7 @@ test('with the real hub, what the agent posts is said before any hand-over', asy
 });
 
 test('a helper that goes silent is taken for gone', async (t) => {
-  const r = await rig(t, { quietMs: 40 });
+  const r = await rig(t, { quietMs: 40, awayMs: 200 });
   const id = await r.answered();
   await r.act(id, 'talk');
   await until(() => r.adb.helpers[0]!.closed && /Your AI left the call/.test(r.lines(id)), 'ended and said');
@@ -470,7 +525,6 @@ test('an app switched on for an agent: its voice and the line stand first, then 
   await until(() => r.talk(id) === 'talking', 'the AI talks');
   assert.deepEqual(r.pressed, ['answer']);
   assert.equal(r.state.helpersAtAnswer, 1, 'Android lets fast audio opened before the line pass it by');
-  assert.match(r.told.join('\n'), /AI assistant/);
   await r.act(id, 'myself');
   await until(() => r.adb.helpers[0]!.closed && r.log.running().length === 0, 'taking it back stops the AI');
   assert.deepEqual(r.pressed, ['answer'], 'and the call goes on');
@@ -583,7 +637,7 @@ test('the AI drops out of a call only it was on: Autark hangs up; with the perso
   await r.choose(r.agent.id);
   const id = (await r.ring())!;
   await until(() => r.talk(id) === 'talking', 'the AI talks');
-  r.adb.helpers[0]!.exit();
+  r.adb.helpers[0]!.exit(1);
   await until(() => r.pressed.includes('hangup'), 'hung up');
   await until(() => /Autark hung up/.test(r.lines(id)), 'and said');
   await r.report('ended');
@@ -592,7 +646,7 @@ test('the AI drops out of a call only it was on: Autark hangs up; with the perso
   await until(() => r.talk(next) === 'talking', 'the AI talks');
   await r.act(next, 'myself');
   await r.act(next, 'talk');
-  r.adb.helpers.at(-1)!.exit();
+  r.adb.helpers.at(-1)!.exit(1);
   await until(() => /The caller hears you now/.test(r.lines(next)), 'the person is on it');
   assert.equal(r.pressed.filter((action) => action === 'hangup').length, 1);
 });
@@ -616,7 +670,6 @@ test('an ordinary phone call: its helper answers and holds it, and Talk myself g
   assert.match(helper.command, /SimCallLine$/);
   assert.equal(helper.went, true);
   assert.deepEqual(r.pressed, [], 'no button of a notice');
-  assert.match(r.told.join('\n'), /AI assistant/);
 
   await r.report('active', 'cell-1', DIALER, 'Phone');
   await r.sim('cell-2'); // a second caller: rings on the phone, and nothing touches it
