@@ -16,11 +16,14 @@ public enum PairRun {
         public var there: Bool
         /// The device the code is typed on; "" without `there` and with eight digits.
         public var pcName: String
-        public init(line: String, code: String?, asks: Bool = false, there: Bool = false, pcName: String = "") {
-            self.line = line; self.code = code; self.asks = asks; self.there = there; self.pcName = pcName
+        /// A smaller line under the code; "" for none.
+        public var note: String
+        public init(line: String, code: String?, asks: Bool = false, there: Bool = false, pcName: String = "", note: String = "") {
+            self.line = line; self.code = code; self.asks = asks; self.there = there; self.pcName = pcName; self.note = note
         }
     }
 
+    static let finding = "Finding a device of the company through Autark's meeting server…", findingHere = "Finding a device of the company…", findingQr = "Asking the device that shows this QR code…"
     static let again = "No connection yet. Trying again, this can take half a minute…"
     public static let question = "Which code does your other device show?"
     public static let hint = "Type the 4 digits you see there. No code there? Then a different device answered: cancel."
@@ -31,20 +34,34 @@ public enum PairRun {
     /// `company`: the company's key, from its link or from this phone itself; without it, or with one from a link another app opened (`opened`), the code has eight digits.
     /// `have`: the keys of the companies this phone holds already, `mark`: its device mark (AboutPhone), `back`: its goodbye from before, `person`: who joins with a Company ID;
     /// `who`: without one, or when the company does not take it (`note`: its reason), the app asks and answers with the pairing's `joins`.
+    /// `qr`: the text of a QR code that names its device; `code` is empty then. Whoever gets a pairing says with its `stored` whether it is kept.
     public static func start(code: String, company: String? = nil, opened: Bool = false, name: String, connector: WebSocketConnector, relay: String = ConnectionAddress.defaultRelay, have: [String] = [], mark: String? = nil,
-                             back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, who: ((_ note: String?) -> Void)? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
+                             back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, qr: String? = nil, who: ((_ note: String?) -> Void)? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
         let running = Pairing(), alone = PhonePairing.digitsAlone(company, opened: opened)
         running.whoJoins = who
         let answered = Locked(false) // a code or a question stands on the screen: it stays there
         running.lostTry = { [weak running] in
             if running?.cancelled == false, !answered.value { status(Wait(line: again, code: nil)) }
         }
-        status(Wait(line: "Finding a device of the company through Autark's meeting server…", code: nil))
+        let four = Locked<String?>(nil)
+        running.shows = { [weak running] show in
+            if running?.cancelled != false { return }
+            answered.value = true
+            switch show {
+            case .digits(let digits):
+                four.value = digits
+                status(Wait(line: CodeWords.typeThese, code: digits, there: true, note: CodeWords.whereThere))
+            case .older(let eight):
+                if let digits = four.value { status(Wait(line: CodeWords.typeThese, code: digits, there: true, note: eight.map(CodeWords.older) ?? CodeWords.whereThere)) }
+            case .right(let scanned): status(Wait(line: CodeWords.right(scanned: scanned), code: nil))
+            }
+        }
+        status(Wait(line: qr != nil ? findingQr : company == nil && Finding.here != nil ? findingHere : finding, code: nil))
         spawn("autark-pair") {
             var result: Paired? = nil
             var reason: String? = nil
             do {
-                result = try PhonePairing.pair(relay: relay, code: code, company: company, opened: opened, name: name, pairing: running, connector: connector, have: have, mark: mark, back: back, person: person, codes: { digits, pcName, joining, there in
+                result = try PhonePairing.pair(relay: relay, code: code, company: company, opened: opened, name: name, pairing: running, connector: connector, have: have, mark: mark, back: back, person: person, qr: qr, codes: { digits, pcName, joining, there in
                     if running.cancelled { return }
                     answered.value = true
                     guard let digits = digits else { return status(Wait(line: question, code: nil, asks: true)) }
@@ -55,7 +72,7 @@ public enum PairRun {
             } catch {
                 reason = (error as? AutarkError)?.message ?? "Pairing failed."
             }
-            if running.cancelled { return }
+            if running.cancelled { return running.stored(false) }
             done(result, reason)
         }
         return running

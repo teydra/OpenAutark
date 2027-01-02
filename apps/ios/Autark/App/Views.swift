@@ -239,8 +239,6 @@ struct CodeScreen: View {
     @ObservedObject var model: AppModel
     @FocusState private var focused: Bool
 
-    private var digits: String { model.typed.filter { $0.isASCII && $0.isNumber } }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -269,9 +267,9 @@ struct CodeScreen: View {
             Spacer()
             Button(action: model.connectTyped) {
                 Text("Connect").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56)
-                    .background(digits.count == 9 ? Look.accent : Look.accent.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(model.canConnect ? Look.accent : Look.accent.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .disabled(digits.count != 9)
+            .disabled(!model.canConnect)
             .accessibilityIdentifier("connect")
         }
         .padding(.horizontal, 24)
@@ -421,6 +419,10 @@ struct WaitingScreen: View {
             AutarkLoader(size: 72, color: Look.ink)
             Text(model.waiting.line).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.ink).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 24)
             CodeText(code: model.waiting.code, identifier: "pair-code").padding(.top, 16).frame(minHeight: 56)
+            if !model.waiting.note.isEmpty {
+                Text(model.waiting.note).font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 12).padding(.horizontal, 24)
+                    .accessibilityIdentifier("pair-note")
+            }
             Spacer()
             Button("Cancel") { model.backFromLevel() }
                 .font(.system(size: 17, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 56)

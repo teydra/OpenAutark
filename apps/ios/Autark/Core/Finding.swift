@@ -67,6 +67,7 @@ public final class Finding {
     let lines: Find.Lines
     let memory: FindMemory
     let meets: FindMeets
+    let connector: WebSocketConnector
     private let state = NSLock()
     private var all: [Found] = []
 
@@ -81,6 +82,7 @@ public final class Finding {
         lines = Find.Lines(due, clock, hosts, connector)
         self.memory = memory
         self.meets = meets
+        self.connector = connector
     }
 
     /// From here on every new connection looks for its devices with this one.
@@ -94,6 +96,13 @@ public final class Finding {
     }
 
     public static var here: Finding? { current.value }
+
+    /// How this phone asks a company to let it in, over these relays and in the home network (PairLanes).
+    var door: PairLanes.Door {
+        { [due, clock, lines, connector] to, at, me, about, app in
+            try Find.Asking(due, internet: Find.OnRelays(due, clock, lines), connector: connector, want: ProofV2.company, to: to, places: at, me: me, about: about, app: app)
+        }
+    }
 
     func stop() {
         for found in state.guarded({ all }) { found.close() }

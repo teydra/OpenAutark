@@ -34,7 +34,12 @@ final class AppModel: ObservableObject {
     /// The code field's whole text when it left `typed` as it was, such as a tenth digit: the field may go on showing it, so the next change is compared with it.
     private var kept: String?
     /// Said on the code level while a company's key from an opened link goes along: the person did not type or scan it.
-    var linkNote: String? { linked?.company == nil ? nil : "A link filled this in. Go on only if it came from your own company." }
+    var linkNote: String? {
+        if linked?.qr != nil { return "This QR code adds this phone to a company. Someone there presses Accept next. Go on only if it came from your own company." }
+        return linked?.company == nil ? nil : "A link filled this in. Go on only if it came from your own company."
+    }
+    /// Nine digits stand there, or a QR code opened this level.
+    var canConnect: Bool { linked?.qr != nil || typed.filter { $0.isASCII && $0.isNumber }.count == 9 }
     @Published var message = ""
     @Published var waiting = PairRun.Wait(line: "Connecting…", code: nil)
     /// The sheet over the page while a request of "Add to this phone" runs (AppOffers): its code, typed on a device of that company.
@@ -681,8 +686,9 @@ final class AppModel: ObservableObject {
         message = ""
         run += 1
         let mine = run
-        running = PairRun.start(code: code.digits, company: code.company, opened: code.opened, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
-                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, who: { [weak self] note in
+        var started: Pairing?
+        started = PairRun.start(code: code.digits, company: code.company, opened: code.opened, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
+                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, qr: code.qr, who: { [weak self] note in
             onMain { if let self = self, self.run == mine { self.askWho(self.running, note: note) } }
         }, status: { [weak self] wait in
             var wait = wait
@@ -695,17 +701,22 @@ final class AppModel: ObservableObject {
             }
         }, done: { [weak self] paired, reason in
             onMain {
-                guard let row = row else { self?.pairingDone(mine, paired, reason); return }
+                let by = started
+                started = nil
+                guard let row = row else { self?.pairingDone(mine, paired, reason, by); return }
                 switch AppModel.asked(row.company, name: row.name, paired, reason) {
-                case .success(let paired): self?.pairingDone(mine, paired, nil)
-                case .failure(let error): self?.pairingDone(mine, nil, error.message)
+                case .success(let paired): self?.pairingDone(mine, paired, nil, by)
+                case .failure(let error): self?.pairingDone(mine, nil, error.message, by)
                 }
             }
         })
+        running = started
     }
 
     /// `mine`: the pairing that ended (`run`). One that was cancelled a moment too late still brings its company; the screen stays with the current one.
-    func pairingDone(_ mine: Int, _ paired: Paired?, _ reason: String?) {
+    /// `by`: the pairing itself; the device that let this phone in hears whether its company stands in the list now.
+    func pairingDone(_ mine: Int, _ paired: Paired?, _ reason: String?, _ by: Pairing? = nil) {
+        defer { by?.stored(paired != nil) }
         guard mine == run else {
             if let paired = paired { joinedLate(paired) }
             return
