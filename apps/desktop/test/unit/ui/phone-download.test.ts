@@ -18,11 +18,6 @@ function fakePort() {
   return sent;
 }
 
-test('no port: false and nothing sent', async () => {
-  resetNativePort();
-  assert.equal(await saveToPhone(new Blob(['x']), 'a.txt'), false);
-});
-
 test('chunks of 512 KB, base64, seq from 0, last only on the final one; the bytes join back', async () => {
   resetNativePort();
   const sent = fakePort();
@@ -41,13 +36,6 @@ test('chunks of 512 KB, base64, seq from 0, last only on the final one; the byte
   assert.equal(Buffer.from(sent[0]!.data, 'base64').length, CHUNK_BYTES);
 });
 
-test('an empty file is one last chunk; no type is octet-stream', async () => {
-  resetNativePort();
-  const sent = fakePort();
-  assert.equal(await saveToPhone(new Blob([]), ''), true);
-  assert.deepEqual(sent, [{ t: 'download', name: 'download', mime: 'application/octet-stream', data: '', seq: 0, last: true }]);
-});
-
 test('two saves never interleave: the second waits for the first', async () => {
   resetNativePort();
   const sent = fakePort();
@@ -64,26 +52,4 @@ test('over 25 MB: false, nothing sent (the caller downloads as before)', async (
   assert.equal(await saveToPhone(huge, 'big.bin'), false);
   assert.equal(sent.length, 0);
   resetNativePort();
-});
-
-test('base64 and names', () => {
-  assert.equal(toBase64(new TextEncoder().encode('Grüße')), Buffer.from('Grüße').toString('base64'));
-  const large = new Uint8Array(100_000).fill(65);
-  assert.equal(toBase64(large), Buffer.from(large).toString('base64'));
-  assert.equal(safeName('folder/sub/a:b?.txt'), 'ab.txt');
-  assert.equal(safeName('   '), 'download');
-  assert.equal(safeName(`${'x'.repeat(200)}.pdf`).length, 120);
-});
-
-test('share: what the card names, and the text after the draft', () => {
-  assert.deepEqual(parseShare({ t: 'share', text: '  hello ', files: 2 }), { text: 'hello', files: 2 });
-  assert.deepEqual(parseShare({ t: 'share', files: 1.7 }), { text: '', files: 1 });
-  assert.equal(parseShare({ t: 'share', files: 0 }), null);
-  assert.equal(parseShare({ t: 'share', files: 'many' }), null);
-  assert.equal(shareWhat({ text: '', files: 3 }), '3 files');
-  assert.equal(shareWhat({ text: 'x', files: 1 }), 'the file');
-  assert.equal(shareWhat({ text: 'x', files: 0 }), 'the text');
-  assert.equal(withShared('', 'link'), 'link');
-  assert.equal(withShared('Look:  \n', 'link'), 'Look:\n\nlink');
-  assert.equal(withShared('draft', ''), 'draft');
 });

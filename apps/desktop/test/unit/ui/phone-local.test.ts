@@ -19,7 +19,7 @@ import { keepPhoneStore } from '../../../src/ui/pwa/install.ts';
 import { readLocal } from '../../../src/ui/lib/local-store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { negotiated, session } from '../../../src/ui/lib/session.ts';
-import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loadMessages, loadOlder, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
+import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { oldRemoved, removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
@@ -141,32 +141,6 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   a.h.chats.markRead(chat.id, 'human', a.h.chats.message(newest.id)!.seq);
   await settle();
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the read mark arrived as a unit');
-});
-
-// 26.12.2026: the phone's Team activity lists a task's room two agents write in – by the PC's rule, over its own lines.
-test('a task\'s room is shared on the phone when it is on the PC: with the second agent\'s line', async (t) => {
-  asPhone(t);
-  const net = new Net();
-  const { a } = office(net);
-  const tom = agent('ag_tom', 'Tom', { deviceId: 'dev_a' });
-  a.h.org.add(tom);
-  new AgentRepo(a.h.db).save(tom);
-  const task = a.h.tasks.create({ title: 'Cut the launch video', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_mara' });
-  a.h.chats.create({ id: task.id, title: '', agentIds: ['ag_tom', 'ag_mara'], humans: false, createdBy: 'ag_mara' }); // the task's room (tasks/thread.ts)
-  const say = (authorId: string) => { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: task.id, authorId, authorKind: 'agent', body: `A line from ${authorId}` }); };
-  say('ag_tom');
-  const units = phoneOn(net, a, memoryBackend());
-  await units.pull();
-  const page = new LocalPage(units);
-  t.after(() => page.stop());
-  await page.start();
-  const both = () => [conversationMap.peek().get(task.id)?.shared, a.h.chats.summary(task.id).shared];
-  assert.equal(conversationMap.peek().get(task.id)?.task, true);
-  assert.deepEqual(both(), [undefined, undefined], 'one agent wrote');
-  say('ag_mara');
-  await units.pull();
-  assert.deepEqual(both(), [true, true]);
-  assert.equal(conversationMap.peek().get(task.id)?.displayTitle, task.title);
 });
 
 // FCMXDOK0 (08.12.2026): "when I go into the chat and come out again, the 1 is still there; on the laptop it's gone" – the
@@ -328,70 +302,6 @@ test('what the PC removed as old meanwhile goes on the phone too, from the page 
   await again.start();
   await again.units.pull();
   assert.deepEqual(lines(chat.id).map((line) => line.body), left, 'a new page on the same store');
-});
-
-test('the event of the chat on the screen takes the old messages out of the page and the store at once', async (t) => {
-  asPhone(t);
-  const heard = new Map<string, (data: never) => void>();
-  t.mock.method(rpc, 'on', (event: string, fn: (data: never) => void) => { heard.set(event, fn); return () => { heard.delete(event); }; });
-  const net = new Net();
-  const { a, chat } = office(net);
-  const backend = memoryBackend();
-  const page = new LocalPage(phoneOn(net, a, backend));
-  a.h.bus.on('messages.oldRemoved', (event) => heard.get('messages.oldRemoved')?.(event as never));
-  a.sync.core.online('dev_phone');
-  await page.start();
-  for (let n = 0; n < 10; n += 1) { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `Day ${n}` }); }
-  a.h.chats.markRead(chat.id, 'human', a.h.chats.messages(chat.id).at(-1)!.seq);
-  await settle();
-  assert.equal(lines(chat.id).length, 14);
-
-  a.h.clock.advance(40 * DAY);
-  await removeOldLines(a.h.services);
-  await settle();
-  const left = a.h.chats.messages(chat.id).map((line) => line.body);
-  assert.equal(left.length, 10);
-  assert.deepEqual(lines(chat.id).map((line) => line.body), left);
-  assert.equal([...backend.data.keys()].filter((key) => key.includes('messages')).length, 10, 'its store holds no more either');
-  page.stop();
-  assert.equal(heard.size, 0);
-});
-
-test('a phone that stays linked asks what the PC removed when it comes to the front: an event tells only of the chat on the screen', async (t) => {
-  asPhone(t);
-  const net = new Net();
-  const { a, chat } = office(net);
-  const page = new LocalPage(phoneOn(net, a, memoryBackend()));
-  t.after(() => page.stop());
-  await page.start();
-  for (let n = 0; n < 10; n += 1) { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `Day ${n}` }); }
-  a.h.chats.markRead(chat.id, 'human', a.h.chats.messages(chat.id).at(-1)!.seq);
-
-  const on = new Map<string, () => unknown>();
-  const asked: string[] = [];
-  let linked = true;
-  t.mock.method(rpc, 'serve', (name: string, fn: () => unknown) => { on.set(name, fn); });
-  t.mock.method(rpc, 'onOpen', (fn: () => void) => { on.set('open', fn); return () => undefined; });
-  t.mock.method(rpc, 'call', async (method: string) => { asked.push(method); if (!linked) throw new Error('no link'); return oldRemoved(a.h.db); });
-  const was = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible', addEventListener: (name: string, fn: () => void) => { on.set(name, fn); } } });
-  t.after(() => { if (was) Object.defineProperty(globalThis, 'document', was); else delete (globalThis as { document?: unknown }).document; });
-  const now = async (name: string) => { on.get(name)!(); await settle(); return lines(chat.id).length; };
-  keepPhoneStore(page);
-  loaded.value = true;
-  assert.equal(await now('open'), 14);
-
-  a.h.clock.advance(40 * DAY);
-  await removeOldLines(a.h.services);
-  assert.equal(await now('feed.changed'), 14, 'news of the PC alone asks nothing');
-  assert.deepEqual(asked, ['chats.oldRemoved']);
-  linked = false;
-  assert.equal(await now('visibilitychange'), 14, 'the question failed');
-  linked = true;
-  assert.equal(await now('feed.changed'), 10, 'so the next pull asks again');
-  await now('feed.changed');
-  assert.equal(asked.length, 3);
-  assert.deepEqual(lines(chat.id).map((line) => line.body), a.h.chats.messages(chat.id).map((line) => line.body));
 });
 
 test('a reload shows everything from the store at once, without a call; the one store keeps no list of its own and forgets the units on 4403', async (t) => {

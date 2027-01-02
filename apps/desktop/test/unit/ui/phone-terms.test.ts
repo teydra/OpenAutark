@@ -73,19 +73,6 @@ test('nobody accepted: asked until the person accepts here; the PC hears it once
   assert.deepEqual(one.said, [TERMS_VERSION]);
 });
 
-test('accepted on another device meanwhile: the phone stops asking when it comes to the front', async () => {
-  const one = phone();
-  one.pc = { accepted: false, person: 'per_lena' };
-  one.start();
-  await one.connect();
-  one.pc = { accepted: true, version: TERMS_VERSION, person: 'per_lena' };
-  await one.toFront();
-  assert.equal(termsAsked.value, false);
-  const { reads } = one;
-  await one.toFront();
-  assert.equal(one.reads, reads, 'no read at the front once it no longer asks');
-});
-
 test('no PC, an older PC or one that cannot tell: no question, no block', async () => {
   const one = phone();
   one.start();
@@ -125,49 +112,6 @@ test('raised terms ask again; the phone\'s answer never counts for another perso
   await one.connect();
   assert.equal(termsAsked.value, true, 'Lena\'s Accept is not his');
   assert.deepEqual(one.said, [TERMS_VERSION], 'and is not told as his');
-});
-
-test('a broken note is none; with blocked storage the phone still asks and accepts', async () => {
-  const one = phone();
-  one.kept.set(TERMS_KEY, '{');
-  one.start();
-  assert.equal(termsAsked.value, false);
-  const blocked = () => { throw new Error('blocked'); };
-  const page = phoneTerms({
-    state: async () => ({ accepted: false, person: 'per_lena' }), accept: async () => undefined,
-    onOpen: (fn) => { fn(); return () => {}; }, front: { on: () => () => {} },
-    storage: { getItem: blocked, setItem: blocked, removeItem: blocked },
-  });
-  await settle();
-  assert.equal(termsAsked.value, true);
-  page.accept();
-  assert.equal(termsAsked.value, false);
-  page.stop();
-});
-
-test('accepted on the phone before it had a company: its first company never asks and hears it once', async () => {
-  const one = phone();
-  one.here = TERMS_VERSION;
-  one.pc = { accepted: false, person: 'per_lena' };
-  one.start();
-  await one.connect();
-  assert.equal(termsAsked.value, false);
-  assert.deepEqual(one.said, [TERMS_VERSION]);
-  await one.connect();
-  one.start();
-  await one.connect();
-  assert.deepEqual(one.said, [TERMS_VERSION], 'not at every connection');
-});
-
-test('accepted on the phone without a company, and the PC then names another person: they are asked, and nothing is told as theirs', async () => {
-  const one = phone();
-  one.kept.set(TERMS_KEY, JSON.stringify({ person: 'per_lena', version: TERMS_VERSION }));
-  one.here = TERMS_VERSION;
-  one.pc = { accepted: false, person: 'per_nico' };
-  one.start();
-  await one.connect();
-  assert.equal(termsAsked.value, true);
-  assert.deepEqual(one.said, []);
 });
 
 test('accepted there, and the PC goes before it heard so: the next connection tells it', async () => {

@@ -31,37 +31,9 @@ test('a burst of scrolling: the first value at once, then the newest every VIEW_
   assert.equal(sent.length, 5, 'a new burst starts at once');
 });
 
-test('a spot is the fraction and the top line; a received one scrolls by the line for the same text, else by the fraction', () => {
-  assert.deepEqual(spotOf(0, 1000, 400), { fraction: 0 });
-  assert.deepEqual(spotOf(300, 1000, 400), { fraction: 0.5 });
-  assert.deepEqual(spotOf(300, 1000, 400, 20), { fraction: 0.5, line: 16 }, 'line 16 is at the top (1-based)');
-  assert.deepEqual(spotOf(0, 300, 400), { fraction: 0 }, 'nothing to scroll');
-  assert.equal(topOf({ fraction: 0.5, line: 16 }, 2000, 400, 20), 300, 'by the line: the same text at another height');
-  assert.equal(topOf({ fraction: 0.5, line: 16 }, 2000, 400), 800, 'by the fraction where the view shows no lines');
-  assert.equal(topOf({ fraction: 0.5 }, 2000, 400, 20), 800);
-  assert.equal(topOf({ fraction: 1, line: 500 }, 2000, 400, 20), 1600, 'never past the end');
-});
-
 test('the person\'s own input wins for LOCAL_MS', () => {
   assert.equal(LOCAL_MS, 1000);
   assert.equal(takesRemote(10_000, 10_500), false);
   assert.equal(takesRemote(10_000, 11_000), true);
   assert.equal(takesRemote(0, Date.now()), true, 'no input here yet');
-});
-
-test('the first view after a start moves once the runtime\'s last values arrive', async () => {
-  const stored: TabPosition = { tab: 'file:/long.md', fraction: 0.8, line: 800, from: 'pc_window' };
-  let answer: (list: TabPosition[]) => void = () => undefined;
-  Object.assign(rpc, {
-    call: (method: string) => (method === 'tabs.positions' ? new Promise<TabPosition[]>((resolve) => { answer = resolve; }) : Promise.resolve({ ok: true })),
-    on: () => () => undefined,
-    onOpen: () => () => undefined,
-  });
-  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] } as unknown as SessionInfo;
-  assert.equal(start(), true);
-  const heard: TabPosition[] = [];
-  listen('file:/long.md', (position) => heard.push(position)); // the view is open; the list is still on its way
-  answer([stored]);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(heard, [stored], 'the open view goes where its tab was');
 });

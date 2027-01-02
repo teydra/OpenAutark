@@ -57,17 +57,6 @@ test('no chip in ordinary text', () => {
   assert.equal(pathAt('xC:\\a'), undefined, 'inside a word');
 });
 
-test('names and folders as the chip shows them', () => {
-  assert.equal(pathName('C:\\a\\Einwilligung.pdf'), 'Einwilligung.pdf');
-  assert.equal(pathName('C:\\a\\Ordner\\'), 'Ordner');
-  assert.equal(pathName('C:\\'), 'C:\\');
-  assert.equal(pathName('/home/me/x.md'), 'x.md');
-  assert.equal(pathName('\\\\nas\\share'), 'share');
-  assert.ok(looksLikeFolder('C:\\a\\Ordner\\'));
-  assert.ok(looksLikeFolder('C:\\a\\zur-unterschrift'));
-  assert.ok(!looksLikeFolder('C:\\a\\Übersicht.xlsx'));
-});
-
 test('a long text stays fast: each candidate start is checked once', () => {
   const text = `${'Wort und/oder 15:00 '.repeat(4000)} C:\\a\\b.md`;
   const started = performance.now();

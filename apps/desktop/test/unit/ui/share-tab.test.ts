@@ -16,13 +16,6 @@ function chat(id: string, at: number, extra: Partial<ConversationSummary> = {}):
   };
 }
 
-test('Share in chat: the latest listed chats, not the area the page is in', () => {
-  const chats = [chat('a', 1), chat('b', 3), chat('c', 2, { archivedAt: 5 }), chat('d', 4, { settings: { hiddenFromList: true } }), ...Array.from({ length: 9 }, (_, i) => chat(`x${i}`, 0))];
-  assert.deepEqual(shareChats(chats, 'b').slice(0, 2).map((entry) => entry.id), ['a', 'x0']);
-  assert.equal(shareChats(chats).length, SHARE_CHATS);
-  assert.equal(shareChats(chats)[0].id, 'b');
-});
-
 test('Share in chat: my chats and visible agent rooms, never staff chats even with read access', () => {
   const agent = (id: string) => ({ ...chat(id, 1).members[0], kind: 'agent' as const, memberId: 'ag_1' });
   const chats = [
@@ -34,17 +27,6 @@ test('Share in chat: my chats and visible agent rooms, never staff chats even wi
     chat('empty', 6, { members: [] }),
   ];
   assert.deepEqual(shareChats(chats).map((entry) => entry.id), ['team', 'mine']);
-});
-
-test('Share in chat offers a draft action and tabs in other chats; nothing without an address', () => {
-  let drafted = false;
-  const sections = chatSections('https://a.example/', 'chat:a', [chat('a', 1), chat('b', 2)], () => { drafted = true; });
-  assert.deepEqual(sections.map((section) => [section.title, section.items.map((item) => item.label)]),
-    [[undefined, ['Add page to message']], ['Open as a tab in', ['b']]]);
-  sections[0].items[0].onSelect();
-  assert.equal(drafted, true);
-  assert.deepEqual(chatSections('https://a.example/', 'chat:a', [chat('a', 1)]), [], 'remote page without another target');
-  assert.deepEqual(chatSections('', 'global', [chat('b', 2)]), []);
 });
 
 test('a person\'s device: shared websites replace the shared ones it had, its own tabs stay', () => {

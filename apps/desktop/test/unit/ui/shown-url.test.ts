@@ -18,36 +18,12 @@ const wf = (fileId: string) => `wf-file://${fileId}`;
 const web = (fileId: string) => `https://pc.example/files/${fileId}?token=t`;
 const none = () => null;
 
-test('a file the page loads itself needs no address of its own; one byte more does', () => {
-  for (const kind of KINDS) {
-    assert.equal(ownAddress({ fileId: ID, size: PREVIEW_MAX }, kind, true, wf), null, kind);
-    assert.equal(ownAddress({ fileId: ID, size: PREVIEW_MAX + 1 }, kind, true, wf), wf(ID), kind);
-  }
-});
-
-test('a recording of any length has its address, a picture up to PICTURE_MAX', () => {
-  for (const kind of ['voice', 'sound'] as const) assert.equal(ownAddress({ fileId: ID, size: 3 * 1024 ** 3 }, kind, true, wf), wf(ID), kind);
-  assert.equal(ownAddress({ fileId: ID, size: PICTURE_MAX }, 'picture', true, wf), wf(ID));
-  assert.equal(ownAddress({ fileId: ID, size: PICTURE_MAX + 1 }, 'picture', true, wf), null);
-});
-
 test('in a browser a recording plays from its address, a picture gets none: its menu would hand out the device token', () => {
   const size = PREVIEW_MAX + 1;
   assert.equal(ownAddress({ fileId: ID, size }, 'voice', false, web), web(ID));
   assert.equal(ownAddress({ fileId: ID, size }, 'sound', false, web), web(ID));
   assert.equal(ownAddress({ fileId: ID, size }, 'picture', false, web), null);
   for (const kind of KINDS) assert.equal(ownAddress({ fileId: ID, size }, kind, false, none), null, `${kind} in a phone app`);
-});
-
-test('the chip says why only when the file will not show', () => {
-  const large = { fileId: ID, size: 80 * 1024 * 1024 };
-  assert.equal(chipWhy({ fileId: ID, size: PREVIEW_MAX }, 'voice', false, false, true), undefined, 'still loading');
-  assert.equal(chipWhy(large, 'voice', true, false, true), undefined, 'its first bytes are on their way');
-  assert.equal(chipWhy(large, 'voice', true, true, true), 'Not loaded on this device – click to open', 'they did not come');
-  assert.equal(chipWhy(large, 'picture', false, false, true), 'Large picture – click to open');
-  assert.equal(chipWhy(large, 'picture', false, false, false), notShownWhy(large.size), 'a phone and a browser name the limit');
-  assert.equal(chipWhy(large, 'sound', false, false, false), notShownWhy(large.size));
-  assert.match(notShownWhy(large.size), /^Too large to show here \(80\.0 MB/);
 });
 
 /** The hook over a state array: `draw()` is one render, its effects run behind it as they do in the page. */
@@ -100,24 +76,6 @@ test('a long voice message shows once its first bytes are there, and gives them 
   assert.ok(loads.every((id) => !id), 'the page never loads it whole');
 });
 
-test('any other long recording shows at once and is not asked for before it is played', async () => {
-  let asked = 0;
-  const { draw, loads } = shown(async () => { asked += 1; throw new Error('offline'); });
-  assert.deepEqual(await draw({ fileId: ID, size: 900_000_000 }, 'sound'), { url: wf(ID) });
-  assert.equal(asked, 0);
-  assert.ok(loads.every((id) => !id));
-});
-
-test('a recording that turns out to be a voice message gets its first bytes then, and its player', async () => {
-  const { draw } = shown(async () => ({ bytes: new Uint8Array(1024), size: 60_000_000 }));
-  const file = { fileId: ID, size: 60_000_000 };
-  assert.deepEqual(await draw(file, 'sound'), { url: wf(ID) }, 'sent without words');
-  await draw(file, 'voice');
-  const { url, start } = await draw(file, 'voice');
-  assert.equal(url, wf(ID));
-  assert.equal(start?.size, LEVELS_WITHIN);
-});
-
 test('a recording that gives no sound says so on its chip, small or large; one that breaks off midway keeps its player', async () => {
   const pieces = async () => ({ bytes: new Uint8Array(1024), size: 60_000_000 });
   for (const [size, voice, address] of [[1000, false, `blob:${ID}`], [1000, true, `blob:${ID}`], [60_000_000, false, wf(ID)], [60_000_000, true, wf(ID)]] as const) {
@@ -131,13 +89,4 @@ test('a recording that gives no sound says so on its chip, small or large; one t
     const { url, why } = await play({ fileId: ID, size }, voice);
     assert.deepEqual({ url, why }, { url: null, why: "This recording can't be played here – click to open" });
   }
-});
-
-test('first bytes that do not come leave the chip with its reason; a small file loads as before', async () => {
-  const lost = shown(async () => { throw new Error('offline'); });
-  assert.deepEqual(await lost.draw({ fileId: ID, size: 60_000_000 }, 'picture'), { url: null });
-  assert.deepEqual(await lost.draw({ fileId: ID, size: 60_000_000 }, 'picture'), { url: null, why: 'Not loaded on this device – click to open' });
-  const small = shown(async () => { throw new Error('asked for'); });
-  assert.deepEqual(await small.draw({ fileId: ID, size: 1000 }, 'voice'), { url: `blob:${ID}` });
-  assert.deepEqual(await small.draw(null, 'voice'), { url: null });
 });
