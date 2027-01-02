@@ -48,9 +48,9 @@ function world(t: TestContext, db: Db = memoryDb()) {
   const files = { remove: (id: string, output: OutputRemoval) => blobs.remove(id, output) };
   const deps = { db, clock, log, files, settingsFile, forget: (id: string) => new Feed(db, () => clock.now()).forget('files', id), notesKnown: () => true, keepsAll: () => false };
   let seq = 0;
-  const run = (id: string, more: { status?: string; split?: string; agent?: string } = {}) => {
-    db.run('INSERT INTO runs (id, agent_id, trigger, status, started_at, split_id) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, more.agent ?? 'ag_a', 'message', more.status ?? 'done', clock.now() + ++seq, more.split ?? null]);
+  const run = (id: string, more: { status?: string; split?: string; agent?: string; source?: string } = {}) => {
+    db.run('INSERT INTO runs (id, agent_id, trigger, status, started_at, split_id, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, more.agent ?? 'ag_a', 'message', more.status ?? 'done', clock.now() + ++seq, more.split ?? null, more.source ?? null]);
     return id;
   };
   /** Turns after everything so far, so that none of it is among the newest ones the agent's context reads. */
@@ -534,6 +534,7 @@ test('the newest turns of an agent keep their answers, however old they are', as
   for (let i = 1; i < NEWEST_RUNS; i++) w.run(`run_n${i}`);
   w.crowd('ag_b'); // another agent's turns, and this one's parts, push nothing out
   for (let i = 0; i < NEWEST_RUNS; i++) w.run(`run_p${i}`, { split: 'sp_9' });
+  for (let i = 0; i < NEWEST_RUNS; i++) w.run(`run_g${i}`, { source: 'company:Side Shop' }); // nor another company's agent with its id
   w.clock.advance(300 * DAY);
   assert.equal(await w.step.run(LATER), 1);
   assert.ok(w.gone(outside.id));
