@@ -1,7 +1,7 @@
 // Which shell commands take much memory: builds, tests, type checks, installs (2.1.131, 23.12.2026: on a 12 GB PC two type
 // checks side by side held 1.2 GB, more than all of Autark's agent engines really held in RAM). They queue while memory is
 // low (agents/heavy-queue.ts), so this reads what a line runs, not what it mentions: `Select-String 'tsc|vitest'`, a
-// here-string holding "npm test" and `git log -- build.ps1` are no builds. command-kinds.ts guesses more loosely; it only times.
+// here-string holding "npm test" and `git log -- build.ps1` are no builds.
 // A command it does not know starts at once; the runaway guard (agents/runaway.ts) stays behind it.
 // Owns: that reading. Never: holds, stops or changes a command.
 

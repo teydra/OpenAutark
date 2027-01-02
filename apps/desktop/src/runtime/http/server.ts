@@ -33,7 +33,7 @@ import { StaticFiles } from './static.ts';
 import type { HttpServerDeps, RequestInfo } from './types.ts';
 import { Keepalive, KEEPALIVE_MS } from './keepalive.ts';
 import { CLIENT_MAX_PAYLOAD, CLOSE, ClientSockets } from './ws.ts';
-import { HOOK_PATH, serveHook } from '../watch/hook.ts';
+import { HOOK_PATH, serveHook } from '../waits/on/hook.ts';
 
 const MCP_PATH = /^\/mcp(?:\/([A-Za-z0-9_-]{16,256}))?\/?$/;
 const FILE_PATH = /^\/files\/([0-9a-fA-F]{64})$/;
@@ -258,7 +258,7 @@ export class HttpServer {
       const authenticate = (token: string | undefined, loopback: boolean) => this.authenticate(token, loopback, isSecureTransport(info.remote, info.local));
       return serveFile(req, res, info, { services: this.deps.services, authenticate }, file[1].toLowerCase());
     }
-    const hook = HOOK_PATH.exec(path); // 3.4.53: a watch's URL (watch/hook.ts) – its token is the key
+    const hook = HOOK_PATH.exec(path); // 3.4.53: a watch's URL (waits/on/hook.ts) – its token is the key
     if (hook) return serveHook(req, res, this.deps.services(), hook[1], hook[2]);
     if (path === '/.well-known/workforce') return serveWellKnown(req, res, this.deps.pairing);
     if (path === '/peer/pair') return servePair(req, res, info, { pairing: this.deps.pairing, limiter: this.pairLimiter, log });

@@ -69,4 +69,4 @@ export const heldNote = (to: string, lines: readonly NewLine[]) =>
 
 /** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
 export const heldWakeNote = (to: string, body: string) =>
-  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
+  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I let it go.`;

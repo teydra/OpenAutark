@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anyBackground, backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import { shellExec } from '../tools/late-shell.ts';
 import { HeavyQueue } from '../../../src/runtime/agents/heavy-queue.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
@@ -40,16 +40,14 @@ const inputOf = (w: World, lanes = w.lanes) => lanes.turns.at(-1)!.notes.map((no
 /** shell.exec with a shell whose commands end on demand. */
 function shell(w: World) {
   const children: Array<{ one: { closed: boolean; file?: string }; end: (code: number, output?: string) => Promise<void> }> = [];
-  const tool = fileTools({
-    shell: () => {
+  const tool = shellExec(() => {
       const child = new EventEmitter();
       const out = new PassThrough();
       const one: { closed: boolean; file?: string } = { closed: false };
       const close = (code: number | null) => { if (!one.closed) { one.closed = true; out.end(); setImmediate(() => child.emit('close', code)); } };
       children.push({ one, end: async (code, output) => { if (output) out.write(output); close(code); await settle(); } });
-      return Object.assign(child, { stdout: out, stderr: null, kill: () => { close(null); return true; } }) as never;
-    },
-  }).find((item) => item.name === 'shell.exec')!;
+    return Object.assign(child, { stdout: out, stderr: null, kill: () => { close(null); return true; } }) as never;
+  });
   const ctx = (splitId?: string) => ({
     agent: { id: 'ag_ava' }, runId: 'run_1', conversationId: CHAT, mode: 'manager', services: Object.assign(w.services, { paths: { workspace: process.cwd() } }),
     signal: new AbortController().signal, status: () => {}, ...(splitId ? { split: { splitId } } : {}),
@@ -59,7 +57,7 @@ function shell(w: World) {
   const start = async (splitId?: string, command = 'npm test') => {
     const text = await run({ command, background: true }, splitId);
     const child = children.at(-1)!;
-    child.one.file = /its output goes to (.+?) \(files\.read/.exec(text)![1];
+    child.one.file = /Its log: (.+?) \(files\.read/.exec(text)![1];
     commands.add(child.one);
     return { text, id: /bg_\w+/.exec(text)![0], ...child };
   };
@@ -88,8 +86,8 @@ test('a part at work reads the end of its command at its next step, once; the ma
   const [a] = w.lanes.started;
   const offered = hears(w);
   const bg = await shell(w).start(a);
-  assert.match(bg.text, /When it ends I read its exit code and last lines at my next step/);
-  assert.doesNotMatch(bg.text, /I am woken/);
+  assert.match(bg.text, /Its output comes to me by itself when it ends\. If it still runs and I have nothing else to do/);
+  assert.doesNotMatch(bg.text, /wakes me/);
   await bg.end(3, 'two tests failed');
   assert.equal(wakesOf(w), 0, 'nobody else hears of it');
   assert.equal(offered.length, 1);
@@ -169,7 +167,7 @@ test('a part that waits for its command inside its turn reads the end there, and
   const offered = hears(w);
   const { run, start } = shell(w);
   const bg = await start(a);
-  assert.match(await run({ wait: bg.id, seconds: 0.01 }, a), new RegExp(`^${bg.id} still runs after 0 s; it has not ended\\. I need not wait for it: its end comes to me by itself\\. Output so far:\\n\\(none yet\\)`));
+  assert.match(await run({ wait: bg.id, seconds: 0.01 }, a), new RegExp(`^${bg.id} still runs after 0 s; it has not ended\\. I need not wait for it: its output comes to me by itself\\. Output so far:\\n\\(none yet\\)`));
   const waits = run({ wait: bg.id }, a);
   await bg.end(0, 'stock 7341');
   assert.match(await waits, new RegExp(`^${bg.id} ended after 0 s\\.`));
@@ -304,7 +302,6 @@ test('6.1.43: "Not finished yet" waits like any other words while a command runs
   const other = await start(b, 'build b');
   t.after(async () => { await first.end(0); await other.end(0); }); // one still open would keep a failed test's process alive
   const says = (one: World, id: string, text: string) => one.runs.item(one.lanes.lanes.get(id)!.runId, { kind: 'note', name: 'Answer', effectStatus: 'none', data: { answer: true, text, visibility: 'internal' } });
-  assert.match(first.text, /shell\.exec with wait would keep my turn open/);
   const example = /plain text "(Not finished yet: waiting for the result\.)"/.exec(first.text)?.[1];
   assert.ok(example, 'a part can copy the last line straight from the answer');
   says(w, a, example);
@@ -556,12 +553,12 @@ test('the main turn\'s own command wakes it as before, and so does one whose par
   const w = world();
   const { start } = shell(w);
   const own = await start();
-  assert.match(own.text, /When it ends I am woken/);
+  assert.match(own.text, /Its output comes to me by itself when it ends: while I work, or it wakes me\./);
   assert.doesNotMatch(own.text, /Not finished yet/);
   await own.end(0);
   assert.equal(wakesOf(w), 1);
   const lost = await start('spl_gone', 'npm run other');
-  assert.match(lost.text, /When it ends I am woken/);
+  assert.match(lost.text, /Its output comes to me by itself when it ends: while I work, or it wakes me\./);
   assert.doesNotMatch(lost.text, /Not finished yet/);
   await lost.end(4);
   assert.match(w.wakes.list('ag_ava').map((wake) => wake.note).join('\n'), /npm run other[\s\S]*exit 4/);

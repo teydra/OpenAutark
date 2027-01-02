@@ -13,7 +13,7 @@ import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { browserShowTools } from '../../../src/runtime/browser/show-tool.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
-import { watchSource } from '../../../src/runtime/tools/builtin/tasks-watch.ts';
+import { watchSource } from '../../../src/runtime/waits/on/field.ts';
 import { pageFor, readPageFor, webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';

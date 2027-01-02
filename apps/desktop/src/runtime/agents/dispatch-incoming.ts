@@ -31,6 +31,7 @@ import { relayedLines } from './held-chat.ts';
 import { laneKey } from './dispatch-lanes.ts';
 import { noteDeferred } from './dispatch-boundary.ts';
 import { abortTurn, type RunEntry, type RunningTurns, type TurnDeps } from './dispatch-runs.ts';
+import { letGo } from '../waits/let-go.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts'; // Einfach-Runde 2 point 25: the chat's one wake key, never built by hand
 
 export const SETTLE_MS = 5000;
@@ -64,7 +65,7 @@ export class IncomingLines {
     // B-080: an important line goes into the running turn like a normal one ("mittendrin", not cut) – also from another chat
     // (that chat still runs next) and while the turn's engine is not ready yet (the fold is tried again); only a line the
     // turn cannot take (a live-call line, a recording, an engine that never steers) is cut for.
-    if (live && (await this.fold(live, conversationId)) !== 'held') {
+    if (live && (await this.fold(live, conversationId, undefined, true)) !== 'held') {
       if (live.conversationId !== conversationId) this.runNext(agentId, conversationId);
       return;
     }
@@ -112,7 +113,7 @@ export class IncomingLines {
     const entry = this.runs.lane(laneKey(stay.agentId, stay.splitId));
     if (!entry || entry.controller.signal.aborted) return false;
     if (urgent) this.endWait(entry);
-    return (await this.fold(entry, stay.conversationId, stay)) === 'all';
+    return (await this.fold(entry, stay.conversationId, stay, urgent)) === 'all';
   }
 
   /** That chat goes first after the running turn – behind the ones named before. */
@@ -140,19 +141,24 @@ export class IncomingLines {
     }
   }
 
-  /** B-080: the unseen lines of `conversationId` into `entry`'s running turn – its own chat or another – one fold at a time per chat, a refused one tried again (dispatch-fold.ts). `stay`: the turn is the part's that stays there. */
-  private fold(entry: RunEntry, conversationId: string, stay?: Stay): Promise<SteerResult> {
+  /** B-080: the unseen lines of `conversationId` into `entry`'s running turn – its own chat or another – one fold at a time per chat, a refused one tried again (dispatch-fold.ts). A person's line, or an important one (`urgent`), does not wait for a running call: once the turn has it, that call answers and goes on by itself (waits/late.ts). `stay`: the turn is the part's that stays there. */
+  private fold(entry: RunEntry, conversationId: string, stay?: Stay, urgent = false): Promise<SteerResult> {
     const services = this.deps.services();
     // Only a person's line after what this turn already took (its input, its steered lines, its folds of another chat):
     // the line that started the turn never ends its wait again.
     const taken = entry.conversationId === conversationId
       ? Math.max(entry.control.lastSeq, entry.control.steeredSeq)
       : entry.control.others?.get(conversationId)?.seq ?? 0;
-    if (this.personLine(entry.agentId, conversationId, taken, stay?.seen)) this.endWait(entry);
+    const person = this.personLine(entry.agentId, conversationId, taken, stay?.seen);
+    if (person) this.endWait(entry);
     const stillRunning = () => this.runs.lane(entry.lane) === entry && !entry.controller.signal.aborted;
-    const attempt = () => (entry.conversationId === conversationId
-      ? steerTurn(services, entry, conversationId, stillRunning)
-      : steerOther(services, entry, conversationId, stillRunning));
+    const attempt = async () => {
+      const how = await (entry.conversationId === conversationId
+        ? steerTurn(services, entry, conversationId, stillRunning)
+        : steerOther(services, entry, conversationId, stillRunning));
+      if (how === 'all' && (person || urgent)) letGo(entry.runId); // here, so that a line taken at a later try counts too
+      return how;
+    };
     return this.folds.fold(stay ? `${entry.agentId}:part:${stay.splitId}` : `${entry.agentId}:${conversationId}`, attempt, stillRunning);
   }
 

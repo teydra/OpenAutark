@@ -16,7 +16,6 @@
 
 import { randomUUID } from 'node:crypto';
 import type { DecisionResult } from '../../contracts.ts';
-import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import { toErrorData } from '../../../shared/errors.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure, json } from '../types.ts';
@@ -25,9 +24,9 @@ import { validate } from '../validate.ts';
 import { needsOf } from '../../security/tool-gate.ts';
 import { outcomeOf } from '../../decision/service.ts';
 import { MAX_OPTIONS, NONE_OPTION } from '../../decision/types.ts';
-import { MCP_SERVER_NAME } from '../../mcp/names.ts';
+import { offered, registryName } from '../../waits/source.ts';
 import { clip, defineTool, internal } from './util.ts';
-import { cannotWork } from './tools-meta.ts';
+import { cannotWork } from '../cannot-work.ts';
 import { todaysCall } from '../old-names.ts';
 
 const DECIDE_TOOL = 'decide';
@@ -118,27 +117,12 @@ function checkSource(ctx: ToolContext, source: Source): Checked | { error: strin
   return { name, args };
 }
 
-/** Is the tool offered to this agent in this mode? Same rule as registry.call (no mode known → the registry judges). */
-function offered(ctx: ToolContext, name: string): boolean {
-  let mode: ModeInfo | undefined;
-  try { mode = ctx.services.modes.get(ctx.mode); } catch { return true; }
-  if (!mode || ctx.services.tools.get(name)?.hidden) return true; // an old tool is in no list; the registry judges it
-  return ctx.services.tools.specsFor(ctx.agent, mode).some((spec) => spec.name === name);
-}
-
 /** Runs the checked source through the registry (offer, journal); its text, or why not. */
 async function readSource(ctx: ToolContext, source: Checked): Promise<{ name: string; text: string } | { error: string }> {
   const { services, ...base } = ctx;
   const output = await services.tools.call(source.name, source.args, base, `decide-${randomUUID()}`);
   if (output.isError) return { error: `The source ${source.name} gave no output for the decision: ${clip(outputText(output), 300)}` };
   return { name: source.name, text: outputText(output) };
-}
-
-/** The registry name for what the agent wrote: dotted, its wire form (files__list) or mcp__workforce__files__list. */
-function registryName(ctx: ToolContext, given: string): string {
-  const qualified = `mcp__${MCP_SERVER_NAME}__`;
-  const bare = given.startsWith(qualified) ? given.slice(qualified.length) : given;
-  return ctx.services.tools.get(bare) ? bare : bare.replaceAll('__', '.');
 }
 
 /** The agent's answer – never the context or the source's output – and the run note (`ran`: the source that ran). */

@@ -6,6 +6,7 @@
 // Owns: tool definition (with its security needs, security/needs.ts), call context, output shape and the argument schemas
 // several tools share.
 
+import type { LateCall } from '../waits/late.ts';
 import type { AskAbout } from '../../shared/text/permission-words.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Device } from '../../shared/model/devices.ts';
@@ -13,9 +14,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
-import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
+import type { WaitKind, WaitSurface, WaitsOn } from '../waits/short.ts';
 import type { StepWait } from '../waits/step.ts';
-import type { Probe } from '../waits/engine.ts';
 
 /** JSON Schema subset used for tool inputs. */
 export type JsonSchema = Record<string, unknown>;
@@ -98,8 +98,10 @@ export interface ToolContext {
   deviceId?: string;
   services: RuntimeServices;
   signal: AbortSignal;
-  /** Somebody calls this agent (McpHub.letGo): a call that waits on a command answers now, and the command runs on. */
+  /** Something came in for this agent (McpHub.letGo): its call answers now, and what it runs goes on by itself. */
   letGo?: AbortSignal;
+  /** A call that may outlast its answer (waits/late.ts): what runs says here what it is. */
+  late?: LateCall;
   /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
   requestedMoonwalk?(): boolean;
   /** The turn holds a line this PC's person wrote or said themselves (context/moon-order.ts ownerLine). */
@@ -127,6 +129,22 @@ export interface ToolContext {
   /** Makes the `waitFor` in these arguments ready, undefined without one: set on a local call of a tool with `waitsOn`,
    *  for one that waits first (waitsFirst) or between its own steps (waits/steps.ts). */
   stepWait?(args: Record<string, unknown>): StepWait | undefined;
+  /** Set when a wait calls its source (waits/look.ts). */
+  look?: SourceLook;
+}
+
+/** A look of a wait at its source: no step of a turn, so nothing of it is journaled, kept as a file or counted as work. */
+export interface SourceLook {
+  /** It is not the first: the gate reads the switches as they stand now and asks nobody. */
+  again?: boolean;
+  /** The person was asked for it when the wait was set and allowed it (the registry sets it at the first look). */
+  asked?: boolean;
+  /** Said behind the step when the gate asks: how often it comes again. */
+  says?: string;
+  /** The call passed the gate and starts now. */
+  began?(): void;
+  /** For a command that keeps running: gets its masked output, whole lines at a time. */
+  output?(masked: string): void;
 }
 
 /** Only the runtime starting a turn has the local plan's agent and its run. */
@@ -212,11 +230,17 @@ export interface WorksWhen {
   named?: true;
 }
 
-/** How one surface is watched, said once by one tool of that surface (phone.wait, and the hidden computer.wait and browser.wait): the
- *  probe for a `waitFor` after `step` on that surface. */
+/** How one surface is looked at for a `waitFor`, said once by the tool of that surface which does it (phone.wait, and the hidden
+ *  computer.wait and browser.wait): that tool is the source, called with `args`; its answer is waits/says.ts surfaceAnswer. */
 export interface SurfaceWatch {
   surface: WaitSurface;
-  probe(condition: { kind: WaitKind; value: string }, step: { args: Record<string, unknown>; output: ToolOutput }, ctx: ToolContext): Probe | Promise<Probe>;
+  /** One look itself waits this long, at least and at most. */
+  minMs: number;
+  maxMs: number;
+  /** The pause between two readings of its state (`changed`). */
+  stateMs: number;
+  /** `step`: its arguments, its answer once it ran; `last`: what the look before this one answered. */
+  args(wanted: { kind: WaitKind; value: string }, step: { args: Record<string, unknown>; output?: ToolOutput; last?: string }, ms: number): Record<string, unknown>;
 }
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
@@ -263,6 +287,10 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
    *  Autark that can do it at all – an older PC gets no call. */
   wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };
+  /** How many seconds its call is waited for before it goes on by itself (waits/late.ts; default CALL_SECONDS): 0 at once, 'end' until it is over, 'idle' the same for one that only waits and so ends with whatever comes in. */
+  stays?(args: A): number | 'end' | 'idle' | undefined;
+  /** This call is for this PC, wherever its agent works: it names something that lives here (tools/placement.ts). */
+  here?(args: A, ctx: ToolContext): boolean;
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
   /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value

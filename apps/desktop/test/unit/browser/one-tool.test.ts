@@ -10,6 +10,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import { ComputerService } from '../../../src/runtime/computer/service.ts';
+import { computerTools } from '../../../src/runtime/computer/tools.ts';
+import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
@@ -17,6 +21,7 @@ import type { GateRequest } from '../../../src/runtime/security/gate-types.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import type { TargetRead } from '../../../src/shared/model/commit-target.ts';
 import { ctxFor, setup } from '../tools/helpers.ts';
+import { MemoryLogger } from '../fakes.ts';
 import { cleanupB055, scriptBrowser, toolCtx } from './b055-fakes.ts';
 
 const files = mkdtempSync(path.join(os.tmpdir(), 'wf-one-tool-'));
@@ -46,7 +51,8 @@ async function rig(options: { mode?: 'trust' | 'secure'; switches?: Args } = {})
     const at = { ok: true, tab: 'web-1', url: PAGE, title: 'Shop' };
     if (call.action === 'act') return { ...at, changes: 'No visible changes.', done: call.steps!.length };
     if (call.action === 'describe') return { ...at, target: { ...SEND, name: 'Save', inForm: false, formHasText: false } };
-    if (call.action === 'wait') return { ...at, changes: '+ text: Saved' };
+    if (call.action === 'wait') return { ...at, text: '"Saved" is there.' }; // as the page's driver does: the wait says that it came, the next look what changed
+    if (call.action === 'snapshot' && !call.full) return { ...at, changes: '+ text: Saved' };
     if (call.action === 'find') return { ...at, text: '- button "Save" [ref=s3]' };
     return { ...at, text: call.action === 'text' ? 'Sign up. Save.' : FORM };
   };
@@ -65,7 +71,13 @@ async function rig(options: { mode?: 'trust' | 'secure'; switches?: Args } = {})
   };
   const own = scriptBrowser();
   const registry = new Registry({ services: () => h.services });
+  h.services.tools = registry; // a wait looks through it
   for (const tool of browserTools(own.browser)) registry.register(tool);
+  // what a step waits for beside the page: a file, and a window on a screen without any
+  for (const tool of fileTools()) if (tool.name === 'files.list') registry.register(tool);
+  const helper: HelperClient = { async call<T>(op: string): Promise<T> { return (op === 'windows' ? [] : { done: true }) as T; }, running: () => true, async dispose() {} };
+  const screen = new ComputerService({ host: t.services.host, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper, platform: 'win32' });
+  for (const tool of computerTools(screen)) registry.register({ ...tool, worksWhen: undefined });
   let calls = 0;
   const call = async (name: string, args: Args) => {
     gate.length = 0;
@@ -123,19 +135,21 @@ for (const where of ['own', 'chat'] as const) {
   });
 }
 
-test('a wait for the page: browser.wait and the snapshot that waits ask the gate for the same and answer the same', BOUNDED, async () => {
+test('a wait for the page: browser.wait and the snapshot that waits ask the gate for the same, and the snapshot gives what changed', BOUNDED, async () => {
   for (const where of ['own', 'chat'] as const) {
     const answers = [];
     for (const [name, args] of [['browser.wait', { text: 'Saved', timeoutMs: 2_000 }], ['browser.snapshot', { waitFor: { text: 'Saved', timeoutMs: 2_000 } }]] as const) {
       const r = await rig();
       r.page.onEvaluate = async () => { r.page.snapshot = SAVED; return true; };
       const { out, text, gate, side } = await r.call(name, { ...args, where });
-      answers.push({ text: plain(text), structured: out.structured, gate: gate.map(({ summary: _, ...need }) => need), side });
+      const { met: _met, ...structured } = out.structured as Args; // a snapshot that waited says it in its line
+      answers.push({ text: plain(text).replace(' · page changed', ''), structured, gate: gate.map(({ summary: _, ...need }) => need), side });
       await r.close();
     }
-    assert.deepEqual(answers[1], answers[0], where);
-    assert.deepEqual(answers[0]!.gate, [WEB]);
-    assert.match(answers[0]!.text, /^Waited N s: it came.*\+ text: Saved/s);
+    if (where === 'own') assert.deepEqual(answers[1], answers[0]);
+    else assert.deepEqual(answers.map(({ side }) => side.map((call) => [call.action, call.full])), [[['wait', undefined]], [['wait', undefined], ['snapshot', false]]]);
+    for (const answer of answers) assert.deepEqual(answer.gate, [WEB]);
+    assert.match(answers[1]!.text, /^Waited N s: it came.*\+ text: Saved/s);
   }
 });
 
@@ -177,8 +191,11 @@ test('what steps read passes the gate like a single action: files they upload, a
   const needs = (call: typeof one) => call.gate.map(({ summary: _, ...need }) => need);
   assert.deepEqual(needs(one), [WEB, { capability: 'read', path: file }]);
   assert.deepEqual(needs(steps), needs(one));
-  const waits = await r.call('browser.act', { steps: [{ action: 'click', ref: 'e3', waitFor: { file, timeoutMs: 100 } }, { action: 'click', ref: 'e3', waitFor: { window: 'No such window 4711', timeoutMs: 100 } }], where: 'own' });
-  assert.deepEqual(needs(waits), [WEB, { capability: 'read', path: file }, { capability: 'computer' }]);
+  // What a step waits for is asked when its turn comes, as the tool that reads it asks.
+  for (const [waitFor, need] of [[{ file }, { capability: 'read', path: file }], [{ window: 'No such window 4711' }, { capability: 'computer' }]] as const) {
+    const waits = await r.call('browser.act', { steps: [{ action: 'click', ref: 'e3', waitFor: { ...waitFor, timeoutMs: 100 } }], where: 'own' });
+    assert.deepEqual(needs(waits), [WEB, need]);
+  }
   await r.close();
 
   const secure = await rig({ mode: 'secure', switches: { web: 'yes', read: 'chosen' } });

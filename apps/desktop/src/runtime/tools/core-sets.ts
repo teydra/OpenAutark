@@ -16,14 +16,14 @@ export const FIND_TOOL = 'tools.find';
 export const CALL_TOOL = 'tools.call';
 export const META_TOOLS: readonly string[] = [FIND_TOOL, CALL_TOOL];
 
-/** Every mode: my context, chats, tasks, knowledge, my parts, the web and a shell elsewhere (with META_TOOLS, 16). */
+/** Every mode: my context, chats, tasks, knowledge, my parts, the web, a shell elsewhere and what wakes me (with META_TOOLS, 17). */
 export const BASE_CORE: readonly string[] = [
   'compact', 'context.restore',
   'chat.read', 'chat.open',
   'tasks.save', 'tasks.list',
   'knowledge.find', 'knowledge.open', 'memory.write',
   'agents.split', 'agents.split_tell', 'agents.split_results',
-  'web.fetch', 'shell.exec',
+  'web.fetch', 'shell.exec', 'wake.me',
 ];
 
 const BROWSER = ['browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot'];

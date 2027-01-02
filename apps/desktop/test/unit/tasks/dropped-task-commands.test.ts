@@ -15,12 +15,12 @@ import { HeavyQueue } from '../../../src/runtime/agents/heavy-queue.ts';
 import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { workTask } from '../../../src/runtime/tools/work-task.ts';
+import { CALL_SECONDS } from '../../../src/runtime/waits/late.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { jobRow, machineRow } from '../cloud/fake.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 /** A stored secret's handle, written so that this file can go to the cloud computer: no file with a whole one leaves this PC. */
 const KEY_HANDLE = ['secret:', '//sec_one'].join('');
@@ -34,17 +34,15 @@ function world(t: TestContext) {
   h.org.add(agent('ag_one', 'Mira'));
   const off = h.ownership.start();
   const children: Array<{ ended: () => boolean; end: () => void }> = [];
-  const exec = fileTools({
-    shell: (_command, options) => {
-      const child = new EventEmitter();
-      const out = new PassThrough();
-      let over = false;
-      const end = () => { if (over) return; over = true; out.end(); setImmediate(() => child.emit('close', null)); };
-      options.signal?.addEventListener('abort', end, { once: true }); // the real spawn ends the tree and closes
-      children.push({ ended: () => over, end });
-      return Object.assign(child, { stdout: out, stderr: null, kill: () => { end(); return true; } }) as never;
-    },
-  }).find((item) => item.name === 'shell.exec')!;
+  const exec = shellExec((_command: string, options: { signal?: AbortSignal }) => {
+    const child = new EventEmitter();
+    const out = new PassThrough();
+    let over = false;
+    const end = () => { if (over) return; over = true; out.end(); setImmediate(() => child.emit('close', null)); };
+    options.signal?.addEventListener('abort', end, { once: true }); // the real spawn ends the tree and closes
+    children.push({ ended: () => over, end });
+    return Object.assign(child, { stdout: out, stderr: null, kill: () => { end(); return true; } }) as never;
+  });
   t.after(async () => { children.forEach((child) => child.end()); await ticks(); off(); rmSync(data, { recursive: true, force: true, maxRetries: 5 }); });
   const task = h.tasks.create({ title: 'Build', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'ag_one' });
   const services = { ...h.services, paths: { workspace: process.cwd(), data }, secrets: { redact: (text: string) => text } };
@@ -136,13 +134,13 @@ test('a pause still ends all that runs on its task, also what started under it',
   assert.equal(late.ended(), true, 'the person\'s Stop holds');
 });
 
-test('a held command: one started after the drop runs on, one from before it ends', async (t) => {
+test('a command answered after its minute: one started after the drop runs on, one from before it ends', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = world(t);
   const hold = async () => {
     const one = await w.run({ command: 'rg -n needle src' });
-    t.mock.timers.tick(SOFT_SECONDS.search * 1000);
-    assert.match(((await one.pending).content[0] as { text: string }).text, /^Timeout reached/);
+    t.mock.timers.tick(CALL_SECONDS * 1000);
+    assert.match(said(await one.pending), /^Still running after \d+ s, as bg_/);
     return one.child;
   };
   const before = await hold();
@@ -165,16 +163,16 @@ const MEANWHILE: ReadonlyArray<readonly [string, 'dropped' | 'stopped', (w: Worl
   ['stopped and resumed', 'stopped', async (w) => { await pause(w); w.h.tasks.resume(w.task.id, 'human'); await ticks(); }],
 ];
 for (const [how, word, end] of MEANWHILE) {
-  test(`a command in its first wait when its task is ${how} ends when that wait is over and is not kept`, async (t) => {
+  test(`a command its call still waits for when its task is ${how} ends when the call would be answered and does not go on`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const w = world(t);
     const one = await w.run({ command: 'rg -n needle src' });
     await end(w);
     assert.equal(one.child.ended(), false, 'one that is over sooner gives its result as ever');
-    t.mock.timers.tick(SOFT_SECONDS.search * 1000);
+    t.mock.timers.tick(CALL_SECONDS * 1000);
     const out = await one.pending;
     assert.match(said(out), new RegExp(`^Stopped: its task was ${word} while it ran`));
-    assert.doesNotMatch(said(out), /run_/, 'no id: it can neither be waited for nor go to the background');
+    assert.doesNotMatch(said(out), /bg_/, 'no id: nothing of it goes on');
     assert.equal(one.child.ended(), true);
   });
 
@@ -190,13 +188,13 @@ for (const [how, word, end] of MEANWHILE) {
     assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
   });
 
-  test(`a command that still waits for memory at the end of its first wait when its task is ${how} says that it never started`, async (t) => {
+  test(`a command that still waits for memory when its call would be answered when its task is ${how} says that it never started`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const w = world(t);
     const free = memory(w);
     const one = await w.run({ command: 'npm test' });
     await end(w);
-    t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+    t.mock.timers.tick(CALL_SECONDS * 1000);
     const out = await one.pending;
     assert.equal(out.isError, true);
     assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
@@ -277,7 +275,7 @@ for (const [how, word, end] of MEANWHILE) {
     const secret = slowSecret(w);
     const one = await w.run(HEAVY);
     await end(w);
-    t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+    t.mock.timers.tick(CALL_SECONDS * 1000);
     const out = await one.pending;
     assert.equal(out.isError, true);
     assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
@@ -288,7 +286,7 @@ for (const [how, word, end] of MEANWHILE) {
   });
 }
 
-test('a command given under a pause that got its memory and still reads its secret at the end of its first wait is not spawned after it said so', async (t) => {
+test('a command given under a pause that got its memory and still reads its secret when its call would be answered is not spawned after it said so', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = world(t);
   const free = memory(w);
@@ -296,7 +294,7 @@ test('a command given under a pause that got its memory and still reads its secr
   await pause(w);
   const one = await w.run(HEAVY);
   await free();
-  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  t.mock.timers.tick(CALL_SECONDS * 1000);
   assert.match(said(await one.pending), /^Stopped before the command started: its task was stopped\./);
   secret.read();
   await ticks();
@@ -338,7 +336,7 @@ test('a command given while its task is stopped already still starts after its w
   assert.match(said(await one.pending), /^exit /);
 });
 
-test('the person\'s Stop of a turn on a dropped task ends what is only starting too: a part\'s command in its first wait, a job whose files are read', async (t) => {
+test('the person\'s Stop of a turn on a dropped task ends what is only starting too: a part\'s command its call still waits for, a job whose files are read', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = world(t);
   await w.drop();
@@ -347,7 +345,7 @@ test('the person\'s Stop of a turn on a dropped task ends what is only starting 
   const one = await w.run({ command: 'rg -n needle src' }, true);
   assert.match(said(await call()), /^The task of this job was stopped while its files were read\. Nothing was sent\.$/);
   assert.deepEqual([jobs.list().length, kept.size], [0, 0]);
-  t.mock.timers.tick(SOFT_SECONDS.search * 1000);
+  t.mock.timers.tick(CALL_SECONDS * 1000);
   assert.match(said(await one.pending), /^Stopped: its task was stopped while it ran/);
   assert.equal(one.child.ended(), true);
 });

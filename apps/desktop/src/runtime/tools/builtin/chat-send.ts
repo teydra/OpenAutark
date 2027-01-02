@@ -16,16 +16,19 @@
 // carries the call, as a call's answer does (agents/turn-finish.ts callMeta): the voice speaks it, the transcript has it.
 // A question that went out silently in a chat with a person (a task's thread is quiet by itself) reaches nobody: the result
 // says so (UNHEARD) and `done` does not end the turn yet, so that the agent makes it a to-do of theirs (owner 21.12.2026).
+// The agent may put itself to sleep in the same step (wake.me {sleep}), in either order: a send that did not go out keeps or
+// makes it awake (stayAwake).
 // Owns: this tool definition. Never: posts into a chat the agent is no member of, or as anyone but the calling agent.
 
 import type { Message } from '../../../shared/model/chat.ts';
 import { asks } from '../../../shared/text/chat-marks.ts';
-import type { ToolContext, ToolDef } from '../types.ts';
+import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { stripIdle } from '../../agents/idle-mark.ts';
 import { lineTarget, markRefusal, postLine, type ChatLevel } from '../../agents/chat-line.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
-import { askEnd, chatRunOf } from '../../agents/chat-tool.ts';
+import { askEnd, chatRunOf, takeBackEnd } from '../../agents/chat-tool.ts';
+import { missedSend, notSent } from '../../waits/sleep.ts';
 import { callRunning } from '../../calls/call-log.ts';
 import { partIn, partName, type StayingPart } from '../../context/stay-words.ts';
 import { defineTool, internal } from './util.ts';
@@ -130,47 +133,68 @@ const sendMessage = defineTool<SendArgs>({
   needs: {},
   describe: (args, ctx) => internal('Send a message', Array.isArray(args.to) ? args.to.join(', ') : args.to ?? ctx.conversationId),
   async run(args, ctx) {
-    const body = stripIdle(args.text ?? '').text.trim(); // 09.12.2026: the idle mark is never shown in a chat
-    if (!body) return failure('Nothing to send: text is empty.');
-    if (args.push && args.quiet) return failure('Nothing was sent: push and quiet are different levels, so a message takes one of them.');
-    const level: ChatLevel = args.push ? 'push' : args.quiet ? 'quiet' : 'normal';
-    const unmarkable = markRefusal(body, level);
-    if (unmarkable) return failure(`Nothing was sent: ${unmarkable}`);
-    const targets = targetsOf(args.to, ctx.conversationId);
-    if (typeof targets === 'string') return failure(targets);
-    const sent: Array<{ chatId: string; seq: number; task?: string }> = [];
-    const failed: Array<{ to: string; why: string }> = [];
-    const heldIn: HeldIn[] = [];
-    const fileNotes = new Set<string>();
-    let unheard = false;
-    for (const to of targets) {
-      const where = lineTarget(ctx.services, ctx.agent.id, to);
-      if (!('conversationId' in where)) {
-        failed.push({ to, why: 'refused' in where ? where.refused : `I am no member of a chat ${to} (chat.list shows mine; chat.open opens my 1:1 with a colleague).` });
-        continue;
-      }
-      const held = args.force ? undefined : heldLine(ctx, where);
-      if (held) { heldIn.push(held); continue; }
-      const open = markRefusal(body, level, { s: ctx.services, agentId: ctx.agent.id, conversationId: where.conversationId });
-      if (open) { failed.push({ to, why: open }); continue; }
-      try {
-        const meta = callMetaOf(ctx, where.conversationId);
-        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [], ...(meta ? { meta } : {}) });
-        fileErrors.forEach((line) => fileNotes.add(line));
-        unheard ||= unheardQuestion(ctx, message);
-        sent.push({ chatId: message.conversationId, seq: message.seq, ...(where.taskRoom ? { task: to } : {}) });
-      } catch (error) {
-        ctx.services.log.warn('chat.send not posted', { runId: ctx.runId, error: String(error) });
-        failed.push({ to, why: `It failed to post (${String(error).slice(0, 200)}); it did not arrive.` });
-      }
-    }
-    const files = fileNotes.size ? { files: `${[...fileNotes].join(' ')} The text went out without them.` } : {};
-    const rest = { ...(failed.length ? { failed } : {}), ...(unheard ? { unheard: UNHEARD } : {}), ...files };
-    if (heldIn.length) return json({ ok: false, held: true, heldIn, next: heldNext(heldIn), ...(sent.length ? { sent } : {}), ...rest });
-    if (!sent.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
-    if (args.done && !failed.length && !unheard && askEnd(ctx.runId)) return { ...text('sent'), structured: { ok: true, sent, ...files } }; // Beta: the turn ends here
-    return json({ ok: failed.length === 0, sent, ...rest });
+    const answer = await send(args, ctx);
+    const { ok, unheard } = (answer.structured ?? {}) as { ok?: boolean; unheard?: string };
+    if (answer.isError || ok === false || unheard) return stayAwake(ctx, answer);
+    missedSend(ctx.runId);
+    return answer;
   },
 });
+
+async function send(args: SendArgs, ctx: ToolContext): Promise<ToolOutput> {
+  const body = stripIdle(args.text ?? '').text.trim(); // 09.12.2026: the idle mark is never shown in a chat
+  if (!body) return failure('Nothing to send: text is empty.');
+  if (args.push && args.quiet) return failure('Nothing was sent: push and quiet are different levels, so a message takes one of them.');
+  const level: ChatLevel = args.push ? 'push' : args.quiet ? 'quiet' : 'normal';
+  const unmarkable = markRefusal(body, level);
+  if (unmarkable) return failure(`Nothing was sent: ${unmarkable}`);
+  const targets = targetsOf(args.to, ctx.conversationId);
+  if (typeof targets === 'string') return failure(targets);
+  const sent: Array<{ chatId: string; seq: number; task?: string }> = [];
+  const failed: Array<{ to: string; why: string }> = [];
+  const heldIn: HeldIn[] = [];
+  const fileNotes = new Set<string>();
+  let unheard = false;
+  for (const to of targets) {
+    const where = lineTarget(ctx.services, ctx.agent.id, to);
+    if (!('conversationId' in where)) {
+      failed.push({ to, why: 'refused' in where ? where.refused : `I am no member of a chat ${to} (chat.list shows mine; chat.open opens my 1:1 with a colleague).` });
+      continue;
+    }
+    const held = args.force ? undefined : heldLine(ctx, where);
+    if (held) { heldIn.push(held); continue; }
+    const open = markRefusal(body, level, { s: ctx.services, agentId: ctx.agent.id, conversationId: where.conversationId });
+    if (open) { failed.push({ to, why: open }); continue; }
+    try {
+      const meta = callMetaOf(ctx, where.conversationId);
+      const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [], ...(meta ? { meta } : {}) });
+      fileErrors.forEach((line) => fileNotes.add(line));
+      unheard ||= unheardQuestion(ctx, message);
+      sent.push({ chatId: message.conversationId, seq: message.seq, ...(where.taskRoom ? { task: to } : {}) });
+    } catch (error) {
+      ctx.services.log.warn('chat.send not posted', { runId: ctx.runId, error: String(error) });
+      failed.push({ to, why: `It failed to post (${String(error).slice(0, 200)}); it did not arrive.` });
+    }
+  }
+  const files = fileNotes.size ? { files: `${[...fileNotes].join(' ')} The text went out without them.` } : {};
+  const rest = { ...(failed.length ? { failed } : {}), ...(unheard ? { unheard: UNHEARD } : {}), ...files };
+  if (heldIn.length) return json({ ok: false, held: true, heldIn, next: heldNext(heldIn), ...(sent.length ? { sent } : {}), ...rest });
+  if (!sent.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
+  if (args.done && !failed.length && !unheard && askEnd(ctx.runId)) return { ...text('sent'), structured: { ok: true, sent, ...files } }; // Beta: the turn ends here
+  return json({ ok: failed.length === 0, sent, ...rest });
+}
+
+/** This send did not go out: the agent is awake, also when it put itself to sleep in the same step. Did the engine end the turn with that already, it is woken with what went wrong. */
+function stayAwake(ctx: ToolContext, answer: ToolOutput): ToolOutput {
+  if (!notSent(ctx.services, ctx.agent.id, ctx.runId)) return answer;
+  if (takeBackEnd(ctx.runId)) {
+    const why = answer.content.map((part) => part.type === 'text' ? part.text : '').join(' ').slice(0, 1500);
+    ctx.services.wakes.wake({
+      agentId: ctx.agent.id, reason: 'review', coalesceKey: 'unsent', note: `My last message did not go out, so I am awake again: ${why}`,
+      ...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
+    });
+  }
+  return { ...answer, content: [...answer.content, { type: 'text', text: 'I am still awake.' }] };
+}
 
 export const chatSendTools: ToolDef[] = [sendMessage];

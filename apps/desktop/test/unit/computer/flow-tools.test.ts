@@ -49,7 +49,7 @@ test('computer.wait: until an element shows (its line with a ref), until a windo
   assert.equal(looks, 2, 'looked again about a second later');
   assert.match(r.textOf(await r.run('computer.wait', { title: 'tiktok' })), /^Waited \d+(\.\d)? s: it came – window 9 "TikTok – Chrome" · chrome\.$/);
   assert.match(r.textOf(await r.run('computer.wait', { ms: 150 })), /^Waited 0\.\d s\.$/);
-  await assert.rejects(r.run('computer.wait', {}), /Give text, title or ms/);
+  await assert.rejects(r.run('computer.wait', {}), /Give text, title, gone or ms/);
   const late = rig({ find: () => ({ hwnd: 7, nodes: [] }) });
   assert.match(late.textOf(await late.run('computer.wait', { text: 'Never', ms: 500 })), /it did not come in time\.$/);
 });

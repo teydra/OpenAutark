@@ -22,6 +22,7 @@ import { modelTools } from './models.ts';
 import { uiTools } from './ui.ts';
 import { modeTools } from './modes.ts';
 import { decideTools } from './decide.ts';
+import { wakeTools } from './wake.ts';
 import { splitMergeTools } from './agents-split-merge.ts';
 import { findToolsWith } from './find.ts';
 import { notesTools } from './notes.ts';
@@ -61,7 +62,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...chatTools, ...taskTools, ...memoryTools, ...agentTools, ...agentOrgTools, ...agentLogTools,
     ...skillTools, ...fileTools({ shell: deps.shell }), ...webTools({ fetch: deps.fetch }),
     ...feedbackTools, ...mediaTools, ...secretTools,
-    ...spaceTools, ...appStatusTools, ...modelTools, ...uiTools, ...modeTools, ...decideTools,
+    ...spaceTools, ...appStatusTools, ...modelTools, ...uiTools, ...modeTools, ...decideTools, ...wakeTools,
     ...splitMergeTools, ...findToolsWith({ fetch: deps.fetch }), ...notesTools,
     ...calendarTools, ...peopleTools, ...browserShowTools, ...accountTools,
     ...metaTools, // tools.find / tools.call – every tool beyond the core set, found and run through the registry

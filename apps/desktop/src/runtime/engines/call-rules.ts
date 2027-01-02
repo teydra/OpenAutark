@@ -74,6 +74,9 @@ function oneValue(text: string): boolean {
 
 const LEGACY_SHELL_NAMES = new Set(['Bash', 'PowerShell', 'shell', 'exec_command', 'shell_command', 'write_stdin']);
 
+/** A command in a shell, ours or an engine's own: what it did, its name does not say. */
+export const isShellCall = (name: string): boolean => name === 'shell.exec' || LEGACY_SHELL_NAMES.has(name);
+
 /**
  * Old rows of an engine's own shell were not masked at the model boundary: never shown to a model. Code Mode aggregates can
  * hold nested shell output without provenance; 0.3.19: one whose journal row carries the row mark (`managed`, set where

@@ -123,7 +123,7 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   return `${fingerprintOf(tool.name, company === undefined ? effect : { company, effect })}:${need.capability}`;
 }
 
-/** What one need asks of the gate: the gate (gateToolCall) and a wait that looks again later (verdictOf) build it the same way. */
+/** What one need asks of the gate: gateToolCall and a wait that looks again (lookAgain) build it the same way. */
 function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): GateRequest {
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args, action.company),
@@ -135,7 +135,7 @@ function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, act
 }
 
 /** The gate's answer to one need now, without asking anyone (a wait's later look at a file the call was let read: security.check, the gate's own decision). */
-export function verdictOf(security: SecurityService | undefined, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): 'open' | 'ask' | 'closed' {
+function verdictOf(security: SecurityService | undefined, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): 'open' | 'ask' | 'closed' {
   return security?.check(requestOf(tool, need, args, action, ctx)) ?? 'open';
 }
 
@@ -151,11 +151,7 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
   if (!security) return {};
   const personal = declared(tool, action).personal;
   if (personal && modeOf(security) !== 'trust') return { refused: personal(personName(ctx)) };
-  const skill = (name: string) => ctx.services.skills?.get(name, ctx.agent.id)?.info;
-  let data: string | undefined;
-  try { data = ctx.services.paths.data; } catch { data = undefined; }
-  const needContext: NeedContext = { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data };
-  const needs = needsOf(tool, args, action, needContext, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
+  const { needs, needContext } = needsHere(tool, args, action, ctx);
   const notes: string[] = [];
   for (const declaredNeed of needs) {
     const need = await scoped(security, tool, declaredNeed, args, action, ctx);
@@ -175,6 +171,28 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
     if (result.note) notes.push(result.note);
   }
   return notes.length ? { note: notes.join(' ') } : {};
+}
+
+/** What a call needs, read with what is known here: this agent's skills, this data folder, the secrets' catalog. */
+function needsHere(tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): { needs: Need[]; needContext: NeedContext } {
+  const skill = (name: string) => ctx.services.skills?.get(name, ctx.agent.id)?.info;
+  let data: string | undefined;
+  try { data = ctx.services.paths.data; } catch { data = undefined; }
+  const needContext: NeedContext = { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data };
+  return { needContext, needs: needsOf(tool, args, action, needContext, () => { try { return ctx.services.secrets.list(); } catch { return []; } }) };
+}
+
+/** The gate for a wait that looks at its source again (waits/look.ts): the switches as they stand now, and nobody is asked. A
+ *  switch that would ask is open to it when the person allowed this very step as the wait was set (`look.asked`). */
+export async function lookAgain(security: SecurityService | undefined, tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): Promise<GateOutcome> {
+  if (!security) return {};
+  const personal = declared(tool, action).personal;
+  if (personal && modeOf(security) !== 'trust') return { refused: personal(personName(ctx)) };
+  for (const need of needsHere(tool, args, action, ctx).needs) {
+    const verdict = verdictOf(security, tool, need, args, action, ctx);
+    if (verdict === 'closed' || (verdict === 'ask' && !ctx.look?.asked)) return { refused: `${BLOCKED} ${personName(ctx)}'s settings no longer allow this look (${need.capability}).` };
+  }
+  return {};
 }
 
 /** The tool's answer on where the step acts; a phone that cannot be asked means unknown. */

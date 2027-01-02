@@ -50,9 +50,11 @@ test('a turn that fails, runs into a limit or is stopped leaves it: what it read
   }
 });
 
-test('Full Autark: a wake that was read does not count as something due, so the next turn is sent', async () => {
+test('Full Autark: a wake that was read does not count as something due, so open work that nothing wakes gets its line', async () => {
   const h = rig();
   signFullAutark(h.services, DRAWN, 1000);
+  h.tasks.create({ title: 'Build the page', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
+  h.wakes.done(h.wakes.claim(h.tom.id).map((wake) => wake.id)); // the wake that came with the task has run
   h.ends();
   await h.finish({ text: 'All green. Next I build the page.', stop: 'done' });
   assert.deepEqual(h.wakes.list(h.tom.id).map((wake) => wake.reason), ['review']);

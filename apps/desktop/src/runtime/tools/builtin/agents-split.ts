@@ -128,6 +128,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     const parts = Array.isArray(args.parts) ? args.parts : [];
     return internal(clip(`Split into ${plural(parts.length, 'part')}: ${parts.map((part) => part.title).join(', ')}`, 200));
   },
+  stays: (args) => (args.wait ? 'end' : undefined), // the parts come back in this call, and it has its own bound (splits/wait.ts)
   async run(args, ctx) {
     const splits = ctx.services.splits;
     if (!splits) return failure(UNAVAILABLE);
@@ -148,7 +149,10 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     // Decision 10: this call holds while they work and answers with what they brought back (splits/wait.ts).
     if (waits) {
       ctx.status(`Waiting for ${plural(added.length, 'part')} of me`);
-      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: added.map((part) => part.id), signal: ctx.signal });
+      const cut = () => splits.endWait?.(ctx.runId); // something came in for me: this answers with what is there, and the parts go on
+      ctx.letGo?.addEventListener('abort', cut, { once: true });
+      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: added.map((part) => part.id), signal: ctx.signal })
+        .finally(() => ctx.letGo?.removeEventListener('abort', cut));
       return text(waited.text);
     }
     const parts = await Promise.all(added.map(async (part) => {

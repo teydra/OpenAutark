@@ -3,7 +3,8 @@
 // stay for calls under their old names, also from and to linked PCs of another version:
 // - computer.wait waits until an element whose name holds a text shows in a window, a window whose title holds a text
 //   is open, or simply for a time – up to WAIT_MAX_MS, in the one wait engine (waits/engine.ts) – and answers what it
-//   found (the element lines carry refs for computer.act). Its screen probe also serves `waitFor` after a PC step.
+//   found (the element lines carry refs for computer.act). It is also how a wait looks at this PC's screen (`watches`, and any
+//   wake.me source): then `gone` and `state` too, and its answer says whether it came.
 // - computer.batch runs up to BATCH_MAX steps of the acting tools (act, click, type, key, scroll, drag, wait) in order in
 //   one call, each checked against its own tool's schema, stopping at the first that fails; I get how many ran and each
 //   step's answer. The steps are the tools themselves (computer/tools.ts passes them in), so a step is what a direct call
@@ -17,7 +18,7 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { coerce, validate } from '../tools/validate.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { seconds, waitLine, waitUntil, type Probe } from '../waits/engine.ts';
-import { changedProbe } from '../waits/probes.ts';
+import { surfaceAnswer } from '../waits/says.ts';
 import { createHash } from 'node:crypto';
 import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
@@ -31,7 +32,7 @@ export const BATCH_MAX = 20;
 /** The tools a batch step may be, by the short name the step uses. */
 export const BATCH_STEPS = ['act', 'click', 'type', 'key', 'scroll', 'drag', 'wait'] as const;
 
-type WaitArgs = { text?: string; title?: string; window?: number; ms?: number };
+type WaitArgs = { text?: string; title?: string; gone?: string; state?: boolean; window?: number; ms?: number };
 
 /** The helper's "there is no such window" (or none in front). */
 const gone = (error: unknown) => error instanceof WorkforceError && error.code === 'not_found';
@@ -64,25 +65,25 @@ function screenProbe(computer: ComputerService, refLabels: RefLabels, apps: Wind
   };
 }
 
-/** The window in front (or the one named): its elements and words; where it has hardly any (a game draws itself), its picture too. */
-function windowChanged(computer: ComputerService, window: number | undefined): Probe {
-  return changedProbe(async (signal) => {
-    const tree = await computer.windowText({ window, signal }).catch((error) => { if (gone(error)) return undefined; throw error; });
-    if (!tree) return undefined;
-    const read = `${tree.window.hwnd}\n${tree.text}`;
-    if (tree.count >= 8) return read; // a frame and its three buttons alone are fewer
-    const shot = await computer.screenshot({ window: tree.window.hwnd, signal });
-    return `${read}\n${createHash('sha1').update(shot.data).digest('hex')}`;
-  }, POLL_MS);
+/** One sign for how the window in front (or the one named) stands: its elements and words; where it has hardly any (a game draws
+ *  itself), its picture too. Undefined while there is none to read. */
+async function windowState(computer: ComputerService, window: number | undefined, signal?: AbortSignal): Promise<string | undefined> {
+  const tree = await computer.windowText({ window, signal }).catch((error) => { if (gone(error)) return undefined; throw error; });
+  if (!tree) return undefined;
+  const sign = createHash('sha256').update(`${tree.window.hwnd}\n${tree.text}`);
+  // A frame and its three buttons alone are fewer than 8.
+  if (tree.count < 8) sign.update((await computer.screenshot({ window: tree.window.hwnd, signal })).data);
+  return `state ${sign.digest('hex').slice(0, 16)}`;
 }
 
-/** Met once no element's name holds `text` any more, in the window that was in front when the looking began – or it closed. */
-function goneProbe(computer: ComputerService, ctx: ToolContext, name: string, window: number | undefined): Probe {
+/** Met once no element's name holds `text` any more, in the window that was in front when the looking began – or it closed. `at`: it. */
+function goneProbe(computer: ComputerService, ctx: ToolContext, name: string, window: number | undefined, at: (window?: number) => void): Probe {
   const caller = callerOf(ctx);
   return {
     everyMs: POLL_MS,
     async check(signal) {
       window ??= (await computer.windows(signal)).find((item) => item.foreground)?.hwnd;
+      at(window);
       try {
         const found = await computer.find({ window, name, signal, caller });
         return found.count || found.truncated ? undefined : '';
@@ -103,6 +104,8 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       properties: {
         text: { type: 'string', minLength: 1, maxLength: 200, description: 'Part of an element\'s name.' },
         title: { type: 'string', minLength: 1, maxLength: 200, description: 'Part of a window\'s title; with text, the element is looked for in that window.' },
+        gone: { type: 'string', minLength: 1, maxLength: 200, description: 'Part of an element\'s name that should go.' },
+        state: { type: 'boolean', description: 'true: no wait, one short sign that is another once the window looks different.' },
         window: { type: 'integer', description: 'The window to look in; default the one in front.' },
         ms: { type: 'integer', minimum: 100, maximum: WAIT_MAX_MS, description: `How long at most; alone, how long to wait. Default ${WAIT_DEFAULT_MS / 1000} s.` },
       },
@@ -110,23 +113,33 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
     },
     category: 'device', remote: true, waits: true,
     needs: { gate: 'computer', app: true },
-    describe: (args, ctx) => device(args.text || args.title ? `Wait for "${String(args.text ?? args.title).slice(0, 60)}"` : `Wait ${seconds(args.ms ?? 0)} s`, ctx, true),
+    describe: (args, ctx) => device(args.state ? 'Look whether the window changes' : args.text || args.title || args.gone ? `Wait for "${String(args.text ?? args.title ?? args.gone).slice(0, 60)}"` : `Wait ${seconds(args.ms ?? 0)} s`, ctx, true),
     async run(args, ctx) {
-      if (!args.text && !args.title && args.ms === undefined) throw new WorkforceError('bad_request', 'Give text, title or ms.');
+      if (args.state) {
+        const state = await windowState(computer, args.window, ctx.signal);
+        return state ? text(state) : failure('No window is in front to read.');
+      }
+      if (!args.text && !args.title && !args.gone && args.ms === undefined) throw new WorkforceError('bad_request', 'Give text, title, gone or ms.');
       ctx.status('waiting on the screen');
-      const probe = args.text || args.title ? screenProbe(computer, refLabels, apps, ctx, args) : undefined;
+      let window: number | undefined;
+      const probe = args.gone ? goneProbe(computer, ctx, args.gone, args.window, (at) => { window = at; })
+        : args.text || args.title ? screenProbe(computer, refLabels, apps, ctx, args) : undefined;
       const waited = await waitUntil(probe, { timeoutMs: Math.min(WAIT_MAX_MS, Math.max(100, args.ms ?? WAIT_DEFAULT_MS)), signal: ctx.signal });
+      if (ctx.look && probe) return text(surfaceAnswer(waited.met ? waited.seen ?? '' : undefined, window === undefined ? '' : ` · window ${window}`));
       const line = waitLine(waited, { condition: Boolean(probe) });
       return probe && !waited.met ? failure(line) : text(line); // a missed condition fails, so a batch stops there
     },
-    // `waitFor` text, gone and window after a step on this PC's screen.
+    // `waitFor` text, gone, window and changed after a step on this PC's screen.
     watches: {
-      surface: 'screen',
-      probe: ({ kind, value }, { args }, ctx) => {
-        const window = typeof args.window === 'number' ? args.window : undefined;
-        if (kind === 'gone') return goneProbe(computer, ctx, value, window);
-        if (kind === 'changed') return windowChanged(computer, window);
-        return screenProbe(computer, refLabels, apps, ctx, kind === 'window' ? { title: value } : { text: value, window });
+      surface: 'screen', minMs: 100, maxMs: WAIT_MAX_MS, stateMs: POLL_MS,
+      args: ({ kind, value }, { args, last }, ms) => {
+        if (kind === 'window') return { title: value, ms };
+        const window = typeof args.window === 'number' ? { window: args.window } : {};
+        if (kind === 'changed') return { state: true, ...window };
+        if (kind === 'text') return { text: value, ...window, ms };
+        // What should go is looked for where the first look was, whatever is in front by now.
+        const first = / · window (\d+)$/.exec(last ?? '')?.[1];
+        return { gone: value, ...(first ? { window: Number(first) } : {}), ...window, ms };
       },
     },
   });

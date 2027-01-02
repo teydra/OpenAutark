@@ -40,6 +40,7 @@ import { PERSON_REMEDY, PROGRAM_ENDED } from '../system/phone-programs.ts';
 import { MAX_ATTEMPTS, byAndroid, retryWhy, sessionEnded } from './turn-retry.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
+import { wakeUp } from '../waits/sleep.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
 /** The account a route names, when the service has it (a name for the restart line; a test's fake may not). */
@@ -168,6 +169,7 @@ export class TurnExecutor {
     const ownChat = plan.conversationId;
     const seenSeq = (chatId: string): number | undefined => hadTo(request.control, chatId, ownChat) || undefined;
     const unseen = noteSeen(request.runId, seenSeq); // chat.send's look reads it (agents/pre-send.ts); a turn that throws is dropped with the oldest
+    if (!plan.split && !plan.callId) wakeUp(services, plan.agent.id); // whatever began this turn woke it
     // Beta, the chat as a tool call (agents/chat-tool.ts, CEO 20.12.2026): no outbox – chat.send is the turn's one way to a chat.
     const call = plan.callId && plan.conversationId ? { call: { chatId: plan.conversationId, id: plan.callId, name: plan.agent.name } } : {};
     const chatRun = chatToolOn(services) ? noteChatRun(request.runId, call) : undefined;

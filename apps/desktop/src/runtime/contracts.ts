@@ -42,6 +42,7 @@ export type * from './contracts/voice.ts';
 export type * from './contracts/skills.ts';
 export type * from './contracts/cloud.ts'; // 2.1.107: services.cloud, the cloud machines and their jobs
 export type * from './contracts/calendar.ts'; // B-041: the calendar and its sources (optional RuntimeServices members)
+export type * from './contracts/waits.ts';
 export type * from './contracts/splits.ts'; // B-057: services.splits (SplitService), the dispatcher's split lanes
 
 export interface Clock {

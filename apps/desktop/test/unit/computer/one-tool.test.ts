@@ -61,6 +61,7 @@ async function rig(options?: { mode: 'trust' | 'secure'; switches?: Args }) {
     return asked(request);
   };
   const registry = new Registry({ services: () => h.services });
+  h.services.tools = registry; // a wait looks through it
   for (const tool of computerTools(computer)) registry.register({ ...tool, worksWhen: undefined });
   let calls = 0;
   const call = async (name: string, args: Args) => {

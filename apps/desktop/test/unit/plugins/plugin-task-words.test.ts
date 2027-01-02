@@ -38,7 +38,7 @@ import { endNote, lastTodoNote } from '../../../src/runtime/tasks/transitions.ts
 import { agentLogTools } from '../../../src/runtime/tools/builtin/agents-log.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import { fireWatch } from '../../../src/runtime/watch/fire.ts';
+import { changedText } from '../../../src/runtime/waits/on/words.ts';
 import { formatEvent, formatTasks, formatTodos } from '../../../src/runtime/wf-cli/format.ts';
 
 const WATCH = pluginAuthor('build-watch', 'Build Watch');
@@ -333,10 +333,7 @@ test('where a turn works: a colleague at work, my parts, a saved run, the log, a
   new Journal({ db: h.db, bus: h.bus, clock: h.clock }).start({ id: 'run_1', agentId: 'ag_ida', trigger: 'task', conversationId: task.id, taskId: task.id });
   marked(await h.run('agents.log', {}), 'log');
 
-  const woke: string[] = [];
-  h.db.run('UPDATE tasks SET ledger = ? WHERE id = ?', [JSON.stringify({ watch: { on: { folder: 'C:\\x' }, by: 'ag_ida', at: 1 } }), task.id]);
-  fireWatch({ ...h.services, wakes: { wake: (one: { note: string }) => { woke.push(one.note); } } } as never, task.id, 'A file came.');
-  marked(woke.join('\n'), 'watch');
+  marked(changedText(h.services as never, { taskId: task.id } as never, ['A file came.'], 0), 'watch');
 });
 
 test('find: a plugin\'s words come only as a chat line that names it', async () => {

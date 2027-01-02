@@ -1,5 +1,5 @@
 // Full Autark (owner 19.12.2026, #115 and #117): the third way a company runs on this PC, on top of Trust AI mode. Its
-// managers do not stop between turns (agents/go-on.ts) and read one line more on how independently they work
+// managers go on until they decide to sleep (agents/go-on.ts) and read one line more on how independently they work
 // (agreements.ts). The person switches it on with a drawn signature; that
 // drawing, its date and the words signed stay in this PC's database (kv), which no sync carries.
 // Who: an agent right under a person, and one with agents under it. The others, and every split part, stay with Trust AI.
@@ -15,7 +15,7 @@ import { KvRepo } from '../store/kv.ts';
 
 const NS = 'full_autark';
 const KEY = 'signed';
-/** The coalesce key of a manager's next turn (agents/go-on.ts). */
+/** The coalesce key of the line to a manager that just stopped (agents/go-on.ts). */
 export const GO_ON_KEY = 'full-autark';
 
 type Store = Pick<RuntimeServices, 'db' | 'settings'>;
@@ -37,7 +37,7 @@ export function signFullAutark(s: Store, signature: readonly Stroke[], at: numbe
 }
 
 /**
- * Off again, without a signature; the last one is kept as the record of what was signed. Next turns already sent are
+ * Off again, without a signature; the last one is kept as the record of what was signed. Lines already sent are
  * withdrawn; a turn that runs ends as it is. Also when the security mode changes (rpc/handlers/system.ts): back in Trust
  * AI mode it takes a new signature.
  */

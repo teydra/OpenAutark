@@ -1,7 +1,7 @@
 // Connectors – composition of runtime/apps/: the kv namespace 'apps' (tool caches, mail marks and the sign-ins'
 // 'oauth:*' keys), MCP authorization (oauth/), the MCP client (client/) with stdio servers started through the
 // runtime's process supervisor, mailboxes (mail/, servers found with mailAutoconfig, new mail waking the mailbox's
-// agent through mail-wake.ts and the mail watches through watch/mail.ts), the system browser through the host and the files in <data>/connectors (service.ts).
+// agent through mail-wake.ts and the mail watches through waits/on/mail.ts), the system browser through the host and the files in <data>/connectors (service.ts).
 // compose/services.ts calls createApps() once the registry and the vault exist and starts it; compose/lifecycle.ts
 // stops it (step 'apps').
 // Owns: this wiring and the KV adapter. Never: behaviour, a token, header or env value, or starting a server.
@@ -16,7 +16,7 @@ import { MailSignIn } from './mail/sign-in.ts';
 import { MailWaker } from './mail-wake.ts';
 import { createAppOAuth } from './oauth/index.ts';
 import { Apps } from './service.ts';
-import { noticeMailWatches } from '../watch/mail.ts';
+import { noticeMailWatches } from '../waits/on/mail.ts';
 import type { AppKv, StdioSpawner } from './types.ts';
 import type { MailSignInKind } from '../../shared/model/apps.ts';
 
@@ -80,7 +80,7 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
     mailSignIn,
     onNewMail: (id, info) => {
       waker.notice(id, info);
-      const connector = apps?.connected(id); // 3.4.53: a watch on mail sees every new message (watch/mail.ts)
+      const connector = apps?.connected(id); // 3.4.53: a watch on mail sees every new message (waits/on/mail.ts)
       // A failure here reaches the IDLE watcher (mail/idle.ts): its mark stays, the reconnect reports these mails again.
       noticeMailWatches(services, id, connector?.mail?.address || connector?.name || 'a mailbox', info.mails);
     },

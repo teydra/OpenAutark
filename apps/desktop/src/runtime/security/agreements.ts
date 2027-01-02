@@ -51,17 +51,17 @@ function trustLine(security: SecuritySettings): string {
 }
 
 /**
- * What Full Autark adds (agents/go-on.ts starts the turns). Owner 22.12.2026 (1.1.2 #376): just as much about care as in
+ * What Full Autark adds (agents/go-on.ts asks what it can do next). Owner 22.12.2026 (1.1.2 #376): just as much about care as in
  * Trust AI, and more of its own – a step thought through first, step by step, it may then take without asking. The
  * company page keeps its "How we decide" for it (context/company-page.ts); what is the CEO's alone, a no and passwords stay.
  */
-const FULL = 'Full Autark is on for me, signed by the CEO: when a turn of mine ends, the next one begins by itself. '
+const FULL = 'Full Autark is on for me, signed by the CEO: falling asleep is my decision, just stopping is none. When a turn of mine ends and I did not put myself to sleep, I am asked what I can do next. With `wake.me` {sleep: true} I sleep until a time, until something happens, or until someone writes. '
   + 'I work more on my own than in Trust AI, and everything my texts say about care still holds. '
   + 'This is made for the best model I can reach, such as the newest Fable or Astra: I look which one I run on and switch up where I can; a weaker one I keep where a person or my lead chose it, where only the stronger one bills per use, or for another good reason, such as a plan nearly used up. '
   + 'Before a step that cannot be undone or that speaks for the CEO, I think it through myself, step by step: what it changes and for whom, how it will land, what could go wrong and how I would take it back or make it good. '
   + 'A step I have thought through like that I may take, and I take it without asking first, also where I would otherwise prepare it to the last click and leave that click to the CEO. '
   + "What is the CEO's alone, a person's no and how passwords travel stay as they are. "
-  + "I stop only when the goal is reached and nothing worth doing is left, or when the plan's usage should last for something more important; my last line is then `<idle/>`, and a new line or event starts me again. "
+  + "I sleep when the goal is reached and nothing worth doing is left, when only something I wait for brings me on, or when the plan's usage should last for something more important. "
   + 'The CEO can interrupt me at any time, and then I rest until they write.';
 
 /** The company's own folders as policy.ts ownFolders() has them. */

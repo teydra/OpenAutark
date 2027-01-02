@@ -1,10 +1,10 @@
-// A command inside a turn: until it goes to the background, the end of its turn ends it (command.ts takeHeld unties it).
-// Owns: that tie. Never: ends a command by itself.
+// A call inside a turn: until it goes on by itself, the end of its turn ends it (waits/late.ts unties it).
+// Owns: that tie. Never: ends a call by itself.
 
-/** The turn's abort for one command, until `free` unties it. */
-export function tied(turn: AbortSignal): { signal: AbortSignal; free: () => void } {
+/** The turn's abort for one call, until `free` unties it; `end` is its own. */
+export function tied(turn: AbortSignal): { signal: AbortSignal; free: () => void; end: () => void } {
   const own = new AbortController();
   const abort = () => own.abort();
   if (turn.aborted) abort(); else turn.addEventListener('abort', abort, { once: true });
-  return { signal: own.signal, free: () => turn.removeEventListener('abort', abort) };
+  return { signal: own.signal, free: () => turn.removeEventListener('abort', abort), end: abort };
 }

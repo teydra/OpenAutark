@@ -1,7 +1,7 @@
 // 2.1.114: the lines a GPT-Live call writes while its text is still open (runtime/calls/live/mic-turns.ts, voice-events.ts).
 // Whatever makes an agent act hangs on the finished text, never on a stored row: a call with such early lines wakes and tells
 // the same agents at the same moment as one without; no word stands twice in the chat or the caption; a wait for the person's
-// answer (waits/probes.ts) is not over because two people talk at the microphone. Plus calls.micTurn, the window's way in.
+// answer (chat.read with others) is not over because two people talk at the microphone. Plus calls.micTurn, the window's way in.
 // Owns: these assertions only. Never: a real model, microphone or provider.
 
 import assert from 'node:assert/strict';
@@ -16,7 +16,9 @@ import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
-import { replyProbe } from '../../../src/runtime/waits/probes.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { NO_MESSAGES } from '../../../src/runtime/waits/says.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -46,9 +48,16 @@ async function call(hears: boolean) {
   const heard: Array<[at: number, text: string, source: string]> = [];
   s.hub.onUtterance((_callId, text, source) => { heard.push([s.clock.now() - from, text, source]); });
   const waited: Array<{ at: number; line: string }> = [];
-  const probe = replyProbe(s.services, 'ag_ava', new Set([s.call]));
-  assert.ok('until' in probe);
-  void probe.until(new AbortController().signal, 3_600_000).then((line) => { waited.push({ at: s.clock.now() - from, line: String(line) }); });
+  // A wait for an answer looks again and again; here at every line that is written.
+  const ava = { services: s.services, agent: s.services.org.get('ag_ava'), runId: 'run_1', signal: new AbortController().signal } as unknown as ToolContext;
+  const since = `${s.call} #${s.services.chats.messages(s.call, { limit: 1 }).at(-1)?.seq ?? 0}`;
+  const off = s.services.bus.on('message.created', () => {
+    const at = s.clock.now() - from;
+    void chatTools.find((tool) => tool.name === 'chat.answers')!.run({ after: [since] }, ava).then((out) => {
+      const line = out.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+      if (line !== NO_MESSAGES && !waited.length) waited.push({ at, line });
+    });
+  });
   let text = '';
   let taken = 0;
   /** `wordsLate`: the microphone's turn is here before the live voice wrote its first word. */
@@ -67,7 +76,7 @@ async function call(hears: boolean) {
   const rows = () => (s.chats.messages(s.call, { limit: 100 }) as Message[]).filter((row) => row.authorKind === 'human' && (row.meta?.call as CallLineMeta | undefined)?.id === 'call_1');
   const speaker = (row: Message) => (row.meta?.call as CallLineMeta).speaker;
   const people = () => entry.lines.filter((line) => line.who === 'person').map((line) => line.text);
-  return { s, entry, session, sink, asks, heard, waited, probe, say, rows, speaker, people, text: () => text, caption: () => entry.state.caption.map((line) => line.text).join('\n') };
+  return { s, entry, session, sink, asks, heard, waited, off, say, rows, speaker, people, text: () => text, caption: () => entry.state.caption.map((line) => line.text).join('\n') };
 }
 
 test('early lines: no agent acts on one, and at the text\'s end every agent acts exactly as in a call without them', async () => {
@@ -85,7 +94,7 @@ test('early lines: no agent acts on one, and at the text\'s end every agent acts
     assert.deepEqual(c.people(), [WHOLE]);
     assert.equal(c.waited.length, 1, 'now the wait for an answer is over');
     runs.push({ heard: c.heard, said: c.session.said, waited: c.waited[0]!.at, turns: c.s.executor.calls.map((one) => [one.request.agentId, one.request.conversationId]), steered: c.s.executor.steered.map((one) => [one.agentId, one.at]) });
-    c.probe.close?.();
+    c.off();
     c.s.live.stop();
   }
   assert.deepEqual(runs[0], runs[1]);

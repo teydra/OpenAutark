@@ -12,7 +12,7 @@
 // Each reading is cached and refreshed in the background, so the gate's synchronous check never waits on a process.
 // heavyApps lists the biggest programs on this PC for the person's and the agents' one line – read only while turns wait long.
 // OWN_OR_SYSTEM, the names that are no other app, also serves the rule of what may be closed (unused-programs.ts).
-// readPrograms, below it, is the one read of the process list (waits/probes.ts asks it whether a program still runs).
+// readPrograms, below it, is the one read of the process list (computer/runs-tool.ts asks it whether a program still runs).
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
 import { readdirSync, readFileSync } from 'node:fs';

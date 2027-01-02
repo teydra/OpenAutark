@@ -16,10 +16,10 @@ import { removesItself, removingMyself } from '../../../src/runtime/agents/remov
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { RESOURCES } from '../store/helpers.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 type Job = { id: string; agentId: string };
 
@@ -64,12 +64,12 @@ const archive = (agent: string, ctx: ToolContext) => agentOrgTools.find((tool) =
 function commands(t: TestContext) {
   const children: Array<{ signal: AbortSignal; close: () => void }> = [];
   t.after(() => { for (const child of children) child.close(); });
-  const shell = fileTools({ shell: (_command, options) => {
+  const shell = shellExec((_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
     options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
     children.push({ signal: options.signal!, close: () => child.emit('close', null) });
     return child as never;
-  } }).find((tool) => tool.name === 'shell.exec')!;
+  });
   return { shell, children };
 }
 
@@ -219,17 +219,17 @@ test('its background commands end, also one whose turn is long over, and wake no
   assert.deepEqual([h.executor.calls.length, wakesOf(tom.id).length], [0, 0]);
 });
 
-test('a command its turn still held ends too', async (t) => {
+test('a command that went on by itself after its call was answered ends too', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const { org, tom, context, h } = company(t);
   h.dispatcher.start();
   let signal: AbortSignal | undefined;
   const child = Object.assign(new EventEmitter(), { pid: 100, stdout: new EventEmitter(), stderr: null, kill: () => true });
   t.after(() => { child.emit('close', null); });
-  const shell = fileTools({ shell: (_command, options) => { signal = options.signal; return child as never; } }).find((tool) => tool.name === 'shell.exec')!;
+  const shell = shellExec((_command, options) => { signal = options.signal; return child as never; });
   const asked = shell.run({ command: 'npm test' } as never, context(tom.id, 'run_1'));
   for (let minute = 0; minute < 5; minute++) { await flush(); t.mock.timers.tick(60_000); }
-  assert.match((((await asked) as { content: Array<{ text: string }> }).content[0]).text, /wait: "run_\w+"/, 'it runs on and is held');
+  assert.match((((await asked) as { content: Array<{ text: string }> }).content[0]).text, /^Still running after 60 s, as bg_\w+; nothing was stopped/, 'it runs on by itself');
   assert.equal(signal!.aborted, false);
   org.archive(tom.id, { by: HUMAN_ID });
   assert.equal(signal!.aborted, true);

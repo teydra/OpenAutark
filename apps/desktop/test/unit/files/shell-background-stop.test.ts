@@ -10,11 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { backgroundRunning, stopBackgroundIn } from '../../../src/runtime/tools/builtin/background.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { WakeRequest } from '../../../src/runtime/contracts/wakes.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { shellExec } from '../tools/late-shell.ts';
 
 function fakeShell() {
   const children: Array<{ out: PassThrough; end: (code: number) => void }> = [];
@@ -30,7 +31,7 @@ function fakeShell() {
 const read = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
 const textOf = (out: { content: unknown[] }) => (out.content[0] as { text: string }).text;
-const tool = (shell: ReturnType<typeof fakeShell>['shell']) => fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+const tool = (shell: ReturnType<typeof fakeShell>['shell']) => shellExec(shell);
 
 function context(wakes: WakeRequest[], data: string, extra: Partial<ToolContext> = {}) {
   return {
@@ -124,7 +125,7 @@ test('background log: its output goes, masked, to the log file the start result 
   const { shell, children } = fakeShell();
   const wakes: WakeRequest[] = [];
   const started = textOf(await tool(shell).run({ command: 'npm run dev', background: true }, context(wakes, data)));
-  const file = /goes to (.+?\.log)/.exec(started)?.[1];
+  const file = /Its log: (.+?\.log) \(files\.read/.exec(started)?.[1];
   assert.ok(file, `a log file in: ${started}`);
   t.after(() => children[0].end(0)); // also when an assertion fails: its time limit must not hold the run
   children[0].out.write('listening on 5173\npassword hunter2\nhalf a li');
@@ -142,7 +143,8 @@ test('background log: its output goes, masked, to the log file the start result 
 });
 
 test('shell.exec says the agent ends only processes it started, by PID', () => {
-  assert.match(tool(fakeShell().shell).description, /A process I did not start may be someone's work, so I end only my own, by PID\./);
+  const exec = fileTools().find((item) => item.name === 'shell.exec')!;
+  assert.match(exec.description, /A process I did not start may be someone's work, so I end only my own, by PID\./);
 });
 
 test('5.1.19: this device left one company: that one\'s background commands end and wake nobody, another company\'s runs on', async (t) => {

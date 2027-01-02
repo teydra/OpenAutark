@@ -42,7 +42,7 @@ test('Full Autark adds its line and takes nothing away', () => {
   const security = { ...securityDefaults('trust'), money: 'ask' as const };
   const [first, second, ...more] = securityLine({ security, full: true }).split('\n');
   assert.deepEqual([first, ...more], securityLine({ security }).split('\n'));
-  assert.match(second!, /^Full Autark is on for me, signed by the CEO: when a turn of mine ends, the next one begins by itself\./);
+  assert.match(second!, /^Full Autark is on for me, signed by the CEO: I do not stand still while there is work I can move\. When a turn of mine ends with open work and nothing set that will wake me, one line tells me so, and I decide: /);
   assert.match(second!, /my last line is then `<idle\/>`/);
   // Owner 22.12.2026 (1.1.2 #376): no less about care, and what is thought through first it may then take on its own.
   assert.match(second!, /I work more on my own than in Trust AI, and everything my texts say about care still holds\./);

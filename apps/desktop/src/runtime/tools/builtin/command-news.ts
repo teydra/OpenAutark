@@ -1,6 +1,6 @@
 // What whoever started a command hears of it while it still runs (2.1.204, 23.12.2026), and in which words:
-// - quiet: it shows no sign of work (agents/quiet-commands.ts). A call that waits on it answers with that at once. Else a
-//   background command's word goes the way its end goes (background.ts), and a held one's waits for the next call about it.
+// - quiet: it shows no sign of work (agents/quiet-commands.ts). A call that waits on it answers with that at once. Else the
+//   word goes the way its end goes (background.ts).
 // - went: the usual time limit, which nobody chose, came while it still worked, so it goes on. That ends no wait: the
 //   answer of a call that waits now says it.
 // Owns: who of those hears a word, the words, and the note of a command its time limit ended. Never: decides that a command is
@@ -13,7 +13,7 @@ import type { ToolOutput } from '../types.ts';
 export type Word = { quiet: Silence } | { went: { after: number; most: number } };
 
 export class News {
-  /** Set once it is a background command: takes a word no call waits for. */
+  /** Set once it goes on by itself: takes a word no call waits for. */
   taker?: (word: Word) => void;
   /** Of a command that has fallen silent: its last line, masked, when no line break ended it – most questions. Its log has whole lines only. */
   open: () => string = () => '';
@@ -72,16 +72,6 @@ export function wordText(word: Word): string {
   if ('went' in word) return `still worked when its usual time limit of ${word.went.after} s came. Nobody had chosen that limit, so it goes on, up to ${word.went.most} s at most.`;
   const { ms, processes, data } = word.quiet;
   return `shows no sign of work: for ${minutes(ms)} no output, next to no processor time${data ? ', next to no data read, written or sent' : ''} and no new process (${processes === 1 ? 'its one process was' : `all its ${processes} processes were`} looked at). Nothing was stopped. It may hang: on a question it asks, a lock, a connection that is gone. If it asks something, nobody answers it here: I stop it and run it again so that it asks nothing, with a flag such as -y or its input given. Leaving it is right for a server, a watcher or a place in a line, and when its work runs where this PC cannot see it (WSL, SSH, a container). This is the only word of it until it ends, or works again and then falls silent for twice as long.`;
-}
-
-/** Where a command runs whose agent sits elsewhere, and the argument that leads a call there. */
-export const AWAY = { pc: { where: 'on that PC', arg: 'device' }, company: { where: 'in that company', arg: 'company' } } as const;
-
-/** When its limit ends a command a call waits on, in the question of command.ts. `most`: nobody chose that limit, so it goes on while it works. */
-export function limitText(left: number, most: number | undefined, from?: keyof typeof AWAY): string {
-  const ends = most === undefined ? `Its time limit ends it in ${left} s` : `Its time limit comes in ${left} s; if it still works then, it goes on, up to ${most} s in all`;
-  if (from) return `${ends}. It runs ${AWAY[from].where}: wait and stop go there with the same ${AWAY[from].arg}.`;
-  return `${ends}${most === undefined ? '; so does the end of my turn' : '. The end of my turn ends it'}. In the background it outlasts both.`;
 }
 
 /** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). `quiet`: the usual

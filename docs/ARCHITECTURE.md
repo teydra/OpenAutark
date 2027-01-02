@@ -705,7 +705,7 @@ watcher's ring and morning-pass timers §4.3).
 * **Across jobs** (`context/work-together.ts`): in Full Autark a lead sees which explicit waits share a person’s
   to-do, and an open item of their own to check while waiting. At most three waits, from already loaded work they own;
   no private, paused, future or watched tasks. The facts leave with the wait. No extra wake or message: the existing
-  `agents/go-on.ts` review turn checks for an answer and keeps independent work moving. The shipped Thinking default
+  `agents/go-on.ts` line at a turn's end names open work that nothing will wake the lead for, and the lead decides. The shipped Thinking default
   distinguishes a thought from a request, and the reason for a correction from its scope. Leading adds pacing across jobs;
   greater capability does not change authority.
 * **The watcher** (`tasks/watch.ts`; nothing in it wakes an agent on a timer of its own – `next_at`, the per-task looks,

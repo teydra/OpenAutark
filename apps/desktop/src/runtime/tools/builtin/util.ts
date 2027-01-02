@@ -48,7 +48,7 @@ export function defineTool<A>(def: ToolDef<A>): ToolDef {
 export const internal = (summary: string, resource?: string) => ({ summary, resource, reversible: true, external: false });
 
 const DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i;
-const RELATIVE = /^(?:in\s+)?\+?(\d+(?:\.\d+)?)\s*(m|min|minutes?|h|hours?|d|days?|w|weeks?)$/i;
+const RELATIVE = /^(?:in\s+)?\+?(\d+(?:\.\d+)?)\s*(s|sec|seconds?|m|min|minutes?|h|hours?|d|days?|w|weeks?)$/i;
 /** An ISO date or datetime without a zone: a wall time in the zone. */
 const ISO_WALL = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/i;
 /** A written time with its own zone (ISO "…Z" / "…+02:00", "… GMT"): read as written. */
@@ -59,7 +59,7 @@ const ISO_PARTS = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?
 /**
  * A point in time as WHEN_PROPERTY says: epoch ms; an ISO time (with a zone as written; without one a wall time in `zone`,
  * this process's zone when none is given; a bare date is its 00:00); an ISO duration ("PT2H" = from now); a short relative
- * form ("+24h", "in 30m", "2d"); or words that are exactly one time phrase of the app's one finder (shared/text/when.ts:
+ * form ("+24h", "in 30m", "40s", "2d"); or words that are exactly one time phrase of the app's one finder (shared/text/when.ts:
  * "tomorrow 9:00", "Fr 15 Uhr", "am 24.12."). Anything else – two phrases, words left over – is undefined.
  */
 export function parseWhen(value: unknown, now: number, zone?: string): number | undefined {
@@ -81,7 +81,7 @@ function readWhen(value: unknown, now: number, zone?: string): number | undefine
   if (relative) {
     const amount = Number(relative[1]);
     const unit = relative[2][0].toLowerCase();
-    const factor = unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : unit === 'd' ? 86_400_000 : 604_800_000;
+    const factor = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : unit === 'd' ? 86_400_000 : 604_800_000;
     return now + amount * factor;
   }
   const wall = ISO_WALL.exec(text);

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TaskView, WatchSource } from '../../../src/shared/model/tasks.ts';
-import { fireWatch } from '../../../src/runtime/watch/fire.ts';
-import { HOOK_PATH, newHookToken } from '../../../src/runtime/watch/hook.ts';
+import { HOOK_PATH, newHookToken } from '../../../src/runtime/waits/on/hook.ts';
+import { Waits } from '../../../src/runtime/waits/service.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
 
@@ -26,6 +26,9 @@ test('stop only this watch, not its task, schedule, turn or sibling', async (t) 
   const f = setup(t);
   const a = f.make({ folder: '/reports' });
   const b = f.make({ mail: { subject: 'Report' } });
+  const waits = new Waits(f.services as never);
+  const watching = () => (['folder', 'mail'] as const).flatMap((kind) => waits.watching(kind).map((wait) => wait.taskId));
+  assert.deepEqual(watching(), [a.id, b.id]);
   const before = f.tasks.get(a.id)!;
   const stopped = await f.phone.call<TaskView>('tasks.stopWatch', a);
   assert.equal(stopped.ledger.watch, undefined);
@@ -33,8 +36,7 @@ test('stop only this watch, not its task, schedule, turn or sibling', async (t) 
   assert.equal(stopped.at, before.at);
   assert.equal(stopped.assigneeId, before.assigneeId);
   assert.deepEqual(f.dispatcher.interrupts, []);
-  assert.equal(fireWatch(f.services, a.id, 'File changed'), false);
-  assert.equal(fireWatch(f.services, b.id, 'Mail came'), true);
+  assert.deepEqual(watching(), [b.id]);
   assert.equal((await f.owner.request('tasks.stopWatch', a)).error?.code, 'conflict');
 });
 
