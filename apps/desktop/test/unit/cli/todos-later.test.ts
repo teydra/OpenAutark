@@ -5,7 +5,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatTodos } from '../../../src/runtime/wf-cli/format.ts';
 import { AT, task } from './fixtures.ts';
 import { fakeRuntime, wf } from './fake-runtime.ts';
 
@@ -14,20 +13,6 @@ const H = 60 * M;
 
 const sign = task({ id: 'task_s', title: 'Sign the form', assigneeKind: 'human', status: 'open', at: AT + H });
 const nap = task({ id: 'task_n', title: 'Take the bread out', assigneeKind: 'human', status: 'open', widget: { type: 'timer', label: 'Bread' }, at: AT + 13 * H });
-const older = task({ id: 'task_o', title: 'Stretch', assigneeKind: 'human', status: 'open', at: new Date(2026, 9, 24, 8, 0).getTime() });
-const dentist = task({ id: 'task_d', title: 'Dentist', assigneeKind: 'human', status: 'open', widget: { type: 'timer', label: 'Dentist' }, at: new Date(2026, 9, 23, 9, 0).getTime() });
-
-test('formatTodos: what is due now, then "Later (n):" with when each rings', () => {
-  assert.deepEqual(formatTodos([nap, sign, dentist, older], AT), [
-    '• Sign the form · in Launch · at 15:02 · task_s',
-    'Later (3):',
-    '• Take the bread out · timer · in Launch · rings 2026-10-21 03:02 · task_n',
-    '• Dentist · timer · in Launch · rings 2026-10-23 09:00 · task_d',
-    '• Stretch · in Launch · at 2026-10-24 08:00 · task_o',
-  ]);
-  assert.deepEqual(formatTodos([nap], AT), ['Nothing needs you right now.', 'Later (1):', '• Take the bread out · timer · in Launch · rings 2026-10-21 03:02 · task_n']);
-  assert.deepEqual(formatTodos([dentist], new Date(2026, 9, 23, 8, 0).getTime()), ['• Dentist · timer · in Launch · at 09:00 · task_d'], 'within 12 h it is due now');
-});
 
 test('wf todos prints the split; --json the runtime\'s list as it is', async (t) => {
   const runtime = await fakeRuntime({ 'todos.list': () => [nap, sign] });

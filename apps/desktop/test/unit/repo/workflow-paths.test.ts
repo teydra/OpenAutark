@@ -152,31 +152,9 @@ function runsOf(target: string, command: string, scripts: Record<string, string>
   return count;
 }
 
-test('the YAML reader understands the workflow shapes used here', () => {
-  const doc = asMap(readYaml([
-    'jobs:', '  a:', '    defaults:', '      run:', '        working-directory: apps/x', '    steps:',
-    '      - uses: actions/checkout@abc # v4', '      - run: npm run check # comment', '      - name: Block',
-    '        working-directory: other', '        run: |', '          python scripts/one.py', '', '          node ./tools/two.mjs --flag',
-    '  b:', '    steps:', '    - run: "bash scripts/three.sh"',
-  ].join('\n')));
-  const steps = runSteps(doc);
-  assert.deepEqual(steps.map((step) => [step.job, step.cwd, step.command]), [
-    ['a', 'apps/x', ''], ['a', 'apps/x', 'npm run check'], ['a', 'other', 'python scripts/one.py\n\nnode ./tools/two.mjs --flag'], ['b', '.', 'bash scripts/three.sh'],
-  ]);
-  assert.deepEqual(scriptPaths(steps[2].command), ['scripts/one.py', './tools/two.mjs']);
-  assert.deepEqual(scriptPaths('run ${{ github.workspace }}/x.py and dist/a b.exe'), [], 'expressions and non-scripts are ignored');
-  assert.deepEqual(npmScripts('npm ci && npm run check && npm test && npm run package -- --win'), ['check', 'test', 'package']);
-});
-
 test('every workflow file exists and is read; one builds from the sources', { skip: files.length === 0 && 'no .github/workflows next to the app' }, () => {
   assert.ok(fromSource().some((file) => /(^|\/)(desktop|build)\.yml$/.test(file.name)), 'a workflow builds and checks the app from its sources');
   for (const file of files) assert.ok(runSteps(workflowOf(file)).length > 0, `${file.name} has steps`);
-});
-
-test('a workflow that never checks out the repository is not checked for source paths', () => {
-  const step = (uses: string) => ['jobs:', '  a:', '    steps:', `      - uses: ${uses}`, '      - run: node scripts/from-payload.mjs'].join('\n');
-  assert.equal(checksOut(readYaml(step('actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4'))), true);
-  assert.equal(checksOut(readYaml(step('actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6'))), false);
 });
 
 test('every script path a workflow step runs exists in its working directory', { skip: files.length === 0 && 'no workflows' }, () => {

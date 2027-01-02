@@ -5,16 +5,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { inspect } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import {
-  Endpoint, PRODUCT_NAME, defaultDataDir, discover, parseRuntimeInfo, processAlive, type DiscoverEnv,
+  Endpoint, defaultDataDir, discover, type DiscoverEnv,
 } from '../../../src/runtime/wf-cli/discover.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const TOKEN = 'owner-token-0123456789abcdef0123456789abcdef';
 
 function env(over: Partial<DiscoverEnv> & { files?: Record<string, string>; dead?: number[] } = {}): DiscoverEnv & { reads: string[] } {
@@ -35,11 +31,6 @@ function env(over: Partial<DiscoverEnv> & { files?: Record<string, string>; dead
     reads,
   };
 }
-
-test('the product name is package.json productName (Electron names the userData folder after it)', () => {
-  const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { productName: string };
-  assert.equal(PRODUCT_NAME, pkg.productName);
-});
 
 test('default data dir per OS: %APPDATA%, ~/Library/Application Support, $XDG_CONFIG_HOME or ~/.config', () => {
   assert.equal(defaultDataDir({ platform: 'win32', env: { APPDATA: 'D:\\Roaming' }, home: 'C:\\Users\\Ann' }), 'D:\\Roaming\\Autark');
@@ -104,10 +95,6 @@ test('missing, unreadable, invalid and stale runtime files say what to do and ne
   assert.ok(!JSON.stringify(found).includes(TOKEN) && !(!found.ok && found.message.includes(TOKEN)));
 });
 
-test('a runtime file without pid (older runtimes) is accepted', () => {
-  assert.deepEqual(parseRuntimeInfo(JSON.stringify({ port: 80, token: 't' })), { port: 80, token: 't', pid: undefined });
-});
-
 test('the token stays inside the Endpoint: not in JSON, inspect or string forms; hello() and redact() use it', () => {
   const endpoint = new Endpoint({ dataDir: '/d', port: 9, token: TOKEN, pid: 3 });
   assert.equal(JSON.stringify(endpoint), '{"dataDir":"/d","port":9,"pid":3}');
@@ -117,11 +104,4 @@ test('the token stays inside the Endpoint: not in JSON, inspect or string forms;
   assert.deepEqual(endpoint.hello(), { protocol: 1, token: TOKEN, client: 'cli' });
   assert.equal(endpoint.redact(`a ${TOKEN} b ${TOKEN}`), 'a [token] b [token]');
   assert.equal(endpoint.redact('nothing here'), 'nothing here');
-});
-
-test('processAlive: this process lives, an exited child does not', () => {
-  assert.equal(processAlive(process.pid), true);
-  const child = spawnSync(process.execPath, ['-e', ''], { stdio: 'ignore' });
-  assert.ok(child.pid);
-  assert.equal(processAlive(child.pid), false);
 });

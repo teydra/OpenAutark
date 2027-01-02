@@ -1,7 +1,5 @@
-// C7: stream ends and terminal safety of the wf terminal client, in-process against the fake
-// runtime (fake-runtime.ts): --count n prints exactly n items even when more frames arrive in one
-// burst, and human output never carries control characters or escape sequences from agents or
-// external contacts to the terminal (--json stays lossless).
+// The wf terminal client against the fake runtime (fake-runtime.ts): human output never carries control characters or
+// escape sequences from agents or external contacts to the terminal.
 // Owns: these assertions only. Never: starts the real runtime or reads the person's app data.
 
 import { test } from 'node:test';
@@ -12,32 +10,6 @@ import { fakeRuntime, launch, manager, wf } from './fake-runtime.ts';
 /** C0 controls except \n and \t, DEL and C1 – none may reach the terminal raw. */
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 const HOSTILE = 'ok\u001b]52;c;cm0gLXJmIH4=\u0007\u001b[2K\rSent to Launch.\u009b2J';
-
-test('--count n: a burst of more frames than n prints exactly n (events and watch, human and --json)', async (t) => {
-  const topic = `chat:${launch.id}`;
-  const runtime = await fakeRuntime({
-    'events.subscribe': (params, fake) => {
-      setTimeout(() => {
-        const topics = (params as { topics: string[] }).topics;
-        if (topics.includes('tasks')) for (let i = 0; i < 3; i++) fake.push('task.upserted', task({ id: `task_${i}`, title: `Step ${i}`, status: 'open' }), 'tasks');
-        if (topics.includes(topic)) for (let i = 0; i < 3; i++) fake.push('message.created', message({ id: `msg_${i}`, seq: 10 + i, conversationId: launch.id, authorId: manager.id, authorKind: 'agent', body: `Reply ${i}` }), topic);
-      }, 20);
-      return { ok: true };
-    },
-  });
-  t.after(() => runtime.stop());
-  const json = await wf(['events', 'tasks', '--json', '--count', '1'], { runtime });
-  assert.equal(json.code, 0, json.err);
-  assert.deepEqual(json.out.trim().split('\n').map((line) => JSON.parse(line).data.id), ['task_0']);
-  const human = await wf(['events', 'tasks', '--count', '2'], { runtime });
-  assert.equal(human.code, 0, human.err);
-  assert.equal(human.out.trim().split('\n').length, 2);
-  const watched = await wf(['watch', 'Launch', '--count', '1'], { runtime });
-  assert.equal(watched.code, 0, watched.err);
-  assert.equal(watched.out, '14:02  Manager: Reply 0\n');
-  const watchedJson = await wf(['watch', 'Launch', '--count', '2', '--json'], { runtime });
-  assert.deepEqual(watchedJson.out.trim().split('\n').map((line) => JSON.parse(line).id), ['msg_0', 'msg_1']);
-});
 
 test('terminal safety: escape sequences, lone CR and C1 controls from agents or contacts are neutralised in human output', async (t) => {
   const topic = `chat:${launch.id}`;

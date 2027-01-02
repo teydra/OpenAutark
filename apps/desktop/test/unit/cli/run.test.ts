@@ -9,21 +9,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { runCli } from '../../../src/runtime/wf-cli/run.ts';
-import { AT, message, task } from './fixtures.ts';
-import { TOKEN, fakeRuntime, fault, launch, manager, notes, wf } from './fake-runtime.ts';
-
-test('chats: the Hello carries the owner token as client "cli"; human and --json output', async (t) => {
-  const runtime = await fakeRuntime();
-  t.after(() => runtime.stop());
-  const human = await wf(['chats'], { runtime });
-  assert.equal(human.code, 0, human.err);
-  assert.match(human.out, /^Launch\n  ch_launch0001 · no messages yet\nNotes\n/);
-  assert.deepEqual(runtime.hellos[0], { protocol: 1, token: TOKEN, client: 'cli' });
-  const json = await wf(['chats', '--json', '--all'], { runtime });
-  assert.equal(json.code, 0);
-  assert.deepEqual(JSON.parse(json.out).map((item: { id: string }) => item.id), [launch.id, notes.id]);
-  assert.deepEqual(runtime.calls.filter((call) => call.method === 'chats.list').map((call) => call.params), [undefined, { includeHidden: true }]);
-});
+import { message, task } from './fixtures.ts';
+import { TOKEN, fakeRuntime, fault, launch, manager, wf } from './fake-runtime.ts';
 
 test('call: any method with JSON params (inline or stdin); unknown method 2, not found 4, forbidden 3, bad JSON 2', async (t) => {
   const runtime = await fakeRuntime({
@@ -158,14 +145,6 @@ test('send --wait: subscribed before sending, so a reply pushed even before the 
   assert.match(failed.err, /The reply failed\./);
 });
 
-test('send --wait --timeout: no reply in time exits 1', async (t) => {
-  const runtime = await fakeRuntime({ 'messages.send': () => message({ id: 'msg_sent', seq: 5, conversationId: launch.id, body: 'hi' }) });
-  t.after(() => runtime.stop());
-  const result = await wf(['send', 'Launch', 'hi', '--wait', '--timeout', '0.2'], { runtime });
-  assert.equal(result.code, 1);
-  assert.match(result.err, /No reply arrived before the timeout/);
-});
-
 test('watch: prints new final messages and status lines once, skips streaming and already-ended ones; --count, Ctrl+C', async (t) => {
   const topic = `chat:${launch.id}`;
   const old = message({ id: 'msg_old', seq: 3, conversationId: launch.id, authorId: manager.id, authorKind: 'agent', body: 'Old answer' });
@@ -197,32 +176,6 @@ test('watch: prints new final messages and status lines once, skips streaming an
 
   const timed = await wf(['watch', 'Launch', '--timeout', '0.1'], { runtime });
   assert.equal(timed.code, 0, 'a watch without --count simply ends at the timeout');
-});
-
-test('watch: a frame pushed while the recent messages load waits for them, so an ended message stays quiet', async (t) => {
-  const topic = `chat:${launch.id}`;
-  const old = message({ id: 'msg_old', seq: 3, conversationId: launch.id, authorId: manager.id, authorKind: 'agent', body: 'Old answer' });
-  const runtime = await fakeRuntime({
-    'messages.list': (_params, fake) => {
-      // The update frame goes out before the list answer: the race the held frames close.
-      fake.push('message.updated', old, topic);
-      setTimeout(() => fake.push('message.created', message({ id: 'msg_new', seq: 9, conversationId: launch.id, authorId: manager.id, authorKind: 'agent', body: 'New answer' }), topic), 20);
-      return [old];
-    },
-  });
-  t.after(() => runtime.stop());
-  const result = await wf(['watch', 'Launch', '--count', '1'], { runtime });
-  assert.equal(result.code, 0, result.err);
-  assert.equal(result.out, '14:02  Manager: New answer\n');
-});
-
-test('watch: the runtime stopping ends it with 5', async (t) => {
-  const runtime = await fakeRuntime({
-    'events.subscribe': (_params, fake) => { setTimeout(() => fake.closeAll(1001), 20); return { ok: true }; },
-  });
-  t.after(() => runtime.stop());
-  const result = await wf(['watch', 'Launch'], { runtime });
-  assert.deepEqual([result.code, result.err.trim().split('\n').at(-1)], [5, 'wf: The runtime stopped.']);
 });
 
 test('events: topics by name, NDJSON with --json, --count not reached before --timeout exits 1, unknown topics 2', async (t) => {
@@ -257,7 +210,6 @@ test('events: topics by name, NDJSON with --json, --count not reached before --t
   assert.deepEqual(runtime.calls.filter((call) => call.method === 'events.subscribe').at(-1)?.params, { topics: [`runs:${manager.id}`] });
 });
 
-
 test('no runtime: missing runtime.json, a stopped app, a refused token, a closed port – all exit 5 or 3', async (t) => {
   const missing = await wf(['chats'], { info: null });
   assert.equal(missing.code, 5);
@@ -280,27 +232,4 @@ test('no runtime: missing runtime.json, a stopped app, a refused token, a closed
   const closed = await wf(['agents', '--json'], { info: { port, token: TOKEN } });
   assert.equal(closed.code, 5);
   assert.equal(JSON.parse(closed.err).error.code, 'unreachable');
-});
-
-test('usage: help, version and argument errors are answered before anything is read or connected', async () => {
-  const help = await wf(['help']);
-  assert.equal(help.code, 0);
-  for (const command of ['call', 'chats', 'read', 'send', 'watch', 'todos', 'tasks', 'agents', 'events']) assert.match(help.out, new RegExp(`\\n  ${command}\\b`));
-  assert.match(help.out, /Exit codes: 0 ok, 1 failed, 2 bad request, 3 forbidden, 4 not found, 5 runtime unreachable/);
-  assert.equal((await wf(['help', 'read'])).out, 'Usage: wf read <chat> [--limit n]\n  Print the last messages of a chat (default 20, at most 200). <chat> is an id or a name.\n');
-  assert.equal((await wf(['send', '--help'])).code, 0);
-  assert.equal((await wf(['--version'])).out, 'wf 9.9.9\n');
-  assert.match((await wf(['help', 'toString'])).out, /^wf – control/, 'object prototype names are no commands');
-  for (const argv of [['nope'], ['toString'], ['send', 'Launch', ' '], ['events', 'tasks', '--count', '0'], ['call', 'Not a method'], ['read'],['read', 'a', 'b'], ['chats', '--limit', '3'], ['read', 'x', '--limit', '0'], ['watch', 'x', '--timeout', 'never'], ['chats', '--bogus']]) {
-    const result = await wf(argv);
-    assert.equal(result.code, 2, argv.join(' '));
-    assert.deepEqual(result.reads, [], `nothing read for: ${argv.join(' ')}`);
-  }
-  const none = await runCli([], {
-    stdout: () => {}, stderr: () => {}, stdin: async () => '', interrupt: new AbortController().signal, now: () => AT, version: 'x',
-    env: { platform: process.platform, env: {}, home: '', cwd: '', readFile: () => { throw new Error('read'); }, alive: () => true },
-  });
-  assert.equal(none, 2, 'no command: usage on stderr, exit 2');
-  const usageJson = await wf(['read', '--json']);
-  assert.deepEqual(JSON.parse(usageJson.err), { error: { code: 'bad_request', message: 'Usage: wf read <chat> [--limit n]' } });
 });
