@@ -264,6 +264,7 @@ public final class UpdateReleaseTest {
         String reopens = body(receiver, "private static boolean reopens(");
         check(reopens.contains("Settings.canDrawOverlays(context)") && reopens.contains("isInteractive()") && reopens.contains("remove(\"reopenAt\")"));
         check(body(receiver, "void onReceive(").contains("if (MainActivity.shown() == null) installed(context)"));
+        check(body(receiver, "void onReceive(").contains("if (MainActivity.shown() == null && !stands(context)) installed(context)"));
         String installed = body(receiver, "private static void installed(");
         check(installed.contains("checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)"));
         // The banner channel replaces the quiet one of installs up to 0.3.28, never one the person turned down or off.
