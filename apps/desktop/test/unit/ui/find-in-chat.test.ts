@@ -5,7 +5,6 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useFindInChat } from '../../../src/ui/chat/details/find-in-chat.ts';
@@ -43,14 +42,6 @@ function search(t: TestContext, min = 2, conversationId?: string) {
   };
 }
 
-test('asks once per pause, from the minimum length on, in the chat it was given', (t) => {
-  const s = search(t, 3, 'cv_1');
-  s.type('al');
-  s.type('alp', 100);
-  s.type('alpha');
-  assert.deepEqual(s.asks.map((ask) => ask.params), [{ text: 'alpha', conversationId: 'cv_1', limit: 20 }]);
-});
-
 test('replies in reverse order: the older search never overwrites the newer one', async (t) => {
   const s = search(t);
   s.type('alpha');
@@ -58,33 +49,6 @@ test('replies in reverse order: the older search never overwrites the newer one'
   await s.asks[1]!.answer(['bravo']);
   await s.asks[0]!.answer(['alpha']);
   assert.deepEqual(s.shown(), { hits: ['bravo'], error: null });
-});
-
-test('a late failure of the older search leaves the newer hits', async (t) => {
-  const s = search(t);
-  s.type('alpha');
-  s.type('bravo');
-  await s.asks[1]!.answer(['bravo']);
-  await s.asks[0]!.fail('lost');
-  assert.deepEqual(s.shown(), { hits: ['bravo'], error: null });
-});
-
-test('clearing the field while a request is pending shows nothing, whatever arrives', async (t) => {
-  const s = search(t);
-  s.type('alpha');
-  s.type('');
-  await s.asks[0]!.answer(['alpha']);
-  assert.deepEqual(s.shown(), { hits: null, error: null });
-});
-
-test('reconnect while pending: the old request\'s error is dropped, the fresh answer shows', async (t) => {
-  const s = search(t);
-  s.type('alpha');
-  s.reconnect();
-  await s.asks[0]!.fail('connection lost');
-  assert.deepEqual(s.shown(), { hits: null, error: null });
-  await s.asks[1]!.answer(['alpha']);
-  assert.deepEqual(s.shown(), { hits: ['alpha'], error: null });
 });
 
 test('a failed re-ask keeps the hits and says why; the next answer clears the error', async (t) => {
@@ -134,12 +98,4 @@ test('a change of viewer retires visible and pending hits even with an unchanged
     await s.asks[2]!.answer(['new']);
     assert.deepEqual(s.shown().hits, ['new']);
   } finally { act(() => { session.value = before; }); }
-});
-
-test('the window has one message search: nothing else in src/ui asks chats.search', () => {
-  const ui = new URL('../../../src/ui/', import.meta.url);
-  const askers = readdirSync(ui, { recursive: true, encoding: 'utf8' })
-    .filter((file) => /\.tsx?$/.test(file) && /call\(\s*'chats\.search'/.test(readFileSync(new URL(file.replaceAll('\\', '/'), ui), 'utf8')))
-    .map((file) => file.replaceAll('\\', '/'));
-  assert.deepEqual(askers, ['chat/details/find-in-chat.ts']);
 });

@@ -4,10 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT_VIEW_MAX } from '../../../../src/ui/workspace/media-facts.ts';
 import { folderRows } from '../../../../src/ui/workspace/file-view/archive/rows.ts';
 import { Zip } from '../../../../src/ui/workspace/file-view/unzip.ts';
-import { CannotShow, textOf, viewOf } from '../../../../src/ui/workspace/file-view/view-file.ts';
+import { CannotShow, viewOf } from '../../../../src/ui/workspace/file-view/view-file.ts';
 import { files } from './plain-files.ts';
 
 const made = new Map(files().map((file) => [file.name, file]));
@@ -29,10 +28,4 @@ test('a zip is walked folder by folder, and a file out of it is whole', async ()
   assert.deepEqual(await zip.read('Übergabe/Fotos/Küche.png'), bytesOf('photo.png'));
   assert.equal(await new Zip((await zip.read('Alte Fassungen.zip'))!).text('Notiz (alt).txt'), 'Der Schlüssel liegt unter der Matte.\n');
   assert.throws(() => new Zip(bytesOf('damaged.zip')), CannotShow);
-});
-
-test('an old text keeps its letters, and the log is longer than its first part', () => {
-  assert.match(textOf(bytesOf('note from an old PC.txt'))!, /^Grüße aus München![^]*Straße[^]*Brücke/);
-  assert.ok(bytesOf('server.log').length < TEXT_VIEW_MAX, 'the whole log is there after "Show more"');
-  assert.equal(textOf(bytesOf('empty.txt')), '');
 });

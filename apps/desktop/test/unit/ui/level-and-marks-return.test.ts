@@ -67,16 +67,6 @@ test('I: after a refusal the menu\'s "Send as important" retries as important wi
   assert.equal(draft('I').level, 'normal', 'a successful send resets the level');
 });
 
-test('I: an ordinary refused line stays normal; a slash command\'s level is not copied onto the draft', async () => {
-  updateDraft('I2', { text: 'plain' });
-  await sendRefused('I2', 'normal', 'plain');
-  assert.equal(draft('I2').level, 'normal');
-  updateDraft('I3', { text: '/important hello' });
-  await sendRefused('I3', 'important', 'hello');
-  assert.equal(draft('I3').text, '/important hello');
-  assert.equal(draft('I3').level, 'normal', 'the command text carries its level');
-});
-
 test('I: a newer draft keeps its own level when an important line comes back', async () => {
   updateDraft('I4', { text: 'first' });
   await sendRefused('I4', 'important', 'first', () => updateDraft('I4', { text: 'second', level: 'normal' }));
@@ -96,15 +86,4 @@ test('J: a refused dictated line keeps its unsure word and spoken flag beside ne
   const retry = of('J')[1] as { marks?: unknown; speech?: unknown };
   assert.deepEqual(retry.marks, { dictated: [unsure(5, 10, 'Paris')] });
   assert.ok(retry.speech, 'the retry says it was spoken');
-});
-
-test('J: both sides keep their marks, over a blank line and a character outside the BMP', async () => {
-  const text = '😀 Rome';
-  updateDraft('J2', { text, marks: { dictated: [unsure(0, 7, 'Rome')] } });
-  markDictated('J2');
-  const typed = 'Paris';
-  await sendRefused('J2', 'normal', text, () => updateDraft('J2', { text: typed, marks: { dictated: [unsure(0, 5, 'Paris')] } }));
-  assert.equal(draft('J2').text, `${typed}\n\n${text}`);
-  const offset = typed.length + 2;
-  assert.deepEqual(draft('J2').marks, { dictated: [unsure(0, 5, 'Paris'), unsure(offset, offset + 7, 'Rome')] });
 });

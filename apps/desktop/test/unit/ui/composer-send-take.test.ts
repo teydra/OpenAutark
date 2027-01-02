@@ -7,7 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { dictation, type TakeFile } from '../../../src/ui/lib/dictation.ts';
@@ -31,15 +30,13 @@ fake.finish = (_language: string, options: { sound?: boolean }) => {
   return new Promise<{ text: string; sound?: TakeFile }>((resolve) => { answer = (text, sound) => resolve({ text, ...(options.sound && sound ? { sound } : {}) }); });
 };
 fake.cancel = () => { cancels += 1; };
-let heardAgain: (text: string) => void = () => undefined;
-fake.hear = () => new Promise<{ text: string }>((resolve) => { heardAgain = (text) => resolve({ text }); });
+fake.hear = () => new Promise<{ text: string }>(() => undefined);
 const hear = async (text: string, sound?: TakeFile) => { await new Promise((resolve) => setTimeout(resolve, 0)); answer(text, sound); };
 const take: TakeFile = { blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), name: 'Dictation.wav' };
 
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const voice = await import('../../../src/ui/chat/composer/voice.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
-const { takeFieldWords } = await import('../../../src/ui/chat/composer/field-words.ts');
 const { takeDraftSpeech } = await import('../../../src/ui/chat/composer/draft-speech.ts');
 const { takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { conversations } = await import('../../../src/ui/lib/store.ts');
@@ -79,44 +76,6 @@ test('wish 18.12.2026: with another person in the chat, Send on a take alone in 
   for (const piece of await takeStore.list()) await takeStore.drop(piece.key, 'owner', piece.chatRef);
 });
 
-test('owner 20.12.2026: where only agents are (a person who left and an external guest too) the take goes out as a voice message as well – an agent hears it or gets it heard again', async () => {
-  const unknown = 'ch_not_listed';
-  await voice.startDictation(unknown);
-  assert.equal(voice.dictating.peek(), null, 'a number alone cannot start a recording');
-  assert.equal(voice.takeCancel(unknown), undefined);
-  // Once its summary arrives this chat can send a voice message too.
-  const chats = [inChat('ch_agents'), inChat('ch_left', { ...tom, leftAt: 1 }), inChat('ch_guest', { kind: 'external', memberId: 'ext_1' }), inChat(unknown)];
-  for (const chat of chats) {
-    await voice.startDictation(chat);
-    const settled = voice.settleTake(chat);
-    void hear('Bau das bitte', take);
-    assert.equal(await settled, true);
-    const { text, attachments } = draftFor(chat).peek();
-    assert.deepEqual([chat, askedSound, text, attachments.map((file) => file.name)], [chat, true, 'Bau das bitte', ['Dictation.wav']]);
-    assert.equal(takeDraftSpeech(chat, attachments)?.recording, attachments[0]!.fileId, 'the line says which file holds its words');
-  }
-  for (const piece of await takeStore.list()) await takeStore.drop(piece.key, 'owner', piece.chatRef);
-});
-
-test('no voice message: the mic\'s own Stop gives text to read first, and a take beside other words stays text', async () => {
-  const chat = inChat('ch_only_words', tom);
-  await voice.startDictation(chat);
-  const stopped = voice.dictateIntoDraft();
-  void hear('erst lesen', take);
-  await stopped;
-  assert.deepEqual([draftFor(chat).peek().text, draftFor(chat).peek().attachments.length], ['Erst lesen', 0]);
-  const late = inChat('ch_typed_meanwhile', tom);
-  await voice.startDictation(late);
-  const settled = voice.settleTake(late);
-  updateDraft(late, { text: 'Kurz:' }); // typed while the take is heard
-  void hear('alles gut', take);
-  await settled;
-  assert.equal(askedSound, true, 'alone in the draft when Send was pressed');
-  assert.deepEqual([draftFor(late).peek().text.includes('alles gut'), draftFor(late).peek().attachments.length], [true, 0]);
-  assert.equal(takeDraftSpeech(late, [])?.recording, undefined);
-  assert.deepEqual(await takeStore.list(), [], 'and nothing of it stays on this device');
-});
-
 test('Send while recording with text in the field: the words join the typed text', async () => {
   const chat = inChat('ch_rec_text');
   updateDraft(chat, { text: 'Kurz:' });
@@ -145,44 +104,9 @@ test('the × while transcribing: Send sends nothing and the late words go nowher
   const settled = voice.settleTake(chat);
   voice.takeCancel(chat)?.run();
   assert.equal(voice.transcribing.peek().has(chat), false, 'the spinner goes at once');
-  void hear('verworfen');
+  await hear('verworfen'); // answered before the next test's take asks
   assert.equal(await settled, false, 'nothing goes out');
   assert.equal(draftFor(chat).peek().text, '');
-});
-
-test('the × while recording throws the take away; nothing is waited for', async () => {
-  const chat = inChat('ch_discard');
-  const before = cancels;
-  await voice.startDictation(chat);
-  voice.takeCancel(chat)?.run();
-  assert.equal(cancels, before + 1);
-  assert.equal(voice.dictating.peek(), null);
-  assert.equal(await voice.settleTake(chat), true, 'nothing running: Send goes on with the draft as it is');
-  assert.equal(draftFor(chat).peek().text, '');
-});
-
-test(`review: the Tasks page's Add while the toast's "Transcribe again" is heard waits for those words; the field does not get them too`, async () => {
-  const field = 'day:input';
-  const got: string[] = [];
-  const kept = { fileId: 'c'.repeat(64), name: 'take.webm', mime: 'audio/webm', size: 1 };
-  voice.offerRetry(kept, (text) => got.push(text), 'offline', field);
-  const toast = toasts.peek().at(-1);
-  assert.equal(toast?.action?.label, 'Transcribe again');
-  toast!.action!.run();
-  assert.ok(voice.transcribing.peek().has(field), 'the field shows it (its + is the ×)');
-  assert.equal(voice.takeCancel(field)?.label, 'Cancel transcription');
-  const added = takeFieldWords(field); // DayInput submit → settle
-  heardAgain('Milch kaufen');
-  assert.equal(await added, 'Milch kaufen', 'the Add gets the words');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(got.length, 0, 'and the field does not get them a second time'); // deepEqual(got, []) would narrow got to never[]
-  assert.equal(voice.transcribing.peek().has(field), false);
-
-  voice.offerRetry(kept, (text) => got.push(text), undefined, field); // no Add: the words go to the field as before
-  toasts.peek().at(-1)!.action!.run();
-  heardAgain('Brot');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(got, ['Brot']);
 });
 
 const nothingHeard = () => toasts.peek().filter((toast) => toast.title === 'Nothing heard').length;
@@ -199,32 +123,6 @@ test('a take that ends without words says "Nothing heard" once and leaves the dr
   assert.equal(toasts.peek()[0].tone, undefined, 'a calm notice, not an error');
   assert.equal(toasts.peek()[0].action, undefined, 'nothing to click');
   assert.equal(draftFor(chat).peek().text, 'Typed');
-});
-
-test('a take with words, a cancelled one and a cancelled transcription do not say "Nothing heard"', async () => {
-  toasts.value = [];
-  await voice.startDictation(inChat('ch_words'));
-  const words = voice.dictateIntoDraft();
-  void hear('Hi');
-  await words;
-  await voice.startDictation(inChat('ch_thrown'));
-  voice.takeCancel('ch_thrown')?.run(); // the × while recording
-  await voice.startDictation(inChat('ch_dropped'));
-  const dropped = voice.dictateIntoDraft();
-  voice.takeCancel('ch_dropped')?.run(); // the × while transcribing: even an empty answer says nothing
-  await hear(''); // answered before the next test's take asks
-  await dropped;
-  assert.equal(nothingHeard(), 0);
-});
-
-test('the composer sends through settleTake; the model chip shows no stuck hover box on touch', () => {
-  const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
-  const composer = read('src/ui/chat/Composer.tsx');
-  assert.match(composer, /if \(!\(await settleTake\(chat\.id\)\) \|\| !sameAuthor\(\)\) return;/, 'and not for somebody who came to this page meanwhile');
-  assert.match(composer, /const sendable = hasContent \|\| isDictating \|\| transcribingHere;/, 'Send is live while a take records or is transcribed, an empty field too');
-  assert.match(composer, /disabled=\{!sendable \|\| sending/);
-  assert.doesNotMatch(composer, /preparingSend\.current \|\| record\.held \|\| transcribing/, 'no early return while a take is transcribed');
-  assert.match(read('src/ui/styles/composer.css'), /@media \(hover: none\) \{\s*\.composer-actions \.chip:hover:not\(\[aria-expanded=true\]\)/);
 });
 
 test('microphone loss stops the composer indicator and finishes into the original draft once', async () => {

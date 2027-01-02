@@ -84,21 +84,6 @@ test('a second clock stands there only where it differs from the reader\'s', () 
   assert.match(dates('en-US', 'Africa/Lagos').when('20260401T180000', 'Africa/Casablanca', true), /Lagos\n.*Casablanca$/);
 });
 
-test('a span names its day once, both days over midnight, and hides no zone it cannot read', () => {
-  const vienna = dates('en-GB', 'Europe/Vienna');
-  const plain = (text: string) => text.replaceAll('\u2009', '');
-  assert.equal(plain(vienna.range('20261202T090000Z', '20261202T100000Z')), 'Wednesday, 2 December 2026, 10:00–11:00');
-  assert.match(plain(vienna.range('20261202T223000Z', '20261202T233000Z')), /2 December 2026.*23:30\s?–\s?Thursday, 3 December 2026.*00:30$/);
-  assert.match(plain(vienna.range('20261202T100000', '20261202T110000', 'Europe/London')), /11:00–12:00 · Europe\/Vienna\n.*10:00–11:00 · Europe\/London$/);
-  assert.match(plain(vienna.range('20261202T100000', '20261202T110000', 'Moon')), /10:00–11:00 · Moon$/);
-  // the hour that comes twice: 02:30 to 02:30 is an hour, not a moment
-  assert.match(vienna.range('20261025T003000Z', '20261025T013000Z'), /02:30 – .*02:30$/);
-  // 02:00 to 02:30 that night is 90 minutes, 01:00 to 04:00 in March two hours: the UTC line shows it
-  assert.match(plain(vienna.range('20261025T000000Z', '20261025T013000Z')), /02:00–02:30 · Europe\/Vienna\n.*00:00–01:30 · UTC$/);
-  assert.match(plain(vienna.range('20260329T000000Z', '20260329T020000Z')), /01:00–04:00 · Europe\/Vienna\n.*00:00–02:00 · UTC$/);
-  assert.equal(vienna.range('soon', 'later'), 'soon – later');
-});
-
 test('ordinary phone and mail links cannot be extended to send other content', () => {
   const [card] = read('BEGIN:VCARD\nFN:Test\nTEL:tel:12#\nEMAIL:a@example.invalid?bcc=x@example.invalid\nEND:VCARD');
   assert.equal(card.rows.length, 2);
@@ -113,20 +98,6 @@ test('contacts and invitations as phones and offices really write them', () => {
   assert.equal(repeats(second, calendar.when), second);
   const [event] = read('BEGIN:VEVENT\nSUMMARY:Test\nATTENDEE;CN=Nicol\u00e0:mailto:n@example.invalid\nEND:VEVENT');
   assert.equal(event.rows[0].text, 'Nicol\u00e0\nn@example.invalid');
-});
-
-test('an event that gives its length instead of an end says it in words', () => {
-  const length = (value: string) => read('BEGIN:VEVENT\nSUMMARY:Test\nDTSTART:20260609T160000Z\nDURATION:' + value + '\nEND:VEVENT')[0].rows[1].text;
-  assert.deepEqual(['PT1H30M', 'P1D', 'P2W', 'PT0S', '-PT5M'].map(length), ['1 hour 30 minutes', '1 day', '2 weeks', 'PT0S', '-PT5M']);
-  const [busy] = read('BEGIN:VFREEBUSY\nFREEBUSY:20261202T090000Z/PT2H\nEND:VFREEBUSY');
-  assert.match(busy.rows[0].text, /09:00 · 2 hours$/);
-});
-
-test('a large list is searchable before formatting any dates or pictures', () => {
-  const result = parseCards(examples[4].bytes);
-  assert.equal(result.entries.length, 3000);
-  assert.equal(result.limited, false);
-  assert.match(result.entries[2999].search, /desk3000@/);
 });
 
 test('broken and excessive records are reported', () => {

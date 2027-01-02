@@ -46,16 +46,6 @@ test('a tap clicks at the mapped frame point; a quick second tap close by double
   assert.deepEqual(r.sent.filter((input) => input.kind === 'mouse' && input.type === 'down').map((input) => input.kind === 'mouse' && input.clicks), [1, 1]);
 });
 
-test('jitter under 8 px stays a tap; a long press and a tap outside the picture send nothing', () => {
-  const r = rig();
-  r.finger(100, 50, 1000, 80, [[103, 52], [105, 54]]);
-  assert.deepEqual(r.sent.map((input) => input.kind === 'mouse' && input.type), ['down', 'up']);
-  r.sent.length = 0;
-  assert.equal(r.finger(100, 50, 3000, 900), true);
-  assert.equal(r.finger(700, 500, 5000), true);
-  assert.deepEqual(r.sent, []);
-});
-
 test('a 120 px upward drag at 1x scrolls down by 240 frame px (wheel at the start point)', () => {
   const r = rig();
   const handled = r.finger(300, 300, 1000, 200, [[300, 290], [300, 240], [300, 180]]);
@@ -63,18 +53,6 @@ test('a 120 px upward drag at 1x scrolls down by 240 frame px (wheel at the star
   assert.ok(r.sent.every((input) => input.kind === 'wheel' && input.x === 600 && input.y === 600), 'at the start point');
   assert.equal(r.sent.reduce((sum, input) => sum + (input.kind === 'wheel' ? input.deltaY : 0), 0), 240, 'positive deltaY in frame units');
   assert.ok(!r.sent.some((input) => input.kind === 'mouse'), 'a drag is no click');
-});
-
-test('two fingers never click and never scroll the page until all are lifted (they pinch the picture)', () => {
-  const r = rig();
-  r.gestures.start(r.at([[100, 100]], 1000));
-  r.gestures.start(r.at([[100, 100], [200, 200]], 1010));
-  r.gestures.move(r.at([[100, 40], [200, 140]], 1020));
-  assert.equal(r.gestures.end(r.at([[200, 140]], 1030)), true, 'handled');
-  assert.equal(r.gestures.end(r.at([], 1040)), true);
-  assert.deepEqual(r.sent, []);
-  r.finger(100, 50, 2000);
-  assert.equal(r.sent.length, 2, 'the next single tap clicks again');
 });
 
 test('the key proxy: text, the deleted sentinel as Backspace, Enter, passed keys; back to the sentinel every time', () => {

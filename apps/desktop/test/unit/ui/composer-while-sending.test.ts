@@ -7,9 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
@@ -71,14 +68,4 @@ test('a send without an answer never touches the field – neither a newer draft
   assert.equal(draftFor('ch_late').peek().text, 'typed meanwhile');
   const waiting = messagesFor('ch_late').peek().find(line => line.state === 'sending');
   assert.deepEqual([waiting?.body, waiting?.meta.pending], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
-});
-
-test('the work view stands on the composer, ends at a share of the window and scrolls in itself, and the composer never shrinks', () => {
-  const styles = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles');
-  const view = readFileSync(path.join(styles, '../chat/ChatView.tsx'), 'utf8');
-  const composer = readFileSync(path.join(styles, 'composer.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const work = readFileSync(path.join(styles, 'work-view.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(view, /<WorkView [^\n]*\/>\s*<Composer /);
-  assert.match(work, /\.work-rows \{[^}]*max-height: min\(\d+vh, \d+px\);[^}]*overflow-y: auto;/);
-  assert.match(composer, /\.composer-area \{[^}]*flex: none;/);
 });

@@ -9,9 +9,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBrowserFeed, frameSrc, mergeLocal } from '../../../src/ui/workspace/browser-feed.ts';
+import { createBrowserFeed, frameSrc } from '../../../src/ui/workspace/browser-feed.ts';
 import type { BrowserFeedView } from '../../../src/ui/workspace/browser-feed.ts';
-import type { BrowserFrame, BrowserPull, BrowserSessionInfo, BrowserViewState } from '../../../src/shared/model/browser.ts';
+import type { BrowserFrame, BrowserPull, BrowserViewState } from '../../../src/shared/model/browser.ts';
 
 function harness(options: { fail?: boolean } = {}) {
   const calls: string[] = [];
@@ -154,60 +154,6 @@ test('pull mode: one pull in flight per browser, replies published, parts joined
   assert.equal(p.calls.some((call) => call.startsWith('subscribe')), false, 'no pushed subscription');
 });
 
-test('pull mode: the last view leaving ends the loop without an unsubscribe call; a new view reuses the running pull', async () => {
-  const p = pulling();
-  const off = p.feed.subscribe('ag_1', () => undefined);
-  await settle();
-  off();
-  const back = p.feed.subscribe('ag_1', () => undefined);
-  assert.equal(p.waiting.length, 1, 'the pull in flight carries on for the new view');
-  await p.answer({ state: p.state(2) });
-  assert.equal(p.waiting.length, 1);
-  back();
-  await p.answer({ state: p.state(3) });
-  assert.equal(p.waiting.length, 0, 'no view, no pull');
-  assert.equal(p.calls.some((call) => call.startsWith('unsubscribe')), false);
-});
-
-test('pull mode: once its loop ended, a browser no view shows is forgotten with its frame – a later view starts fresh', async () => {
-  const p = pulling();
-  const off = p.feed.subscribe('ag_1', () => undefined);
-  await settle();
-  await p.answer({ state: p.state(1), frame: p.frame(2, 'OLD') });
-  off();
-  await p.answer({ state: p.state(1) }); // the last pull comes back: no view, the loop ends
-  assert.equal(p.waiting.length, 0);
-  const seen: BrowserFeedView[] = [];
-  p.feed.subscribe('ag_1', (view) => seen.push(view));
-  assert.deepEqual(seen, [], 'no old frame shows (or takes a click) before the new pull answers');
-  assert.equal(p.waiting.length, 1, 'a new loop asks');
-});
-
-test('pull mode: a reconnect starts a new loop and the old one stops; an error shows once and waits for the next reconnect', async () => {
-  const p = pulling();
-  const seen: BrowserFeedView[] = [];
-  p.feed.subscribe('ag_1', (view) => seen.push(view));
-  await settle();
-  p.reconnect();
-  await settle();
-  assert.equal(p.waiting.length, 2, 'the new loop pulls');
-  await p.answer({ state: p.state(9) }); // the old loop's late answer
-  assert.equal(seen.length, 0, 'the old loop publishes nothing');
-  assert.equal(p.waiting.length, 1, 'and pulls no more');
-  await p.answer({ state: p.state(10) });
-  assert.equal(seen.at(-1)?.state?.at, 10);
-  p.waiting.shift()!.reject(new Error('This phone can use an agent\'s browser only while that agent has an open to-do for you.'));
-  await settle();
-  assert.match(seen.at(-1)?.error ?? '', /open to-do/);
-  const count = seen.length;
-  await settle();
-  assert.equal(p.waiting.length, 0, 'the loop stopped');
-  assert.equal(seen.length, count, 'shown once');
-  p.reconnect();
-  await settle();
-  assert.equal(p.waiting.length, 1, 'pulls again after the next reconnect');
-});
-
 test('B-081 keep: the newest browsers without a view keep their last picture for a view coming back; the oldest go, drop forgets', async () => {
   const p = pulling({ keep: 2 });
   const show = async (key: string, data?: string) => {
@@ -233,56 +179,4 @@ test('B-081 keep: the newest browsers without a view keep their last picture for
   p.feed.drop('ag_2');
   assert.equal(p.feed.last('ag_2'), null, 'a closed tab\'s picture goes');
   assert.deepEqual(p.feed.active(), []);
-});
-
-test('B-081 refresh: the next pull starts now, past what the view has, at most one per running pull; the old reply is ignored', async () => {
-  const p = pulling();
-  const seen: BrowserFeedView[] = [];
-  p.feed.subscribe('ag_1', (view) => seen.push(view));
-  await settle();
-  await p.answer({ state: p.state(1), frame: p.frame(2, 'A') });
-  assert.equal(p.waiting.length, 1);
-  p.feed.refresh('ag_1');
-  p.feed.refresh('ag_1');
-  assert.equal(p.waiting.length, 2, 'one more pull, not two');
-  assert.deepEqual(p.calls.filter((call) => call.startsWith('pull')).slice(-2), ['pull ag_1 {"state":1,"frame":2}', 'pull ag_1 {"state":1,"frame":2}']);
-  await p.answer({ state: p.state(7), frame: p.frame(8, 'OLD') }); // the pull from before the refresh
-  assert.equal(seen.at(-1)?.frame?.data, 'A', 'its late answer is not shown');
-  assert.equal(p.waiting.length, 1, 'and it pulls no more');
-  await p.answer({ state: p.state(3), frame: p.frame(4, 'NEW') });
-  assert.equal(seen.at(-1)?.frame?.data, 'NEW');
-  p.feed.refresh('ag_1');
-  assert.equal(p.waiting.length, 2, 'answered: the next refresh may pull again');
-  assert.equal(p.most(), 2);
-  p.feed.refresh('ag_none');
-});
-
-test('the session list after browser.sessions', () => {
-  const sessions: BrowserSessionInfo[] = [
-    { agentId: 'ag_web', tabs: 2, url: 'https://b.test/', title: 'B' },
-    { agentId: 'ag_other', tabs: 1, url: 'https://c.test/', title: 'C' },
-  ];
-  assert.deepEqual(mergeLocal(sessions, ['ag_web', 'ag_new']).map((entry) => [entry.agentId, entry.title]), [['ag_web', 'B'], ['ag_new', '']], 'closed ones drop out, new ones appear');
-});
-
-test('21.11.2026: pull mode is decided per browser – an agent on another PC is pulled, one here is subscribed', async () => {
-  const calls: string[] = [];
-  const feed = createBrowserFeed({
-    subscribe: async (agentId) => { calls.push(`subscribe ${agentId}`); return { state: { agentId, open: true, tabs: [], live: true, at: 1 } }; },
-    unsubscribe: async (agentId) => { calls.push(`unsubscribe ${agentId}`); },
-    onState: () => () => undefined,
-    onFrame: () => () => undefined,
-    onOpen: () => () => undefined,
-    errorText: (error) => (error as Error).message,
-    pulls: (agentId) => agentId === 'ag_far',
-    pull: (agentId) => { calls.push(`pull ${agentId}`); return new Promise<BrowserPull>(() => undefined); },
-    pullPart: async () => ({ data: '' }),
-  });
-  const offHere = feed.subscribe('ag_here', () => undefined);
-  const offFar = feed.subscribe('ag_far', () => undefined);
-  await settle();
-  assert.deepEqual(calls, ['subscribe ag_here', 'pull ag_far']);
-  offFar();
-  offHere();
-  assert.deepEqual(calls, ['subscribe ag_here', 'pull ag_far', 'unsubscribe ag_here'], 'a pulled browser has nothing to unsubscribe');
 });

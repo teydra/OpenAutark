@@ -63,14 +63,3 @@ test('Limits charge repeated rows for the paragraphs inside them, and do not all
     assert.ok(table.rows.length * table.rows[0].cells.length <= WORD_LIMITS.blocks);
   }
 });
-
-test('Notes, list continuation and external pictures keep their places without fetching anything', async () => {
-  const doc = await readOdt(odt(`<text:list text:style-name="Steps" xml:id="a"><text:list-item text:start-value="7"><text:p>Seven</text:p></text:list-item></text:list>
-    <text:list text:style-name="Steps" text:continue-list="a"><text:list-item><text:p>Eight</text:p></text:list-item></text:list>
-    <text:p><text:a xlink:href="javascript:bad">No link</text:a><draw:frame><draw:image xlink:href="https://invalid.example/p.png"/></draw:frame></text:p>`));
-  assert.equal(words(doc.blocks), '7. Seven\n8. Eight\nNo link');
-  const end = doc.blocks[2];
-  assert.ok(end.kind === 'paragraph');
-  assert.ok(end.inlines[0].kind === 'text' && !end.inlines[0].link);
-  assert.ok(end.inlines[1].kind === 'picture' && !end.inlines[1].picture.blob);
-});

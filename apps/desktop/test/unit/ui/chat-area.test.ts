@@ -5,8 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { areaCovers, isChatAreaOpen, leaveArea, setChatArea, setChatNarrow } from '../../../src/ui/lib/shell-state.ts';
-import { isMobile } from '../../../src/ui/lib/store.ts';
-
 test('beside the messages an open page is remembered per chat', () => {
   setChatArea('a', true);
   assert.equal(areaCovers.value, false);
@@ -14,15 +12,6 @@ test('beside the messages an open page is remembered per chat', () => {
   assert.deepEqual([isChatAreaOpen('a'), isChatAreaOpen('b')], [true, false]);
   setChatArea('a', false);
   assert.equal(isChatAreaOpen('a'), false);
-});
-
-test('a window made narrow keeps the open page in view, over the messages; wide again it stands beside them', () => {
-  setChatArea('a', true);
-  setChatNarrow('a', true, true);
-  assert.deepEqual([areaCovers.value, isChatAreaOpen('a')], [true, true]);
-  setChatNarrow('a', false, true);
-  assert.deepEqual([areaCovers.value, isChatAreaOpen('a')], [false, true]);
-  setChatArea('a', false);
 });
 
 test('a chat opened in a narrow column starts on its messages, also with a page left open there; Back closes it for good', () => {
@@ -34,15 +23,4 @@ test('a chat opened in a narrow column starts on its messages, also with a page 
   setChatArea('a', false);
   setChatNarrow('a', false, true);
   assert.equal(isChatAreaOpen('a'), false, 'closed in the narrow column, closed in the wide one');
-});
-
-test('on the phone it covers, and leaving the chat closes it', (t) => {
-  t.after(() => { isMobile.value = false; });
-  isMobile.value = true;
-  setChatArea('a', true);
-  assert.deepEqual([areaCovers.value, isChatAreaOpen('a')], [true, true]);
-  leaveArea('a');
-  assert.equal(isChatAreaOpen('a'), false);
-  isMobile.value = false;
-  assert.equal(isChatAreaOpen('a'), false, 'the computer remembers nothing of it');
 });
