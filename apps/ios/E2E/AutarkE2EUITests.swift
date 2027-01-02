@@ -8,6 +8,7 @@ import XCTest
 final class AutarkE2EUITests: XCTestCase {
     private var out = ""   // the PC's folder: pc.json, pc.log, typed-code
     private var shots = "" // where the screenshots go
+    private var join = ""  // without our meeting server: "number" or "qr"
     private var app: XCUIApplication!
     // MARK: the test
 
@@ -217,6 +218,80 @@ final class AutarkE2EUITests: XCTestCase {
         print("AUTARK-E2E own interface after the PC was gone and a cold start (screenshot \(Int(Date().timeIntervalSince(launchedAt))) s after launch): \(statusText())")
     }
 
+    // MARK: without our meeting server
+
+    /// There is no meeting server (ios-e2e.yml, no_server): the phone joins over the public relays by the company's number or its QR code,
+    /// a message goes both ways, and again after a cold start. Nothing but the introduction over the relays can bring the two together.
+    @MainActor
+    func testJoinWithoutOurServer() throws {
+        continueAfterFailure = false
+        try readConfig()
+        let pc = try readPcJson()
+        XCTAssertNil(pc["relay"], "pc.json has a meeting server")
+        let byNumber = join == "number"
+        let code = try XCTUnwrap(pc[byNumber ? "companyId" : "link"] as? String, "pc.json has no number or QR code")
+        let owner = try XCTUnwrap(pc["owner"] as? String, "pc.json has no owner")
+        let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
+        let statusFile = shots + "/app-status.json"
+        for end in ["", ".go", ".send", ".chat", ".devices"] { try? FileManager.default.removeItem(atPath: statusFile + end) }
+        let before = logEvents("accepted").count, asked = logEvents("request").count
+        addUIInterruptionMonitor(withDescription: "system alerts") { alert in
+            for name in ["Allow", "Allow While Using App", "OK"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
+            return false
+        }
+
+        app = XCUIApplication()
+        app.launchArguments = ["-AutarkConnect", code, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let agree = app.buttons["ai-consent-agree"]
+        guard require(agree.waitForExistence(timeout: 30), "the AI data question is not shown at the first start") else { return }
+        agree.tap()
+
+        // 1. Who joins: the company's owner, on a phone of their own.
+        let name = app.textFields["who-name"]
+        guard require(name.waitForExistence(timeout: 60), "the phone never asked who joins") else { return }
+        print("AUTARK-E2E no-server the phone asked who joins")
+        name.tap()
+        name.typeText(owner)
+        app.buttons["who-already"].tap()
+
+        // 2. By number the PC wants the four digits this phone shows; whoever scanned the code stood in front of it, so nothing is typed.
+        if byNumber {
+            let pairCode = app.staticTexts["pair-code"]
+            guard require(wait(90) { pairCode.exists && self.digits(pairCode.label).count == 4 }, "the phone never showed four digits") else { return }
+            print("AUTARK-E2E no-server the phone shows four digits")
+            let shown = digits(pairCode.label)
+            guard require(wait(60) { self.logEvents("request").count > asked }, "no request over the public relays reached the PC") else { return }
+            try Data(shown.utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
+        } else {
+            guard require(wait(120) { self.logEvents("request").count > asked }, "no request over the public relays reached the PC") else { return }
+        }
+        guard require(wait(90) { self.logEvents("accepted").count > before }, "the PC never accepted over the public relays") else { return }
+        if !byNumber { print("AUTARK-E2E no-server joined by QR code") }
+        print("AUTARK-E2E no-server the PC accepted")
+
+        // 3. The chat opens, and a message goes both ways.
+        guard require(wait(120) { self.status()?["atChat"] as? Bool == true && self.status()?["composer"] as? Bool == true },
+                      "the chat did not open after joining over the public relays: \(statusText())") else { return }
+        guard require(try sendAndSee(byNumber ? "Nummer" : "Scan", statusFile), "no message both ways in the open app over the public relays: \(statusText())") else { return }
+        print("AUTARK-E2E no-server a message both ways in the open app")
+
+        // 4. The app is ended and started cold: it finds the PC again over the relays.
+        let pid = try XCTUnwrap(status()?["pid"] as? Int)
+        app.terminate()
+        for end in ["", ".go", ".send"] { try? FileManager.default.removeItem(atPath: statusFile + end) }
+        try Data().write(to: URL(fileURLWithPath: statusFile + ".chat"), options: .atomic) // the driver opens the chat on the start page
+        app.launch()
+        guard require(wait(90) {
+            guard let state = self.status(), let fresh = state["pid"] as? Int else { return false }
+            return fresh != pid && state["atChat"] as? Bool == true && state["composer"] as? Bool == true
+        }, "the chat did not open after a cold start over the public relays: \(statusText())") else { return }
+        guard require(try sendAndSee(byNumber ? "NummerKalt" : "ScanKalt", statusFile), "no message both ways after a cold start over the public relays: \(statusText())") else { return }
+        print("AUTARK-E2E no-server a message both ways after a cold start")
+        XCTAssertFalse(logEvents("phone-way").contains { $0["relay"] as? Bool == true }, "bytes went over a meeting server")
+        if logEvents("phone-way").contains(where: { $0["direct"] as? Bool == true }) { print("AUTARK-E2E no-server the PC counts the way as direct") }
+    }
+
     // MARK: helpers
 
     /// Writes `word` into the chat, sends it and waits until the PC has it and its Echo, and both stand in the chat on the phone.
@@ -258,7 +333,9 @@ final class AutarkE2EUITests: XCTestCase {
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
             folder = folder ?? json["out"]
             target = target ?? json["shots"]
+            join = json["join"] ?? ""
         }
+        join = env["AUTARK_E2E_JOIN"] ?? join
         out = try XCTUnwrap(folder, "AUTARK_E2E_OUT is not set (and /tmp/autark-e2e-config.json is missing)")
         shots = try XCTUnwrap(target, "AUTARK_E2E_SHOTS is not set")
         try FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true)

@@ -5,6 +5,10 @@
 # It exits with the test's status: no chat or no answer on screen means red.
 # usage: e2e-sim.sh <simulator-udid> <derived-data-dir> <pc-out-dir> <screenshots-dir>   (run in apps/ios)
 UDID=$1; DD=$2; OUT=$3; SHOTS=$4
+# AUTARK_E2E_JOIN=number | qr: there is no meeting server; the phone joins by the company's number, or by its QR code, over the public relays.
+JOIN=${AUTARK_E2E_JOIN:-}
+TEST=testPairOpenChatSendAndEcho
+if [[ -n "$JOIN" ]]; then TEST=testJoinWithoutOurServer; fi
 if [[ "${AUTARK_E2E_HOME:-pc}" == phone && "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
   echo "AUTARK-E2E-STATUS failed at config (run phone-home and Store separately)"
   exit 1
@@ -14,8 +18,8 @@ stamp() { echo "[$(date +%H:%M:%S)] $*"; }
 stamp "AUTARK-E2E-STATUS simulator run starts" # the run log is public: nothing of pc.json (Konrad #403)
 
 # the UI test finds the PC's folder and the screenshot folder through these (a fallback file for the case the variables do not arrive)
-printf '{"out":"%s","shots":"%s"}' "$OUT" "$SHOTS" > /tmp/autark-e2e-config.json
-export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS"
+printf '{"out":"%s","shots":"%s","join":"%s"}' "$OUT" "$SHOTS" "$JOIN" > /tmp/autark-e2e-config.json
+export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS" TEST_RUNNER_AUTARK_E2E_JOIN="$JOIN"
 
 xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
 # Reduce Motion, before the app starts: its loader (AutarkLoader) then stands still. While it moves, the app never comes to rest, and
@@ -74,7 +78,7 @@ xcodebuild test-without-building \
   -project Autark.xcodeproj -scheme AutarkE2E \
   -destination "id=$UDID" \
   -derivedDataPath "$DD" \
-  -only-testing:AutarkE2EUITests/AutarkE2EUITests/testPairOpenChatSendAndEcho \
+  -only-testing:AutarkE2EUITests/AutarkE2EUITests/$TEST \
   CODE_SIGNING_ALLOWED=NO \
   2>&1 | tee "$SHOTS/xcodebuild-test.log" | sed -nE \
     -e "s/^Test Case '-[[]([A-Za-z0-9_]+)[.]([A-Za-z0-9_]+) ([A-Za-z0-9_]+)[]]' (started|passed|failed).*$/AUTARK-E2E-STATUS test \2 \3 \4/p" \
@@ -112,6 +116,22 @@ store screenshot request not written (not part of the function test)|AUTARK-E2E 
 reached server-off (open app, a message both ways)|AUTARK-E2E verified a message both ways without the meeting server, in the open app
 reached server-off (cold start, a message both ways)|AUTARK-E2E verified a message both ways without the meeting server, after a cold start
 reached cold-start-own-interface|AUTARK-E2E own interface after the PC was gone
+reached no-server: who joins|AUTARK-E2E no-server the phone asked who joins
+reached no-server: digits shown|AUTARK-E2E no-server the phone shows four digits
+reached no-server: joined without digits (QR code)|AUTARK-E2E no-server joined by QR code
+reached no-server: accepted at the PC|AUTARK-E2E no-server the PC accepted
+reached no-server: message and Echo|AUTARK-E2E no-server a message both ways in the open app
+reached no-server: message and Echo after a cold start|AUTARK-E2E no-server a message both ways after a cold start
+reached no-server: the PC counts the way as direct|AUTARK-E2E no-server the PC counts the way as direct
+failed at no-server: nobody asked who joins|the phone never asked who joins
+failed at no-server: no digits|the phone never showed four digits
+failed at no-server: no request at the PC|no request over the public relays reached the PC
+failed at no-server: not accepted|the PC never accepted over the public relays
+failed at no-server: chat did not open|the chat did not open after joining over the public relays
+failed at no-server: message|no message both ways in the open app over the public relays
+failed at no-server: cold start, chat|the chat did not open after a cold start over the public relays
+failed at no-server: cold start, message|no message both ways after a cold start over the public relays
+failed at no-server: bytes over a meeting server|bytes went over a meeting server
 failed at config (APP_STORE flag)|but this is not the Store run
 failed at config (APP_STORE flag)|did not compile the test target with APP_STORE
 failed at config (Store flag in WebView)|native WebView Store flag differs
@@ -152,7 +172,7 @@ failed at cold start (no 'not reachable' on the page)|the page does not say 'not
 failed at reading pc.json|pc.json has no
 TABLE
 # How far the PC came with this phone, and how often XCTest gave up waiting for the app to rest: event names and a number, no contents.
-for event in request accepted phone-listed; do
+for event in request digits-typed accepted phone-listed; do
   grep -q "\"event\":\"$event\"" "$OUT/pc.log" 2>/dev/null && echo "AUTARK-E2E-STATUS pc saw $event"
 done
 echo "AUTARK-E2E-STATUS app not at rest $(grep -cE '(idle|animations complete) notification not received' "$SHOTS/xcodebuild-test.log" 2>/dev/null) times"
