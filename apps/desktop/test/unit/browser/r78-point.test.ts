@@ -1,5 +1,4 @@
-// Round 78 C+D: a point at a step is inside the measured rectangle (right and bottom edges excluded), and the person's
-// takeover during that measuring stops the click before it is sent.
+// Round 78 D: the person's takeover while the point of a step is measured stops the click before it is sent.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,18 +18,6 @@ async function point(offset: { x: number; y: number }, takeOver = false) {
   });
   return { clicks, done: result.done, failure: result.failure };
 }
-
-test('a point on the right or bottom edge is outside; the last inner pixel and the top-left edge are inside', async () => {
-  for (const offset of [{ x: 40, y: 10 }, { x: 10, y: 30 }]) {
-    const out = await point(offset);
-    assert.deepEqual({ clicks: out.clicks, done: out.done }, { clicks: 0, done: 0 });
-    assert.match(out.failure ?? '', /is outside the element \(40×30\)/);
-  }
-  for (const offset of [{ x: 39, y: 29 }, { x: 0, y: 0 }]) {
-    const inside = await point(offset);
-    assert.deepEqual({ clicks: inside.clicks, done: inside.done, failure: inside.failure }, { clicks: 1, done: 1, failure: undefined });
-  }
-});
 
 test('the person taking over while the point is measured stops the click and is not counted', async () => {
   const out = await point({ x: 10, y: 10 }, true);

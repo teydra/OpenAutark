@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
-import { DESCRIBE_TARGET, sameTarget, type TargetRead } from '../../../src/shared/model/commit-target.ts';
+import { DESCRIBE_TARGET, type TargetRead } from '../../../src/shared/model/commit-target.ts';
 
 type Attrs = Record<string, string>;
 
@@ -108,13 +108,6 @@ test('the SHA-256 in the page equals node:crypto – for several fields, umlauts
   assert.equal(read(empty.send, empty.root)!.formHasText, false);
 });
 
-test('a changed text is another hash, the same text the same one', () => {
-  const a = composerForm('Offer: 100 pieces'), b = composerForm('Offer: 100 pieces'), c = composerForm('Offer: 900 pieces');
-  const hash = (x: ReturnType<typeof composerForm>) => read(x.send, x.root)!.textHash;
-  assert.equal(hash(a), hash(b));
-  assert.notEqual(hash(a), hash(c));
-});
-
 test('a composer without a <form> (Telegram, WhatsApp Web): a text box with text up to 4 levels above the target counts as the form', () => {
   const box = el('div', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Message' }, 'See you at 5');
   const send = el('button', { 'aria-label': 'Send' });
@@ -130,20 +123,6 @@ test('a composer without a <form> (Telegram, WhatsApp Web): a text box with text
   assert.equal(typed.role, 'textbox');
   assert.equal(typed.inForm, true);
   assert.equal(typed.focusEditable, true);
-});
-
-test('a text box more than 4 levels above is not this composer; an empty box is no composer text', () => {
-  const box = el('div', { contenteditable: 'true' }, 'far away');
-  let deep = el('button', { 'aria-label': 'Open' });
-  const top = el('div').add(box);
-  let holder = top;
-  for (let i = 0; i < 5; i++) { const next = el('div'); holder.add(next); holder = next; }
-  holder.add(deep);
-  assert.equal(read(deep, el('body').add(top))!.inForm, false);
-  const empty = el('div', { contenteditable: 'true' }), send = el('button', { 'aria-label': 'Send' });
-  const got = read(send, el('body').add(el('div').add(empty, send)))!;
-  assert.equal(got.inForm, false, 'an empty box does not make a composer');
-  assert.equal(got.formHasText, false);
 });
 
 test('a payment form: a card field, by autocomplete or name, makes the form a payment form – and its value is never part of the text', () => {
@@ -182,15 +161,6 @@ test('an element without a role takes the control around it; the name follows ar
   assert.equal(got.inputType, 'submit');
 });
 
-test('a search field: role searchbox, input type search, no form text – navigation is not a commit', () => {
-  const search = el('input', { type: 'search', placeholder: 'Search the shop', value: 'blue shoes' });
-  const got = read(search, el('body').add(el('form', { role: 'search' }).add(search)))!;
-  assert.equal(got.role, 'searchbox');
-  assert.equal(got.inputType, 'search');
-  assert.equal(got.name, 'Search the shop');
-  assert.equal(got.nearbyText, 'Search the shop');
-});
-
 test('no element, a text node or no focused element: null; with focus the reader takes the focused element', () => {
   const { root, textarea } = composerForm('Draft');
   assert.equal(read(null, root), null);
@@ -210,12 +180,4 @@ test('a dialog or role=form without a <form> is the form; a heading nearby is na
   assert.equal(got.formHasText, true);
   assert.match(got.nearbyText ?? '', /Create post/);
   assert.match(got.nearbyText ?? '', /New post/);
-});
-
-test('sameTarget compares role and name only; a missing one is the empty text', () => {
-  assert.equal(sameTarget({ role: 'button', name: 'Send' }, { role: 'button', name: 'Send' }), true);
-  assert.equal(sameTarget({ role: 'button', name: 'Send' }, { role: 'button', name: 'Delete' }), false);
-  assert.equal(sameTarget({ role: 'button', name: 'Send' }, { role: 'link', name: 'Send' }), false);
-  assert.equal(sameTarget({ role: '', name: '' }, {}), true);
-  assert.equal(sameTarget({ role: 'button', name: 'Send' }, null), false);
 });

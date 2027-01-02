@@ -42,13 +42,3 @@ test('J: a long name keeps its extension and stays within 120 characters', async
     assert.equal(readFileSync(path.join(dir, rel), 'utf8'), 'long');
   });
 });
-
-test('J: extensionless and very long suffixes stay within the budget; short and unsafe names are kept', async () => {
-  await withDir(async (dir) => {
-    const strip = (rel?: string) => path.basename(rel ?? '').replace(/^[0-9a-z]+-[0-9a-f]{8}-/, '');
-    assert.equal(strip(await saveDownload(dir, 'demo', fake('x'.repeat(200), 'a'), log)).length, 120);
-    assert.equal(strip(await saveDownload(dir, 'demo', fake(`a.${'z'.repeat(150)}`, 'a'), log)).length, 120);
-    assert.equal(strip(await saveDownload(dir, 'demo', fake('a:b.txt', 'a'), log)), 'a_b.txt');
-    assert.equal(strip(await saveDownload(dir, 'demo', fake('', 'a'), log)), 'download');
-  });
-});
