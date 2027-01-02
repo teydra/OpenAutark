@@ -58,6 +58,10 @@ that and stop trying to route through this server.
   sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is
   additive: an app from before ignores the beat and stays connected by its pongs, and a client never sends it unasked.
   The desktop app ends a meeting-server connection that brought no frame and no ping for 60 s.
+- **A device that froze or fell asleep goes offline.** Some hosts' proxies answer WebSocket pings themselves
+  (Render does), so a pong does not show that the device is there. Once a device has echoed a beat, only its own
+  frames count: after four beats in a row without one (2 to 2.5 minutes) the server ends the connection and its
+  peers get `presence` with `online: false`. `GET /healthz` counts these in `silentEnded`.
 
 ## Ringing a locked iPhone
 

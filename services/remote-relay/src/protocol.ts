@@ -20,6 +20,7 @@ export const PROTOCOL_V2 = 2;
  * The text beat (30.11.2026): with every keepalive ping a registered device gets `{"t":"beat"}` and echoes it as is – inbound
  * data every interval, for a free host that sleeps after minutes without inbound traffic (WebSocket pongs may not count
  * there). Additive: a client from before ignores the frame and is never dropped for not echoing; a client never sends it unasked.
+ * One that has echoed is ended after four beats in a row without a frame of it (relay.ts SILENT_BEATS).
  */
 export const BEAT = 'beat';
 /** Default limit for JSON control frames. */
