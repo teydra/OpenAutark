@@ -230,7 +230,53 @@ test('the vm_stat reading is shared for three seconds, then taken again; a broke
   now = 13_000; mac.available();
   assert.equal(reads, 2);
   assert.equal(new MemoryReadings({ platform: 'darwin', now: () => 0, vmStat: () => undefined, freemem: () => 7 }).available(), 7);
-  assert.equal(new MemoryReadings({ platform: 'linux', now: () => 0, vmStat: () => VM_STAT, freemem: () => 9 }).available(), 9, 'vm_stat is read on macOS only');
+  assert.equal(new MemoryReadings({ platform: 'linux', now: () => 0, vmStat: () => VM_STAT, balloon: () => undefined, freemem: () => 9 }).available(), 9, 'vm_stat is read on macOS only');
+});
+
+// 02.01.2027, reported from a Linux VM with 8 GB: its host held 6683 MiB in the memory balloon and left about 700 MiB free, so
+// turns waited for minutes, while the programs together used about 0.7 GB and the host gave memory back as soon as they asked.
+const balloonVm = ({ free = 700, held = 6683, total = 8192, onOom = true } = {}) => {
+  const pages = held * 256; // 4 KiB each
+  return new MemoryReadings({
+    platform: 'linux', now: () => 0, freemem: () => free * MIB, totalmem: () => total * MIB,
+    balloon: () => ({ vmstat: `nr_free_pages 1\nballoon_inflate ${pages + 5000}\nballoon_deflate 5000\nballoon_migrate 0\n`, features: `01${onOom ? 1 : 0}0000000\n` }),
+  });
+};
+const startsTwo = async (readings: MemoryReadings) => {
+  const f = fixture(readings.available());
+  await f.run('a');
+  void f.run('b');
+  await flush();
+  return f.started.length === 2;
+};
+
+test('a Linux VM whose balloon the kernel can take back counts all of it, and turns no longer wait', async () => {
+  const vm = balloonVm();
+  assert.equal(vm.available(), (700 + 6683) * MIB);
+  assert.equal(vm.inUse(), (8192 - 700 - 6683) * MIB, 'what the host holds is no program of this PC');
+  assert.equal(await startsTwo(vm), true);
+});
+
+test('a balloon only the host can give back counts for 512 MiB at most: 700 MiB free start a turn, 400 MiB hold it', async () => {
+  // Without the feature the kernel takes the balloon out of the total as well.
+  const vm = balloonVm({ onOom: false, total: 1509 });
+  assert.equal(vm.available(), (700 + 512) * MIB);
+  assert.equal(vm.inUse(), (1509 - 700) * MIB, 'the allowance for the balloon is not taken off what programs hold');
+  assert.equal(await startsTwo(vm), true);
+  assert.equal(await startsTwo(balloonVm({ onOom: false, free: 400, total: 1509 })), false, 'a host that keeps the memory: the VM stays protected');
+  assert.equal(balloonVm({ onOom: false, held: 100 }).available(), 800 * MIB);
+});
+
+test('no balloon, an empty one or one in another format leaves the free memory as it is', () => {
+  const read = (balloon: () => { vmstat: string; features: string } | undefined, platform: NodeJS.Platform = 'linux') =>
+    new MemoryReadings({ platform, now: () => 0, freemem: () => 9, totalmem: () => 20, balloon }).available();
+  const full = { vmstat: 'balloon_inflate 9\nballoon_deflate 1\n', features: '001' };
+  assert.equal(read(() => undefined), 9);
+  assert.equal(read(() => { throw new Error('no /proc'); }), 9);
+  assert.equal(read(() => ({ ...full, vmstat: 'nr_free_pages 4\n' })), 9);
+  assert.equal(read(() => ({ ...full, vmstat: 'balloon_inflate 5\nballoon_deflate 5\n' })), 9);
+  assert.equal(read(() => full), 20, 'never more than the PC has');
+  assert.equal(read(() => full, 'win32'), 9, 'Linux only');
 });
 
 // 23.12.2026: a phone's places for programs (MemoryDeps.programs, system/phone-programs.ts) in the same queue.
