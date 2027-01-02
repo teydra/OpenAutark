@@ -26,6 +26,7 @@ import { OPEN_GROUPS } from '../splits/core.ts';
 import { MOVED_TEXT } from '../splits/handover.ts';
 import { TOLD_ITEM } from '../splits/results.ts';
 import { KvRepo } from '../store/kv.ts';
+import { RUN_OF_AGENT } from '../store/runs.ts';
 
 /** Bytes the database may use before the oldest traces go sooner. */
 const SIZE_LIMIT = 1_000_000_000;
@@ -104,7 +105,7 @@ export function traceCleanup(d: TraceCleanupDeps): { name: string; run(until: nu
 
   /** The runs an agent's context is built from, as store/runs.ts listByAgent orders them. */
   const newestOf = (agentId: string) => new Set(db.all<{ id: string }>(
-    'SELECT id FROM runs WHERE agent_id = ? AND split_id IS NULL ORDER BY started_at DESC, rowid DESC LIMIT ?', [agentId, CONTEXT_RUNS]).map((row) => row.id));
+    `SELECT id FROM runs WHERE ${RUN_OF_AGENT} AND split_id IS NULL ORDER BY started_at DESC, rowid DESC LIMIT ?`, [agentId, CONTEXT_RUNS]).map((row) => row.id));
 
   // An agent keeps something in any of its threads while a pass waits, also in one whose fold is read already. TEMP triggers note
   // each fold written meanwhile (this connection is the only one that writes them), so a batch reads again just those.

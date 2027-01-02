@@ -74,6 +74,12 @@ function toItem(row: Row): RunItem {
 /** B-059 #16: the error of a run a crashed or killed process left 'running' (interruptRunning; agents/turn-cuts.ts counts these). */
 export const CRASH_ERROR = 'The app stopped before this run finished.';
 
+/** SQL: a run of this company. What an agent of another company did here is kept too, but is nobody's own work here: until
+ *  0.3.79-beta.1 it was written under the bare id, which an agent here can have as well (tools/types.ts ownerKey). */
+export const OWN_COMPANY_RUN = "(source IS NULL OR source NOT LIKE 'company:%')";
+/** SQL over `runs`, for whoever reads an agent's runs (`?`: its id). */
+export const RUN_OF_AGENT = `agent_id = ? AND ${OWN_COMPANY_RUN}`;
+
 export class RunRepo {
   private readonly db: Db;
   constructor(db: Db) { this.db = db; }
@@ -84,13 +90,12 @@ export class RunRepo {
   }
 
   /** Newest first. `topLevel` (B-057): without the runs of splits (the agent's own turns only); `before`: only runs that
-   *  started earlier (the activity log's next page). Never what an agent of another company did here: until 0.3.79-beta.1
-   *  those runs were written under the bare id, which an agent here can have too (tools/types.ts ownerKey). */
+   *  started earlier (the activity log's next page). Never what an agent of another company did here (RUN_OF_AGENT). */
   listByAgent(agentId: string, limit: number, opts: { topLevel?: boolean; before?: number } = {}): Run[] {
     const split = opts.topLevel ? ' AND split_id IS NULL' : '';
     const before = opts.before === undefined ? '' : ' AND started_at < ?';
     const params = opts.before === undefined ? [agentId, limit] : [agentId, opts.before, limit];
-    return this.db.all(`SELECT * FROM runs WHERE agent_id = ? AND (source IS NULL OR source NOT LIKE 'company:%')${split}${before} ORDER BY started_at DESC, rowid DESC LIMIT ?`, params).map(toRun);
+    return this.db.all(`SELECT * FROM runs WHERE ${RUN_OF_AGENT}${split}${before} ORDER BY started_at DESC, rowid DESC LIMIT ?`, params).map(toRun);
   }
 
   /** B-057: the runs of these splits, oldest first (index runs_split). */

@@ -7,6 +7,7 @@
 // Owns: those two readings and how an opened id is spelled as a hit's. Never: names a task, or what the ranking makes of it (search.ts).
 
 import type { Db } from '../db/database.ts';
+import { RUN_OF_AGENT } from '../store/runs.ts';
 import { memoryId, type MemoryTree } from './memory-tree.ts';
 
 /** How long an open counts as lately. */
@@ -42,7 +43,7 @@ export function openedLately(db: Db, tree: MemoryTree, agentId: string, now: num
   const opened = new Map<string, number>();
   for (const row of db.all<{ args: string; at: number }>(
     `SELECT json_extract(i.data, '$.args') AS args, MAX(i.created_at) AS at FROM runs r JOIN run_items i ON i.run_id = r.id
-      WHERE r.agent_id = ? AND r.started_at > ? AND i.kind = 'tool_call' AND i.name = 'knowledge.open' GROUP BY args`, [agentId, now - OPENED_SPAN])) {
+      WHERE ${RUN_OF_AGENT} AND r.started_at > ? AND i.kind = 'tool_call' AND i.name = 'knowledge.open' GROUP BY args`, [agentId, now - OPENED_SPAN])) {
     const id = hitIdOf(tree, row.args);
     if (id) opened.set(id, Math.max(row.at, opened.get(id) ?? 0));
   }
