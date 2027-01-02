@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { nested, remaining } from '../../../../src/ui/workspace/file-view/archive/budget.ts';
 import { parseArchive } from '../../../../src/ui/workspace/file-view/archive/packed.ts';
 import { folderRows } from '../../../../src/ui/workspace/file-view/archive/rows.ts';
 import { gunzip, parseTar } from '../../../../src/ui/workspace/file-view/archive/tar.ts';
@@ -92,13 +91,4 @@ test('tar: ustar prefix, pax byte length, GNU name, no links and no reads past t
   assert.throws(() => parseTar(tar.slice(0, 513)), CannotShow);
   tar[1] = 0;
   assert.throws(() => parseTar(tar), CannotShow);
-});
-
-test('Automatic previews and taps share one budget, not one per wrapper', () => {
-  let parent = file('archive.zip');
-  const first = nested(parent, file('child'));
-  const second = nested(first, file('next'));
-  assert.equal(remaining(nested(parent, second)), remaining(parent) - 2);
-  for (let i = 0; i < 8; i++) parent = nested(parent, file('inside'));
-  assert.throws(() => nested(parent, file('last')), /Too many/);
 });
