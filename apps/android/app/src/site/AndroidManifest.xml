@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Owns: what only the website APK (flavor site) has: Android's install permission for its own update and
      for Autark Control, the add-on for phone use (SelfUpdate, HandFetch; the person still allows "Install unknown apps" for Autark once),
-     UpdateReceiver for the install session's status and the "installed" notification after MY_PACKAGE_REPLACED, and the
+     UpdateReceiver for the install session's status and the "installed" notification after MY_PACKAGE_REPLACED, UpdateJob, which loads an update ahead on Wi-Fi, and the
      one ask for Android's battery exemption (BatteryExempt, phone use behind a dark screen).
      Also owns the website-only shared-file permission and native owner disclosure, and the phone as a PC (docs/PHONE_RUNTIME.md): the
      service that runs its Linux and the page of licences; it runs only after the person switched it on. And full access
@@ -93,6 +93,7 @@
             </intent-filter>
         </provider>
         <receiver android:name=".phonepc.DueAlarm" android:exported="false" />
+        <service android:name=".UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

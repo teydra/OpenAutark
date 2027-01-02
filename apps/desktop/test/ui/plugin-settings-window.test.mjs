@@ -148,7 +148,8 @@ test('plugin settings: the form stands before the dashboard, and the key stays w
 
   // ---- Settings › Plugins: the same form under its row; a new town starts the program again
   await go('#/settings/plugins');
-  await page.getByRole('button', { name: 'Settings Weather', exact: true }).click();
+  await page.getByRole('button', { name: 'More for Weather', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await form.waitFor();
   assert.equal(await form.locator('input[type="password"]').count(), 0, 'a saved key shows no field');
   await form.getByRole('button', { name: /^Replace: Key/ }).waitFor();
@@ -166,7 +167,8 @@ test('plugin settings: the form stands before the dashboard, and the key stays w
   // ---- the key is taken out: it leaves the catalog, and the form is back, on the phone's width too
   assert.equal((await rpc.call('secrets.list')).length, 1);
   await go('#/settings/plugins');
-  await page.getByRole('button', { name: 'Settings Weather', exact: true }).click();
+  await page.getByRole('button', { name: 'More for Weather', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await form.getByRole('button', { name: /^Remove: Key/ }).click(); // scrolled there: the picture shows the whole field
   await form.getByText('Remove this key? The plugin then waits until it has another one.').waitFor();
   await shot('17-remove-key');

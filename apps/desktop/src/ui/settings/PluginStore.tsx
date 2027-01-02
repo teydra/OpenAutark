@@ -1,29 +1,25 @@
-// Settings › Plugins › Discover, what the page's search field finds: in the store the newest first, and while one types what
-// matches. One request goes out when the typing rests, and an answer that comes after a newer question is dropped. What was
-// found stays until the next answer is here, so nothing jumps. Install leads to a question in the entry's own row
-// (store-question.tsx). It can go to other devices too.
-// As long as the store is not open yet, nothing of it shows until one searches; then the answer is one sentence that it is not
-// open, and what is installed – here, or on the device the page is set to (SearchHits). So too where the store cannot be asked.
+// Settings › Plugins, what the page shows of the public store: the newest first, and while one types what matches. One request
+// goes out when the typing rests, and an answer that comes after a newer question is dropped. What was found stays until the next
+// answer is here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx). It can go to other
+// devices too.
+// As long as the store is not open yet, nothing of it shows, and a search that finds nothing installed says what was searched
+// (NotFound). So too where the store cannot be asked. Once it opens, this page shows it without an update of the app.
 // Owns: these results and their rows. Never: orders what was found, or counts a number as proof of anything.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
-import type { PluginDevice } from '../../shared/api/methods-plugin-devices.ts';
 import type { StorePlugin } from '../../shared/api/methods-plugin-store.ts';
-import { pluginEntryName } from '../../shared/model/plugins.ts';
-import { navigate } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { otherDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { holds, listError, plugins } from '../plugins/plugins.ts';
+import { listError } from '../plugins/plugins.ts';
 import { saysOfItself } from '../plugins/words.ts';
 import { ActionButton, Group, Note, Row, useInline } from './controls.tsx';
-import { DEVICES_HINT, noPlugins, yourOrder } from './device-words.ts';
 import { DeviceLines } from './InstallOn.tsx';
 import type { PluginEntry } from './plugin-entry.ts';
-import { foundThere } from './PluginDevices.tsx';
+import { thePc } from './place.ts';
 import { ByLine } from './PluginFromStore.tsx';
 import { askForOthers, askToInstall } from './store-question.tsx';
 import { asked, counts, foundText, madeOf, oldList, STORE_HINT, storeDay } from './store-words.ts';
@@ -85,79 +81,30 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
   );
 }
 
-const countHere = (hits: number): string => (!hits ? 'None of your installed plugins matches.' : hits === 1 ? '1 installed plugin matches.' : `${hits} installed plugins match.`);
+/** A search that found nothing. It says where it looked, not what is missing: the row under it offers to build it. */
+export const NotFound = ({ words }: { words: string }) => (
+  <Group id="settings-plugin-hits">
+    <Row label={`No plugin found for “${words}”`} hint={`Only the plugins on ${thePc} are searched for now`} />
+  </Group>
+);
 
-/**
- * What a device holds of the words, and what was only ordered for it. Of somebody else's PC no more is known than what was
- * ordered there for the company, so it says so.
- */
-function countThere(device: PluginDevice, there: number, coming: number): string {
-  if (device.kind !== 'pc') return noPlugins(device);
-  const hits = there + coming;
-  const on = `on “${device.name}”`;
-  const unknown = device.knows ? '' : `What is ${on} is not known yet.`;
-  if (unknown && !hits) return unknown;
-  if (device.user !== undefined) {
-    const found = !hits ? 'Nothing ordered there for the company matches.' : hits === 1 ? '1 plugin ordered there for the company matches.' : `${hits} plugins ordered there for the company match.`;
-    return `${found} What ${device.user} installed is not shown.`;
-  }
-  if (!hits) return `No plugin ${on} matches.`;
-  const where = !coming ? on : there ? `${on} or ordered for it` : `ordered for “${device.name}”`;
-  return `${hits === 1 ? `1 plugin ${where} matches.` : `${hits} plugins ${where} match.`}${unknown && ` ${unknown}`}`;
-}
-
-interface Hit { id: string; title: string; about?: string; state: string; show?: () => void }
-
-/**
- * The answer to a search that the store does not give: `why` it does not, and what holds the words among what is installed.
- * `other`: the page is set to that device, so its plugins are looked through, and `toInstalled` leads to them.
- */
-export function SearchHits(props: { text: string; why?: string; other: PluginDevice | undefined; toInstalled: () => void }) {
-  const { why, other } = props;
-  const words = props.text.trim();
-  const list = plugins.value;
-  if (!words || (!why && !other && !list)) return null;
-  const there = other?.kind === 'pc' ? foundThere(other, words) : undefined;
-  const hits: Hit[] = there ? [
-    ...there.there.map(({ plugin, title }) => ({ id: plugin.folder, title, state: 'Installed there' })),
-    ...there.coming.map(({ order, plugin, title }) => ({ id: plugin, title, state: yourOrder(order, other!) })),
-  ] : other ? [] : (list ?? []).filter((plugin) => holds(plugin, words)).map((plugin) => ({
-    id: plugin.id, title: plugin.title, about: plugin.about, state: 'Installed',
-    show: () => navigate({ view: 'settings', section: 'plugins', entry: pluginEntryName(plugin.id) }, { replace: true }),
-  }));
-  const count = other ? countThere(other, there?.there.length ?? 0, there?.coming.length ?? 0) : list ? countHere(hits.length) : '';
-  return (
-    <Group title="Search results" id="settings-plugin-hits">
-      <div class="set-row">
-        <div class="set-row-text"><div class="set-row-hint" role="status">{[why, count].filter(Boolean).join(' ')}</div></div>
-        {there && <ActionButton label="Look in Installed" onClick={props.toInstalled} />}
-      </div>
-      {hits.map((hit) => (
-        <Row key={hit.id} label={<><PluginIcon plugin={hit} /><span>{hit.title}</span></>}
-          hint={<><div>{hit.state}</div>{hit.about && <div>{saysOfItself(hit.about)}</div>}</>}>
-          {hit.show && <ActionButton label="Show" name={`Show ${hit.title}`} onClick={hit.show} />}
-        </Row>
-      ))}
-    </Group>
-  );
-}
-
-/** `text` is what stands in the page's search field, `typed` whether the person has typed there. */
-export function PluginStore(props: { entry: PluginEntry; installed: readonly PluginInfo[] | undefined; text: string; typed: boolean; toInstalled: () => void }) {
+/** `text` is what stands in the page's search field, `typed` whether the person has typed there, `none` whether nothing installed matches it. */
+export function PluginStore(props: { entry: PluginEntry; installed: readonly PluginInfo[] | undefined; text: string; typed: boolean; none: boolean }) {
   const { entry, installed, text } = props;
+  const words = text.trim();
   const known = installed !== undefined || Boolean(listError.value);
-  const { found, error, looking, again } = useStore(text.trim(), entry.id !== undefined && !known);
+  const { found, error, looking, again } = useStore(words, entry.id !== undefined && !known);
   const missed = found && found.text === entry.id && !found.plugins.some((plugin) => plugin.id === entry.id);
   const status = looking ? 'Looking…' : missed ? 'This plugin is not in the store. It was taken out, or the link has a mistake.' : found ? foundText(found.text, found.total, found.plugins.length) : '';
   const old = found ? oldList(found.at) : '';
-  // A link may name a local folder. Even through a link, a first visit offline says nothing of a store
-  // until we know it has opened: the person searched, or installed something from it.
-  const expected = props.typed || installed?.some((one) => one.store);
+  // Who only opens the page is told nothing of a store that does not answer. Who came by a link may mean a local folder, so for
+  // them too, unless something installed shows that the store has opened.
+  const expected = words !== '' && (props.typed || installed?.some((one) => one.store));
   if (!found && !error) return null;
-  if (found ? found.notYet : !expected) return <SearchHits text={text} why={found?.notYet && 'The public plugin store is not open yet.'} other={otherDevice.value} toInstalled={props.toInstalled} />;
+  if (found ? found.notYet : !expected) return props.none ? <NotFound words={words} /> : null;
   const here = (plugin: StorePlugin) => (installed ? installed.some((one) => one.store?.id === plugin.id) : plugin.installed !== undefined);
   return (
-    <Group title="In the store" id="settings-plugin-search" hint={several.value && can('plugins.install') ? `${STORE_HINT} ${DEVICES_HINT}` : STORE_HINT} hintLast={!!text.trim()}>
+    <Group title="In the store" id="settings-plugin-search" hint={STORE_HINT} hintLast={words !== ''}>
       {!error && (
         <div class="set-row stack plugin-search">
           <div class="set-row-hint" role="status">{status}</div>

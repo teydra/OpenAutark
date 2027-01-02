@@ -1,7 +1,7 @@
 // Owns: the look of the system bar areas (B-084 decision 2). The app keeps its native inset padding – nothing of the UI
 // sits under the clock, battery or gesture pill – and paints the two inset areas itself: a top strip in the page's header
 // colour and a bottom strip in its tab-bar colour (the page's 'colors' port message; until then the theme's tones per
-// light/dark mode), with dark or light bar icons picked from the colour's luminance. Android 8–10 (the window fits the
+// light/dark mode; while a screen of the app's own covers the page, that screen's tone), with dark or light bar icons picked from the colour's luminance. Android 8–10 (the window fits the
 // bars) gets the same colours as the bar colours. Never: draws the UI under the bars, reads the page itself, or moves
 // anything – the strips only change colour; their height is the bar height.
 package com.teydralab.autark.android;
@@ -25,6 +25,8 @@ final class SystemBars {
     private final View bottom;
     private final int defaultTop;
     private final int defaultBottom;
+    private int pageTop, pageBottom;
+    private Integer cover;
 
     private SystemBars(Activity activity, ViewGroup root) {
         boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -61,7 +63,7 @@ final class SystemBars {
             });
         }
         installed = bars;
-        bars.paint(bars.defaultTop, bars.defaultBottom);
+        bars.page(bars.defaultTop, bars.defaultBottom);
     }
 
     /** The page's header and tab-bar colours (CSS strings); null or unreadable → the theme's tone. Any thread. */
@@ -69,7 +71,21 @@ final class SystemBars {
         SystemBars bars = installed;
         if (bars == null) return;
         int topColor = CssColor.parse(top, bars.defaultTop), bottomColor = CssColor.parse(bottom, bars.defaultBottom);
-        bars.root.post(() -> { if (installed == bars) bars.paint(topColor, bottomColor); });
+        bars.root.post(() -> { if (installed == bars) bars.page(topColor, bottomColor); });
+    }
+
+    /** A screen of the app's own stands over the page: both strips take its tone; null gives the page its own back. Main thread. */
+    static void cover(Integer color) {
+        SystemBars bars = installed;
+        if (bars == null) return;
+        bars.cover = color;
+        bars.page(bars.pageTop, bars.pageBottom);
+    }
+
+    private void page(int topColor, int bottomColor) {
+        pageTop = topColor;
+        pageBottom = bottomColor;
+        if (cover == null) paint(topColor, bottomColor); else paint(cover, cover);
     }
 
     private void height(View strip, int px) {

@@ -101,7 +101,7 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
   const swift = files('ios/Autark', /\.swift$/), java = files('android/app/src', /\.(java|kt|xml)$/);
   assert.ok(swift.length > 20 && java.length > 100, 'both apps are read');
   for (const file of swift) assert.doesNotMatch(code(file), /\bProgressView\b|\bUIActivityIndicatorView\b|\brepeatForever\b|\brotationEffect\b/, `${file}: use AutarkLoader`);
-  // UpdateBar's bar shows the download's real percentage; that is no load icon.
+  // UpdateBar's and UpdateScreen's bars show the download's real percentage; that is no load icon.
   for (const file of java) {
     const source = code(file).replace(/new ProgressBar\([^;]*progressBarStyleHorizontal\)/g, '');
     assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator|\bRotateAnimation\b|\.INFINITE\b|android:indeterminate|<(?:animated-)?rotate\b/, `${file}: use AutarkLoader`);
@@ -129,7 +129,7 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
 
 test('the native screens that wait show it', () => {
   for (const [file, uses] of [['ios/Autark/App/Views.swift', 2], ['ios/Autark/App/Quick/DictationView.swift', 1], ['ios/Autark/App/Quick/StoreDraftReview.swift', 2],
-    ['ios/Autark/Share/ShareViewController.swift', 1], [`${JAVA}EntranceScreen.java`, 1], [`${JAVA}pair/PairScreens.java`, 1],
+    ['ios/Autark/Share/ShareViewController.swift', 1], [`${JAVA}EntranceScreen.java`, 1], [`${JAVA}UpdateScreen.java`, 1], [`${JAVA}pair/PairScreens.java`, 1],
     [`${JAVA}feedback/FeedbackForm.java`, 1], [`${JAVA}phoneuse/TodoButton.java`, 1]] as const) {
     assert.equal(read(file).match(/(?<!\w)(?:new )?AutarkLoader\((?!moves)/g)?.length, uses, file);
   }

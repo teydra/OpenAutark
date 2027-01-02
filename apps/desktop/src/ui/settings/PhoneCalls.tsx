@@ -6,10 +6,10 @@
 import { useEffect } from 'preact/hooks';
 import type { AppCallMissing, AppCallRule } from '../../shared/model/app-calls.ts';
 import { usePhoneAgents } from '../lib/agents-phone.ts';
-import { openCallAccess, useCallWatch } from '../lib/call-watch.ts';
 import { can } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
+import { NoticeAccessRow } from './NoticeAccessRow.tsx';
 
 const HINT = 'Choose per app what happens when it rings on your linked Android phone. “Ask me” shows the call in Meetings and on your other devices. An agent you choose answers and talks as your AI; you can take the call back at any moment. Autark needs “notification access” on the phone to notice calls.';
 const ANSWERS = 'Answers and talks.';
@@ -36,7 +36,6 @@ export function PhoneCalls() {
 
 function PhoneCallRows() {
   const list = useAsync(() => rpc.call('appCalls.list'), []);
-  const access = useCallWatch();
   const agents = usePhoneAgents();
   const { apps = [], others = 'off', exceptions = [], helpers = [], helperUnavailable } = list.data ?? {};
   const answers = apps.some((rule) => rule.mode === 'agent' && rule.agentId);
@@ -69,11 +68,7 @@ function PhoneCallRows() {
           ]} onChange={(choice) => { void save(() => rpc.call('appCalls.choose', { choice, others: true })); }} />
         </Row>
       )}
-      {access !== null && (
-        <Row label="Notification access on this phone" hint={access ? 'On' : 'Off: calls on this phone are not noticed.'}>
-          <button type="button" class="button secondary small" onClick={openCallAccess}>Open Android settings</button>
-        </Row>
-      )}
+      <NoticeAccessRow />
       {fullAccess && (
         <Row label="Full access on this phone" hint="Agents can talk on calls, run commands, install apps and work on a second screen while you use yours">
           <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>

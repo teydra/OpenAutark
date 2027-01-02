@@ -152,38 +152,43 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   const button = (name) => settings.getByRole('button', { name, exact: true });
   // by its whole title: "Board" could also stand in another row's words
   const row = (title) => settings.locator('.set-row').filter({ has: page.getByText(title, { exact: true }) });
-  const inBar = (title) => page.locator('#settings-dashboard').getByRole('switch', { name: `${title} in the bar`, exact: true });
+  /** One item of the ⋯ in a plugin's row. */
+  const choose = async (title, item) => { await button(`More for ${title}`).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
   await rail('Board').waitFor();
   assert.equal(await rail('Garden').count(), 1, 'the first one stays');
-  await row('Board').getByText('Its dashboard is in the bar').waitFor();
+  await button('Open Board').waitFor();
+  assert.equal(await row('Board').getByText('Not in the bar').count(), 0);
   await pc.fits('Settings');
   await pc.shot('05-settings');
   await phone.go('#/settings/plugins');
-  await phone.page.locator('#settings-dashboard').getByText('Board', { exact: true }).waitFor();
+  await phone.page.locator('#settings-plugins').getByText('Board', { exact: true }).waitFor();
   await phone.fits('Settings on a phone');
   await phone.shot('06-settings-phone');
   await phone.context.close();
 
-  await inBar('Garden').click();
+  await choose('Garden', 'Take out of the bar');
   await rail('Garden').waitFor({ state: 'detached' });
   assert.equal(await rail('Board').count(), 1);
-  await row('Garden').getByText('Its dashboard is not in the bar').waitFor();
-  await button('Pause Board').click();
+  await row('Garden').getByText('Not in the bar').waitFor();
+  await choose('Board', 'Pause');
   await rail('Board').waitFor({ state: 'detached' });
   await row('Board').getByText('Paused').waitFor();
   assert.equal(await rail('Your own dashboard').count(), 0, 'an empty bar has no plus');
-  assert.equal(await inBar('Board').count(), 0, 'what is paused cannot be switched into the bar');
+  await button('More for Board').click();
+  await page.getByRole('menuitem', { name: 'Resume', exact: true }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: /the bar$/ }).count(), 0, 'what is paused cannot be put into the bar');
+  await page.keyboard.press('Escape');
   await button('Resume Board').click();
   await rail('Board').waitFor();
-  await inBar('Garden').click();
+  await choose('Garden', 'Show in the bar');
   await rail('Garden').waitFor();
 
   // ---- removed while it is out of the bar and paused: its folder is kept, and a new one of that name starts as any other
-  await inBar('Board').click();
+  await choose('Board', 'Take out of the bar');
   await rail('Board').waitFor({ state: 'detached' });
-  await button('Pause Board').click();
+  await choose('Board', 'Pause');
   await row('Board').getByText('Paused').waitFor();
-  await button('Remove Board').click();
+  await choose('Board', 'Remove');
   await settings.getByRole('alert').getByText(/^Remove Board\?/).waitFor();
   await pc.shot('07-remove');
   assert.ok(existsSync(path.join(plugins, 'board')), 'nothing before the answer');
@@ -196,7 +201,7 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   assert.ok(!JSON.stringify(choice.bars ?? {}).includes('board'), `no bar remembers it: ${JSON.stringify(choice)}`);
   await put('board', PAGE('Board', 'Board again', api));
   await rail('Board').waitFor();
-  await row('Board').getByText('Its dashboard is in the bar').waitFor();
+  await button('Open Board').waitFor();
   assert.equal(await rail('Garden').count(), 1);
 
   assert.deepEqual(errors, []);

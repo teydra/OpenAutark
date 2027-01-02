@@ -1,5 +1,6 @@
 // Owns: the whole way to phone control as a person walks it, by taps alone: the switch on the app's page, its notice, the one time Android is
-// allowed to install, Autark Control fetched by the app and installed, Android's switch refused, unlocked in App info and on, the microphone.
+// allowed to install, Autark Control fetched by the app and installed, Android's switch refused, unlocked in App info and on, notification access
+// looked at and skipped, the microphone, and that access on later from Settings.
 // The app is built with this machine's address and the add-on's checksum in it (phone-pc.yml, "The APK"); the first file it gets is a wrong
 // one. Never: settings written by adb in the person's place – screenUse (emulator-phone.mjs) does that for the proofs of other things.
 import { readFileSync } from 'node:fs';
@@ -84,6 +85,13 @@ export async function controlByTaps(phone) {
     await says('Turn it on now'); await phone.picture('control-unlocked');
     if (!await flip('Turn it on now', 'second-try')) throw new Error('Android still refuses the switch after "Allow restricted settings"');
 
+    await says('Let it notice calls'); await phone.picture('control-calls');
+    await phone.pressText('Open the setting');
+    await says('Allow notification access'); await phone.picture('control-calls-android'); // the add-on's own page, not the list of all apps
+    await back();
+    await says('Let it notice calls'); // back without it: still the same question
+    await phone.pressText('Skip');
+
     await says('Let it hear you'); await phone.picture('control-hear');
     await phone.pressText('Continue');
     const taps = await answered('While using the app');
@@ -92,6 +100,14 @@ export async function controlByTaps(phone) {
     fact(`by taps alone: the app refused a wrong file, fetched and installed ${NAME} (${file.length} bytes), Android refused the switch once and took it after "Allow restricted settings", the microphone's question took ${taps === 1 ? 'the first tap' : `${taps} taps`} with the bubble on the screen`);
     await phone.battery(); // the one question that follows, now that agents reach this phone
     await phone.openSettings(); await phone.picture('control-done');
+    if (phone.withPage) {
+      await phone.tap('button', 'Open Android settings');
+      await phone.pressText('Allow notification access'); await phone.pressText('Allow');
+      await until(() => shell('settings get secure enabled_notification_listeners'), (on) => typeof on === 'string' && on.includes(HAND), 'notification access to be on', 20_000, 1000);
+      await back(); await sleep(1500); await phone.picture('control-calls-later');
+      if (!(await shell(`pm list packages ${HAND}`)).includes(HAND)) throw new Error(`${NAME} is gone`);
+      fact('notification access: skipped in the guide, then switched on from Settings, Devices, without another install');
+    }
   } catch (error) {
     await phone.picture('control-stopped'); throw error;
   } finally {

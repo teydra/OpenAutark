@@ -359,38 +359,52 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await wide();
 
-  await part('Settings › Plugins has the same switches', async () => {
+  await part('Settings › Plugins puts one back into the bar', async () => {
     assert.ok(!(await ids()).includes('goals'), 'out on the phone width is out on the wide one, it is one device');
     await go('#/settings/plugins');
-    const goals = page.locator('#settings-dashboard').getByRole('switch', { name: 'Goals in the bar', exact: true });
-    await goals.waitFor();
-    await goals.scrollIntoViewIfNeeded();
+    await page.locator('#settings-plugins').getByText('Not in the bar', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'More for Goals', exact: true }).click();
+    const show = page.getByRole('menuitem', { name: 'Show in the bar', exact: true });
+    await show.waitFor();
     await both('settings');
-    await goals.click();
+    await show.click();
     await onRail('goals').waitFor();
   });
 
-  await part('Settings › Plugins: what is installed and what is new are two pages, on the PC and on the phone', async () => {
-    const choice = (label) => page.getByRole('radiogroup', { name: 'Plugins' }).getByRole('radio', { name: label, exact: true });
+  await part('Settings › Plugins is one page: the search, what is installed, and Build with AI, on the PC and on the phone', async () => {
+    const at = async (locator) => (await locator.boundingBox()).y;
     const installed = page.locator('#settings-plugins');
-    const discover = page.locator('#settings-plugins-discover');
     for (const [size, show] of [['pc', () => wide()], ['phone', () => phone(412)]]) {
       await go('#/tasks'); // where the phone's tabs stand
       await show();
       await go('#/settings/plugins');
       await installed.getByText('Goals', { exact: true }).first().waitFor();
-      assert.equal(await discover.count(), 0, 'no way to a new one on Installed');
-      await both(`${size}-installed`);
-      await choice('Discover').click();
-      await discover.getByText('Build one with AI', { exact: true }).waitFor();
-      assert.equal(await hash(), '#/settings/plugins/discover');
-      assert.equal(await installed.count(), 0, 'no installed list on Discover');
-      await both(`${size}-discover`);
+      const field = page.getByRole('searchbox', { name: 'Search plugins', exact: true });
+      const build = page.locator('#settings-plugins-build').getByText('Build with AI', { exact: true });
+      assert.ok(await at(field) < await at(installed) && await at(installed) < await at(build), 'in this order');
+      await both(`${size}-plugins`);
       await page.goBack();
-      await discover.waitFor({ state: 'detached' });
-      assert.equal(await hash(), '#/tasks', 'switching the two is no step of its own: one Back leaves Settings');
+      await installed.waitFor({ state: 'detached' });
+      assert.equal(await hash(), '#/tasks', 'one Back leaves Settings');
     }
     await wide();
+  });
+
+  await part('Settings › Plugins: a folder is added from the menu beside the search', async () => {
+    await go('#/settings/plugins');
+    const add = page.locator('#settings-plugins-add');
+    await page.locator('#settings-plugins').waitFor();
+    assert.equal(await add.count(), 0, 'not on the page by itself');
+    await page.getByRole('button', { name: 'More ways and devices', exact: true }).click();
+    const item = page.getByRole('menuitem', { name: /^Add a folder/ });
+    await item.waitFor();
+    await both('more-menu');
+    await item.click();
+    await add.getByRole('button', { name: 'Choose a folder', exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Choose a folder');
+    await both('add-folder');
+    await add.getByRole('button', { name: 'Cancel adding a folder', exact: true }).click();
+    await add.waitFor({ state: 'detached' });
   });
 
   assert.deepEqual(errors, []);
