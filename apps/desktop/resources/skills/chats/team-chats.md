@@ -3,7 +3,7 @@ description: "I open this when I delegate, receive a handoff, open a room or wor
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.79-beta.4
 -->
 
 # Team coordination
