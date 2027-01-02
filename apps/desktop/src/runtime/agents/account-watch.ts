@@ -57,3 +57,8 @@ export function accountWatch(services: RuntimeServices, turn: Pick<RoutedTurn, '
     },
   };
 }
+
+/** The account was switched off by the person (read live; an account that cannot be read counts as on). */
+export function accountSwitchedOff(services: RuntimeServices, accountId: string): boolean {
+  try { return services.accounts.get(accountId)?.enabled === false; } catch { return false; }
+}

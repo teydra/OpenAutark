@@ -98,6 +98,15 @@ export function whyLine(agent: Pick<CallAgentState, 'by' | 'why'>): string | und
   return `${agent.by.startsWith('agent:') ? 'brought in' : 'added'} – ${agent.why}`;
 }
 
+/** How long the sentence of an agent that hung up stays on the screen. */
+const HUNG_UP_MS = 120_000;
+
+/** "Ava hung up: In a test, back at ten." – each agent that left the call by itself and said why, for two minutes. */
+export function hungUpLines(state: Pick<CallLiveState, 'agents'>, now: number): string[] {
+  return state.agents.filter((agent) => agent.role === 'out' && agent.by === `agent:${agent.agentId}` && agent.why && now - agent.since < HUNG_UP_MS)
+    .sort((a, b) => a.since - b.since).map((agent) => `${agent.name} hung up: ${agent.why}`);
+}
+
 /**
  * The badge in the title row: the engine's short name ("ChatGPT Live"), "Quiet" added while the voice only listens. The
  * runtime names no voice for the chat's plain voice conversation: while this device runs it, the badge says "Voice chat".

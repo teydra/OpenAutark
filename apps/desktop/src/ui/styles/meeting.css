@@ -21,7 +21,7 @@
 .room-ask button.yes { color: var(--meeting-stage); background: var(--call-fg); }
 .room-ask button:disabled { opacity: .5; }
 .meeting-notice.watching { flex: none; white-space: normal; overflow-wrap: anywhere; max-height: 4em; overflow: auto; }
-.meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
+.meeting-notice.outside, .meeting-notice.hung-up { flex: none; color: inherit; white-space: normal; }
 .meeting-notice.recording { display: flex; align-items: center; gap: 8px; flex: none; color: inherit; white-space: normal; }
 .meeting-notice.recording::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--call-danger); }
 

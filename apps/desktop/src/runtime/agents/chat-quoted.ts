@@ -1,5 +1,5 @@
 // Markdown code stays prose in an agent's control text (#503).
-// Owns: which chat tags and idle marks a text shows as code. Never: matches an instruction or delivers a message.
+// Owns: which chat tags, idle marks and answers to a call (call-mark.ts) a text shows as code. Never: matches an instruction or delivers a message.
 //
 // The code is what marked – the app's Markdown renderer – reads as a code block or code span. Its tokens inside quotes and
 // list items carry no source offsets, so none are computed: the lexer gets a copy of the text in which each tag's `<` is a
@@ -60,7 +60,7 @@ const marksIn = (raw: string): number[] => (raw.includes('\uE000') ? [...raw.mat
 function viewOf(text: string, gaps: ReadonlyArray<{ from: number; to: number; with: string }>): string {
   const marked = (from: number, to: number) => text.slice(from, to).replace(/[<]/g, (char, at: number) => {
     if (char !== '<') return '\uE002';
-    return /^<\/?(?:chat|idle)\b/i.test(text.slice(from + at, from + at + 7)) ? `${from + at}` : '';
+    return /^<\/?(?:chat|idle|accept|reject)\b/i.test(text.slice(from + at, from + at + 9)) ? `${from + at}` : '';
   });
   let view = '';
   let at = 0;
@@ -136,7 +136,7 @@ function read(view: string, streaming: boolean, seen?: InlineSeen): QuotedTags {
  * there, though the opening tag stands before it on the line. `streaming`: more text may follow.
  */
 export function quotedTags(text: string, options: { streaming?: boolean; bodies?: readonly ChatBodyStart[]; seen?: InlineSeen } = {}): QuotedTags {
-  if (!/<\/?(?:chat|idle)\b/i.test(text)) return { at: new Set(), waiting: false }; // nothing to quote
+  if (!/<\/?(?:chat|idle|accept|reject)\b/i.test(text)) return { at: new Set(), waiting: false }; // nothing to quote
   const streaming = options.streaming === true;
   const gaps: Array<{ from: number; to: number; with: string }> = [];
   let found = read(viewOf(text, gaps), streaming, options.seen);

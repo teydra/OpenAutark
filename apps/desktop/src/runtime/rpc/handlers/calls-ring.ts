@@ -21,6 +21,7 @@ import type { CallInviteResult, RecentCall } from '../../../shared/model/call-li
 import { thisPc } from '../../calls/call-row.ts';
 import { clearCalls, listedCallIds } from '../../calls/cleared.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
+import { callAgents } from '../../calls/live/agent-call.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { floorOf } from '../../calls/live/live-wiring.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
@@ -103,7 +104,10 @@ export function register(table: HandlerTable): void {
     if (!known) throw new WorkforceError('not_found', 'No such agent.', { details: { agentId } });
     const closed = role === 'out' ? undefined : mayJoin(ctx.services, state, agentId, 'person', role);
     if (closed) throw new WorkforceError('conflict', `This agent cannot come in: ${closed}.`, { details: { agentId } });
-    return hubOf(ctx).setRole(callId, agentId, role, 'person');
+    const before = state.agents.find((agent) => agent.agentId === agentId)?.role;
+    const now = hubOf(ctx).setRole(callId, agentId, role, 'person');
+    if (role === 'in' && before !== 'in' && before !== 'knocking') callAgents(ctx.services, callId, [agentId]); // one that knocked asked itself
+    return now;
   });
   table.add('calls.floorTap', { agent: 'open', params: {
     type: 'object',
@@ -149,10 +153,12 @@ export function register(table: HandlerTable): void {
     for (const agentId of optStrings(o, 'agents', { maxItems: 20, max: 128 }) ?? []) {
       const agent = agents.find((one) => one.id === agentId);
       if (!agent) { result.refused.push({ name: quiet(() => ctx.services.org.get(agentId)?.name, undefined) ?? agentId, why: 'no active agent' }); continue; }
-      if (state.agents.find((one) => one.agentId === agentId)?.role === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
+      const before = state.agents.find((one) => one.agentId === agentId)?.role;
+      if (before === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
       const closed = mayJoin(ctx.services, state, agentId, 'person');
       if (closed) { result.refused.push({ name: agent.name, why: closed }); continue; }
       hub.setRole(callId, agentId, 'in', 'person');
+      if (before !== 'knocking') callAgents(ctx.services, callId, [agentId]);
       result.added.push(agent.name);
     }
     for (const person of optStrings(o, 'people', { maxItems: 10, max: 128 }) ?? []) {
