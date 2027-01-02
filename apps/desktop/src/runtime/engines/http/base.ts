@@ -309,6 +309,7 @@ export abstract class HttpEngine implements Engine {
         convo.addResults(results);
         // Beta: a chat.send with done: true ends the turn after its round; the model reads the results at its next wake.
         if (input.ends?.()) return { text: hide(texts.join('\n\n')).trim(), stop: 'done', usage: usage.result() };
+        if (input.clock) convo.addUserText?.(`Time: ${input.clock()}`); // behind the results; no role but the person's is taken by every server here, so it says what it is
       }
     } catch (error) {
       // A cut-off or refused answer was still billed: keep its tokens (and a reported cost) in the turn's usage.

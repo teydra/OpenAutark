@@ -16,6 +16,7 @@ export interface EngineCaps {
   ownTools: boolean; // brings its own shell/file/web tools (codex, claude, acp)
   fork?: boolean; // B-057: can fork a native session of the same account into a new one (Engine.fork – Codex thread/fork, Claude --fork-session)
   history?: boolean; // starts a conversation from earlier turns (EngineTurnInput.earlier); without it they come as text in `input`
+  clock?: boolean; // gives the model EngineTurnInput.clock itself; for an engine without it the hub adds the time to our tools' results (mcp/hub.ts)
 }
 
 /** One turn from before a fresh start, with its role: what was said to the agent, or what it said itself. */
@@ -163,6 +164,12 @@ export interface EngineTurnInput {
    * the HTTP engines stop their tool loop and end done; the other engines let the model answer once more.
    */
   ends?: () => boolean;
+  /**
+   * The time now, for the model's next request: "14:05", with the day in front once it changed (context/time.ts runClock). Asked when
+   * tool results go back, never when a tool is called, and appended behind them, so nothing before it changes: Claude Code through a
+   * hook (claude/clock.ts), Codex as an item of its own (codex/clock.ts), the HTTP engines after the results (http/base.ts).
+   */
+  clock?: () => string;
 }
 
 export interface EngineTurnResult {

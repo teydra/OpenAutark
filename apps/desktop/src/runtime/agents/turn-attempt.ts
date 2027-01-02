@@ -1,6 +1,5 @@
-// One engine attempt: wire its tools, stream, account guard and journal. Abort closes the
-// lease immediately. A cut engine that ignores the signal gets the same deadline as a
-// stopped turn (dispatch-settle.ts); the next attempt cannot inherit its late events.
+// One engine attempt: wire its tools, stream, account guard and journal. Abort closes the lease immediately. A cut engine that
+// ignores the signal gets the same deadline as a stopped turn (dispatch-settle.ts); the next attempt cannot inherit its late events.
 // Owns: engine callbacks, tool boundaries and measured usage. Never: decides failover,
 // settles wakes, or publishes the final result (turn.ts / turn-finish.ts).
 
@@ -27,6 +26,7 @@ import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-
 import { hadTo, type AttemptResult, type RoutedTurn, type ToolUse, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { unseenLines } from '../context/delta.ts';
 import { humanLabel } from '../context/render.ts';
+import { profileZone, runClock } from '../context/time.ts';
 import { ownerLine, requestedMoonwalk as requestedBy } from '../context/moon-order.ts';
 import { liveRoute, sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
@@ -318,12 +318,13 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     }
   };
 
+  const clock = runClock(() => services.clock.now(), () => profileZone(services)); // the time with each request of the turn
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
     requestedMoonwalk,
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
-  }, turn.hubTools, turn.route.engine) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
+  }, turn.hubTools, turn.route.engine, turn.engine.caps.clock ? undefined : clock) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
   // A cut (Stop, emergency stop, urgent interrupt at a boundary) ends the hub's calls and refuses late ones at once.
   const releaseLease = () => lease?.release();
   if (lease) watch.signal.addEventListener('abort', releaseLease, { once: true });
@@ -386,7 +387,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       },
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
-      onEvent, signal: watch.signal, beforeDispatch: () => { guard.check(); mark(); },
+      clock, onEvent, signal: watch.signal, beforeDispatch: () => { guard.check(); mark(); },
       ...(chatRunOf(request.runId) ? { ends: endsAsked(request.runId) } : {}), // Beta: a chat.send with done: true ends the turn (agents/chat-tool.ts)
     });
     result = await (request.control.waitForAttempt?.(pending, watch.signal) ?? pending);
