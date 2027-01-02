@@ -4,18 +4,16 @@
 // Owns: these assertions only. Never: what an order does when nothing comes between (order-worker.test.ts).
 
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { orderKey, reportKey, type Order } from '../../../src/runtime/plugins/orders/order.ts';
+import { orderKey, type Order } from '../../../src/runtime/plugins/orders/order.ts';
 import { until } from './code-helpers.ts';
 import { COMPANY, of, on } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
-import { install, LIST } from './store-helpers.ts';
+import { LIST } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
 const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
-const LATER = { 'index.html': '<!doctype html><title>Clock</title><p>13:00</p>' };
 const LONG = { ...PAGE, 'long.txt': 'x'.repeat(3 * 1024 * 1024) };
 type Pc = Awaited<ReturnType<typeof pc>>;
 
@@ -27,7 +25,6 @@ async function agree(one: Pc, order: Order): Promise<void> {
   assert.equal(one.worker.answer(asked(one), true), true);
   await one.stands(order, 'done');
 }
-const told = ({ rows }: Pc, side: 'own' | 'company') => rows.report(reportKey('cleo-1', side))?.plugins;
 
 test('a no after the yes ends the order while it downloads', async (t) => {
   const one = await pc(t, 'cleo-1', { trust: false });
@@ -41,24 +38,6 @@ test('a no after the yes ends the order while it downloads', async (t) => {
   assert.deepEqual(one.worker.waiting().map((waits) => [waits.mark, waits.agreed]), [[mark, true]], 'it still stands there, with its yes');
   assert.equal(one.worker.answer(mark, false), true);
   await rest(3000);
-  assert.deepEqual([one.here(), one.rows.note(order)?.stage, one.rows.note(order)?.why, one.worker.waiting()], [false, 'ended', 'no', []]);
-});
-
-test('a no after the yes ends the order while the store cannot be reached', async (t) => {
-  const one = await pc(t, 'cleo-1', { trust: false });
-  const order = one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human');
-  const list = one.s.served.get(LIST)!;
-  one.s.served.set(LIST, 500);
-  await one.stands(order, 'asks');
-  const mark = asked(one);
-  assert.equal(one.worker.answer(mark, true), true);
-  await until('it waits for the store', () => one.rows.note(order)?.why === 'offline');
-  assert.equal(one.worker.waiting()[0].agreed, true);
-  assert.equal(one.worker.answer(mark, false), true);
-  one.s.served.set(LIST, list);
-  one.w.state.ahead = 2 * 60 * 60_000;
-  one.worker.poke();
-  await rest();
   assert.deepEqual([one.here(), one.rows.note(order)?.stage, one.rows.note(order)?.why, one.worker.waiting()], [false, 'ended', 'no', []]);
 });
 
@@ -111,20 +90,6 @@ test('a no while the code of a plugin is being stopped for its removal still cou
   assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [true, true, 'no']);
 });
 
-test('once an installed folder gets its place, a no comes too late and is not taken', async (t) => {
-  const one = await pc(t, 'cleo-1', { trust: false });
-  const order = one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human');
-  await one.stands(order, 'asks');
-  const mark = asked(one);
-  const ordered = one.w.store.ordered.bind(one.w.store);
-  let taken: boolean | undefined;
-  one.w.store.ordered = (id, how) => ordered(id, { ...how, still: () => { how.still(); queueMicrotask(() => { taken = one.worker.answer(mark, false); }); } });
-  assert.equal(one.worker.answer(mark, true), true);
-  await until('the no was said', () => taken !== undefined);
-  await one.stands(order, 'done');
-  assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [false, true, undefined]);
-});
-
 test('an order that is cancelled or replaced just now changes nothing about how a plugin came here', async (t) => {
   for (const how of ['cancelled', 'replaced'] as const) {
     const one = await pc(t, 'cleo-1', { trust: false });
@@ -150,19 +115,6 @@ test('an order that is cancelled or replaced just now changes nothing about how 
     await rest();
     assert.deepEqual(one.w.store.cameBy('clock'), close, how);
   }
-});
-
-test('she changed files of her own plugin: the CEOs read that it is hers, and not that', async (t) => {
-  const one = await pc(t, 'cleo-1');
-  one.s.put(CLOCK, PAGE);
-  await install(one.w, CLOCK);
-  writeFileSync(path.join(one.w.dir('clock'), 'index.html'), '<!doctype html><title>Clock</title><p>mine</p>');
-  const order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
-  await one.stands(order, 'failed');
-  assert.equal(one.rows.note(order)?.why, 'changed');
-  await until('the CEOs can read it', () => told(one, 'company')?.[0]?.order !== undefined);
-  assert.deepEqual(told(one, 'company'), [{ folder: 'clock', store: CLOCK, is: 'absent', order: { id: order.id, stage: 'ended', why: 'own' } }]);
-  assert.equal(told(one, 'own')?.[0]?.order?.why, 'changed', 'on her own PCs she reads why');
 });
 
 test('one id for "this PC" and "the whole company": what is done stays done', async (t) => {

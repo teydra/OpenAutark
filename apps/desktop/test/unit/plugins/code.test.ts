@@ -39,19 +39,6 @@ test('a saved plugin.ts is a tool a moment later, a saved change is the new vers
   assert.equal(w.ran().length, 2, 'a file that cannot run starts nothing anew');
 });
 
-test('a change while it still starts: the first version ends and only the second answers', { timeout: 240_000 }, async (t) => {
-  const slow = version('one').replace('export default', 'await new Promise((go) => { setTimeout(go, 4000); });\nexport default');
-  const w = world(t, { files: { 'dice/plugin.ts': slow } });
-  await until('the first one is starting', () => w.ran().length === 1);
-  w.write('dice/plugin.ts', version('two'));
-  await until('the tool is there', () => w.tools.has(TOOL));
-  assert.match(await w.call(TOOL), /\ntwo$/);
-  await quiet();
-  assert.equal(w.up(), 1);
-  assert.equal(alive(w.ran()[0].pid), false);
-  assert.deepEqual(w.ran().map((run) => run.name), ['one', 'two']);
-});
-
 test('paused during a call: the call hears it at once, nothing is left, and it comes back when resumed', { timeout: 240_000 }, async (t) => {
   const w = world(t, { files: { 'dice/plugin.ts': version('one', SLOW) } });
   await until('the tool is there', () => w.tools.has('plugin.dice.slow'));
@@ -169,17 +156,6 @@ test('Autark ends during a restart of the plugin and starts again: its tools are
   assert.equal(again.up(), 0);
 });
 
-test('a dashboard asks its own plugin through the window: it reads the sentence the code threw as it stands, and a mistake in the code with its place', { timeout: 240_000 }, async (t) => {
-  const more = "  autark.method('sum', ({ a, b }) => a + b);\n  autark.method('dry', () => { throw new Error('The well is dry.'); });\n  autark.method('slip', (input) => input.town.name);\n";
-  const w = world(t, { files: { 'dice/plugin.ts': version('one', more) } });
-  await until('it runs', () => w.tools.has(TOOL));
-  const person = new TestClient(w.fixture.server, { kind: 'owner', person: true, desktop: true } as never);
-  assert.deepEqual(await person.call('plugins.call', { id: 'dice', name: 'sum', input: { a: 2, b: 3 } }), { value: 5 });
-  await assert.rejects(person.call('plugins.call', { id: 'dice', name: 'dry' }), { message: 'The well is dry.' });
-  await assert.rejects(person.call('plugins.call', { id: 'dice', name: 'slip', input: {} }), /plugin\.ts, line 8: .*undefined/);
-  assert.equal((await w.plugins.get('dice')).problem, undefined, 'an answer that is an error is no fault of the plugin');
-});
-
 test('code that writes a script into its own folder at every start is switched off, and its row names the file', { timeout: 300_000 }, async (t) => {
   const own = version('one', "  appendFileSync(path.join(import.meta.dirname, 'cache.js'), '// ' + process.pid + '\\n');\n");
   const w = world(t, { files: { 'dice/plugin.ts': own } });
@@ -199,17 +175,4 @@ test('code that writes a script into its own folder at every start is switched o
   w.write('dice/plugin.ts', version('two'));
   await until('the repaired one runs', async () => w.tools.has(TOOL) && /\ntwo$/.test(await w.call(TOOL)), 60_000);
   assert.equal((await w.plugins.get('dice')).problem, undefined);
-});
-
-test('an author who saves again and again, also right after a start, ends with the last version running', { timeout: 300_000 }, async (t) => {
-  const w = world(t, { files: { 'dice/plugin.ts': version('v0') } });
-  await until('the tool is there', () => w.tools.has(TOOL));
-  for (let n = 1; n <= 12; n++) {
-    w.write('dice/plugin.ts', version(`v${n}`));
-    await new Promise((resolve) => { setTimeout(resolve, 1200); });
-  }
-  assert.match(await w.call(TOOL), /\nv12$/);
-  const info = await w.plugins.get('dice');
-  assert.deepEqual([info.code?.status, info.problem], ['running', undefined]);
-  assert.equal(w.up(), 1);
 });

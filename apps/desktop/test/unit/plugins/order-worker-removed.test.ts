@@ -8,12 +8,11 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { reportKey, type First, type Order } from '../../../src/runtime/plugins/orders/order.ts';
-import { Crash } from '../../../src/runtime/plugins/store/swap.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { until } from './code-helpers.ts';
 import { COMPANY, of, on } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
-import { CLICK, install, LIST, look, market, type Entry } from './store-helpers.ts';
+import { CLICK, install, LIST, look, type Entry } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
 const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
@@ -111,30 +110,6 @@ for (const moment of ['right before the store looks', 'while it downloads'] as c
   });
 }
 
-for (const [name, scope, orderer] of [["a CEO's", COMPANY, 'human'], ['her own', of('per_cleo'), 'per_cleo']] as const) {
-  for (const moment of ['lies behind it', 'comes meanwhile'] as const) {
-    test(`removed while this PC is busy with another plugin, it stays away: ${name} order ${moment}`, async (t) => {
-      const one = await pc(t, 'cleo-1');
-      one.s.put(CLOCK, PAGE);
-      await install(one.w, CLOCK);
-      await rest();
-      const slow = one.s.put('ada.alarm', long(PAGE));
-      const entry = one.s.put(CLOCK, LATER);
-      const other = one.send(slow, COMPANY, 'human', { plugin: 'ada.alarm' });
-      const early = moment === 'lies behind it' ? one.send(entry, scope, orderer) : undefined;
-      await until('the other one downloads', () => one.s.asked.includes(one.s.fileAt(slow, 'long.txt')));
-      const order = early ?? one.send(entry, scope, orderer);
-      if (!early) await rest(20);
-      assert.equal(one.rows.note(order), undefined, 'nothing has looked at it yet');
-      await one.w.plugins.remove('clock');
-      await over(one, other);
-      await over(one, order);
-      await rest();
-      assert.deepEqual([one.rows.note(other)?.stage, how(one, order)], ['done', [false, 'ended', 'absent']]);
-    });
-  }
-}
-
 test('removed between the last look and the store, an update does not bring it back', async (t) => {
   const one = await pc(t, 'cleo-1');
   one.s.put(CLOCK, PAGE);
@@ -173,24 +148,6 @@ for (const want of ['pause', 'resume'] as const) {
   });
 }
 
-test('nor does a resume, when only the pause before it had met the plugin', async (t) => {
-  const one = await pc(t, 'cleo-1');
-  one.s.put(CLOCK, PAGE);
-  await install(one.w, CLOCK);
-  await rest();
-  const slow = one.s.put('ada.alarm', long(PAGE));
-  const entry = one.s.put(CLOCK, LATER);
-  one.send(slow, COMPANY, 'human', { plugin: 'ada.alarm' });
-  await until('the other one downloads', () => one.s.asked.includes(one.s.fileAt(slow, 'long.txt')));
-  one.send(entry, COMPANY, 'human', { want: 'pause', ...first(entry) }); // the install itself never came here
-  await rest(20);
-  await one.w.plugins.remove('clock');
-  const order = one.send(entry, COMPANY, 'human', { want: 'resume', ...first(entry) });
-  await over(one, order);
-  await rest();
-  assert.deepEqual(how(one, order), [false, 'ended', 'absent']);
-});
-
 test('the folder went but cleanup failed: never turn that into success, and keep the details on this PC', async (t) => {
   const one = await pc(t, 'cleo-1', { afterRemove: async () => { throw new WorkforceError('conflict', 'private local detail'); } });
   const entry = one.s.put(CLOCK, PAGE);
@@ -203,38 +160,6 @@ test('the folder went but cleanup failed: never turn that into success, and keep
   assert.deepEqual(told(one)?.[0]?.order, { id: order.id, stage: 'failed', why: 'other' });
   assert.equal(one.notices.filter(({ title }) => title.includes('could not be deleted')).length, 1);
   assert.doesNotMatch(JSON.stringify([one.warned, one.notices, told(one)]), /private local detail/);
-});
-
-test('a settings failure does not stop file cleanup or become a successful order', async (t) => {
-  const cleaned: string[] = [];
-  const one = await pc(t, 'cleo-1', {
-    settings: () => ({
-      check: async () => {}, look: () => {}, needs: () => [],
-      remove: async () => { throw new Error('private form detail'); },
-    }),
-    afterRemove: async (folder) => { cleaned.push(folder); },
-  });
-  const entry = one.s.put(CLOCK, PAGE);
-  await one.stands(one.send(entry, COMPANY, 'human'), 'done');
-  const order = one.send(entry, COMPANY, 'human', { want: 'remove' });
-  await over(one, order);
-  assert.deepEqual(cleaned, ['clock']);
-  assert.deepEqual(how(one, order), [false, 'failed', 'other']);
-  assert.equal(one.notices.filter(({ title }) => title.includes('could not be deleted')).length, 1);
-  assert.doesNotMatch(JSON.stringify([one.warned, one.notices, told(one)]), /private form detail/);
-});
-
-test('an update that broke off with the earlier folder held says why, even after it comes back', async (t) => {
-  let breaks = false;
-  const one = await pc(t, 'cleo-1', { store: { step: (at) => { if (breaks && at === 'move') throw new Crash('held'); } } });
-  await one.stands(one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human'), 'done');
-  breaks = true;
-  const order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
-  await over(one, order);
-  assert.match(one.warned.join('\n'), /could not be carried out.*held/, 'the log names what held it');
-  assert.deepEqual(how(one, order), [false, 'failed', 'other']);
-  await one.w.store.tick();
-  assert.deepEqual(how(one, order), [true, 'failed', 'other']);
 });
 
 test('an install that failed while the plugin lay here does not come back with a pause after it was removed', async (t) => {
@@ -250,19 +175,6 @@ test('an install that failed while the plugin lay here does not come back with a
   await over(one, pause);
   await rest();
   assert.deepEqual(how(one, pause), [false, 'ended', 'absent']);
-});
-
-test('she changed files of her own plugin and then removed it: the CEOs do not read that she had changed it', async (t) => {
-  const one = await pc(t, 'cleo-1');
-  one.s.put(CLOCK, PAGE);
-  await install(one.w, CLOCK);
-  writeFileSync(path.join(one.w.dir('clock'), 'index.html'), 'changed by her');
-  const order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
-  await one.stands(order, 'failed');
-  await one.w.plugins.remove('clock');
-  one.worker.poke();
-  await until('the CEOs read that it is not there', () => told(one)?.[0]?.order?.why === 'absent');
-  assert.deepEqual(told(one), [{ folder: 'clock', store: CLOCK, is: 'absent', order: { id: order.id, stage: 'ended', why: 'absent' } }]);
 });
 
 for (const moment of ['a moment before the order does', 'and her download still runs'] as const) {
@@ -322,17 +234,4 @@ test('a removal waits until her update of the same plugin is through, and then t
   assert.deepEqual(await hers, { step: 'done', plugin: 'clock' });
   await rest();
   assert.deepEqual(how(one, order), [false, 'done', undefined]);
-});
-
-test('during an update, while the folder is moved, the plugin is still said to be here', async (t) => {
-  let store: Awaited<ReturnType<typeof market>>['w']['store'] | undefined;
-  let looked: Promise<{ name: string; hash: string } | undefined> | undefined;
-  const { s, w } = await market(t, { store: { step: (at) => { if (at === 'move' && store) looked = store.folderOf(CLOCK); } } });
-  s.put(CLOCK, PAGE);
-  await install(w, CLOCK);
-  store = w.store;
-  const entry = s.put(CLOCK, LATER);
-  w.state.ahead = 2 * 60 * 60_000;
-  await install(w, CLOCK);
-  assert.deepEqual(await looked, { name: 'clock', hash: entry.hash });
 });

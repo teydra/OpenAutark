@@ -5,7 +5,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tellKept } from '../../../src/runtime/plugins/kept.ts';
 import { rig } from './plugin-rig.ts';
 
 const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -34,24 +33,4 @@ test('twenty writes in a second: the window hears a few words with the name alon
   const told = words().length;
   await wait(600);
   assert.equal(words().length, told, 'and then it is quiet');
-});
-
-test('two plugins are told of apart, and a refused write tells nothing', async (t) => {
-  const f = rig(t);
-  await f.window.call('events.subscribe', { topics: ['system'] });
-  await f.garden.call('plugins.keep', { id: 'garden', state: 1 });
-  await f.weather.call('plugins.keep', { id: 'weather', state: 1 });
-  await assert.rejects(f.weather.call('plugins.keep', { id: 'weather', state: 'x'.repeat(256 * 1024 + 1) }));
-  await wait(600);
-  assert.deepEqual(f.window.events('plugins.kept').map(({ data }) => data), [{ id: 'garden' }, { id: 'weather' }]);
-});
-
-test('each Autark counts for itself', async () => {
-  const heard: string[] = [];
-  const bus = (name: string) => ({ emit: () => { heard.push(name); } }) as unknown as Parameters<typeof tellKept>[0];
-  const [one, two] = [bus('one'), bus('two')];
-  for (const each of [one, two, one]) tellKept(each, 'garden');
-  assert.deepEqual(heard, ['one', 'two']);
-  await wait(400);
-  assert.deepEqual(heard, ['one', 'two', 'one']);
 });

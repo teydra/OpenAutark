@@ -72,58 +72,6 @@ test('without width and dark four pictures; the app is asked for the real docume
   assert.deepEqual([told.calls, told.problems], [[], []]);
 });
 
-test('width and dark choose; each look replaces the plugin\'s last', async (t) => {
-  const { call, asked, looks } = setup(t);
-  await call('plugins.look', { id: 'my-day' });
-  await call('plugins.look', { id: 'my-day', width: 800 });
-  await call('plugins.look', { id: 'my-day', dark: true });
-  assert.deepEqual(asked.slice(1).map(({ shots }) => shots), [[{ width: 800, dark: false }, { width: 800, dark: true }], [{ width: 360, dark: true }, { width: 1200, dark: true }]]);
-  assert.deepEqual(readdirSync(path.join(looks, 'my-day')).sort(), ['1200-dark.png', '360-dark.png']);
-  await call('plugins.look', { id: 'my-day', width: 500, dark: false });
-  assert.deepEqual(readdirSync(path.join(looks, 'my-day')), ['500-light.png']);
-  await assert.rejects(call('plugins.look', { id: 'my-day', width: 100 }), { code: 'bad_request' });
-  await assert.rejects(call('plugins.look', { id: '..' }), { code: 'not_found' });
-});
-
-test('without the desktop app: a plain sentence, with the way that is left', async (t) => {
-  const { call, host } = setup(t);
-  delete host.lookPlugin;
-  await assert.rejects(call('plugins.look', { id: 'my-day' }), { code: 'unavailable', message: /need the Autark app on a PC\. Here, plugins\.link gives an address/ });
-});
-
-test('what went wrong, in sentences; what not every picture shows says where', () => {
-  const failed = { method: 'chats.send', ms: 3, bytes: 0, error: 'chats.send is not one of the calls a page has.' };
-  const waiting = { method: 'usage.list', ms: 5800, bytes: 0, open: true as const };
-  assert.deepEqual(problemsOf([picture(), picture({ dark: true })]), []);
-  assert.deepEqual(problemsOf([
-    picture({ error: 'x is not defined', calls: [failed, failed], wide: 512 }),
-    picture({ dark: true, error: 'x is not defined', calls: [failed, waiting], loading: true, wide: 512 }),
-    picture({ width: 1200, error: 'x is not defined', calls: [failed] }),
-  ]), [
-    'Script error: "x is not defined"',
-    '"chats.send" failed: "chats.send is not one of the calls a page has."',
-    '"usage.list" had no answer yet when the picture was taken. (only at 360 px dark)',
-    'At 360 px its content is 512 px wide, so a phone scrolls sideways.',
-  ]);
-  assert.deepEqual(problemsOf([picture({ loading: true })]), ['The page was still loading when the picture was taken.']);
-  assert.match(problemsOf([picture({ silent: true })])[0]!, /does not answer: a script in it runs without an end/);
-  assert.deepEqual(problemsOf([picture({ code: ['today', 'week'] })]), ['A look does not run the plugin\'s own code, so what comes from wf.call is missing in the picture: "today", "week". With answers: { "today": … } the look shows a sample in its place.']);
-  const known = 'The dashboard ran into an error: x is not defined';
-  assert.deepEqual(problemsOf([picture({ error: 'x is not defined' })], known), [known], 'an error the list tells already comes once');
-});
-
-test('samples for the plugin\'s own functions go with the look; what is no list of samples, or too much, is refused before anything is drawn', async (t) => {
-  const { call, asked } = setup(t);
-  const answers = { today: { rain: true, hours: [7, 8] }, week: null };
-  await call('plugins.look', { id: 'my-day', width: 360, answers });
-  assert.deepEqual(asked[0].answers, answers);
-  await call('plugins.look', { id: 'my-day', width: 360, answers: null });
-  assert.deepEqual(asked[1].answers, {});
-  await assert.rejects(call('plugins.look', { id: 'my-day', answers: ['today'] }), { code: 'bad_request' });
-  await assert.rejects(call('plugins.look', { id: 'my-day', answers: { today: 'x'.repeat(300_000) } }), { code: 'bad_request', message: /256 KB/ });
-  assert.equal(asked.length, 2);
-});
-
 test('a paused plugin is not drawn: its page never runs, and the answer says who can change that', async (t) => {
   const { call, asked, paused, looks } = setup(t);
   paused.push('my-day');

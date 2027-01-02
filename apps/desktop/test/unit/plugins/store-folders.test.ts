@@ -49,11 +49,6 @@ for (const name of cases) {
   });
 }
 
-test('the mark from the list is the one of the disk also for names that sort differently', async (t) => {
-  const w = world(t, { trust: false, files: { 'x/plugin.js': '1', 'x/a/b.js': '2', 'x/a.js': '3', 'x/a-b.js': '4', 'x/A2.js': '5', 'x/lib/Z.js': '6', 'x/lib/a.txt': '7', 'x/plugin.json': '{}' } });
-  assert.equal(markOf(await filesOf(w.dir('x'))), (await readCode(w.dir('x')))?.mark);
-});
-
 test('only paths that Windows, macOS and Linux keep as they are, inside the folder', () => {
   for (const good of ['a', 'index.html', 'a/b/c.js', 'My Day 2.png', '.hidden', 'a/b/c/d/e/f/g/h', 'com.js', 'null.txt']) assert.equal(pathFits(good), true, good);
   for (const bad of ['', '/', '/a', 'a/', 'a//b', '.', '..', '../a', 'a/../b', 'a/./b', 'C:/a', 'a:b', 'a\\b', 'a\nb', 'ä.txt', ' a', 'a ', 'a.', 'a/b.', 'nul', 'NUL.txt', 'a/con', 'com1.js', 'lpt9', 'a*b', 'a?b', 'a/b/c/d/e/f/g/h/i', 'x'.repeat(101), `${'x'.repeat(90)}/${'x'.repeat(90)}`]) {

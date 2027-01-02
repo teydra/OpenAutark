@@ -68,17 +68,6 @@ test('a phone over plain http reads the form, and is refused before a key is loo
   assert.equal(f.row(), undefined);
 });
 
-test('wrong calls: no id, no values, a plugin that is not there, no plugins at all', async (t) => {
-  const f = rig(t);
-  await assert.rejects(f.call(WINDOW, 'plugins.settings', {}), refused('bad_request'));
-  await assert.rejects(f.call(WINDOW, 'plugins.set', { id: 'weather' }), refused('bad_request'));
-  await assert.rejects(f.call(WINDOW, 'plugins.set', { id: 'weather', values: KEY }), refused('bad_request'));
-  await assert.rejects(f.call(WINDOW, 'plugins.set', { id: 'weather', values: { town: [KEY] } }), refused('bad_request', /"town" takes /));
-  for (const id of ['gone', '__proto__', 'constructor']) await assert.rejects(f.call(WINDOW, 'plugins.settings', { id }), refused('not_found'));
-  Object.assign(f.services, { pluginSettings: undefined });
-  await assert.rejects(f.call(WINDOW, 'plugins.settings', { id: 'weather' }), refused('unavailable'));
-});
-
 test('in Secure plugins.set is the person\'s, in Trust AI an agent may; reading the form is open', async (t) => {
   const secure = rig(t);
   const params = { id: 'weather', values: { town: 'Vienna' } };

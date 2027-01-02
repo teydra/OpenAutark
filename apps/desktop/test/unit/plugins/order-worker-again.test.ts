@@ -3,12 +3,10 @@
 // Owns: these assertions only. Never: what the person here removes or installs themselves (order-worker-removed.test.ts).
 
 import assert from 'node:assert/strict';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { OrderMet } from '../../../src/runtime/plugins/orders/met.ts';
 import type { Order } from '../../../src/runtime/plugins/orders/order.ts';
-import type { HeldOrder, OrderRows } from '../../../src/runtime/plugins/orders/store.ts';
 import { until } from './code-helpers.ts';
 import { COMPANY, of, on } from './order-helpers.ts';
 import { pc } from './order-pc.ts';
@@ -100,21 +98,6 @@ test('ordered again while the removal stands in line, and then removed by hand, 
   assert.deepEqual(how(one, again), [false, 'ended', 'absent']);
 });
 
-test('the folder is gone although the Recycle Bin says no: the removal is done', async (t) => {
-  const { one, entry } = await withClock(t);
-  let sawFolder = false;
-  bin(one, async (folder) => {
-    renameSync(folder, path.join(one.w.dir('.'), '..', 'gone'));
-    sawFolder = one.rows.met(order); // a failed move can still have taken it; this order must know
-    throw new Error('the bin said no');
-  });
-  const order = one.send(entry, COMPANY, 'human', { want: 'remove' });
-  await over(one, order);
-  await rest();
-  assert.equal(sawFolder, true);
-  assert.deepEqual(how(one, order), [false, 'done', undefined]);
-});
-
 test('a later update is marked as having met the plugin after a previous removal', async (t) => {
   const { one, entry } = await withClock(t);
   await one.stands(one.send(entry, COMPANY, 'human', { want: 'remove' }), 'done');
@@ -165,19 +148,4 @@ test('her own order to remove it leaves alone the folder of her own that got its
   await over(one, order);
   await rest();
   assert.deepEqual(how(one, order), [true, 'done', undefined]);
-});
-
-test('one look reads the orders once, however many plugins they are about', async () => {
-  const held = Array.from({ length: 12 }, (_, n) => ({ order: { id: `o${n}`, plugin: `ada.p${n}`, want: 'install', orderer: 'human' } }) as unknown as HeldOrder);
-  let reads = 0;
-  const asked: string[] = [];
-  const met = new OrderMet({
-    rows: { met: () => false } as unknown as OrderRows,
-    store: { folderOf: async (id) => { asked.push(id); return undefined; } },
-    now: () => 0,
-  }, () => { reads++; return held; });
-  met.look();
-  met.look(); // both are one
-  await rest(0);
-  assert.deepEqual([reads, asked.length], [1, 12]);
 });

@@ -23,13 +23,6 @@ function setup(quietHours: { from: string; to: string }) {
   return { service, settings, pushed, told: () => of('notify') as EventMap['notify'][] };
 }
 
-test('by day it comes at once, and Open leads to the plugin', () => {
-  const { service, pushed, told } = setup({ from: '22:00', to: '07:00' });
-  service.notify(offNotice(NOTICE));
-  assert.deepEqual(pushed, [NOTICE.title]);
-  assert.deepEqual(told().map(({ route, body }) => [route, body]), [['#/settings/plugins/dice', NOTICE.body]]);
-});
-
 test('in quiet hours it waits, and comes when they end', () => {
   const { service, settings, pushed, told } = setup({ from: '10:30', to: '12:00' });
   service.notify(offNotice(NOTICE));

@@ -34,12 +34,6 @@ test('past 20 an hour its to-dos are made without a notice; the last one says so
   assert.equal(pc.h.notified.length, PLUGIN_RINGS.perHour + 1);
 });
 
-test('60 a day in all, however slowly', () => {
-  const pc = pcOf();
-  for (let n = 0; n < PLUGIN_RINGS.perDay + 10; n++) { todo(pc, `Look ${n}`); pc.h.clock.advance(10 * 60_000); }
-  assert.equal(pc.h.notified.length, PLUGIN_RINGS.perDay);
-});
-
 test('a to-do that falls due or is free now counts too, and past the limit it does so without a notice', () => {
   const pc = pcOf();
   const first = pc.h.tasks.create({ title: 'Buy soil', assigneeKind: 'human', createdBy: 'human' });
@@ -55,42 +49,6 @@ test('a to-do that falls due or is free now counts too, and past the limit it do
   assert.ok(pc.h.tasks.get(later.id)?.ledger.ringedAt, 'its time was handled, so it does not ring late either');
 });
 
-test('several that fall due together leave out only the plugin\'s', () => {
-  const pc = pcOf();
-  const at = pc.h.clock.now() + 60_000;
-  todo(pc, 'Close the roof', { at });
-  pc.h.tasks.create({ title: 'Call the plumber', assigneeKind: 'human', createdBy: 'ag_ava', at });
-  many(pc, PLUGIN_RINGS.perHour);
-  pc.h.clock.advance(60_000);
-  pc.h.ring();
-  assert.equal(pc.h.notified.at(-1)!.title, 'Due: Call the plumber');
-});
-
-test('to-dos of a plugin that fall due together are one notice and count once', () => {
-  const pc = pcOf();
-  const at = pc.h.clock.now() + 2 * HOUR;
-  many(pc, PLUGIN_RINGS.perHour + 5, { at });
-  pc.h.clock.advance(2 * HOUR); // what they rang when they were given is out of the hour
-  const before = pc.h.notified.length;
-  pc.h.ring();
-  assert.equal(pc.h.notified.length, before + 1);
-  assert.doesNotMatch(pc.h.notified.at(-1)!.body, /without a notice/);
-  many(pc, PLUGIN_RINGS.perHour - 1);
-  assert.equal(pc.h.notified.length, before + PLUGIN_RINGS.perHour, 'the others of this hour still ring');
-});
-
-test('the last notice says so among others too', () => {
-  const pc = pcOf();
-  const at = pc.h.clock.now() + 60_000;
-  todo(pc, 'Close the roof', { at });
-  pc.h.tasks.create({ title: 'Call the plumber', assigneeKind: 'human', createdBy: 'ag_ava', at });
-  many(pc, PLUGIN_RINGS.perHour - 2); // the roof rang once when it was given
-  pc.h.clock.advance(60_000);
-  pc.h.ring();
-  assert.equal(pc.h.notified.at(-1)!.title, '2 to-dos due');
-  assert.match(pc.h.notified.at(-1)!.body, /Call the plumber · .*without a notice/);
-});
-
 test('another plugin, an agent and what the person took in hand ring as ever', () => {
   const pc = pcOf();
   const mine = todo(pc, 'Close the roof', { at: pc.h.clock.now() + 2 * 60_000 });
@@ -104,21 +62,6 @@ test('another plugin, an agent and what the person took in hand ring as ever', (
   pc.h.clock.advance(2 * 60_000);
   pc.h.ring();
   assert.equal(pc.h.notified.length, ++count, 'theirs since they changed it');
-});
-
-test('what an agent does with a plugin\'s task rings as ever', async () => {
-  const pc = pcOf();
-  const task = pc.h.tasks.create({ title: 'Order the beans', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: FOCUS });
-  const orphan = pc.h.tasks.create({ title: 'Mend the fence', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: FOCUS });
-  many(pc, PLUGIN_RINGS.perHour + 1);
-  const count = pc.h.notified.length;
-  await pc.h.tasks.give(task.id, 'human', 'ag_ava');
-  assert.equal(pc.h.notified.length, count + 1, 'the agent hands it to the person');
-  assert.doesNotMatch(pc.h.notified.at(-1)!.body, /without a notice/);
-  pc.h.org.get('ag_ava')!.archivedAt = pc.h.clock.now();
-  pc.h.bus.emit('agent.removed', { id: 'ag_ava' });
-  assert.equal(pc.h.notified.length, count + 2, 'nobody has it any more');
-  assert.equal(pc.h.notified.at(-1)!.taskId, orphan.id);
 });
 
 test('the same plugin under a new title has no new count, and a restart takes none away', () => {

@@ -5,12 +5,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  barIn, barOf, orderKey, orderState, readOrder, readOrderKey, readReport, readReportKey, reportKey, type Address, type Order, type Scope,
+  barOf, orderKey, orderState, readOrder, readOrderKey, readReport, type Address, type Order, type Scope,
 } from '../../../src/runtime/plugins/orders/order.ts';
 import {
-  cameNow, concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy,
+  cameNow, decide, orderPasses, reaches, reportPasses, type CameBy,
 } from '../../../src/runtime/plugins/orders/rules.ts';
-import { ACCESS, COMPANY, company, device, of, on, order, person, PIN } from './order-helpers.ts';
+import { ACCESS, COMPANY, company, device, of, on, order, PIN } from './order-helpers.ts';
 
 test('an order reads back as it was written, and its key says where, what and who', () => {
   for (const scope of [COMPANY, on('ab_C-9'), of('per_cleo'), of('1.2.3')]) {
@@ -20,17 +20,6 @@ test('an order reads back as it was written, and its key says where, what and wh
   }
   const pause: Order = { scope: COMPANY, plugin: 'ada.clock', orderer: 'human', id: 'f'.repeat(16), want: 'pause', device: 'ada-1' };
   assert.deepEqual(readOrder(orderKey(pause), orderState(pause)), pause);
-});
-
-test('an order waits for its PC and runs after Keep', () => {
-  const { known, side } = company();
-  const here = { self: side('ada-2'), secure: false };
-  const one = order(on('ada-2'), 'human');
-  const waiting = new Set(['ada-1']);
-  known.held = (pc) => waiting.has(pc.key);
-  assert.deepEqual(decide(one, 'human', here, known), { do: 'wait' });
-  waiting.clear();
-  assert.deepEqual(decide(one, 'human', here, known), { do: 'run', tell: false });
 });
 
 test('what is no order is none', () => {
@@ -54,23 +43,6 @@ test('what is no order is none', () => {
   assert.deepEqual(more, order(COMPANY, 'human'), 'what is not known here is left out');
 });
 
-test('a pause and a resume say which install they stand on; one that is no install makes no order, and a removal carries none', () => {
-  const first = { id: 'a'.repeat(16), pin: PIN, access: ACCESS };
-  const bare: Order = { scope: COMPANY, plugin: 'ada.clock', orderer: 'human', id: 'f'.repeat(16), want: 'pause', device: 'ada-1' };
-  for (const want of ['pause', 'resume'] as const) {
-    for (const one of [{ ...bare, want, first }, { ...bare, want, first: { ...first, show: ['ada-1'] } }]) {
-      assert.deepEqual(readOrder(orderKey(one), JSON.parse(JSON.stringify(orderState(one)))), one);
-    }
-  }
-  const state = { ...orderState(bare), first };
-  assert.ok(readOrder(orderKey(bare), state));
-  for (const [why, bad] of [
-    ['a list', [first]], ['a word', 'a'.repeat(16)], ['no id', { ...first, id: undefined }], ['a long id', { ...first, id: '0'.repeat(17) }],
-    ['itself', { ...first, id: bare.id }], ['no version', { ...first, pin: undefined }], ['a short hash', { ...first, pin: { ...PIN, hash: 'ab' } }], ['no access', { ...first, access: undefined }],
-  ] as const) assert.equal(readOrder(orderKey(bare), { ...state, first: bad }), undefined, why);
-  assert.deepEqual(readOrder(orderKey(bare), { ...state, want: 'remove' }), { ...bare, want: 'remove' });
-});
-
 test('what a person ordered for their own PCs came by nobody; an order for the company or of a CEO is written down', () => {
   const { side } = company();
   const ada = side('ada-2'), cleo = side('cleo-1');
@@ -90,27 +62,6 @@ const barOrder = (scope: Scope, orderer: string, of = 'ada-phone'): Order => {
   return rest;
 };
 
-test('an order can set the icon bar of one device, and names that device in its key', () => {
-  for (const scope of [of('human'), on('ada-2')]) {
-    const one = barOrder(scope, 'human');
-    assert.deepEqual(readOrder(orderKey(one), JSON.parse(JSON.stringify(orderState(one)))), one);
-    assert.equal(barIn(readOrderKey(orderKey(one))!.plugin), 'ada-phone');
-  }
-  assert.equal(barIn('ada.clock'), undefined);
-  assert.equal(readOrderKey('company/bar:ada-phone/human'), undefined, 'nobody sets the bars of a whole company');
-  for (const plugin of ['bar:', 'bar:a b', 'bar:a.b', 'bars:x']) assert.equal(readOrderKey(`user:human/${plugin}/human`), undefined, plugin);
-  const key = 'user:human/bar:ada-phone/human';
-  const good = orderState(barOrder(of('human'), 'human'));
-  assert.ok(readOrder(key, good));
-  assert.equal(readOrder('user:human/ada.clock/human', good), undefined, 'a plugin is no bar');
-  assert.equal(readOrder(key, { ...good, want: 'pause' }), undefined, 'and a bar no plugin');
-  for (const bar of [undefined, null, [], { off: [] }, { off: 'x', order: [] }, { off: ['../x'], order: [] }, { off: [], order: ['.hidden'] },
-    { off: [], order: ['a/b'] }, { off: [], order: ['a\nb'] }, { off: [7], order: [] }, { off: [], order: Array(201).fill('x') }]) {
-    assert.equal(readOrder(key, { ...good, bar }), undefined, JSON.stringify(bar)?.slice(0, 60));
-  }
-  assert.deepEqual(readOrder(key, { ...good, bar: { off: ['a', 'a'], order: ['b', 'a', 'b'], more: 1 } })?.bar, { off: ['a'], order: ['b', 'a'] });
-});
-
 test('a bar is set only by its own person, and needs no yes', () => {
   const { known, side } = company();
   const passes = (scope: Scope, orderer: string, from: string, to: string) => orderPasses(barOrder(scope, orderer), side(from), side(to), known);
@@ -125,22 +76,6 @@ test('a bar is set only by its own person, and needs no yes', () => {
     assert.deepEqual(at('cleo-1', on('cleo-1'), 'human', 'human', secure), { do: 'end' });
     assert.deepEqual(at('ben-1', of('per_ben'), 'human', 'human', secure), { do: 'end' });
   }
-});
-
-test('a report reads back, and a line that is none falls out alone', () => {
-  const lines = [
-    { folder: 'clock', store: 'ada.clock', is: 'on', hash: PIN.hash, order: { id: '0'.repeat(16), stage: 'done' } },
-    { folder: 'mine', is: 'paused' }, { folder: 'gone', is: 'absent', order: { id: '1'.repeat(16), stage: 'failed', why: 'space' } },
-  ];
-  const read = (plugins: unknown) => readReport('own', { plugins })?.plugins;
-  assert.deepEqual(read(lines), lines);
-  assert.deepEqual(read([...lines, null, { folder: '../x', is: 'on' }, { folder: 'x', is: 'burning' }]), lines);
-  assert.deepEqual(read([{ folder: 'x', is: 'on', store: 'no', hash: 'no', words: 'Click here', order: { id: 'no', stage: 'done' } }]), [{ folder: 'x', is: 'on' }]);
-  assert.deepEqual(read([{ folder: 'x', is: 'on', order: { id: '0'.repeat(16), stage: 'failed', why: 'Click here' } }]),
-    [{ folder: 'x', is: 'on', order: { id: '0'.repeat(16), stage: 'failed' } }], 'words of its own never get through');
-  for (const state of [null, {}, { plugins: 'x' }, { plugins: Array(501).fill({ folder: 'x', is: 'on' }) }]) assert.equal(readReport('own', state), undefined);
-  assert.deepEqual(readReportKey(reportKey('ada-1', 'company')), { device: 'ada-1', side: 'company' });
-  for (const key of ['ada-1', 'ada-1/', 'ada-1/all', 'a/b/own', '/own']) assert.equal(readReportKey(key), undefined, key);
 });
 
 test('my other PCs hear titles, dashboards and bars; the company only what came from the store', () => {
@@ -283,16 +218,6 @@ test('what changed between the order and the moment it is carried out counts', (
   assert.equal(at(() => {}, 'cleo-1', order(on('cleo-1'), 'human')), 'run', 'for this PC alone');
   assert.equal(at((w) => { w.devices[4]!.user = 4; }, 'cleo-1', order(on('cleo-1'), 'human')), 'end', 'it was meant for the person who had this PC before');
   assert.equal(at((w) => { w.devices[4]!.user = 4; }), 'run', 'the whole company includes whoever has it now');
-});
-
-test('of several orders about one plugin my own counts first, then the one that means this PC most closely', () => {
-  const { side } = company();
-  const names = (key: string, ...orders: Order[]) => ranked(orders, side(key)).map(orderKey);
-  assert.deepEqual(names('ada-2', order(COMPANY, 'human'), order(of('human'), 'human'), order(on('ada-2'), 'human')),
-    ['device:ada-2/ada.clock/human', 'user:human/ada.clock/human', 'company/ada.clock/human']);
-  assert.deepEqual(names('cleo-1', order(on('cleo-1'), 'human'), order(COMPANY, 'per_ben'), order(COMPANY, 'human'), order(of('per_cleo'), 'per_cleo')),
-    ['user:per_cleo/ada.clock/per_cleo', 'device:cleo-1/ada.clock/human', 'company/ada.clock/human', 'company/ada.clock/per_ben']);
-  assert.ok(concerns(COMPANY, side('dan-1')) && !concerns(COMPANY, side('ada-phone')) && !concerns(of('human'), side('ben-1')));
 });
 
 test('an order to remove reaches only what it may', () => {

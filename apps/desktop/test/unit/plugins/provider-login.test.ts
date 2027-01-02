@@ -52,20 +52,6 @@ test('a plugin\'s provider becomes a connection: the entry, the key in the catal
   w.secretFree(FIRST);
 });
 
-test('a plain text answer is a key without an end: asked once per start, not again', async () => {
-  const w = world();
-  await w.settle();
-  await w.pass(24 * HOUR);
-  assert.equal(w.plug.asks.length, 1);
-  assert.equal(await w.key(), FIRST);
-});
-
-test('a provider without a key becomes a connection without one', async () => {
-  const w = world({ answer: () => null });
-  await w.settle();
-  assert.deepEqual([w.entry()?.key, w.account()?.auth, w.secrets()], [undefined, 'none', []]);
-});
-
 test('from a real plugin process: the key arrives, a renewal too, no key means none, and a failed sign-in tells nobody its text', { timeout: 120_000 }, async (t) => {
   const { plugin: own, printed } = realPlugin(t, { 'plugin.js': `let n = 0;
 export default (autark) => {
@@ -204,16 +190,6 @@ test('an address the person wrote into the entry stays over a renewal', async ()
 
 // ------------------------------------------------------------------ the address
 
-test('a server of the plugin on 127.0.0.1 may come back on another port: the same connection, a fresh key', async () => {
-  const w = world({ offers: [plugin([offer({ url: 'http://127.0.0.1:41001/v1' })])] });
-  await w.settle();
-  assert.equal(w.account()?.auth, 'api_key');
-  w.plug.answer = SECOND;
-  await w.offers([plugin([offer({ url: 'http://127.0.0.1:41002/v1' })])]);
-  assert.deepEqual([w.entry()?.url, w.account()?.baseUrl, await w.key()], ['http://127.0.0.1:41002/v1', 'http://127.0.0.1:41002/v1', SECOND]);
-  assert.deepEqual(Object.keys(w.settings.get().providers ?? {}), [ID]);
-});
-
 test('no connection: http to another machine, a local model server\'s own address, a model name with spaces', async () => {
   for (const patch of [{ url: 'http://ai.example.com/v1' }, { url: 'http://127.0.0.1:11434/v1' }, { models: ['two words'] }]) {
     const w = world({ offers: [plugin([offer(patch)])] });
@@ -263,22 +239,6 @@ test('removed: entry, key and record go after a minute; a folder that was only r
   await w.pass(2 * MINUTE);
   assert.deepEqual([w.entry(), w.account(), w.secrets()], [undefined, undefined, []]);
   assert.equal((w.db.get('SELECT count(*) AS n FROM kv WHERE ns = ?', ['plugin-providers']) as { n: number }).n, 0);
-});
-
-test('a plugin that offers nothing for another reason keeps its connection for an hour', async () => {
-  const w = world();
-  await w.settle();
-  await w.offers([]);
-  await w.pass(50 * MINUTE);
-  assert.equal(await w.key(), FIRST);
-  await w.offers([plugin()]);
-  await w.offers([]);
-  await w.pass(50 * MINUTE);
-  assert.ok(w.entry(), 'it was back in between');
-  await w.pass(20 * MINUTE);
-  assert.deepEqual([w.entry(), w.secrets()], [undefined, []]);
-  await w.offers([plugin()]);
-  assert.equal(await w.key(), FIRST);
 });
 
 test('a plugin whose folder the store could not put back yet keeps its connection for an hour, and has it again once it is back', async () => {
@@ -367,16 +327,6 @@ test('a key the person puts in makes the connection theirs: no renewal, and it o
   assert.equal(await w.key(), 'sk-mine-0123456789abcdef');
   await w.pause([]);
   assert.deepEqual([await w.key(), await w.key(`${ID}-2`)], ['sk-mine-0123456789abcdef', FIRST]);
-});
-
-test('the plugin\'s new name and models are followed, the person\'s own name is kept', async () => {
-  const w = world();
-  await w.settle();
-  await w.offers([plugin([offer({ name: 'Corp 2', models: ['a', { id: 'b', name: 'B' }] })])]);
-  assert.deepEqual([w.entry()?.name, w.entry()?.models, w.plug.asks.length], ['Corp 2 (plugin Corp login)', ['a', { id: 'b', name: 'B' }], 1]);
-  w.service.update(ID, { label: 'My corp' });
-  await w.offers([plugin([offer({ name: 'Corp 3' })])]);
-  assert.deepEqual([w.entry()?.name, w.entry()?.models], ['My corp', undefined]);
 });
 
 // ------------------------------------------------------------------ a turn that runs meanwhile

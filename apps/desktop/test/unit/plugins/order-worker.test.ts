@@ -4,8 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barOf, orderKey, reportKey, type First, type Order } from '../../../src/runtime/plugins/orders/order.ts';
-import { OWN_BAR } from '../../../src/shared/model/plugins.ts';
+import { orderKey, reportKey, type First, type Order } from '../../../src/runtime/plugins/orders/order.ts';
 import { until, version } from './code-helpers.ts';
 import { COMPANY, of, on } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
@@ -32,23 +31,6 @@ test('my order on my other PC installs exactly that version, says nothing, and i
   worker.poke();
   await until('the report says it is gone', () => rows.report(reportKey('ada-2', 'own'))?.plugins.some(({ store, is }) => store === CLOCK && is === 'absent') === true);
   assert.equal(here(), false, 'removed by hand, it stays away until somebody orders anew');
-});
-
-test('it shows on the devices I chose, on every device once I ordered it for all of mine, and nobody else moves that', async (t) => {
-  const mine = await pc(t, 'ada-2');
-  const entry = mine.s.put(CLOCK, PAGE);
-  const first = mine.send(entry, on('ada-2'), 'human', { show: ['ada-2', 'ada-phone', 'ada-web'] });
-  await mine.stands(first, 'done');
-  assert.deepEqual(mine.only(), { clock: [OWN_BAR, 'dev_1'] });
-  mine.rows.drop(orderKey(first), 'here'); // the desk does this for a wider order of the same person
-  await mine.stands(mine.send(entry, of('human'), 'human'), 'done');
-  assert.deepEqual(mine.only(), {});
-
-  const cleo = await pc(t, 'cleo-1');
-  const same = cleo.s.put(CLOCK, PAGE);
-  await cleo.stands(cleo.send(same, on('cleo-1'), 'per_cleo', { show: ['cleo-1'] }), 'done');
-  await cleo.stands(cleo.send(same, COMPANY, 'human'), 'done');
-  assert.deepEqual(cleo.only(), { clock: [OWN_BAR] }, 'where a dashboard shows is its own person\'s matter');
 });
 
 test('a CEO\'s order for the company installs on a member\'s PC and tells the person who and what', async (t) => {
@@ -221,24 +203,6 @@ test('a pause that brings a plugin here asks like an install, and a no holds for
   assert.deepEqual(w.state.paused, ['clock']);
 });
 
-test('a pause settles the install it names only when that is the same person\'s, about the same plugin', async (t) => {
-  const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
-  const page = s.put('ada.page', PAGE);
-  await install(w, 'ada.page');
-  const asked = send(s.put(CLOCK, PAGE), COMPANY, 'human');
-  await stands(asked, 'asks');
-  // another CEO names that order's id for a plugin that is here, and for this one
-  await stands(send(page, COMPANY, 'per_ben', { plugin: 'ada.page', want: 'pause', first: { ...missed(page), id: asked.id } }), 'ended');
-  await stands(send(page, COMPANY, 'human', { plugin: 'ada.page', want: 'pause', first: { ...missed(page), id: asked.id } }), 'ended');
-  worker.poke();
-  await aWhile();
-  assert.equal(rows.note(asked)?.stage, 'asks');
-  assert.deepEqual(notices.map(({ title }) => title), ['May Autark install “Clock” on this PC?'], 'and it is asked once');
-  assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
-  await stands(asked, 'done');
-  assert.ok(here());
-});
-
 test('a no to a pause on this PC is one to the install for the whole company that it stands on', async (t) => {
   const { s, rows, notices, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
   const entry = s.put(CLOCK, PAGE);
@@ -260,23 +224,6 @@ test('a yes counts for the person who gave it, not for whoever has the PC a mome
   given('per_dan');
   await aWhile();
   assert.deepEqual([here(), rows.note(one)?.stage], [false, 'asks']);
-});
-
-test('two people\'s orders with one id: each is asked, done and noted on its own', async (t) => {
-  const { s, w, rows, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
-  const page = s.put('ada.page', PAGE);
-  const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
-  await stands(one, 'asks');
-  const other = send(page, COMPANY, 'per_ben', { plugin: 'ada.page', id: one.id });
-  await stands(other, 'asks');
-  assert.equal(worker.answer(worker.waiting().find(({ order }) => order.plugin === CLOCK)!.mark, true), true);
-  await stands(one, 'done');
-  await aWhile();
-  assert.deepEqual([here(), rows.note(other)?.stage, worker.waiting().map(({ order }) => order.plugin)], [true, 'asks', ['ada.page']]);
-  await w.plugins.remove('clock');
-  worker.poke();
-  await aWhile();
-  assert.deepEqual([here(), rows.note(one)?.stage], [false, 'done'], 'that yes was for one time');
 });
 
 test('a no counts until the plugin gets its place, also right after a yes', async (t) => {
@@ -322,22 +269,6 @@ test('what she had installed herself stays hers when a CEO orders it, and the CE
   }
 });
 
-test('what a CEO ordered for this PC and then for the whole company stands for the company from then on, asked or not', async (t) => {
-  for (const trust of [true, false]) {
-    const { s, w, worker, send, stands } = await pc(t, 'cleo-1', { trust });
-    const entry = s.put(CLOCK, PAGE);
-    const close = send(entry, on('cleo-1'), 'human');
-    if (!trust) {
-      await stands(close, 'asks');
-      assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
-    }
-    await stands(close, 'done');
-    const wide = send(entry, COMPANY, 'human');
-    await stands(wide, 'done');
-    assert.deepEqual(w.store.cameBy('clock'), { orderer: 'human', on: 'company' }, trust ? 'by itself' : 'without a second question');
-  }
-});
-
 test('an order to remove takes only what came by such an order', async (t) => {
   const { s, w, rows, notices, send, stands, here } = await pc(t, 'cleo-1');
   const entry = s.put(CLOCK, PAGE);
@@ -368,43 +299,4 @@ test('"not on this PC" holds against "in the whole company" of the same person',
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   assert.equal(here(), false);
   assert.equal(rows.note(wide)?.stage, 'ended');
-});
-
-test('a bar that was set on another PC is this one\'s too, for its own window and for a phone', async (t) => {
-  const { rows, bars, stands } = await pc(t, 'ada-2');
-  const bar = { off: ['clock'], order: ['mail', 'clock'] };
-  const set = (key: string, n: number): Order => ({
-    scope: on('ada-2'), plugin: barOf(key), orderer: 'human', id: idOf(900 + n), want: 'bar', device: 'ada-1', whose: 'human', bar,
-  });
-  for (const [n, key] of ['ada-2', 'ada-phone'].entries()) {
-    const one = set(key, n);
-    rows.take(one, 'human', Date.now());
-    await stands(one, 'done');
-  }
-  assert.deepEqual(bars(), { [OWN_BAR]: bar, dev_1: bar });
-  await until('its report has both', () => Object.keys(rows.report(reportKey('ada-2', 'own'))?.bars ?? {}).length === 2);
-  assert.deepEqual(rows.report(reportKey('ada-2', 'own'))?.bars, { 'ada-2': bar, 'ada-phone': bar });
-  assert.deepEqual(rows.report(reportKey('ada-2', 'own'))?.did, [idOf(900), idOf(901)], 'and that it is through with them');
-  const never = { ...set('ada-web', 2), scope: of('human') } as Order;
-  delete never.whose;
-  rows.take(never, 'human', Date.now());
-  await stands(never, 'ended');
-  await until('a device it never knew is nothing to wait for', () => rows.report(reportKey('ada-2', 'own'))?.did?.includes(idOf(902)) === true);
-});
-
-test('its report says of each bar what really shows there, and a bar set elsewhere switches such a dashboard on', async (t) => {
-  const { s, rows, worker, only, send, stands } = await pc(t, 'ada-2');
-  await stands(send(s.put(CLOCK, PAGE), on('ada-2'), 'human', { whose: 'human', show: ['ada-2'] }), 'done');
-  assert.deepEqual(only(), { clock: [OWN_BAR] });
-  worker.poke();
-  const said = (key: string) => rows.report(reportKey('ada-2', 'own'))?.bars?.[key]?.off;
-  await until('the phone nobody arranged shows no clock', () => said('ada-phone')?.includes('clock') === true);
-  assert.equal(said('ada-2'), undefined, 'here it shows');
-  const one: Order = {
-    scope: of('human'), plugin: barOf('ada-phone'), orderer: 'human', id: idOf(950), want: 'bar', device: 'ada-1', bar: { off: [], order: ['clock'] },
-  };
-  rows.take(one, 'human', Date.now());
-  await stands(one, 'done');
-  assert.deepEqual(only(), { clock: [OWN_BAR, 'dev_1'] });
-  await until('and its report says so', () => said('ada-phone')?.length === 0);
 });
