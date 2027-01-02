@@ -175,6 +175,8 @@ try {
   network({});
   passes = spawnSync('bash', [path.join(here, 'net.sh'), 'passes'], { encoding: 'utf8' }).stdout?.trim() || 'not known';
   console.log(`One side reaches the other by that address: ${passes}`);
+  // This runner passes nothing back to its own address, so no two apps could connect here: another one is asked.
+  if (passes !== 'yes') { net('down'); process.exit(3); }
   reach = await relayReach();
   console.log(`Relays from the packaged app: ${JSON.stringify(reach)}`);
   for (const story of chosen) results.push(await play(story));
