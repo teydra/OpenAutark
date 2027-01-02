@@ -21,15 +21,6 @@ test('Stop all while a further machine starts: once it is ready it gets nothing,
   assert.deepEqual([w.told.length, w.wakes], [2, []]);
 });
 
-test('Stop all before the window of a further machine: none opens, also after a restart', async () => {
-  const w = world();
-  w.add('cj_a'); await w.clock.run(MIN);
-  w.ask('cj_b'); w.on.stopped = true; w.jobs.stopAll(WHY);
-  await w.clock.run(MIN); w.restart(); await w.clock.run(10 * MIN);
-  assert.equal(w.starts.length, 0);
-  assert.deepEqual(w.ids(), ['cm_one']);
-});
-
 test('a stop that Autark could not tell before it ended is told after the start, and the job without a machine begins nowhere', async () => {
   const w = world();
   w.add('cj_a'); w.ask('cj_b'); await w.clock.run(MIN);

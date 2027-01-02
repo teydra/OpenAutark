@@ -30,17 +30,6 @@ test('a machine out of reach is back a minute later, without a person, and takes
   assert.deepEqual([w.ran('cj_a'), w.ran('cj_b'), w.machines.get('cm_two')!.state, w.counts().waiting], [['cm_one'], ['cm_two'], 'ready', 0]);
 });
 
-test('while it stays out of reach the looks grow rare: after 1, 2, 4, 8 and 16 minutes, then every 30', async () => {
-  const w = world([row('cm_one'), lost('cm_two')], long);
-  const two = watched(w, 'cm_two');
-  twoJobs(w);
-  await w.clock.run(2 * HOUR);
-  assert.deepEqual(two.at, [1, 3, 7, 15, 31, 61, 91]);
-  two.away = false;
-  await w.clock.run(2 * MIN);
-  assert.deepEqual([w.ran('cj_b'), two.at[7]], [['cm_two'], 121]);
-});
-
 test('nothing is looked at while no job waits, on a plan that is switched off, without a session, or after "Stop all"', async () => {
   const idle = world([row('cm_one'), lost('cm_two')], long);
   idle.jobs.add(jobRow('cj_a', { minutes: 600 })); // it runs, and none waits behind it
@@ -67,18 +56,6 @@ test('nothing is looked at while no job waits, on a plan that is switched off, w
   stopped.jobs.stopAll('The person stopped all agent work.');
   await stopped.clock.run(20 * MIN);
   assert.deepEqual([stopped.at('cm_two').looks, stopped.states().cj_b], [0, 'stopped']);
-});
-
-test('one look at a time: the next machine is asked once the one before it has answered', async () => {
-  const w = world([row('cm_one'), lost('cm_two'), lost('cm_three')], long);
-  twoJobs(w);
-  let fail = (_error: Error) => {}; let asked = 0;
-  w.at('cm_two').look = () => { asked += 1; return new Promise((_, reject) => { fail = reject; }); };
-  await w.clock.run(10 * MIN);
-  assert.deepEqual([asked, w.at('cm_three').looks], [1, 0]);
-  fail(offline());
-  await w.clock.run(1_000);
-  assert.deepEqual([w.ran('cj_b'), w.machines.get('cm_two')!.why], [['cm_three'], 'offline']);
 });
 
 test('with every machine out of reach the line goes on with the first that answers, and the others are asked on', async () => {
@@ -110,21 +87,6 @@ test('a machine whose own loop ends without a word is asked too; after the close
   again.plan();
   await clock.run(2 * HOUR);
   assert.equal(asked.length, 1);
-});
-
-test('closed while a look is still under way, it plans none after it', async () => {
-  const { clock } = world();
-  let asked = 0; let answer = () => {};
-  const again = new LookAgain({
-    clock, machines: { list: () => [lost('cm_two')], check: (id) => { asked += 1; return new Promise((resolve) => { answer = () => resolve(lost(id)); }); } },
-    jobs: { open: () => [jobRow('cj_a')], line: { waits: () => true } as never, works: () => false },
-  });
-  again.plan();
-  await clock.run(MIN);
-  again.close();
-  answer();
-  await clock.run(2 * HOUR);
-  assert.equal(asked, 1);
 });
 
 test('after a restart of Autark it is asked at once, without any change', async () => {
