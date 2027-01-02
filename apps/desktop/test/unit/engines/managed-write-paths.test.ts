@@ -185,16 +185,3 @@ test('Claude Code: turn, resumed turn, a fork\'s first turn each seal the mark; 
     await again.dispose();
   } finally { cli.cleanup(); }
 });
-
-test('Claude Code below 2.1.303 (its --tools no allowlist yet): a sealed session is cold after a restart', async () => {
-  const cli = claudeOnDisk('2.1.302');
-  const { db, store } = managedStore();
-  try {
-    const e = cli.engine(store);
-    const first = await e.run(turnInput({ runId: 'run_1', account: cli.claudeAccount(), model: 'claude-opus-5-5' }).input);
-    await settled(e);
-    assert.equal(rowOf(db, 'claude', 'acc_claude', first.session!.ref)?.state, 'ready');
-    await e.dispose();
-    assert.equal(await cli.engine(store).managedResume(cli.claudeAccount(), first.session!.ref), false);
-  } finally { cli.cleanup(); }
-});

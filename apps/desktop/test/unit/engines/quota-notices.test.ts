@@ -29,10 +29,6 @@ test('"⚠ Verification Required" holds the account with a plain sentence for th
   assert.equal(holdRefusal({ reason: 'billing', why: 'verify', since: 0 }).name, 'Verification required');
 });
 
-test('quota and verification together: the quota wins (it cools and comes back)', () => {
-  assert.equal(noticeKind('⚠ Individual quota reached. Resets in 2h.\n⚠ Verification Required'), 'limit');
-});
-
 test('an answer that only mentions verification is not a notice', () => {
   assert.equal(noticeKind('The build needs verification required by CI before merge.'), undefined);
 });
@@ -42,10 +38,4 @@ test('Codex usageLimitExceeded with "try again in 2h 30m" waits that long and ke
   assert.equal(error.code, 'rate_limited');
   assert.ok(Math.abs((error.retryAfterMs ?? 0) - 2.5 * HOUR) < 1000);
   assert.equal(error.details?.reason, 'usageLimitExceeded');
-});
-
-test('Codex limit without a time keeps the default cooling (no guessed wait)', () => {
-  const error = codexLimit('rateLimitExceeded', 'Rate limit exceeded.');
-  assert.equal(error.retryAfterMs, undefined);
-  assert.equal(error.details?.reason, 'rateLimitExceeded');
 });

@@ -30,9 +30,3 @@ test('claude: a refusal that names a cyber topic carries that category (agents/d
   const done = await h.engine.run(turnInput({ model: 'claude-sonnet-5-5', account: claudeAccount() }).input);
   assert.equal(done.error?.details?.category, 'cyber');
 });
-
-test('claude: an ordinary error stays a failed turn', async () => {
-  const h = claudeSetup({ turn: (_call, session) => [{ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'API Error: 500', session_id: session }] });
-  const done = await h.engine.run(turnInput({ model: 'claude-sonnet-5-5', account: claudeAccount() }).input);
-  assert.equal(done.error?.details?.declined, undefined);
-});

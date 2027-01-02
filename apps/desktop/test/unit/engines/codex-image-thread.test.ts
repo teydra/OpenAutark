@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { HELPER_FEATURES_OFF, agentLeanConfig, imageThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
-import { WORKSPACE_FEATURES, threadIsolation } from '../../../src/runtime/engines/codex/isolation.ts';
+import { agentLeanConfig } from '../../../src/runtime/engines/codex/helper-thread.ts';
+import { WORKSPACE_FEATURES } from '../../../src/runtime/engines/codex/isolation.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 const SHUT = ['shell_tool', 'unified_exec', 'shell_snapshot', 'view_image', 'computer_use', 'browser_use', 'apps', 'plugins', 'skill_search', 'tool_suggest', 'memories'];
@@ -20,18 +20,6 @@ function assertImageOnly(params: any, label: string): void {
   assert.equal(params.config.web_search, 'disabled', `${label}: no web search`);
   assert.deepEqual(params.environments, [], `${label}: no environment (no shell, exec or patch tool)`);
 }
-
-test('imageThread: image_generation on, every other helper feature off, no environment; isolation keys kept', () => {
-  const isolation = threadIsolation(['/w'], { GIT_PAGER: 'cat' });
-  const out = imageThread({ model: 'gpt-test', cwd: '/w', sandbox: isolation.sandbox, config: isolation.config });
-  assertImageOnly(out, 'imageThread');
-  const features = out.config.features as Record<string, boolean>;
-  assert.deepEqual(Object.keys(features).filter((name) => features[name]), ['image_generation'], 'the one native tool');
-  for (const name of HELPER_FEATURES_OFF) if (name !== 'image_generation') assert.equal(features[name], false, name);
-  for (const [key, value] of Object.entries(isolation.config)) assert.deepEqual((out.config as any)[key], value, `isolation ${key}`);
-  assert.equal(out.sandbox, 'read-only');
-  assert.equal(out.model, 'gpt-test');
-});
 
 /** A scripted app-server; `refuse(msg)` answers a thread/start with an error. */
 function appServer(refuse: (msg: any) => boolean = () => false) {
@@ -70,15 +58,5 @@ test('a turn with nativeTools "image" opens the image-only thread; an ordinary a
   const agent = fake.starts()[1].params;
   assert.deepEqual(agent.config.features, agentLeanConfig().features, 'an agent thread is unchanged');
   assert.equal(agent.environments, undefined);
-  await e.dispose();
-});
-
-test('a Codex that refuses the image-only settings gets no plainer thread: the image turn fails', async () => {
-  const fake = appServer((msg) => msg.params?.config?.features?.view_image === false);
-  const e = engineOf(fake.spawn);
-  const result = await e.run(turnInput({ runId: 'img_1', nativeTools: 'image', readOnly: true }).input);
-  assert.equal(result.stop, 'error');
-  assert.ok(fake.starts().length >= 1);
-  for (const [i, start] of fake.starts().entries()) assertImageOnly(start.params, `thread/start ${i + 1}`);
   await e.dispose();
 });

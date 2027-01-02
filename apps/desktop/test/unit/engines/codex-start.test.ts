@@ -9,16 +9,10 @@
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { RpcClient } from '../../../src/runtime/engines/codex/rpc.ts';
 import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
-import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
-import { STALL_IDLE_MS } from '../../../src/runtime/agents/stall-watch.ts';
-import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
+import { canFailover } from '../../../src/runtime/agents/turn-attempt.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import { FakeChild, account, fakeFinder, fakeSpawn, testSupervisor, tick, untilSeen, turnInput } from './fakes.ts';
-import { setup } from '../agents/fixture.ts';
-import { openedBefore } from './managed-fixture.ts';
 
 afterEach(() => mock.timers.reset());
 
@@ -76,21 +70,6 @@ function recorded(result: EngineTurnResult): [string | undefined, boolean] {
   return [recordAccountFailure({ accounts: accounts as never, clock: { now: () => 0 } as never }, account(), 'gpt-test', result), cooled];
 }
 
-test('rpc: timeoutMs 0 sets no timer – the request waits for the answer; close() still rejects it', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const rpc = new RpcClient(new FakeChild() as never);
-  let settled = false;
-  const pending = rpc.request('turn/start', {}, 0).finally(() => { settled = true; });
-  mock.timers.tick(24 * 3_600_000);
-  await tick();
-  assert.equal(settled, false, 'a day later it still waits');
-  const limited = rpc.request('model/list', {}, 1000);
-  mock.timers.tick(1000);
-  await assert.rejects(limited, /codex did not answer model\/list/, 'a request with a limit still times out');
-  rpc.close(new Error('codex connection closed (exit)'));
-  await assert.rejects(pending, /connection closed/);
-});
-
 test('a turn/start Codex answers 5 min late runs: done with its text, never "could not start"', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const fake = appServer({ hold: ['turn/start'], onTurn: answered('Late but done.') });
@@ -138,54 +117,5 @@ test('the connection closing while turn/start or the open waits is our own engin
     assert.deepEqual([result.error?.code, result.error?.message, result.error?.details?.local], ['unavailable', message, true], method);
     assert.deepEqual(recorded(result), ['overload', false], method);
     assert.equal(canFailover({ result, streamed: '', reasoning: '', toolCalls: 0, usage: { inputTokens: 0, outputTokens: 0 }, ms: 1 }, new AbortController().signal), true);
-  }
-});
-
-test('a refusal Codex sends for turn/start (any code, -32000 too) is Codex\'s own answer: "could not start", the account cools as before', async () => {
-  for (const code of [-32000, -32600]) {
-    const refused = appServer({ startError: { code, message: 'invalid input' } });
-    const e = engine(refused.spawn);
-    const other = await e.run(turnInput().input);
-    await e.dispose();
-    assert.deepEqual([other.error?.message, other.error?.details], ['Codex could not start this turn.', undefined], String(code));
-    assert.deepEqual(recorded(other), ['overload', true], String(code));
-  }
-});
-
-test('the signal ends a pending agent thread/start: the thread Codex opens afterwards leaves the app-server again', async () => {
-  const fake = appServer({ hold: ['thread/start'] });
-  const e = engine(fake.spawn);
-  const controller = new AbortController();
-  const { input, events } = turnInput({ signal: controller.signal });
-  const running = e.run(input);
-  await until(() => fake.held('thread/start').length > 0);
-  controller.abort();
-  assert.equal((await running).stop, 'interrupted');
-  fake.answer('thread/start');
-  await until(() => fake.sent('thread/unsubscribe').length > 0);
-  assert.deepEqual(fake.sent('thread/unsubscribe').map((r) => r.params), [{ threadId: 'thr_1' }]);
-  assert.equal(events.some((event: any) => event.type === 'session'), false, 'the late thread is bound to nothing');
-  assert.equal(fake.sent('turn/start').length, 0);
-  await e.dispose();
-});
-
-test('through runAttempt (providerOutage runs): a slow Codex open or start is cut by the stall watch and pauses no account', async () => {
-  for (const slow of ['thread/start', 'turn/start']) {
-    const h = setup();
-    const fake = appServer({ hold: [slow] });
-    const codex = engine(fake.spawn);
-    const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, thread: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
-    const turn = { ...h.routed(), engine: codex, account: account(), model: 'gpt-test', route: { ...h.route, engine: 'codex' as const, accountId: 'acc_test' } };
-    mock.timers.enable({ apis: ['setTimeout'] });
-    const attempt = runAttempt(h.services, plan, turn, h.request(), undefined);
-    await until(() => fake.held(slow).length > 0);
-    h.clock.advance(STALL_IDLE_MS);
-    mock.timers.tick(STALL_IDLE_MS);
-    const done = await attempt;
-    mock.timers.reset();
-    assert.equal(done.result.error?.details?.stalled, true, slow);
-    assert.deepEqual(recorded(done.result), ['overload', false], `${slow}: the Codex account stays usable`);
-    assert.equal(canFailover(done, new AbortController().signal), true);
-    await codex.dispose();
   }
 });

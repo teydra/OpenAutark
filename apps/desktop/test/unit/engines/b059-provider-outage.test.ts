@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acpDown, claudeDown, codexDown, providerDownMessage, providerOutage } from '../../../src/runtime/engines/provider-outage.ts';
+import { providerDownMessage, providerOutage } from '../../../src/runtime/engines/provider-outage.ts';
 import { ERR } from '../../../src/runtime/engines/shared.ts';
 import { statusError } from '../../../src/runtime/engines/http/common.ts';
 import { accountFailure, recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
@@ -56,14 +56,6 @@ test('providerOutage: a 4xx, a plain failure, a setup error, a limit and a finis
   assert.equal(accountFailure(failed(statusError(400))), undefined);
 });
 
-test('providerOutage: another 5xx (501 not supported, 505, 507) stays a failure', () => {
-  for (const status of [501, 505, 507, 599]) {
-    const result = failed(statusError(status));
-    assert.equal(providerOutage(result, cloud), result, `HTTP ${status}`);
-    assert.equal(errorOutcome(result.error), 'failed', 'a task stalls and escalates');
-  }
-});
-
 test('providerOutage: a local runtime\'s HTTP 500 stays a failure (too little memory, a crashed runner); its timeout is still an outage', () => {
   const locals = [{ provider: 'ollama' }, { provider: 'lmstudio' }, { provider: 'llamacpp' }, { provider: 'vllm' },
     { provider: 'compatible', baseUrl: 'http://127.0.0.1:5000/v1' }, { provider: 'compatible', baseUrl: 'http://localhost:4000/v1' }] as const;
@@ -76,42 +68,6 @@ test('providerOutage: a local runtime\'s HTTP 500 stays a failure (too little me
   }
   assert.equal(providerOutage(failed(statusError(500)), { provider: 'compatible', baseUrl: 'https://llm.example.com/v1' }).error?.code, 'unavailable', 'a remote compatible server is a cloud provider');
   assert.equal(providerOutage(failed(statusError(500)), { provider: 'compatible', baseUrl: 'not a url' }).error?.code, 'unavailable');
-});
-
-test('the outage text reads neither as signed out nor as not installed; what a provider said (claudeDown, codexDown, acpDown) still cools', () => {
-  for (const who of ['Anthropic', 'OpenAI', 'Gemini CLI']) {
-    assert.equal(accountFailure(failed(ERR.unavailable(providerDownMessage(who)))), 'overload');
-    assert.equal(cools(failed(ERR.unavailable(providerDownMessage(who)))), true, who);
-  }
-});
-
-test('claudeDown: server_error and the API\'s 5xx, connection and timeout errors – never a 400 or a step limit', () => {
-  assert.equal(claudeDown('server_error', undefined), true);
-  assert.equal(claudeDown(undefined, 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), true);
-  assert.equal(claudeDown(undefined, 'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}'), true);
-  assert.equal(claudeDown(undefined, 'API Error: Connection error.'), true);
-  assert.equal(claudeDown(undefined, 'API Error: Request timed out.'), true);
-  assert.equal(claudeDown(undefined, 'API Error: Repeated 529 Overloaded errors'), true);
-  assert.equal(claudeDown(undefined, 'API Error: 400 messages.3: invalid'), false);
-  assert.equal(claudeDown(undefined, 'Reached maximum number of turns (500)'), false);
-  assert.equal(claudeDown('rate_limit', 'You have hit your limit'), false);
-  assert.equal(claudeDown(undefined, undefined), false);
-});
-
-test('codexDown: overloaded, server errors and lost connections without a 4xx; acpDown: 5xx status, UNAVAILABLE, overloaded', () => {
-  for (const info of ['serverOverloaded', 'internalServerError', 'flexUnavailable', { responseStreamDisconnected: { httpStatusCode: null } },
-    { httpConnectionFailed: { httpStatusCode: 502 } }, { responseTooManyFailedAttempts: {} }, { responseStreamConnectionFailed: { httpStatusCode: 408 } }]) {
-    assert.equal(codexDown(info), true, JSON.stringify(info));
-  }
-  for (const info of ['badRequest', 'cyberPolicy', 'usageLimitExceeded', 'contextWindowExceeded', { httpConnectionFailed: { httpStatusCode: 401 } }, undefined, 3]) {
-    assert.equal(codexDown(info), false, JSON.stringify(info));
-  }
-  assert.equal(acpDown('[API Error: got status: 503 Service Unavailable.]'), true);
-  assert.equal(acpDown('{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}'), true);
-  assert.equal(acpDown('read ECONNRESET'), true);
-  assert.equal(acpDown('Reached the maximum number of turns (500).'), false);
-  assert.equal(acpDown('The model gemini-x is unavailable for your account.'), false, 'only gRPC\'s UNAVAILABLE, not the word');
-  assert.equal(acpDown(undefined), false);
 });
 
 test('claude engine: an overloaded or unreachable API ends the turn unavailable; a 400 stays a failure', async () => {

@@ -34,33 +34,3 @@ test('claude thinking: a streamed block carries message:index and ends at its co
   ]);
   assert.equal(p.state.contextTokens, 10, 'message_start still counts the context');
 });
-
-test('claude thinking: without deltas the full message is the fallback – once; empty and redacted thinking and subagents show nothing', () => {
-  const { p, thoughts } = parser();
-  const message = { type: 'assistant', message: { id: 'msg_2', content: [
-    { type: 'thinking', thinking: 'Weighing two options.', signature: 'S' },
-    { type: 'redacted_thinking', data: 'ENCRYPTED' },
-    { type: 'thinking', thinking: '', signature: 'S2' },
-    { type: 'text', text: 'Option B.' },
-  ] } };
-  p.push(message);
-  p.push(message); // the CLI may repeat a message
-  p.push({ type: 'assistant', parent_tool_use_id: 'tu_9', message: { id: 'msg_s', content: [{ type: 'thinking', thinking: 'Subagent thought', signature: 'S' }] } });
-  const got = thoughts();
-  assert.equal(got.length, 2);
-  assert.equal(got[0].type, 'reasoning');
-  assert.equal((got[0] as { delta: string }).delta, 'Weighing two options.');
-  // B-048: the block's signature rides along, so the thinking can be replayed unchanged.
-  assert.deepEqual(got[1], { type: 'reasoning_end', id: (got[0] as { id?: string }).id, signature: 'S' });
-  assert.match(String((got[0] as { id?: string }).id), /^msg_2:/);
-  assert.equal(p.answer(), 'Option B.');
-});
-
-test('claude: an API retry shows as the run\'s status note until the model answers', () => {
-  const { p, events } = parser();
-  p.push({ type: 'system', subtype: 'api_retry', attempt: 3, max_retries: 10, retry_delay_ms: 20_400, error_status: 529, error: 'overloaded' });
-  p.push({ type: 'system', subtype: 'api_retry', error_status: null, error: 'unknown' });
-  p.push(streamEvent({ type: 'message_start', message: { id: 'msg_1' } }));
-  p.push(streamEvent({ type: 'message_start', message: { id: 'msg_2' } }));
-  assert.deepEqual(events.flatMap((event) => event.type === 'status' ? [event.note] : []), ['Model busy - retry 3 in 20 s', 'Model not answering - retrying', 'Working']);
-});

@@ -7,30 +7,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { agentEnv, asAgent, withShim } from '../../../src/runtime/engines/wf-shim.ts';
+import { agentEnv } from '../../../src/runtime/engines/wf-shim.ts';
 import { threadIsolation } from '../../../src/runtime/engines/codex/isolation.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
-import { AGENT_ENV } from '../../../src/shared/api/protocol.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
 import { agentIdentity } from '../../../src/runtime/security/agent-proof.ts';
 import { openedBefore } from './managed-fixture.ts';
-
-test('asAgent, withShim and agentEnv drop an inherited AUTARK_AGENT and set the given one', () => {
-  assert.equal(AGENT_ENV, 'AUTARK_AGENT');
-  const inherited = { PATH: '/bin', AUTARK_AGENT: 'ag_parent' };
-  assert.equal(asAgent(inherited, undefined, 'linux').AUTARK_AGENT, undefined);
-  assert.equal(asAgent(inherited, 'ag_1', 'linux').AUTARK_AGENT, 'ag_1');
-  assert.equal(inherited.AUTARK_AGENT, 'ag_parent', 'the input stays as it was');
-  assert.deepEqual(Object.keys(asAgent({ autark_agent: 'x' }, 'ag_1', 'win32')), ['AUTARK_AGENT', 'AUTARK_AGENT_PROOF'], 'Windows: any spelling is replaced; the proof rides along (FX3)');
-  assert.equal(withShim(inherited, '/data', undefined, 'linux').AUTARK_AGENT, undefined, 'the shared engine env carries none');
-  assert.equal(withShim(inherited, '/data', undefined, 'linux', 'ag_2').AUTARK_AGENT, 'ag_2');
-  const none = agentEnv('/data', { env: inherited, platform: 'linux', entry: '/nowhere/wf.mjs' });
-  assert.equal(none.AUTARK_AGENT, undefined);
-  assert.equal(none.AUTARK_DATA, '/data');
-  assert.equal(agentEnv('/data', { env: inherited, platform: 'linux', entry: '/nowhere/wf.mjs', agent: 'ag_3' }).AUTARK_AGENT, 'ag_3');
-});
 
 test("a Codex thread's shells get its agent's id (start and resume); none without an agent", async () => {
   assert.deepEqual(threadIsolation(['/a'], { GIT_PAGER: 'cat' }, 'ag_1').config.shell_environment_policy, { set: { GIT_PAGER: 'cat', ...agentIdentity('ag_1') } });

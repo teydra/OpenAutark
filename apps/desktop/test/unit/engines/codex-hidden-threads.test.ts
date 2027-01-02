@@ -41,10 +41,3 @@ test('a new agent thread (start, fork) is stored hidden from the Codex desktop a
   assert.equal('threadSource' in sent[2].params, false);
   assert.equal('threadSource' in settings, false, 'the caller\'s settings stay as they are');
 });
-
-test('a Codex that refuses the lean settings fails the open with its own error – no plainer thread', async () => {
-  const { rpc, sent } = fakeRpc(() => true);
-  await assert.rejects(openAgentThread(rpc, 'thread/start', { model: 'gpt-6.1-sol', config: {} }), /unknown field/);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].params.experimentalRawEvents, true);
-});

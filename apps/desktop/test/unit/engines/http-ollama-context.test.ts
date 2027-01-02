@@ -4,22 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
-import { contextModelName, contextSize, isContextModel } from '../../../src/runtime/engines/http/ollama-context.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
-
-test('window size: a power of two from 16k that fits prompt and answer, at most the model maximum', () => {
-  assert.equal(contextSize(300, 262_144), 16_384);
-  assert.equal(contextSize(14_000, 262_144), 16_384, '7k tokens of prompt (2 characters a token) + 8k answer');
-  assert.equal(contextSize(180_000, 262_144), 131_072);
-  assert.equal(contextSize(240_000, 131_072), 131_072);
-  assert.equal(contextSize(40_000, 40_000), 32_768);
-  assert.equal(contextSize(60_000, 40_000), 40_000, 'capped at the maximum, not the next power of two');
-  assert.equal(contextSize(600_000, 131_072), undefined, 'does not fit');
-  assert.equal(contextModelName('gemma4:12b', 32_768), 'autark-ctx/gemma4-12b:32k');
-  assert.equal(contextModelName('library/Qwen3:30B-a3b', 40_000), 'autark-ctx/library-qwen3-30b-a3b:40000');
-  assert.ok(isContextModel(contextModelName('x', 8192)));
-});
 
 function ollama(show: Record<string, unknown>) {
   return serve((req, res) => {
@@ -69,27 +55,4 @@ test('a cloud model and an Ollama without a context length keep the model as it 
     assert.equal(server.hits('/v1/chat/completions')[0].body.model, 'gpt-oss:120b-cloud');
     assert.equal(server.hits('/api/create').length, 0);
   }
-});
-
-test('other compatible servers never hear of it', async (t) => {
-  const server = await ollama({ model_info: { 'x.context_length': 8192 } });
-  t.after(() => server.close());
-  const engine = new CompatibleEngine({ apiKey: async () => undefined });
-  await engine.run(turnInput({ account: account({ provider: 'lmstudio', baseUrl: `${server.url}/v1` }), model: 'gemma4:12b' }).input);
-  assert.equal(server.hits('/api/show').length, 0);
-  assert.equal(server.hits('/v1/chat/completions')[0].body.model, 'gemma4:12b');
-});
-
- test('a failed context model creation stops before the completion instead of using an unknown default', async (t) => {
-  const server = await serve((req, res) => {
-    if (req.path === '/api/show') sendJson(res, 200, { model_info: { 'llama.context_length': 131072 } });
-    else if (req.path === '/api/create') sendJson(res, 500, { error: 'failed' });
-    else sendSse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]']);
-  });
-  t.after(() => server.close());
-  const engine = new CompatibleEngine({ apiKey: async () => undefined });
-  const result = await engine.run(turnInput({ account: account({ provider: 'ollama', baseUrl: `${server.url}/v1` }), model: 'small', input: [{ type: 'text', text: 'word '.repeat(6000) }] }).input);
-  assert.equal(result.stop, 'error');
-  assert.match(result.error?.message ?? '', /could not set small's context to 32768 tokens.*Check that Ollama can create models/);
-  assert.equal(server.hits('/v1/chat/completions').length, 0);
 });

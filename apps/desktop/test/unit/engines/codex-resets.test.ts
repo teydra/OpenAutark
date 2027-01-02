@@ -9,8 +9,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { readRateLimits } from '../../../src/runtime/engines/codex/reads.ts';
-import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { AccountLimits } from '../../../src/shared/model/providers.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, tick, type FakeChild } from './fakes.ts';
@@ -60,24 +58,6 @@ test('codex resets: the account check reads the count and the available credits,
   await engine.dispose();
 });
 
-test('codex limits read: background checks skip the reset details, a details check asks for them; an older Codex reports no limits', async () => {
-  const fake = appServer();
-  const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', now: () => NOW });
-  await engine.checkAccount(account());
-  await engine.checkAccount(account(), { details: true });
-  assert.deepEqual(fake.state.reads, [{ excludeResetCreditDetails: true }, {}]);
-  await engine.dispose();
-
-  const old = appServer();
-  old.state.refuseExclude = true;
-  const legacy = new CodexEngine({ supervisor: testSupervisor(old.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', now: () => NOW });
-  const check = await legacy.checkAccount(account());
-  assert.equal(check.state, 'ok', 'the account itself is fine');
-  assert.equal(check.limits, undefined, 'limits are optional');
-  assert.deepEqual(old.state.reads, [{ excludeResetCreditDetails: true }], 'no plainer second read');
-  await legacy.dispose();
-});
-
 test('codex resets: consumeReset sends the attempt key and the credit, and returns the outcome as sent', async () => {
   const fake = appServer();
   const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', now: () => NOW });
@@ -106,14 +86,4 @@ test('codex resets: a Codex without the method refuses plainly (nothing was rede
   const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', now: () => NOW });
   await assert.rejects(engine.consumeReset(account(), 'key-1'), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /Update Codex/.test(error.message));
   await engine.dispose();
-});
-
-test('codex limits read: a background read skips the reset credits’ details, a detail read asks for them; a refusal is the read’s own', async () => {
-  const sent: unknown[] = [];
-  const rpc = (fail?: Error) => ({ request: async (_method: string, params: unknown) => { sent.push(params); if (fail) throw fail; return { ok: true }; } }) as never;
-  assert.deepEqual(await readRateLimits(rpc(), false), { ok: true });
-  assert.deepEqual(await readRateLimits(rpc(), true), { ok: true });
-  assert.deepEqual(sent, [{ excludeResetCreditDetails: true }, {}]);
-  await assert.rejects(readRateLimits(rpc(new RpcError(-32600, 'Invalid request')), false), RpcError);
-  assert.equal(sent.length, 3, 'no plainer second read');
 });

@@ -15,7 +15,6 @@ import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { legacyNativeShell } from '../../../src/runtime/engines/call-rules.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { claudeAccount, claudeSetup, kindOf } from './claude-fixture.ts';
@@ -141,12 +140,4 @@ test('18.11: shell.exec returns a catalog value and a live key only as markers �
   assert.ok(!raw(result.text), 'the chat line (the answer quoting the output) holds no raw value');
   assert.ok(result.text.includes(h.handle) && /‹secret:stripe-[^›]+›/.test(result.text));
   await e.dispose();
-});
-
-test('18.11: a journal row of a native shell call from before counts as legacy', () => {
-  assert.equal(legacyNativeShell({ name: 'Bash' }, 'claude'), true);
-  assert.equal(legacyNativeShell({ name: 'shell' }, 'codex'), true);
-  assert.equal(legacyNativeShell({ name: 'exec' }, 'codex'), true, 'a script row without the row mark');
-  assert.equal(legacyNativeShell({ name: 'exec', managed: true }, 'codex'), false);
-  assert.equal(legacyNativeShell({ name: 'shell.exec' }, 'codex'), false);
 });

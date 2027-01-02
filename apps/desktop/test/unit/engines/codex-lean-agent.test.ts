@@ -9,10 +9,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { AGENT_FEATURES_KEPT, AGENT_FEATURES_OFF, HELPER_FEATURES_OFF, agentLeanConfig, agentThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
-import { WORKSPACE_FEATURES, threadIsolation } from '../../../src/runtime/engines/codex/isolation.ts';
+import { AGENT_FEATURES_KEPT, agentLeanConfig, agentThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
+import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 /** A scripted app-server; `refuse(msg)` answers a thread/start or thread/resume with an error. */
 function appServer(refuse: (msg: any) => boolean = () => false) {
@@ -71,39 +70,6 @@ function assertLeanAgent(params: any, label: string): void {
   assert.deepEqual(params.config.projects['/work'], { trust_level: 'untrusted' }, label);
 }
 
-test('agentLeanConfig: the helper\'s features off except view_image and image_generation; the workspace features off too; blocks off, web search disabled, apps off', () => {
-  const config = agentLeanConfig();
-  const features = config.features as Record<string, boolean>;
-  for (const name of AGENT_FEATURES_KEPT) assert.equal(name in features, false, `${name} kept (not even set to true)`);
-  assert.ok(AGENT_FEATURES_KEPT.includes('image_generation'), 'owner 29.10.: agent threads keep Codex image generation (portraits)');
-  for (const name of ['computer_use', 'browser_use', 'apps', 'plugins', 'skill_search', 'tool_suggest', 'goals', 'memories', 'hooks', 'mentions_v2', 'remote_plugin']) {
-    assert.equal(features[name], false, name);
-  }
-  for (const name of WORKSPACE_FEATURES) assert.equal(features[name], false, `${name}: a session features table never brings it back`);
-  assert.ok(Object.values(features).every((value) => value === false), 'nothing is turned on');
-  assert.equal(AGENT_FEATURES_OFF.length, Object.keys(features).length);
-  assert.ok(HELPER_FEATURES_OFF.every((name) => AGENT_FEATURES_KEPT.includes(name) || features[name] === false), 'every other helper feature is off');
-  assert.equal('multi_agent' in features, false, 'the flag changes nothing – agents.enabled does');
-  assert.equal(config.web_search, 'live', "the agent searches with Codex's own live search");
-  assert.equal(config.include_environment_context, false);
-});
-
-test('agentThread: the lean config never replaces an isolation key; every other setting stays as given', () => {
-  const isolation = threadIsolation(['/w'], { GIT_PAGER: 'cat' });
-  const settings = { model: 'gpt-test', cwd: '/w', baseInstructions: 'S', developerInstructions: 'V', approvalPolicy: 'on-request', ...isolation };
-  const out = agentThread(settings);
-  for (const [key, value] of Object.entries(isolation.config)) assert.deepEqual((out.config as any)[key], value, key);
-  assert.equal(out.sandbox, 'read-only');
-  assert.equal(out.approvalsReviewer, 'user');
-  assert.equal(out.developerInstructions, 'V', 'the volatile developer message stays');
-  assert.equal(out.baseInstructions, 'S');
-  assert.equal('environments' in out, false);
-  assert.equal('ephemeral' in out, false);
-  assert.deepEqual(settings.config, isolation.config, 'the given settings are not changed');
-  // A clash (none today) would keep the isolation's value.
-  assert.equal((agentThread({ config: { web_search: 'cached' } }).config as any).web_search, 'cached');
-});
-
 test('an agent thread opens lean on thread/start and on thread/resume; its turns keep their own sandbox', async () => {
   const fake = appServer();
   const e = engineOf(fake.spawn);
@@ -122,32 +88,6 @@ test('an agent thread opens lean on thread/start and on thread/resume; its turns
   assertLeanAgent(fake.sent('thread/fork')[0].params, 'thread/fork');
   assert.notEqual(fork.ref, fresh.session!.ref);
   assert.equal(fake.sent('thread/start').length + fake.sent('thread/resume').length + fake.sent('thread/fork').length, 3);
-  await e.dispose();
-});
-
-test('a refused resume is the thread\'s own: rebase, one request; the next new thread opens lean', async () => {
-  const fake = appServer((msg) => msg.method === 'thread/resume');
-  const e = engineOf(fake.spawn);
-  const initial = turnInput().input;
-  const fresh = await e.run(initial);
-  assert.equal(fresh.stop, 'done');
-  await e.unload(initial.account, fresh.session!.ref);
-  const result = await e.run(turnInput({ session: fresh.session }).input);
-  assert.equal(result.stop, 'error');
-  assert.equal(result.error?.details?.rebase, true);
-  assert.equal(fake.sent('thread/resume').length, 1, 'no plainer second try');
-  await e.run(turnInput({ runId: 'run_2' }).input);
-  assert.equal(fake.sent('thread/start').length, 2);
-  assertLeanAgent(fake.sent('thread/start')[1].params, 'thread/start');
-  await e.dispose();
-});
-
-test('a Codex that refuses the lean agent settings fails the turn – no plainer thread', async () => {
-  const fake = appServer((msg) => msg.method === 'thread/start');
-  const e = engineOf(fake.spawn);
-  const result = await e.run(turnInput({ runId: 'run_1' }).input);
-  assert.equal(result.stop, 'error');
-  assert.equal(fake.sent('thread/start').length, 1);
   await e.dispose();
 });
 

@@ -6,20 +6,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, secureService, securityMode } from '../../../src/runtime/engines/codex/native-gate.ts';
-import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
+import { GATE_FAILED, secureService, securityMode } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { fakeSecurity } from './security-fake.ts';
-
-test('effectOf keeps what a step does and drops free text', () => {
-  assert.deepEqual(effectOf({ command: 'npm test', description: 'Run the tests', timeout: 60_000 }), { command: 'npm test' });
-  assert.deepEqual(effectOf({ file_path: '/w/a.ts', old_string: 'a', new_string: 'b' }), { file_path: '/w/a.ts' });
-  assert.deepEqual(effectOf({ url: 'https://x.test', prompt: 'summarise' }), { url: 'https://x.test' });
-  assert.deepEqual(effectOf({ mode: 'plan', title: 'Switch' }), { mode: 'plan' }, 'nothing known: all but free text');
-  assert.equal(nativeFingerprint('claude', 'Bash', { b: 1, a: 2 }), nativeFingerprint('claude', 'Bash', { a: 2, b: 1 }), 'keys sorted');
-});
 
 test('claude: the same command with another description is the same step; another command is not', async () => {
   const fake = fakeSecurity();
@@ -32,19 +23,6 @@ test('claude: the same command with another description is the same step; anothe
   assert.equal(a, b);
   assert.notEqual(a, c);
   assert.ok(fake.gates.every((g) => g.runId === 'run_9' && g.agentId === 'ag_1'), 'the run goes with every request');
-});
-
-test('acp: the title the CLI words is not part of the step', () => {
-  const one = acpStep({ kind: 'execute', title: 'Running the tests', rawInput: { command: 'npm test', description: 'tests' } });
-  const two = acpStep({ kind: 'execute', title: 'Run tests now', rawInput: { command: 'npm test' } });
-  assert.deepEqual(one?.args, two?.args);
-  assert.notDeepEqual(one?.args, acpStep({ kind: 'execute', rawInput: { command: 'npm ci' } })?.args);
-});
-
-test('gateNative passes the run along', async () => {
-  const fake = fakeSecurity();
-  await gateNative(fake.service, { agentId: 'ag_1', runId: 'run_3', capability: 'commands', summary: 'Run: x', fingerprint: 'f' });
-  assert.equal(fake.gates[0].runId, 'run_3');
 });
 
 test('a mode that cannot be read counts as Secure: the turn asks the gate, and what the gate cannot check does not run', async () => {

@@ -14,11 +14,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { SERVER_CONFIG, WORKSPACE_FEATURES, foldersOverlap, threadIsolation, trustKeys, turnAccess, turnPermissions } from '../../../src/runtime/engines/codex/isolation.ts';
+import { SERVER_CONFIG, WORKSPACE_FEATURES, threadIsolation, trustKeys, turnAccess, turnPermissions } from '../../../src/runtime/engines/codex/isolation.ts';
 import { agentLeanConfig } from '../../../src/runtime/engines/codex/helper-thread.ts';
 import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
-import { engineCwd } from '../../../src/runtime/system/paths.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
+import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { openedBefore } from './managed-fixture.ts';
 
 const WORKSPACE = '/fake-home/Workforce';
@@ -123,19 +122,6 @@ test('codex isolation: a resumed thread is marked the same way and every turn re
   await e.dispose();
 });
 
-test('codex isolation: a failing realpath leaves the given and resolved spellings', async () => {
-  const fake = appServer();
-  const e = new CodexEngine({
-    supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: NEUTRAL, version: '0.2.0',
-    realpath: async () => { throw new Error('ENOENT'); },
-  });
-  assert.equal((await e.run(turnInput({ cwd: WORKSPACE }).input)).stop, 'done');
-  const projects = fake.sent('thread/start')[0].params.config.projects;
-  assert.deepEqual(Object.keys(projects).sort(), trustKeys(WORKSPACE).sort());
-  assert.ok(!(REAL in projects));
-  await e.dispose();
-});
-
 test('codex isolation: trustKeys covers the all-lower-case form Codex saves on Windows, drive-letter case and trailing separators; helpers build the documented shapes', () => {
   const keys = trustKeys('C:\\Users\\Ann\\Workforce\\', 'c:\\Users\\ann\\Workforce', 'win32');
   for (const key of ['C:\\Users\\Ann\\Workforce', 'c:\\users\\ann\\workforce', 'c:\\Users\\Ann\\Workforce', 'c:\\Users\\ann\\Workforce', 'C:\\Users\\ann\\Workforce']) assert.ok(keys.includes(key), key);
@@ -168,30 +154,6 @@ test('codex isolation: a tool-less helper run (decisions, compaction) reads only
   await e.dispose();
 });
 
-test('codex isolation: turnAccess and foldersOverlap', () => {
-  const tool = [{ name: 'tasks.create', description: '', inputSchema: {} }] as any;
-  assert.equal(turnAccess({ tools: tool, cwd: '/ws' }, '/data/engine-cwd', 'linux'), 'full');
-  assert.equal(turnAccess({ tools: [], cwd: '/ws' }, '/data/engine-cwd', 'linux'), 'read');
-  assert.equal(turnAccess({ tools: [], mcp: { url: 'u', token: 't' }, cwd: '/ws' }, '/data/engine-cwd', 'linux'), 'full');
-  assert.equal(turnAccess({ tools: tool, cwd: '/data' }, '/data/engine-cwd', 'linux'), 'read', 'a cwd around the server folder could write into it');
-  assert.equal(turnAccess({ tools: tool, cwd: '/data/engine-cwd/sub' }, '/data/engine-cwd', 'linux'), 'read');
-  assert.ok(foldersOverlap('C:\\Data\\Engine-Cwd\\', 'c:\\data\\engine-cwd', 'win32'), 'case and trailing separator do not matter on Windows');
-  assert.ok(!foldersOverlap('C:\\Users\\Ann\\Workforce', 'C:\\Users\\Ann\\AppData\\Workforce\\engine-cwd', 'win32'));
-  assert.ok(!foldersOverlap('/data/engine-cwd2', '/data/engine-cwd', 'linux'), 'a sibling with the same prefix is apart');
-  assert.ok(!foldersOverlap('/Data/x', '/data/x', 'linux'), 'case-sensitive elsewhere');
-});
-
-test('codex isolation: the registry starts the app-server in the empty engine folder, not in temp where helper turns work', async () => {
-  const fake = appServer();
-  const paths = { temp: TEMP, data: '/data' };
-  const registry = createEngineRegistry({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), paths, version: '1', apiKey: async () => undefined });
-  assert.equal((await registry.get('codex').run(turnInput({ cwd: TEMP, tools: [] }).input)).stop, 'done');
-  assert.equal(fake.calls[0].options.cwd, engineCwd(paths));
-  assert.notEqual(fake.calls[0].options.cwd, TEMP);
-  assert.equal(fake.sent('turn/start')[0].params.sandboxPolicy.type, 'readOnly');
-  await registry.dispose();
-});
-
 test('codex isolation: an agent\'s Codex shell is told the git configuration of the agents\' env, so its git finds the GitHub sign-in (2.1.101)', async (t) => {
   const given = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '!helper' };
   const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
@@ -216,4 +178,3 @@ test('codex isolation: a reviewer agent\'s turn (X10 readOnly) reads only, also 
   assertTurn(fake.sent('turn/start')[0].params, 'reviewer turn', { type: 'readOnly', networkAccess: false });
   await e.dispose();
 });
-

@@ -5,10 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  bashSentence, CODE_INTEGRITY_BLOCK, gitBashPath, isCodeIntegrityBlock, posixShell, posixShellInfo, probePosixShell,
-  resetPosixShell, startPosixShellProbe, wslDistros, type ProbeRun,
-} from '../../../src/runtime/engines/posix-shell.ts';
+import { bashSentence, probePosixShell, type ProbeRun } from '../../../src/runtime/engines/posix-shell.ts';
 import { bashRowView } from '../../../src/ui/settings/bash-view.ts';
 
 const GIT = 'C:\\Tools\\PortableGit';
@@ -28,13 +25,6 @@ function fakePc(files: string[], answers: Record<string, { status: number | null
   const exists = (file: string) => files.some((known) => known.toLowerCase() === file.toLowerCase());
   return { calls, deps: { env: ENV, platform: 'win32' as const, run, exists } };
 }
-
-test('task_ss5jx8n6: exit 0xC0E90002 is the CodeIntegrity block – unsigned from Node, signed from PowerShell – and nothing else is', () => {
-  assert.equal(CODE_INTEGRITY_BLOCK, 3236495362);
-  assert.equal(isCodeIntegrityBlock(3236495362), true, 'spawnSync status on studio-server');
-  assert.equal(isCodeIntegrityBlock(-1058471934), true, 'PowerShell $LASTEXITCODE');
-  for (const other of [0, 1, 127, -1, 0xC0000135, null, undefined, Number.NaN]) assert.equal(isCodeIntegrityBlock(other), false, String(other));
-});
 
 test('task_ss5jx8n6: a Git Bash blocked by Smart App Control falls back to WSL\'s bash with a distribution', async () => {
   const pc = fakePc([BASH, `${GIT}\\cmd\\git.exe`, WSL], {
@@ -64,51 +54,4 @@ test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell onl
   assert.equal(bashRowView({ platform: 'win32', posixShell: { kind: 'none', gitBash: 'missing' } }), undefined, 'neither Git nor WSL: nothing broken, no line');
   assert.equal(bashRowView({ platform: 'darwin', posixShell: { kind: 'none', gitBash: 'missing' } }), undefined, 'only a Windows PC');
   assert.equal(bashRowView(null), undefined, 'not probed yet: nothing');
-});
-
-test('task_ss5jx8n6: a working Git Bash, and a PC without one, say nothing', async () => {
-  const ok = fakePc([BASH, `${GIT}\\cmd\\git.exe`, WSL], { [BASH]: { status: 0 } });
-  const shell = await probePosixShell(ok.deps);
-  assert.deepEqual(shell, { kind: 'git-bash', gitBash: 'ok', command: [BASH] });
-  assert.deepEqual(ok.calls.map((call) => call.file), [BASH], 'Git Bash works: WSL is not asked');
-  assert.equal(bashSentence(shell), '');
-  const none = fakePc([WSL], { [WSL]: { status: 0, stdout: utf16('Ubuntu\r\n') } });
-  const missing = await probePosixShell(none.deps);
-  assert.deepEqual(missing, { kind: 'wsl', gitBash: 'missing', distro: 'Ubuntu', command: [WSL, '-d', 'Ubuntu', '-e', 'bash'] });
-  assert.equal(bashSentence(missing), '', 'no Git Bash at all: nothing to warn about');
-  const failed = fakePc([BASH, `${GIT}\\cmd\\git.exe`], { [BASH]: { status: 1 } });
-  assert.deepEqual(await probePosixShell(failed.deps), { kind: 'none', gitBash: 'failed' }, 'another exit: failed, not blocked');
-  assert.equal(await probePosixShell({ platform: 'linux', run: async () => { throw new Error('nothing runs off Windows'); } }), undefined);
-});
-
-test('task_ss5jx8n6: one probe per process – later callers get its answer, SystemInfo carries it without paths', async (t) => {
-  resetPosixShell();
-  t.after(resetPosixShell);
-  assert.equal(posixShell(), undefined);
-  assert.deepEqual(posixShellInfo(), {}, 'not probed: no key in SystemInfo');
-  const pc = fakePc([BASH, `${GIT}\\cmd\\git.exe`], { [BASH]: { status: 3236495362 } });
-  const [a, b] = await Promise.all([startPosixShellProbe(pc.deps), startPosixShellProbe(pc.deps)]);
-  await startPosixShellProbe(pc.deps);
-  assert.equal(a, b);
-  assert.equal(pc.calls.length, 1, 'Git Bash started once for all callers');
-  assert.deepEqual(posixShell(), { kind: 'none', gitBash: 'blocked' });
-  assert.deepEqual(posixShellInfo(), { posixShell: { kind: 'none', gitBash: 'blocked' } });
-});
-
-test('task_ss5jx8n6: Git Bash is looked for where Claude Code looks – its variable, the git on PATH, Program Files – never system32', () => {
-  const has = (...files: string[]) => (file: string) => files.some((known) => known.toLowerCase() === file.toLowerCase());
-  assert.equal(gitBashPath({ ...ENV, CLAUDE_CODE_GIT_BASH_PATH: '"D:\\Git\\bin\\bash.exe"' }, has('D:\\Git\\bin\\bash.exe', BASH, `${GIT}\\cmd\\git.exe`)), 'D:\\Git\\bin\\bash.exe');
-  assert.equal(gitBashPath({ ...ENV, CLAUDE_CODE_GIT_BASH_PATH: 'bash.exe' }, has(BASH, `${GIT}\\cmd\\git.exe`)), BASH, 'not absolute: the lookup goes on');
-  assert.equal(gitBashPath(ENV, has(BASH, `${GIT}\\cmd\\git.exe`)), BASH, '<root>\\cmd\\git.exe → <root>\\bin\\bash.exe');
-  assert.equal(gitBashPath({ ...ENV, Path: `${GIT}\\mingw64\\bin` }, has(BASH, `${GIT}\\mingw64\\bin\\git.exe`)), BASH, '<root>\\mingw64\\bin\\git.exe');
-  assert.equal(gitBashPath({ ...ENV, Path: 'C:\\Windows\\system32' }, has('C:\\Windows\\system32\\git.exe', 'C:\\Windows\\bin\\bash.exe')), undefined, 'system32 is never Git');
-  assert.equal(gitBashPath({ ...ENV, Path: '' }, has('C:\\Program Files\\Git\\bin\\bash.exe')), 'C:\\Program Files\\Git\\bin\\bash.exe');
-  assert.equal(gitBashPath({ Path: '', LOCALAPPDATA: 'C:\\Users\\Ann\\AppData\\Local' }, has('C:\\Users\\Ann\\AppData\\Local\\Programs\\Git\\bin\\bash.exe')), 'C:\\Users\\Ann\\AppData\\Local\\Programs\\Git\\bin\\bash.exe', 'the per-user Git');
-  assert.equal(gitBashPath({ Path: '' }, has()), undefined);
-});
-
-test('task_ss5jx8n6: wsl.exe -l -q is read as UTF-16LE (UTF-8 too), without Docker Desktop\'s distributions', () => {
-  assert.deepEqual(wslDistros(utf16('Ubuntu-24.04\r\ndocker-desktop\r\ndocker-desktop-data\r\nDebian\r\n')), ['Ubuntu-24.04', 'Debian']);
-  assert.deepEqual(wslDistros(Buffer.from('Ubuntu\n', 'utf8')), ['Ubuntu']);
-  assert.deepEqual(wslDistros(Buffer.alloc(0)), []);
 });

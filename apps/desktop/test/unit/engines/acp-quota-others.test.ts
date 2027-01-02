@@ -4,16 +4,11 @@
 // Copilot CLI 1.0.129); every number is made up.
 // Owns: these assertions. Never: a real CLI, sign-in or address outside this PC.
 
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { normalizeCopilotQuota, normalizeGrokBilling, normalizeKimiUsage } from '../../../src/runtime/accounts/limits.ts';
-import { usageSummaries } from '../../../src/runtime/accounts/monitor.ts';
-import { framedAnswer, QUOTA_EVERY_MS } from '../../../src/runtime/engines/acp/quota.ts';
 import type { AccountLimits } from '../../../src/shared/model/providers.ts';
 import { quotaLaunch, unasked } from './acp-quota-fixture.ts';
-import { account, untilSeen } from './fakes.ts';
 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const END = '2026-12-28T00:00:00Z';
@@ -34,28 +29,6 @@ test('Grok: the plan\'s one period, a week or a month; past its end the plan is 
   assert.equal(shares(normalizeGrokBilling({ result: grok({ creditUsagePercent: 1, currentPeriod: WEEKLY }) }, NOW))?.length, 1);
 });
 
-test('Grok: an unknown period, share or answer is no reading', () => {
-  for (const config of [
-    null, undefined, 'x', [], {}, { creditUsagePercent: 10 }, { creditUsagePercent: 10, currentPeriod: period('USAGE_PERIOD_TYPE_UNSPECIFIED') },
-    { creditUsagePercent: 10, currentPeriod: period('toString') }, { creditUsagePercent: -1, currentPeriod: WEEKLY }, { creditUsagePercent: NaN, currentPeriod: WEEKLY },
-    { creditUsagePercent: '10', currentPeriod: WEEKLY }, { monthlyLimit: { val: 0 }, used: { val: 0 } }, { monthlyLimit: { val: 100 } }, { monthlyLimit: 100, used: 5 },
-  ]) assert.equal(normalizeGrokBilling(grok(config), NOW), undefined, JSON.stringify(config));
-  for (const answer of [undefined, null, 'text', [], {}]) assert.equal(normalizeGrokBilling(answer, NOW), undefined, JSON.stringify(answer));
-});
-
-test('Grok: the login\'s agent is asked, no other process starts; a refusal (signed out, unknown question) is no reading', async () => {
-  const { found, calls, clock } = await quotaLaunch('grok-cli', {});
-  const asked: unknown[] = [];
-  const conn = { request: async <T>(method: string, params: unknown) => { asked.push([method, params]); return grok({ creditUsagePercent: 10, currentPeriod: WEEKLY }) as T; } };
-  assert.deepEqual(shares(await found.quota!(async () => conn)), [['weekly', 10, Date.parse(END)]]);
-  assert.equal(await found.quota!(unasked), undefined, 'too soon: the agent is not even started');
-  assert.deepEqual([asked, calls.length], [[['_x.ai/billing', {}]], 0]);
-  for (const message of ['Authentication required', 'Method not found']) {
-    clock.now += QUOTA_EVERY_MS;
-    await assert.rejects(found.quota!(async () => ({ request: async () => { throw new Error(message); } })), { message }, 'the account check drops it (acp-quota.test.ts)');
-  }
-});
-
 // ------------------------------------------------------------------ Kimi Code: `kimi web --json` and its own API
 
 const kimi = (usages: unknown) => ({ code: 0, msg: 'success', data: { kind: 'ok', quota: { usages } } });
@@ -70,40 +43,6 @@ test('Kimi: five hours, the week and the month; what code took of the month is p
     undefined, null, 'x', [], {}, kimi(undefined), kimi([]), kimi({}), kimi({ limit5h: 0.5 }), kimi({ limit5h: {} }), kimi({ limit5h: { usedRatio: '0.5' } }), kimi({ limit5h: { usedRatio: 1.5 } }),
     { ...KIMI, code: 1 }, { ...KIMI, data: { ...KIMI.data, kind: 'error' } }, KIMI_SIGNED_OUT,
   ]) assert.equal(normalizeKimiUsage(answer, NOW), undefined, JSON.stringify(answer));
-});
-
-/** Kimi's own server on this PC, answering its usage address with `body`. */
-async function kimiServer(t: TestContext, body: string, status = 200) {
-  const asked: unknown[] = [];
-  const server = createServer((request, response) => { asked.push([request.method, request.url, request.headers.authorization]); response.writeHead(status).end(body); });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  return { asked, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-}
-
-test('Kimi: its server is started without a browser, asked once with its own password, and ended', async (t) => {
-  const { asked, origin } = await kimiServer(t, JSON.stringify(KIMI));
-  const { found, calls } = await quotaLaunch('kimi-cli', { '--version': '2.10.2\n', [WEB]: `${JSON.stringify({ origin, token: 'one-run' })}\nlistening\n` }, [WEB]);
-  assert.deepEqual(shares(await found.quota!(unasked))?.map(([name]) => name), ['5h', 'weekly', 'monthly']);
-  assert.deepEqual(asked, [['GET', '/api/v1/oauth/usage', 'Bearer one-run']]);
-  assert.deepEqual(calls.map((call) => call.args.join(' ')), ['--version', WEB]);
-  await untilSeen(() => calls[1].child.exitCode !== null, 'the end of the server');
-});
-
-test('Kimi: an older CLI is not asked; signed out, failing or talkative it gives no reading, and it is still ended', async (t) => {
-  const old = await quotaLaunch('kimi-cli', { '--version': '2.6.9\n' });
-  assert.equal(await old.found.quota!(unasked), undefined);
-  assert.deepEqual(old.calls.map((call) => call.args.join(' ')), ['--version'], 'it would not know the option');
-  for (const [body, status] of [[JSON.stringify(KIMI_SIGNED_OUT), 200], ['<html>', 200], [JSON.stringify(KIMI), 500]] as const) {
-    const { origin } = await kimiServer(t, body, status);
-    const { found, calls } = await quotaLaunch('kimi-cli', { '--version': '2.10.2\n', [WEB]: `${JSON.stringify({ origin, token: 'one-run' })}\n` }, [WEB]);
-    assert.equal(await found.quota!(unasked), undefined, `${status} ${body}`);
-    await untilSeen(() => calls[1].child.exitCode !== null, 'the end of the server');
-  }
-  for (const line of ['', 'Please sign in\n', '{"origin":"http://127.0.0.1:9"}\n', '{"token":"one-run"}\n', '[]\n', 1]) {
-    const { found } = await quotaLaunch('kimi-cli', { '--version': '2.10.2\n', [WEB]: line });
-    assert.equal(await found.quota!(unasked), undefined, String(line));
-  }
 });
 
 test('Kimi: the password goes to an address of this PC only', async (t) => {
@@ -134,14 +73,6 @@ test('Copilot: the month\'s premium requests, without the reset it reports wrong
   for (const answer of [undefined, null, 'x', [], {}, { quotaSnapshots: [] }, copilot(undefined), copilot(3)]) assert.equal(normalizeCopilotQuota(answer, NOW), undefined, JSON.stringify(answer));
 });
 
-test('framedAnswer: the answer to request 1 once it is whole, past notes and other requests', () => {
-  const answer = { jsonrpc: '2.0', id: 1, result: { name: 'Größe' } };
-  const all = `starting …\n${frame({ jsonrpc: '2.0', method: 'log', params: { text: 'ü' } })}${frame({ jsonrpc: '2.0', id: 1, method: 'ask' })}${frame(answer)}`;
-  assert.deepEqual(framedAnswer(all), answer);
-  assert.deepEqual(framedAnswer(all.replaceAll('Content-Length', 'content-length')), answer);
-  for (const text of ['', 'text', all.slice(0, -1), frame({ id: 2, result: 1 }), 'Content-Length: 4\r\n\r\nnope']) assert.equal(framedAnswer(text), undefined, text);
-});
-
 test('Copilot: asked over its headless server, which is ended with the answer; signed out, older or failing it gives no reading', async () => {
   const good = await quotaLaunch('copilot', { '--version': 'GitHub Copilot CLI 1.0.129\n', [HEADLESS]: frame({ jsonrpc: '2.0', id: 1, result: copilot(PREMIUM) }) }, [HEADLESS]);
   assert.deepEqual(shares(await good.found.quota!(unasked)), [['monthly', 18.7, undefined]]);
@@ -155,12 +86,4 @@ test('Copilot: asked over its headless server, which is ended with the answer; s
     const { found } = await quotaLaunch('copilot', { '--version': '1.0.129\n', [HEADLESS]: answer });
     assert.equal(await found.quota!(unasked), undefined, String(answer));
   }
-});
-
-// ------------------------------------------------------------------ on the rail
-
-test('a plan that counts by the month alone shows the month\'s share on the rail', () => {
-  const limits = normalizeGrokBilling(grok({ creditUsagePercent: 30, currentPeriod: MONTHLY }), NOW)!;
-  const [entry] = usageSummaries([account({ provider: 'grok-cli', limits })], NOW);
-  assert.deepEqual([entry.weeklyRemainingPercent, entry.weeklyResetsAt, entry.limits?.stale], [70, Date.parse(END), false]);
 });

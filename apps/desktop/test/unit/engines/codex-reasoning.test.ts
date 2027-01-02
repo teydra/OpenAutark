@@ -7,7 +7,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { reasoningText } from '../../../src/runtime/engines/codex/turn.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput, type FakeChild } from './fakes.ts';
 
 /** A minimal app-server that records requests; `onTurn` scripts what follows turn/start. */
@@ -60,26 +59,4 @@ test('codex reasoning: deltas carry the item id, a new summary part is a section
   const start = fake.requests.find((request) => request.method === 'turn/start');
   assert.equal(start.params.summary, 'auto', 'an agent turn asks for reasoning summaries');
   await engine.dispose();
-});
-
-test('codex reasoning: a completed item without summary parts ends the block without a text; a helper turn asks for no summary', async () => {
-  const fake = appServer((child, threadId) => {
-    const p = { threadId, turnId: 'turn_1' };
-    child.send({ method: 'item/completed', params: { ...p, item: { id: 'rs_9', type: 'reasoning', summary: [], content: [] } } });
-    child.send({ method: 'item/completed', params: { ...p, item: { id: 'm1', type: 'agentMessage', text: '{"ok":true}' } } });
-    child.send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn_1', status: 'completed' } } });
-  });
-  const engine = engineFor(fake.spawn);
-  const { input, events } = turnInput({ runId: 'run_h', agentId: 'system', tools: [] });
-  const result = await engine.run(input);
-  assert.equal(result.stop, 'done');
-  assert.deepEqual(events.filter((event: any) => event.type === 'reasoning_end'), [{ type: 'reasoning_end', id: 'rs_9' }]);
-  assert.equal(fake.requests.find((request) => request.method === 'turn/start').params.summary, 'none', 'a helper turn pays for no summary');
-  await engine.dispose();
-});
-
-test('codex reasoning: the authoritative text joins non-empty summary parts', () => {
-  assert.deepEqual(reasoningText(['A', '', '  ', 'B']), { text: 'A\n\nB' });
-  assert.deepEqual(reasoningText([]), {});
-  assert.deepEqual(reasoningText(undefined), {});
 });

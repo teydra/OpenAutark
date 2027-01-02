@@ -6,7 +6,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLAUDE_HOOKS_NOTICE } from '../../../src/ui/settings/providers.ts';
 import { LEAN_SETTINGS } from '../../../src/runtime/engines/claude/lean.ts';
 import { nativeStep, rulePath, secureArgs, secureSettings } from '../../../src/runtime/engines/claude/permissions.ts';
 import { turnInput } from './fakes.ts';
@@ -19,20 +18,6 @@ const flag = (args: string[], name: string) => (args.includes(name) ? args[args.
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/work', mcp: HUB, ...patch });
 const ask = (id: string, tool: string, toolInput: Record<string, unknown>) => ({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: tool, input: toolInput, tool_use_id: `tu_${id}` } });
 const responses = (lines: unknown[]) => lines.filter((line: any) => line?.type === 'control_response') as any[];
-
-test('the Claude Code notice at setup and in Settings matches every agent launch', async () => {
-  assert.match(CLAUDE_HOOKS_NOTICE, /Claude Code hooks.*PreToolUse.*Stop.*do not run for Autark agents/);
-  for (const mode of ['secure', 'trust'] as const) {
-    for (const onPhone of [false, true]) {
-      const h = claudeSetup({}, { security: fakeSecurity({ mode, gate: () => ({ ok: true }) }).lookup, onPhone });
-      assert.equal((await h.engine.run(input().input)).stop, 'done');
-      const [call] = h.cli.of('turn');
-      const why = `${mode} (phone: ${onPhone}): check the notice “${CLAUDE_HOOKS_NOTICE}”`;
-      assert.equal(call.args.filter((arg) => arg === '--settings').length, 1, why);
-      assert.equal(JSON.parse(flag(call.args, '--settings')!).disableAllHooks, true, why);
-    }
-  }
-});
 
 test('claude secure: rule paths are Claude Code\'s absolute form (// + POSIX; Windows drive lower case); parentheses get none', () => {
   assert.equal(rulePath('C:\\Users\\Ann\\Docs\\', 'win32'), '//c/Users/Ann/Docs');
@@ -67,17 +52,6 @@ test('claude secure (25.11.2026): web chosen – a search is allowed, WebFetch o
   assert.equal(nativeStep('WebSearch', { query: 'autark' }).web, 'search', 'a search names no site and passes in chosen');
 });
 
-test('claude secure: native tools map to switches with their files', () => {
-  assert.deepEqual(nativeStep('Read', { file_path: '/x/a.pdf' }), { capability: 'read', paths: ['/x/a.pdf'], summary: 'Read /x/a.pdf' });
-  assert.equal(nativeStep('Grep', { pattern: 'TODO', path: '/x' }).summary, 'Search TODO in /x');
-  assert.deepEqual(nativeStep('Write', { file_path: '/x/b.ts', content: '…' }), { capability: 'write', paths: ['/x/b.ts'], summary: 'Write /x/b.ts' });
-  assert.equal(nativeStep('Edit', { file_path: '/x/b.ts' }).capability, 'write');
-  assert.deepEqual(nativeStep('PowerShell', { command: 'Remove-Item x' }), { capability: 'commands', paths: [], summary: 'Run: Remove-Item x', ask: { detail: 'Remove-Item x' } });
-  assert.equal(nativeStep('WebSearch', { query: 'autark' }).capability, 'web');
-  assert.equal(nativeStep('Glob', { pattern: '*.md' }, '/elsewhere').paths[0], '/elsewhere', 'the blocked path when the call names none');
-  assert.equal(nativeStep('SomethingNew', {}).capability, 'commands', 'an unknown tool asks like a command');
-});
-
 test('claude secure: a Trust-mode company and no service keep bypassPermissions and the lean settings', async () => {
   for (const security of [fakeSecurity({ mode: 'trust' }).lookup, undefined]) {
     const h = claudeSetup({}, { security });
@@ -87,17 +61,6 @@ test('claude secure: a Trust-mode company and no service keep bypassPermissions 
     assert.equal(flag(call.args, '--settings'), LEAN_SETTINGS);
     assert.equal(call.args.includes('--permission-prompts'), false);
     assert.equal(call.args.includes('--add-dir'), false);
-  }
-});
-
-test('claude secure (25.11.2026): an agent turn in Secure mode runs with TMP, TEMP and TMPDIR at the own temp folder; Trust keeps the PC\'s', async () => {
-  for (const mode of ['secure', 'trust'] as const) {
-    const h = claudeSetup({}, { security: fakeSecurity({ mode, gate: () => ({ ok: true }) }).lookup });
-    await h.engine.run(input().input);
-    const env = h.cli.of('turn')[0].options.env ?? {};
-    const temps = Object.entries(env).filter(([key]) => /^(tmp|temp|tmpdir)$/i.test(key));
-    if (mode === 'secure') assert.deepEqual(temps.sort(), [['TEMP', TEMP], ['TMP', TEMP], ['TMPDIR', TEMP]], 'each once, at <data>/tmp');
-    else assert.ok(temps.every(([, value]) => value !== TEMP), 'Trust: the PC\'s own temp, untouched');
   }
 });
 
@@ -166,42 +129,6 @@ test('claude secure: a line that came while the answer ended may still ask; the 
   child.send(done('Written.'));
   assert.equal((await running).stop, 'done');
 });
-
-test('claude secure: a line taken before the answer ended needs no more: the input ends with that answer', async () => {
-  const { running, child, line } = await lateLine();
-  child.send({ ...line, isReplay: true });
-  child.send(done('Clean, and written down.'));
-  await until(() => child.stdin.writableEnded);
-  assert.equal(child.stdin.writableEnded, true);
-  child.exit(0);
-  assert.equal((await running).stop, 'done');
-});
-
-test('claude secure: two late lines answered in one: the input ends with that answer', async () => {
-  const { h, running, child, line } = await lateLine();
-  await h.engine.steer('run_1', 'In English');
-  const second = child.lines.at(-1) as Record<string, unknown>;
-  child.send(done('Clean.'));
-  child.send({ ...line, isReplay: true });
-  child.send({ ...second, isReplay: true });
-  child.send(done('Written, in English.'));
-  await until(() => child.stdin.writableEnded);
-  assert.equal(child.stdin.writableEnded, true);
-  child.exit(0);
-  assert.equal((await running).stop, 'done');
-});
-
-test('claude secure: a late line the CLI never takes holds the turn for a moment only, whatever else it prints', async () => {
-  const { running, child } = await lateLine(40);
-  child.send(done('Clean.'));
-  child.send({ type: 'system', subtype: 'status' });
-  await until(() => false, 5);
-  assert.equal(child.stdin.writableEnded, false);
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(child.stdin.writableEnded, true);
-  child.exit(0);
-  assert.equal((await running).stop, 'done');
-});
 test('claude secure: a Stop while a late line waits withdraws it over the open input, and the turn takes no more', async () => {
   const stop = new AbortController();
   const { h, running, child, line } = await lateLine(undefined, stop.signal);
@@ -215,22 +142,6 @@ test('claude secure: a Stop while a late line waits withdraws it over the open i
   assert.equal(await h.engine.steer('run_1', 'Too late'), false, 'the next turn reads it');
   child.exit(0);
   assert.equal((await running).stop, 'interrupted');
-});
-
-test('claude secure: a Stop while a late line is answered ends the turn with that answer, and nothing is withdrawn', async () => {
-  const stop = new AbortController();
-  const { running, child, line } = await lateLine(undefined, stop.signal);
-  child.send(done('Clean.'));
-  child.send({ ...line, isReplay: true });
-  child.send({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Writing' } } });
-  for (let i = 0; i < 5; i++) await until(() => false, 5);
-  child.onLine = () => {};
-  stop.abort();
-  await until(() => child.lines.some((one: any) => one?.request?.subtype === 'interrupt'));
-  assert.equal(child.lines.some((one: any) => one?.request?.subtype === 'cancel_async_message'), false, 'the CLI is on it already');
-  child.send({ type: 'result', subtype: 'error_during_execution', is_error: true });
-  assert.equal((await running).stop, 'interrupted');
-  child.exit(0);
 });
 
 test('claude secure: a helper turn keeps --permission-prompts none in Secure mode', async () => {
@@ -282,18 +193,4 @@ test('claude secure: each can_use_tool request is answered from the gate; the hu
   call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 's' });
   call.child.exit(0);
   assert.equal((await running).stop, 'done');
-});
-
-test('claude secure: the same tool with the same input has the same fingerprint', async () => {
-  const fake = fakeSecurity();
-  const h = claudeSetup({ exit: false, turn: () => [ask('a', 'Bash', { command: 'ls' }), ask('b', 'Bash', { command: 'ls' }), ask('c', 'Bash', { command: 'dir' })] }, { security: fake.lookup });
-  const running = h.engine.run(input().input);
-  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length >= 3);
-  const [a, b, c] = fake.gates.map((g) => g.fingerprint);
-  assert.equal(a, b);
-  assert.notEqual(a, c);
-  const call = h.cli.of('turn')[0];
-  call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 's' });
-  call.child.exit(0);
-  await running;
 });

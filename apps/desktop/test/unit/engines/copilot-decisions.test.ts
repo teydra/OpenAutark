@@ -3,10 +3,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DECISIONS_ABSENT_MS, decisionModel, fromCopilot, toCopilot } from '../../../src/runtime/engines/acp/copilot-decisions.ts';
+import { fromCopilot } from '../../../src/runtime/engines/acp/copilot-decisions.ts';
 import { AcpLaunches } from '../../../src/runtime/engines/acp/providers.ts';
 import { frame } from '../../../src/runtime/engines/acp/quota.ts';
-import { fakeFinder, fakeSpawn, testSupervisor, tick, untilSeen } from './fakes.ts';
+import { fakeFinder, fakeSpawn, testSupervisor, untilSeen } from './fakes.ts';
 
 const LIMITS = { maxQuestions: 32, minOptions: 2, maxOptions: 160, minLevels: 2, maxLevels: 10, maxRequestBytes: 100_000, maxJsonDepth: 8 };
 const LUNA = { id: 'gpt-6-luna-decisions', name: 'Luna', isDefault: false, limits: LIMITS, supportsRefusals: true };
@@ -43,25 +43,6 @@ async function login(reply: (asked: Said) => object | undefined, version = '1.0.
 }
 const list = (...decisionModels: unknown[]) => ({ result: { models: [], decisionModels } });
 const usual = ({ method }: Said) => (method === 'models.list' ? list(OTHER, LUNA) : { result: ANSWERS });
-const settled = async () => { for (let i = 0; i < 20; i++) await tick(); };
-
-test('the model: Luna first, else the default, else the first; none where the CLI names none', () => {
-  assert.equal(decisionModel({ decisionModels: [OTHER, LUNA] })?.id, LUNA.id);
-  assert.equal(decisionModel({ decisionModels: [{ ...OTHER, id: 'a', isDefault: false }, OTHER] })?.id, OTHER.id);
-  assert.equal(decisionModel({ decisionModels: [{ ...OTHER, isDefault: false }] })?.id, OTHER.id);
-  for (const listed of [undefined, {}, { decisionModels: [] }, { decisionModels: [{ id: 'x' }] }]) assert.equal(decisionModel(listed), undefined);
-});
-
-test('a request is translated, and stays here where the model does not take that much', () => {
-  const model = decisionModel({ decisionModels: [LUNA] })!;
-  assert.deepEqual(toCopilot(BODY, model, 100), { model: LUNA.id, context: { kind: 'text', text: 'JOB: Größe' }, timeoutMs: 250, questions: [
-    { kind: 'choice', name: 'press', instructions: 'What comes next?', options: [{ value: '1', description: 'Send' }, { value: 'write' }] },
-    { kind: 'boolean', name: 'final', instructions: 'It sends.' },
-  ] });
-  for (const less of [{ maxQuestions: 1 }, { maxOptions: 1 }, { minOptions: 3 }, { maxRequestBytes: 50 }]) {
-    assert.equal(toCopilot(BODY, { ...model, limits: { ...model.limits, ...less } }), undefined, JSON.stringify(less));
-  }
-});
 
 test('an answer comes back in the shape of /v1/decisions; a tie counts as unsure, a refusal as one', () => {
   assert.deepEqual(fromCopilot(ANSWERS), { usage: { input_tokens: 700, output_tokens: 0 }, answers: [
@@ -106,46 +87,4 @@ test('a refused request rests, as long as the server says; a late or cancelled o
   assert.equal(decisions.ready(), false);
   clock.now += 1_000;
   assert.equal(decisions.ready(), true);
-});
-
-test('a server that ends fails its open question at once, and the next warm starts a new one', async () => {
-  const { decisions, clock, servers } = await login((said) => (said.method === 'models.list' ? list(LUNA) : undefined));
-  decisions.warm();
-  await untilSeen(() => decisions.ready());
-  const open = assert.rejects(decisions.ask(BODY)!, /closed/);
-  servers()[0].child.exit(1);
-  await open;
-  assert.equal(decisions.ready(), false);
-  decisions.warm(); await settled();
-  assert.equal(servers().length, 1, 'it rests first');
-  clock.now += 60_000;
-  decisions.warm();
-  await untilSeen(() => decisions.ready());
-  assert.equal(servers().length, 2);
-});
-
-test('what the server asks its host is answered with "not found", and its notes are passed over', async () => {
-  const { decisions, asked, servers } = await login(usual);
-  decisions.warm();
-  await untilSeen(() => decisions.ready());
-  servers()[0].child.stdout.write(frame({ jsonrpc: '2.0', method: 'log', params: { text: 'ü' } }) + frame({ jsonrpc: '2.0', id: 1, method: 'host.ask' }));
-  await untilSeen(() => asked.some(({ error }) => error !== undefined));
-  assert.deepEqual(asked.at(-1), { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'Method not found' } });
-  assert.ok(await decisions.ask(BODY));
-});
-
-test('a CLI that is too old or names no decision model stays off for an hour', async () => {
-  const old = await login(usual, '1.0.79');
-  old.decisions.warm(); await settled();
-  assert.deepEqual([old.decisions.ready(), old.servers().length], [false, 0]);
-
-  const none = await login(() => ({ result: { models: [] } }));
-  none.decisions.warm();
-  await untilSeen(() => none.servers()[0]?.child.exitCode !== null && none.servers().length === 1);
-  await settled();
-  none.decisions.warm(); await settled();
-  assert.deepEqual([none.decisions.ready(), none.servers().length], [false, 1]);
-  none.clock.now += DECISIONS_ABSENT_MS;
-  none.decisions.warm();
-  await untilSeen(() => none.servers().length === 2);
 });

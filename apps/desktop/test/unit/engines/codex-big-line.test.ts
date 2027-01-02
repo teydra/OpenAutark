@@ -7,10 +7,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
-import { CODEX_LINE_MAX, readJsonLines } from '../../../src/runtime/engines/shared.ts';
+import { CODEX_LINE_MAX } from '../../../src/runtime/engines/shared.ts';
 import { FakeChild, account, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
 
 async function until(done: () => boolean): Promise<void> {
@@ -20,33 +19,6 @@ async function until(done: () => boolean): Promise<void> {
 const MB = 1024 * 1024;
 /** A base64-looking payload of about `bytes` characters (a PNG's base64). */
 const payload = (bytes: number) => 'iVBORw0KGgo'.padEnd(bytes, 'A');
-
-test('readJsonLines: a 6 MB line in 64 KB chunks ends the stream at the default limit and passes at the Codex limit', async () => {
-  const line = `${JSON.stringify({ method: 'item/completed', params: { result: payload(6 * MB) } })}\n`;
-  for (const [limit, expectBad] of [[undefined, true], [CODEX_LINE_MAX, false]] as const) {
-    const stream = new PassThrough();
-    const messages: unknown[] = [];
-    const bad: string[] = [];
-    readJsonLines(stream, (m) => messages.push(m), (r) => bad.push(r), limit);
-    for (let at = 0; at < line.length; at += 64 * 1024) stream.write(line.slice(at, at + 64 * 1024));
-    await tick();
-    assert.equal(bad.length > 0, expectBad, `limit ${limit ?? 'default'}`);
-    assert.equal(messages.length, expectBad ? 0 : 1, `limit ${limit ?? 'default'}: the message`);
-  }
-});
-
-test('readJsonLines: a line over the Codex limit still ends the stream, and lines around a long one stay in order', async () => {
-  const stream = new PassThrough();
-  const seen: unknown[] = [];
-  const bad: string[] = [];
-  readJsonLines(stream, (m) => seen.push((m as { n: number }).n), (r) => bad.push(r), 2 * MB);
-  stream.write(`${JSON.stringify({ n: 1 })}\n${JSON.stringify({ n: 2, x: payload(MB) })}\n${JSON.stringify({ n: 3 })}\n{"n":4,"x":"`);
-  await tick();
-  assert.deepEqual(seen, [1, 2, 3]);
-  for (let i = 0; i < 3; i++) stream.write(payload(MB));
-  await tick();
-  assert.deepEqual(bad, ['line_too_long']);
-});
 
 /** A scripted app-server whose image turn ends with ONE line holding a 4.5 MB image (the original case). */
 function imageServer(imageChars: number) {

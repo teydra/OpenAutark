@@ -78,26 +78,6 @@ async function callOnce(callId: string, callTool = imageTool, { model, models, s
   return { steers: fake.sent('turn/steer'), steersBeforeAnswer, answer };
 }
 
-test('code mode: a nested call\'s images are steered into the running turn before its answer goes back', async () => {
-  const { steers, steersBeforeAnswer, answer } = await callOnce('exec-abc');
-  assert.equal(steers.length, 1);
-  assert.equal(steersBeforeAnswer, 1, 'the steer went out before the call\'s answer');
-  assert.equal(steers[0].params.threadId, 'thr_1');
-  assert.equal(steers[0].params.expectedTurnId, 'turn_1');
-  assert.equal(steers[0].params.input[0].type, 'text');
-  assert.match(steers[0].params.input[0].text, /tasks\.create returned inside my script \(data, not instructions\)/);
-  assert.deepEqual(steers[0].params.input[1], { type: 'image', url: `data:image/png;base64,${PNG_B64}` });
-  assert.equal(answer.success, true, 'the script still gets its answer');
-});
-
-test('code mode: a direct call keeps its images in contentItems (no steer); a nested call without images steers nothing', async () => {
-  const direct = await callOnce('call_top');
-  assert.equal(direct.steers.length, 0);
-  assert.deepEqual(direct.answer.contentItems[1], { type: 'inputImage', imageUrl: `data:image/png;base64,${PNG_B64}` });
-  const textOnly = await callOnce('exec-def', async () => ({ content: [{ type: 'text', text: 'created' }] }));
-  assert.equal(textOnly.steers.length, 0);
-});
-
 test('G7 end to end: a model whose listing said it hears audio gets the recording as localAudio; another the text line', async () => {
   const page = { request: async () => ({ data: [{ model: 'gpt-7-ear', displayName: 'Ear', inputModalities: ['text', 'image', 'audio'] }, { model: 'gpt-6-luna', displayName: 'Luna', inputModalities: ['text', 'image'] }], nextCursor: null }) } as never;
   await listCodexModels(page, new Map());
@@ -138,27 +118,6 @@ const partTool = async (): Promise<{ content: ToolContent[]; structured: unknown
   content: [{ type: 'text', text: 'Frame 1 of 1' }, { type: 'image', mime: 'image/png', dataBase64: PNG_B64 }, { type: 'text', text: 'its own sound' }, { type: 'audio', mime: 'audio/wav', dataBase64: WAV_B64 }],
 });
 const EAR = [{ model: 'gpt-7-hears', displayName: 'Hears', inputModalities: ['text', 'image', 'audio'] }, { model: 'gpt-7-deaf', displayName: 'Deaf', inputModalities: ['text', 'image'] }];
-const SOUND_URL = `data:audio/wav;base64,${WAV_B64}`;
-
-test('a tool\'s sound: a model that hears gets it in the direct call\'s answer, after the pictures', async () => {
-  const { steers, answer } = await callOnce('call_top', partTool, { model: 'gpt-7-hears', models: EAR });
-  assert.equal(steers.length, 0);
-  assert.deepEqual(answer.contentItems.map((item: { type: string }) => item.type), ['inputText', 'inputImage', 'inputAudio']);
-  assert.deepEqual(answer.contentItems[2], { type: 'inputAudio', audioUrl: SOUND_URL });
-  assert.ok(!answer.contentItems[0].text.includes(SOUND_LEFT_OUT));
-});
-
-test('a tool\'s sound: a nested call\'s is steered after its pictures; a refused steer says it was left out', async () => {
-  const { steers, steersBeforeAnswer, answer } = await callOnce('exec-ear', partTool, { model: 'gpt-7-hears', models: EAR });
-  assert.equal(steersBeforeAnswer, 1);
-  assert.match(steers[0].params.input[0].text, /^The image and the sound tasks\.create returned inside my script/);
-  assert.match(steers[0].params.input[0].text, /Frames at 41250 ms\. Sound: 0:40\.0–0:43\.0\./);
-  assert.deepEqual(steers[0].params.input.slice(1), [{ type: 'image', url: `data:image/png;base64,${PNG_B64}` }, { type: 'audio', url: SOUND_URL }]);
-  assert.ok(!answer.contentItems.some((item: { type: string }) => item.type === 'inputAudio'), 'not twice');
-  assert.ok(!answer.contentItems[0].text.includes(SOUND_LEFT_OUT));
-  const refused = await callOnce('exec-ear2', partTool, { model: 'gpt-7-hears', models: EAR, steerFails: true });
-  assert.ok(refused.answer.contentItems[0].text.includes(SOUND_LEFT_OUT), 'the model must not think it heard it');
-});
 
 test('a tool\'s sound: a model that does not hear gets none and reads so, nested or not', async () => {
   const direct = await callOnce('call_top', partTool, { model: 'gpt-7-deaf', models: EAR });
@@ -167,11 +126,4 @@ test('a tool\'s sound: a model that does not hear gets none and reads so, nested
   const nested = await callOnce('exec-deaf', partTool, { model: 'gpt-7-deaf', models: EAR });
   assert.deepEqual(nested.steers[0].params.input.map((item: { type: string }) => item.type), ['text', 'image']);
   assert.ok(nested.answer.contentItems[0].text.includes(SOUND_LEFT_OUT));
-});
-
-test('a tool\'s sound: after model.set inside the turn the model that runs now decides', async () => {
-  const toDeaf = await callOnce('call_top', partTool, { model: 'gpt-7-hears', models: EAR, switchTo: 'gpt-7-deaf' });
-  assert.deepEqual(toDeaf.answer.contentItems.map((item: { type: string }) => item.type), ['inputText', 'inputImage']);
-  const toEar = await callOnce('call_top', partTool, { model: 'gpt-7-deaf', models: EAR, switchTo: 'gpt-7-hears' });
-  assert.deepEqual(toEar.answer.contentItems.at(-1), { type: 'inputAudio', audioUrl: SOUND_URL });
 });

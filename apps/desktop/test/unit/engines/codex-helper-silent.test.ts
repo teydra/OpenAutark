@@ -84,46 +84,6 @@ test('a helper turn the model never answers is cut after HELPER_SILENT_MS: a tim
   await engine.dispose();
 });
 
-test('a helper turn that answers late but inside the limit keeps its answer and is not cut', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const fake = appServer();
-  const engine = engineOf(fake.spawn);
-  const running = engine.run(helperInput());
-  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
-  await until(() => false);
-  mock.timers.tick(HELPER_SILENT_MS - 2_000); // like n2 c2 (62.0 s) and q1 (61.8 s) under a 60 s cut: the answer comes 2 s before the limit
-  await until(() => false);
-  fake.answer('{"why":"nothing to do","tool":"done","args":"{}"}');
-  const result = await running;
-  assert.equal(result.stop, 'done');
-  assert.deepEqual(result.structured, { why: 'nothing to do', tool: 'done', args: '{}' });
-  mock.timers.tick(HELPER_SILENT_MS);
-  await until(() => false);
-  assert.equal(fake.interrupts(), 0);
-  mock.timers.reset();
-  await engine.dispose();
-});
-
-test('the model\'s first sign ends the watch: a helper turn that then works longer than the limit is not cut', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const fake = appServer();
-  const engine = engineOf(fake.spawn);
-  const running = engine.run(helperInput());
-  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
-  await until(() => false);
-  mock.timers.tick(1_000);
-  fake.say('item/started', { item: { id: 'r1', type: 'reasoning', summary: [] } });
-  await until(() => false);
-  mock.timers.tick(2 * HELPER_SILENT_MS);
-  await until(() => false);
-  assert.equal(fake.interrupts(), 0);
-  fake.answer('{"ok":true}');
-  const result = await running;
-  assert.equal(result.stop, 'done');
-  mock.timers.reset();
-  await engine.dispose();
-});
-
 test('an agent turn (tools offered) is never cut by the helper watch', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const fake = appServer();

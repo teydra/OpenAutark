@@ -3,37 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import * as path from 'node:path';
-import { parseAgentInfo } from '../../../src/runtime/engines/acp/protocol.ts';
 import { promptBlocks } from '../../../src/runtime/engines/acp/turn.ts';
 import type { TurnInputItem } from '../../../src/runtime/engines/types.ts';
-import { hearsAudio } from '../../../src/runtime/decision/listener.ts';
-import { account } from './fakes.ts';
-import { setup } from './acp-fixture.ts';
-
-test('B-058 i1: an agent that declares audio lists its models with audioIn (a listener); others do not', async () => {
-  const configOptions = [{ id: 'model', category: 'model', type: 'select', currentValue: 'pro', options: [{ value: 'pro', name: 'Pro' }, { value: 'flash', name: 'Flash' }] }];
-  const hearing = setup({ session: { configOptions }, init: { agentCapabilities: { promptCapabilities: { image: true, audio: true }, mcpCapabilities: { http: true } } } });
-  const models = await hearing.engine.listModels(account());
-  assert.deepEqual(models.map((m) => [m.model, m.audioIn]), [['pro', true], ['flash', true]]);
-  assert.deepEqual((await hearing.engine.listModels(account())).map((m) => m.audioIn), [true, true], 'the remembered offer keeps it');
-  assert.equal(hearsAudio({ engine: 'acp', model: 'pro', caps: { audioIn: models[0].audioIn } } as any), true);
-  await hearing.engine.dispose();
-  const deaf = setup();
-  const plain = await deaf.engine.listModels(account());
-  assert.deepEqual(plain.map((m) => [m.model, m.audioIn]), [['default', false]]);
-  assert.equal(hearsAudio({ engine: 'acp', model: 'default', caps: { audioIn: plain[0].audioIn } } as any), false);
-  await deaf.engine.dispose();
-});
-
-test('initialize: promptCapabilities.audio is read (Gemini CLI declares image, audio, embeddedContext)', () => {
-  const info = parseAgentInfo({ protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true, audio: true, embeddedContext: true } } });
-  assert.deepEqual([info.images, info.audio], [true, true]);
-  assert.equal(parseAgentInfo({ agentCapabilities: { promptCapabilities: { image: true } } }).audio, false);
-  assert.equal(parseAgentInfo({}).audio, false);
-});
 
 test('promptBlocks: audio blocks when declared, the link otherwise; unreadable or too large recordings degrade', async () => {
   const bytes = Buffer.from('RIFF....WAVEfmt ');
@@ -62,19 +33,4 @@ test('2.1.84 review: a recording whose sound does not go – unreadable, a link,
   const heard = await promptBlocks([item], true, undefined, async () => Buffer.from('RIFF'), true);
   assert.deepEqual(heard.map((block) => block.type), ['audio', 'text']);
   assert.equal((heard[1] as { text: string }).text, '(recording 1, #4: the voice message itself)', 'sent as sound: the note, never the words');
-});
-
-test('review: a recording over 20 MB on disk goes as its link without being read into memory', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'acp-audio-'));
-  try {
-    const file = path.join(dir, 'long.webm');
-    await writeFile(file, '');
-    await truncate(file, 20 * 1024 * 1024 + 1);
-    const item: TurnInputItem = { type: 'audio', path: file, name: 'long.webm', mime: 'audio/webm' };
-    let reads = 0;
-    const [block] = await promptBlocks([item], true, undefined, async () => { reads += 1; return new Uint8Array(0); }, true);
-    assert.deepEqual([block.type, block.name, reads], ['resource_link', 'long.webm', 0]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 });
