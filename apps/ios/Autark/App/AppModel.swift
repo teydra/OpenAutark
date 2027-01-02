@@ -883,6 +883,7 @@ final class AppModel: ObservableObject {
         teller.front(phase == .active)
         connection?.front(phase == .active) // in front the link's tries stay at most 2 s apart (Android's onResume/onPause)
         if phase == .active {
+            Finding.here?.beat()
             connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once
             signIn.front()
             teller.tryNow()
@@ -911,7 +912,7 @@ final class AppModel: ObservableObject {
             onMain {
                 guard let self = self else { return }
                 // every change to a usable network checks the link at once (the first report is only the starting state)
-                if self.lastPathSatisfied != nil && satisfied { self.connection?.check(); self.teller.tryNow(); self.lookBehind() }
+                if self.lastPathSatisfied != nil && satisfied { Finding.here?.moved(); self.connection?.check(); self.teller.tryNow(); self.lookBehind() }
                 self.lastPathSatisfied = satisfied
             }
         }

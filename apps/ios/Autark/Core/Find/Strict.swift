@@ -53,6 +53,7 @@ extension Find {
             case let text as String: self = .text(text)
             case let flag as Bool: self = .flag(flag)
             case let whole as Int: self = .whole(whole)
+            case let whole as Int64: self = .whole(Int(whole))
             case let number as Double: self = Strict.number(number)
             case let list as [Any]: self = .list(list.map { Value(any: $0) })
             case let map as JSONObject: self = .object(Fields(any: map))

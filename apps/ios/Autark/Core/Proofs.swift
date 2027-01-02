@@ -41,7 +41,7 @@ public enum Proofs {
 
     /// The strict check every app makes alike (PersonKeys): both in their one spelling, and beside the library's yes the same rule
     /// as for My ID. So a certificate or a leave counts alike on every device.
-    private static func signedBy(_ key: String, _ text: String, _ sig: String) -> Bool {
+    static func signedBy(_ key: String, _ text: String, _ sig: String) -> Bool {
         guard let key = PersonKey(key), let sig = PersonSignature(sig) else { return false }
         return key.signed(text, sig)
     }

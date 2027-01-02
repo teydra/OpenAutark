@@ -15,6 +15,8 @@ struct AutarkApp: App {
     init() {
         QuickBridge.handler = { command in await QuickCenter.handle(command) }
         TalkBridge.stop = { keep in await TalkCenter.shared.stop(keep: keep) }
+        // Before the first connection: the PCs are also found over the public relays (Finding). Never in a test process, which would use the real ones.
+        if !Self.hostsTests { Finding.use(Finding(connector: URLSessionConnector(), memory: FindKept(), meets: RelayMeets())) }
     }
 
     var body: some Scene {

@@ -144,7 +144,7 @@ final class FindVectorTests: XCTestCase {
             XCTAssertEqual(one.text("content").utf8.count, one.whole("characters"), name)
         }
         for one in some(messages.all("ways"), "ways") {
-            let read = Find.Messages.read(Crypto.utf8(one.text("json")), now: one.whole("now"))
+            let read = Find.Messages.read(Crypto.utf8(one.text("json")), now: one["now"]?.whole) // null: no clock, as on the same Wi-Fi
             XCTAssertNil(read.refused, "read: \(one.why)")
             if let written = one["written"]?.text { same(written, Crypto.string(try Find.Messages.write(try XCTUnwrap(read.message, one.why))), "written: \(one.why)") }
         }
