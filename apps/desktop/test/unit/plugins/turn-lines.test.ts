@@ -214,6 +214,20 @@ test('a very long answer does not hold the runtime, with secrets in the vault', 
   assert.ok(longest < 1500, `nothing else ran for ${longest.toFixed(0)} ms`); // it was 0.5 s for each MB
 });
 
+test('a stored value that the first cut parts in two does not come through half', async () => {
+  const secret = 'orangeviolet-7731-harbor';
+  for (const kept of [3, 12, secret.length - 1]) {
+    const unseen = '\u200b'.repeat(4 * PLUGIN_CHARS - 'Open: '.length - kept);
+    const h = rig({ one: { title: 'One', answer: () => `Open: ${unseen}${secret} and more` } });
+    h.services.secrets = vault(secret);
+    const [block] = await added(h);
+    assert.equal(block.split('\n').slice(1).join('\n'), '> Open:…', `${kept} characters of it`);
+  }
+  const h = rig({ one: { title: 'One', answer: () => `Open: ${secret.slice(0, 6)}\u200b${secret.slice(6)}` } });
+  h.services.secrets = vault(secret);
+  assert.ok(!(await added(h))[0].includes(secret), 'nor whole, when a sign nobody sees stood in it');
+});
+
 /** A plugin that is late, or in time, as the test says; turns() says how often it was asked in that many turns. */
 function slow() {
   const state = { late: true, broken: false, mark: 'one' };
