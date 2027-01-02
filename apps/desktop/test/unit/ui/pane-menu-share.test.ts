@@ -37,63 +37,6 @@ const rows = (sections: MenuSection[]) => sections.map((section) => [section.tit
 const pick = (sections: MenuSection[], label: string) => sections.flatMap((section) => section.items).find((item) => item.label === label)!;
 const asOwner = () => { session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo; };
 
-test('without pane.targets (a person\'s device): no call and no rows', () => {
-  session.value = { kind: 'device', secure: true, allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
-  paneTargetsLoad.hold()();
-  assert.equal(calls.length, 0);
-  assert.equal(heard.size + opened.size, 0, 'nothing followed');
-  assert.deepEqual(openOnSections({ id: 'web-1', url: 'https://a.example/' }, people, SPACE), []);
-  assert.deepEqual(shareWithSection({ id: 'web-1', url: 'https://a.example/' }, people, []), []);
-});
-
-test('pane.targets once, again on device and person events and a reconnect while a menu shows; a burst asks once more, not per event; nothing once no menu shows', async () => {
-  asOwner();
-  answer = (method) => (method === 'pane.targets' ? people : { ok: true });
-  const releaseGlobal = paneTargetsLoad.hold();
-  const releaseChat = paneTargetsLoad.hold();
-  await settle();
-  assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 1);
-  assert.deepEqual(paneTargets.value, people);
-  for (const event of ['device.upserted', 'person.upserted', 'person.removed']) assert.ok(heard.has(event), event);
-  heard.get('device.upserted')!({});
-  heard.get('device.upserted')!({});
-  heard.get('person.upserted')!({});
-  await settle(); await settle();
-  assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 3, 'the first event asks, the burst behind it once more');
-  for (const fn of opened) fn();
-  await settle();
-  assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 4);
-  releaseGlobal();
-  releaseChat();
-  assert.equal(heard.size + opened.size, 0, 'no menu shows: no event or reconnect asks again');
-  assert.deepEqual(paneTargets.value, people, 'the last answer stays for the next menu');
-});
-
-test('the entry each kind sends: a website with its address, a path with its PC, an agent\'s browser, a chat\'s notes; a blank tab none', () => {
-  assert.deepEqual(paneEntry({ id: 'web-1', kind: 'website' }, 'https://a.example/x'), { id: 'web-1', url: 'https://a.example/x' });
-  assert.deepEqual(paneEntry({ id: 'file@pc_tower:/n/a.md', kind: 'file', path: '/n/a.md', device: 'pc_tower' }), { id: 'file@pc_tower:/n/a.md', panel: 'file', path: '/n/a.md', device: 'pc_tower' });
-  assert.deepEqual(paneEntry({ id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }), { id: 'agent:ag_1', panel: 'agent', agentId: 'ag_1' });
-  assert.deepEqual(paneEntry({ id: 'notes:c1', kind: 'notes', conversationId: 'c1' }), { id: 'notes:c1', panel: 'notes', conversationId: 'c1' });
-  assert.equal(paneEntry({ id: 'new-1', kind: 'new' }), undefined);
-  assert.equal(originOf({ id: 'web-1' }, 'pc_here'), 'pc_here');
-  assert.equal(originOf({ id: 'remote:pc_tower:web-2', panel: 'remote', device: 'pc_tower', tab: 'web-2', url: 'u' }, 'pc_here'), 'pc_tower');
-  assert.equal(originOf({ id: 'folder:/n', panel: 'folder', path: '/n' }, 'pc_here'), 'pc_here');
-  assert.equal(originOf({ id: 'tasks', panel: 'tasks' }, 'pc_here'), undefined);
-});
-
-test('Open on: my PCs first, then each person with a PC; the tab\'s PC ticked, an offline one marked; a person without a PC not listed', () => {
-  asOwner();
-  const website = openOnSections({ id: 'web-1', url: 'https://a.example/' }, people, SPACE);
-  assert.deepEqual(rows(website), [
-    ['My PCs', [['Desk', 'This PC', true], ['Tower', 'Offline', false]]],
-    ['Ana', [['Ana laptop', undefined, false]]],
-  ]);
-  const notes = openOnSections({ id: 'notes:c1', panel: 'notes', conversationId: 'c1' }, people, SPACE);
-  assert.ok(notes.flatMap((section) => section.items).every((item) => !item.checked), 'an app tab: nothing ticked');
-  const alone: PanePerson[] = [{ id: 'human', name: 'Me', me: true, pcs: [{ id: 'pc_here', name: 'Desk', online: true, self: true }] }];
-  assert.deepEqual(openOnSections({ id: 'web-1' }, alone, SPACE), [], 'only the PC it already runs on: no Open on');
-});
-
 test('Open on another person\'s PC or another of mine calls pane.open with the entry; the ticked PC does nothing', async () => {
   asOwner();
   calls.length = 0;

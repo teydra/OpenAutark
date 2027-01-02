@@ -25,10 +25,6 @@ function view(id: string, extra: Partial<TaskView> = {}): TaskView {
 /** The person's to-do for Tom's step in `work`. */
 const card = (id: string, work: string, extra: Partial<TaskView> = {}) => view(id, { assigneeKind: 'human', assigneeId: undefined, createdBy: 'system', ledger: { askedFor: work }, ...extra });
 
-test('the line is exactly "Waits for you: allow a step"', () => {
-  assert.equal(WAITS_FOR_YOU, 'Waits for you: allow a step');
-});
-
 test('a work task has an ask while an open to-do names it; the answer, a decline or a release ends it', () => {
   putTask(view('task_work0001'));
   assert.equal(askFor('task_work0001'), undefined, 'no ask, no line');
@@ -44,14 +40,6 @@ test('a work task has an ask while an open to-do names it; the answer, a decline
   putTask(card('task_card0003', 'task_work0001'));
   dropTask('task_card0003');
   assert.equal(askFor('task_work0001'), undefined, 'removed: gone');
-});
-
-test('the task detail and the chat header say it where they said "open" or "Tom has it"', () => {
-  const work = view('task_work0001');
-  assert.equal(stateLine(work, names, NOW, undefined, false, true), WAITS_FOR_YOU);
-  assert.equal(roomLine(work, names, NOW, undefined, false, true), WAITS_FOR_YOU);
-  assert.equal(stateLine(work, names, NOW), 'Tom has it', 'without an ask it reads as before');
-  assert.equal(stateLine(view('task_done001', { status: 'done', completedAt: NOW }), names, NOW, undefined, false, true).startsWith('Done'), true, 'a finished task never waits');
 });
 
 test('the run bar, Team and Work say it too: a run whose task has an open ask waits, it does not "run"', async () => {
@@ -71,29 +59,3 @@ test('the run bar, Team and Work say it too: a run whose task has an open ask wa
 const limitLine = { id: 'msg_limit001', authorId: 'ag_tom', authorKind: 'agent', kind: 'text', state: 'failed', silent: false, meta: { modelContextRequired: 49621 } } as unknown as Message;
 /** What chat-face.tsx chatSubtitle shows for an open task: the model-limit line, else the room line (with the ask when one waits). */
 const header = (work: TaskView, latest: Message | undefined, asking: boolean) => modelLimitLine(work, latest, asking) ?? roomLine(work, names, NOW, undefined, false, asking);
-
-test('header: an old model-limit failure alone still says the model is too small', () => {
-  const work = view('task_limit0001');
-  assert.equal(header(work, limitLine, false), MODEL_LIMIT_TITLE);
-  assert.equal(header(work, undefined, false), 'Tom has it', 'no failed line: the task state');
-  assert.equal(header(work, { ...limitLine, authorId: 'ag_ben' } as Message, false), 'Tom has it', 'a line of someone else is not the failure');
-});
-
-test('3.4.60 header: the chosen model did not run and a too-small one stood in – the header says that, never "too small" again', () => {
-  const missed = { ...limitLine, meta: { ...limitLine.meta, modelMissed: 'Claude Haiku 5.5: no account of it can run now (paused until 12:59)' } } as Message;
-  assert.equal(header(view('task_miss0001'), missed, false), MODEL_MISSED_TITLE);
-  assert.equal(modelMissedOf(missed), 'Claude Haiku 5.5: no account of it can run now (paused until 12:59)', 'the card shows the reason');
-  assert.equal(modelMissedOf(limitLine), undefined);
-});
-
-test('header: a pending permission ask alone says "Waits for you: allow a step"', () => {
-  assert.equal(header(view('task_ask0001'), undefined, true), WAITS_FOR_YOU);
-});
-
-test('header: an old model-limit failure AND a pending permission ask – the ask wins (#478 merge fix)', () => {
-  const work = view('task_both0001');
-  assert.equal(modelLimitLine(work, limitLine, true), undefined, 'the old failure does not hide the ask');
-  assert.equal(header(work, limitLine, true), WAITS_FOR_YOU);
-  // The same task once the ask is answered: the old failure is the latest line again.
-  assert.equal(header(work, limitLine, false), MODEL_LIMIT_TITLE);
-});

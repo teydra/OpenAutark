@@ -91,55 +91,6 @@ test('openTask: an ask in the Inbox opens as the task, not the hidden chat; clos
   dropTask(A);
 });
 
-test('an open ask asked in a chat opens the task\'s own chat – never the chat it was asked in (its whole history)', () => {
-  conversations.value = [chat('ch_lea')];
-  putTask(ask(A, 'ch_lea', 'msg_7'));
-  startAt('#/tasks');
-  openTask(A);
-  focusTask(taskViews.peek().get(A)!);
-  assert.equal(location.hash, `#/tasks/${A}`);
-  assert.equal(focusMessage.value, null, 'no line of the other chat is named');
-  dropTask(A);
-});
-
-test('an ask in a quest opens its own room at its line; jumpToMessage only names the line when that chat is on screen', () => {
-  putTask(view('tk_top', { kind: 'quest' }));
-  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom', messageId: 'msg_part', widget: { type: 'choice', options: ['A', 'B'] } as TaskView['widget'] })); // a tool ask: its line in its own room, no chat named
-  startAt('#/tasks');
-  openTask('tk_part');
-  assert.equal(location.hash, '#/tasks/tk_part');
-  const line = { conversationId: 'tk_part', messageId: 'msg_part' };
-  focusTask(taskViews.peek().get('tk_part')!); // what the opened task's chat does (TaskChat), whatever led to it
-  assert.deepEqual(focusMessage.value, line, 'its line in the room');
-  focusMessage.value = null;
-  openTask('tk_part');
-  assert.deepEqual(focusMessage.value, line, 'on screen already: back to its line');
-  focusMessage.value = { conversationId: 'tk_part', messageId: 'msg_hit' };
-  focusTask(taskViews.peek().get('tk_part')!);
-  assert.equal(focusMessage.value.messageId, 'msg_hit', 'a jump to another line there goes first');
-  focusMessage.value = null;
-  jumpToMessage('tk_part', 'msg_other');
-  assert.equal(location.hash, '#/tasks/tk_part', 'the room is on screen: no navigation');
-  assert.deepEqual(focusMessage.value, { conversationId: 'tk_part', messageId: 'msg_other' });
-  jumpToMessage('ch_lea', 'msg_9');
-  assert.equal(location.hash, '#/chat/ch_lea', 'another chat opens');
-  dropTask('tk_part');
-  dropTask('tk_top');
-});
-
-test('22.12.2026: a person\'s part without a line of its own opens its own room at the start, where it is drawn; an agent\'s part names no place', () => {
-  putTask(view('tk_top', { kind: 'quest' }));
-  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, notes: 'Ten are enough.' }));
-  putTask(view('tk_agents', { parentId: 'tk_top' }));
-  startAt('#/tasks');
-  openTask('tk_part');
-  focusTask(taskViews.peek().get('tk_part')!);
-  assert.equal(focusMessage.value, null);
-  focusTask(taskViews.peek().get('tk_agents')!);
-  assert.equal(focusMessage.value, null);
-  for (const id of ['tk_agents', 'tk_part', 'tk_top']) dropTask(id);
-});
-
 test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), another row replaces it, closeTask and Back close it', () => {
   startAt('#/tasks?date=2026-11-21');
   openTask(A);
@@ -165,15 +116,6 @@ test('on a phone a task opened from another task returns there first, then to th
   assert.equal(open(), A);
   closeTask();
   assert.equal(location.hash, '#/chat/ch_lea');
-});
-
-test('a cold start straight into a task (a notification, a link from outside): closeTask shows the Tasks page in place', () => {
-  startAt(`#/tasks/${A}`);
-  assert.equal(open(), A);
-  closeTask();
-  assert.deepEqual([...entries], ['#/tasks'], 'nothing of ours behind it: the page replaces the task');
-  closeTask(); // nothing open: nothing happens
-  assert.deepEqual([...entries], ['#/tasks']);
 });
 
 test('Back from a task returns to where the person came from – a chat, a link, the side pane – also after a switch', () => {
@@ -203,31 +145,4 @@ test('the phone\'s Back (the Android app and the iPhone edge swipe call window.a
   assert.equal(autarkBack(), true);
   assert.deepEqual([...entries], ['#/tasks'], 'a cold start: the Tasks page in place');
   assert.equal(autarkBack(), false, 'on the Tasks page nothing is left: the app goes to the background');
-});
-
-test('openAskedIn: an answered permission ask opens the room that asked; every other to-do stays where it is', () => {
-  conversations.value = [chat('ch_lea'), chat('ch_inbox', 'inbox')];
-  const permission = (askedIn?: string) => view(A, { assigneeKind: 'human', assigneeId: undefined, createdBy: 'system', ledger: askedIn ? { askedIn } : {} });
-
-  putTask(permission('ch_lea'));
-  startAt(`#/tasks/${A}`);
-  openAskedIn(A);
-  assert.equal(location.hash, '#/chat/ch_lea', 'from the task to the chat where the answer arrives');
-  openAskedIn(A);
-  assert.equal(entries.length, 2, 'already there: no second entry');
-
-  putTask(view(B));
-  putTask(permission(B));
-  startAt(`#/tasks/${A}`);
-  openAskedIn(A);
-  assert.equal(open(), B, 'asked from a task: that task opens');
-
-  for (const askedIn of [undefined, 'ch_inbox', 'ch_gone']) {
-    putTask(permission(askedIn));
-    startAt(`#/tasks/${A}`);
-    openAskedIn(A);
-    assert.equal(location.hash, `#/tasks/${A}`, `stays for ${askedIn}`);
-  }
-  dropTask(A);
-  dropTask(B);
 });

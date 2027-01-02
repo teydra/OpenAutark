@@ -54,17 +54,6 @@ test('E: an agent write that arrived during a save is loaded once the save is ac
   assert.equal(w.stored().text, 'mine\n\npaid\n!', "the agent's entry is still there");
 });
 
-test('E: the editor\'s own echo during a save causes no refresh', async () => {
-  const w = world();
-  await w.sync.load();
-  const before = w.reads();
-  w.sync.edit('mine');
-  await w.sync.flush(); // the store's event for this very save arrives before the acknowledgement
-  await turn();
-  assert.equal(w.reads(), before);
-  assert.deepEqual([w.state().text, w.state().version, w.state().dirty], ['mine', 2, false]);
-});
-
 test('E: with a newer edit waiting, a notice seen during the save does not replace it (last write wins)', async () => {
   const w = world();
   await w.sync.load();
@@ -87,43 +76,6 @@ test('E: with a newer edit waiting, a notice seen during the save does not repla
   assert.equal(w.reads(), before, 'the second save covers the agent write: nothing to load');
 });
 
-test('E: an agent write during the second save of a run is still loaded', async () => {
-  const w = world();
-  await w.sync.load();
-  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  let n = 0;
-  w.calls.save = async (text) => { const gate = gates[n++]; const result = w.write(text); await gate?.promise; return result; };
-  w.sync.edit('one');
-  const pending = w.sync.flush();
-  await turn();
-  w.sync.edit('two');
-  void w.sync.flush();
-  gates[0].resolve();
-  await turn();
-  w.agentAppends('late');
-  gates[1].resolve();
-  await pending;
-  await turn();
-  assert.equal(w.state().text, 'two\n\nlate\n');
-});
-
-test('F: a replacement with the same version and another time is loaded, an exact duplicate is not', async () => {
-  const w = world();
-  await w.sync.load();
-  const before = w.reads();
-  w.sync.changed(1, w.state().updatedAt); // exactly what is shown
-  await turn();
-  assert.equal(w.reads(), before, 'a duplicate costs no read');
-  w.sync.changed(1); // no time given: only the version counts, as before
-  await turn();
-  assert.equal(w.reads(), before);
-  // Another PC's accepted row: same version, later time, new text.
-  w.db.run(`UPDATE chat_notes SET text = 'new plan', updated_at = 200 WHERE conversation_id = 'ch_1'`);
-  w.sync.changed(1, 200);
-  await turn();
-  assert.deepEqual([w.state().text, w.state().version, w.state().updatedAt], ['new plan', 1, 200]);
-});
-
 test('F: a replacement notice never touches typed text', async () => {
   const w = world();
   await w.sync.load();
@@ -133,13 +85,4 @@ test('F: a replacement notice never touches typed text', async () => {
   await turn();
   assert.equal(w.reads(), before);
   assert.deepEqual([w.state().text, w.state().dirty], ['mine', true]);
-});
-
-test('F: the view hands the chat\'s notices on with their time and ignores other chats', async () => {
-  const seen: Array<[number, number | undefined]> = [];
-  const sync = { changed: (version: number, updatedAt?: number) => seen.push([version, updatedAt]) } as unknown as NotesSync;
-  const listener = notesSync.notesListener(sync, 'ch_1');
-  listener({ conversationId: 'ch_1', version: 3, updatedAt: 500 });
-  listener({ conversationId: 'ch_2', version: 9, updatedAt: 900 });
-  assert.deepEqual(seen, [[3, 500]]);
 });

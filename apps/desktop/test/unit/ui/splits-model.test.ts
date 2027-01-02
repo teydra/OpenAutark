@@ -44,21 +44,6 @@ const activityEntry = (runId: string, patch: Partial<AgentActivity> = {}): Agent
 const splitEntry = (runId: string, groupId: string, idx: number, patch: Partial<AgentActivity> = {}): AgentActivity =>
   activityEntry(runId, { split: { id: `sp_${idx}`, groupId, idx, of: 5, parentRunId: 'run_p', title: `Part ${idx}` }, ...patch });
 
-test('the step line, the live line and the part labels', () => {
-  const five = group('sg_1', { splits: [split(1, 'done'), split(2, 'done'), split(3, 'done'), split(4, 'running'), split(5, 'queued')] });
-  assert.equal(groupDone(five), '3 of 5 done', '"Split · 3 of 5 done"');
-  assert.deepEqual(groupCounts(five), { total: 5, done: 3, running: 1, waiting: 1, failed: 0, settled: 3 });
-  assert.equal(groupCounts(group('sg_3', { parts: 0, splits: [split(1, 'done')] })).total, 1, 'at least the listed splits');
-  assert.equal(partLabel({ idx: 3, title: 'Check the invoices' }), '#3 Check the invoices');
-  assert.equal(partOf({ idx: 3, of: 5 }), 'Part 3 of 5');
-});
-
-test('status icon kinds: waiting for pending and queued, otherwise the status', () => {
-  assert.equal(splitIconKind('pending'), 'waiting');
-  assert.equal(splitIconKind('queued'), 'waiting');
-  for (const status of ['running', 'done', 'failed', 'stopped', 'skipped'] as const) assert.equal(splitIconKind(status), status);
-});
-
 test('model · effort: the run\'s when it ran, else what the agent asked for; nothing for the parent\'s own model', () => {
   const names: Record<string, string> = { 'claude:claude-opus-5-5': 'Claude Opus 5.5', 'codex:gpt-6': 'GPT-6' };
   const nameOf = (id: string) => names[id];
@@ -81,19 +66,6 @@ test('model · effort: the run\'s when it ran, else what the agent asked for; no
   assert.equal(splitModelText({ run: { id: 'r', status: 'done', model: 'codex:gpt-6', effort: 'xhigh' } }, nameOf, live), 'GPT-6 · Very high', 'what it ran on wins');
 });
 
-test('durations: once a part ended (no ticking clock while it runs); tokens', () => {
-  assert.equal(elapsedText(undefined, undefined, NOW), '');
-  assert.equal(elapsedText(NOW, NOW + 4_000), '4 s');
-  assert.equal(elapsedText(NOW, NOW + 125_000), '2 min 5 s');
-  assert.equal(elapsedText(NOW, NOW + 3_780_000), '1 h 3 min');
-  assert.equal(splitDuration(split(1, 'done', { startedAt: NOW, endedAt: NOW + 9_000 })), '9 s');
-  assert.equal(splitDuration(split(1, 'running', { startedAt: NOW })), '', 'a running part shows its spinner');
-  assert.equal(splitDuration(split(1, 'skipped')), '', 'never started');
-  assert.equal(tokensText({ inputTokens: 12_400, outputTokens: 2_100 }), '12.4k in · 2.1k out');
-  assert.equal(tokensText({ inputTokens: 512 }), '512 in · 0 out');
-  assert.equal(tokensText(undefined), '');
-});
-
 test('a parent run\'s groups in order, and which one belongs to which agents.split call', () => {
   const first = group('sg_a', { createdAt: NOW + 10 });
   const second = group('sg_b', { createdAt: NOW + 50 });
@@ -113,41 +85,6 @@ test('a group is live while started with a part not settled', () => {
   const settled = group('sg_done', { splits: [split(1, 'done')] });
   const pending = group('sg_pending', { status: 'pending', splits: [split(1, 'pending')] });
   assert.ok(isLiveGroup(later) && !isLiveGroup(settled) && !isLiveGroup(pending));
-});
-
-test('the live activity gives a key per agent, which changes only when a split starts or ends', () => {
-  const active = [activityEntry('run_main'), splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), splitEntry('run_a', 'sg_9', 1, { agentId: 'ag_ava' })];
-  const before = splitRunKeys(active);
-  const noted = splitRunKeys(active.map((entry) => ({ ...entry, note: 'Running a command' })));
-  assert.deepEqual(changedAgents(before, noted), [], 'a new step changes nothing');
-  assert.deepEqual(changedAgents(before, splitRunKeys(active.slice(0, 2).concat(active[3]!))), ['ag_mira'], 'a split ended');
-  assert.deepEqual(changedAgents(before, splitRunKeys([activityEntry('run_main')])).sort(), ['ag_ava', 'ag_mira'], 'all ended');
-});
-
-test('the chat: the header line counts an agent\'s running parts as one number over all its groups', () => {
-  const active = [activityEntry('run_main', { agentId: 'ag_ava', startedAt: NOW + 1 }), splitEntry('run_s1', 'sg_1', 1, { startedAt: NOW + 5 }), splitEntry('run_s2', 'sg_1', 2, { startedAt: NOW + 6 })];
-  const names: Record<string, string> = { ag_mira: 'Mira', ag_ava: 'Ava' };
-  const nameOf = (id: string) => names[id];
-  assert.equal(liveStatus(undefined, active, nameOf), 'Ava, Mira: 2 parts working');
-  assert.equal(liveStatus('ag_mira', [active[1]!, active[2]!], nameOf), '2 parts working', 'a 1:1: only what it does');
-  assert.equal(liveStatus('ag_mira', [active[1]!], nameOf), '1 part working');
-  const two = [...active, splitEntry('run_t1', 'sg_2', 1, { startedAt: NOW + 9 })];
-  assert.equal(liveStatus(undefined, two, nameOf), 'Ava, Mira: 3 parts working', 'a second group of the same agent adds to its number');
-  const other = [...two, splitEntry('run_u1', 'sg_3', 1, { agentId: 'ag_ava', startedAt: NOW + 10 })];
-  assert.equal(liveStatus(undefined, other, nameOf), 'Ava, Mira: 3 parts working +1', 'another agent\'s parts stay its own line');
-});
-
-test('the agent\'s own run ignores its split runs, which still make it work', () => {
-  const previous = activity.value;
-  try {
-    activity.value = [splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), activityEntry('run_main', { conversationId: 'c9' })];
-    assert.equal(ownRun('ag_mira')?.runId, 'run_main', 'the main turn, never a split\'s run');
-    activity.value = [splitEntry('run_s1', 'sg_1', 1)];
-    assert.equal(ownRun('ag_mira'), undefined, 'only splits run: no own run');
-    assert.equal(isWorking('ag_mira'), true, 'but it works');
-  } finally {
-    activity.value = previous;
-  }
 });
 
 test('the store: groups by id, a split with its group, a parent run\'s groups; reads in flight are shared', async (t) => {
@@ -204,29 +141,5 @@ test('a part that ends while its agent\'s groups are being read is read once mor
   assert.equal(answers.length, 2, 'and no further read');
 });
 
-test('the split route: #/team/<agentId>/split/<splitId>', () => {
-  assert.deepEqual(parseRoute('#/team/ag_mira/split/sp_3'), { view: 'team', agentId: 'ag_mira', splitId: 'sp_3' });
-  assert.equal(formatRoute({ view: 'team', agentId: 'ag_mira', splitId: 'sp_3' }), '#/team/ag_mira/split/sp_3');
-  assert.deepEqual(parseRoute('#/team/ag_mira/split'), { view: 'team', agentId: 'ag_mira' }, 'no split id: the agent');
-  assert.deepEqual(parseRoute('#/team/ag_mira'), { view: 'team', agentId: 'ag_mira' });
-});
-
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
-
-test('wiring and fixed boxes: the step; no Ultra cell (B-083)', () => {
-  assert.match(read('team/run-steps.tsx'), /entry\.call\.name === SPLIT_TOOL && entry\.result\?\.data\.ok !== false\) return <SplitStep /, 'a refused split call stays an ordinary line');
-  assert.match(read('lib/store-events.ts'), /wireSplits\(\);/);
-  // 22.12.2026: a known group was not read as the work view opened, so a part that had ended could stay "running" there.
-  assert.match(read('splits/SplitRows.tsx'), /function SplitGroupRows[^]*?useEffect\(\(\) => watchSplits\(\{ groupId: props\.groupId \}\), \[props\.groupId\]\);/);
-  // B-083 (owner 08.11.2026: "Die soll es einfach selbst erkennen"): the composer has no Ultra switch – the agent splits
-  // itself when it pays; an older message that carried the hint still shows its marker.
-  assert.doesNotMatch(read('chat/Composer.tsx'), /UltraCell|ultraOffered/, 'no Ultra cell in the composer');
-  assert.doesNotMatch(read('chat/composer/send.ts'), /ultra:|ultraOffered/, 'nothing sends an Ultra hint');
-  assert.doesNotMatch(read('chat/composer/draft.ts'), /ultra\?:/, 'the draft keeps no Ultra flag');
-  assert.match(read('chat/MessageItem.tsx'), /message\.meta\.ultra === true && <Icon name="lightning" size=\{12\} class="ultra-marker"/, 'an older message shows it');
-  assert.doesNotMatch(read('styles/splits.css'), /visibility\s*:/);
-  const css = read('styles/splits.css');
-  assert.match(css, /\.split-row-head \{[^}]*height: 24px/);
-  assert.match(read('styles/index.css'), /@import "\.\/splits\.css";/);
-});

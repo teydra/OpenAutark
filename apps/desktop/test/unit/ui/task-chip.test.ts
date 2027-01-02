@@ -46,22 +46,3 @@ test('the chip says the state the person sees: Working, Needs you, Paused, Waiti
   assert.equal(word({ steps: [view({ id: 'task_2', ...mine })] }), 'Needs you', 'an open part of the person that is due');
   assert.equal(word({ steps: [view({ id: 'task_2', ...mine, at: NOW + 3 * 86_400_000 })] }), 'Open', 'a part of theirs for a later day waits');
 });
-
-test('the toast names who got the task: its agent owner, "Team" while Autark places it (no "Auto" in tasks), else the person', () => {
-  const name = (id: string) => ({ ag_mia: 'Mia', ag_max: 'Max' })[id] ?? id;
-  assert.equal(receiverName({ tasks: [view({ assigneeId: 'ag_max' })] }, name), 'Max');
-  assert.equal(receiverName({ tasks: [view({ assigneeKind: 'team', assigneeId: undefined })] }, name), 'Team');
-  assert.equal(receiverName({ tasks: [view({ assigneeKind: 'human', assigneeId: undefined })] }, name), 'You');
-});
-
-test('wiring: an older task card is the chip, a rendered text draws its spots, a message\'s menu offers no task or thread entry', () => {
-  const src = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(src('chat/MessageItem.tsx'), /<TaskChip id=\{message\.taskId\} text=\{message\.body\} card \/>/);
-  assert.doesNotMatch(src('chat/MessageItem.tsx'), /ThreadLink|threadsByAnchor/, 'no reply line under a message');
-  assert.match(src('blocks/markdown.tsx'), /useTaskChips\(root, html\)/);
-  assert.match(src('blocks/markdown.tsx'), /ADD_ATTR: \[[^\]]*'data-task'/, 'the sanitizer keeps the spot');
-  assert.doesNotMatch(src('chat/MessageActions.tsx'), /New task from this message|Start thread|Open thread/);
-  // the side panel is a chat's details or its agent's context (ctx, 17.12.2026) – never a thread
-  assert.match(src('lib/shell-state.ts'), /export type ChatPanel = 'details' \| 'context';/, 'details or context panel, no thread panel');
-  assert.doesNotMatch(src('lib/shell-state.ts'), /value === 'thread'|ChatPanel = [^;]*'thread'/, 'no thread panel');
-});

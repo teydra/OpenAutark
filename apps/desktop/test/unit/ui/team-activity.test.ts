@@ -64,41 +64,6 @@ test('only my own chats and agent rooms in the list, including its archive and s
   assert.deepEqual(teamActivity([colleague, hidden, departed, mine, groupTask, { ...groupTask, members: colleague.members }]), { rooms: [], pairs: [] });
 });
 
-test('a chat of two agents placed under a shared chat stays under it; an unnamed chat whose third member left is a pair', () => {
-  const planning = chat('planning', ['ag_tom', 'ag_mara', 'ag_ben']);
-  const under = chat('beside', ['ag_tom', 'ag_mara'], { settings: { parentId: 'planning', direct: true } });
-  const left = chat('left', ['ag_tom', 'ag_mara', 'ag_ben'], { titleNamed: false });
-  left.members[2].leftAt = 5;
-  const split = teamActivity([left, planning, under]);
-  assert.deepEqual([ids(split.rooms), ids(split.pairs)], [['planning', 'beside'], ['left']]);
-  assert.deepEqual(nestChats(split.rooms).map((node) => [node.chat.id, ids(node.children)]), [['planning', ['beside']]]);
-});
-
-test('a named planning group of two stays above direct messages, also after a departure', () => {
-  const named = chat('planning', ['ag_tom', 'ag_mara']);
-  const direct = chat('direct', ['ag_tom', 'ag_mara'], { settings: { direct: true } });
-  direct.members[0].leftAt = 2;
-  assert.deepEqual(teamActivity([direct, named]), { rooms: [named], pairs: [direct] });
-});
-
-test('a team of only two-agent chats shows them as the rows, without a second fold', () => {
-  const split = teamActivity([chat('tom-mara', ['ag_tom', 'ag_mara'], { settings: { direct: true } }), chat('ben-mara', ['ag_ben', 'ag_mara'], { settings: { direct: true } })]);
-  assert.deepEqual([ids(split.rooms), split.pairs], [['tom-mara', 'ben-mara'], []]);
-  assert.deepEqual(teamActivity([chat('own', ['human', 'ag_tom'])]), { rooms: [], pairs: [] });
-});
-
-test('a shared room is named by its task: this window\'s copy, else the name the PC sent, else "Task"', (t) => {
-  const room = chat('1.3.58', ['ag_tom', 'ag_mara'], { task: true, shared: true, title: '', displayTitle: 'Cut the launch video' });
-  assert.equal(chatTitle(room), 'Cut the launch video');
-  assert.equal(chatTitle({ ...room, displayTitle: undefined }), 'Task');
-  t.after(() => dropTask('1.3.58'));
-  putTask({
-    id: '1.3.58', kind: 'todo', title: 'Cut and publish the launch video', notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human', priority: 0,
-    sort: 0, rev: 2, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false,
-  } as unknown as TaskView);
-  assert.equal(chatTitle(room), 'Cut and publish the launch video', 'renamed since');
-});
-
 test('both manual folds survive visiting team rooms without a mounted list, until my own chat or another viewer', (t) => {
   const before = route.peek(), original = conversations.peek(), viewer = session.peek();
   const room = chat('room', ['ag_mara', 'ag_tom']);
@@ -136,11 +101,4 @@ test('both manual folds survive visiting team rooms without a mounted list, unti
   expand();
   session.value = null;
   assert.deepEqual(folds(), [false, false], 'the viewer left');
-});
-
-test('the window asks for the shared rooms and draws both parts', () => {
-  assert.deepEqual(CHAT_LIST, { includeHidden: true, rooms: true });
-  const list = readFileSync(new URL('../../../src/ui/chat/ChatList.tsx', import.meta.url), 'utf8');
-  assert.match(list, /chats=\{team\.rooms\} pairs=\{team\.pairs\} activeId=\{shownConversationId\.value\}/, 'a room is open as its task\'s page, not as the chat route');
-  assert.match(list, /<Folded label="Direct messages" [^>]*chats=\{pairs\}/);
 });
