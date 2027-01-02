@@ -1,7 +1,7 @@
 // Electron window check of the model select on an agent's page (wish 2, 19.12.2026): the same model over several plans and keys
 // stands there once, the newest version of each family first; the older ones wait behind "Older versions", which unfolds in place
 // by a click and by the keyboard, and an older one can be chosen. The demo engine has one model, so models.list is answered from
-// a fixed list in the page (as ollama-not-running-window.test.mjs does) and models.setPolicy is only recorded.
+// a fixed list in the page and models.setPolicy is only recorded.
 // 19.12.2026 (owner, 2.1.33): the profile has ONE row "Model" with the model that runs – no "Start model", no "Auto", no "Last used";
 // an agent that has not run yet shows the model its next turn would use. agents.context (the last request) and routing.preview
 // are answered from the page too, and the running turn (agent.activity) is pushed into it. Shots at desktop width and at 390 px, light and dark.

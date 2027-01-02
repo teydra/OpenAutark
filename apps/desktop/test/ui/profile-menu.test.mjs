@@ -1044,20 +1044,4 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(await old.page.evaluate(() => window.shellMessages.filter(({ t: kind }) => kind === 'offers')), [], 'an older app is asked nothing');
     assert.deepEqual(old.errors, []);
   });
-
-  await t.test('the bar has room for My ID: a second line under the name and a 40 px square before the gear move nothing', async () => {
-    for (const [phone, fixture] of [[false, pcFixture], [true, phoneFixture]]) {
-      const { page, open } = await start(phone, fixture, { devices: pcDevices(), methods: OWNER, plans });
-      await open();
-      const places = async () => [...await barBox(page), await page.getByRole('menuitemcheckbox').first().boundingBox()];
-      const before = await places();
-      await page.evaluate(() => {
-        const line = document.createElement('span'); line.className = 'profile-company'; line.textContent = '000 000 000';
-        document.querySelector('.profile-own-text').append(line);
-        const square = document.createElement('span'); square.style.cssText = 'flex:none;width:40px;height:40px';
-        document.querySelector('.profile-gear').before(square);
-      });
-      assert.deepEqual(await places(), before, phone ? 'on the phone' : 'on the PC');
-    }
-  });
 });

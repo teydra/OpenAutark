@@ -135,6 +135,13 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   await page.locator(`${PANE} .browser-strip`).waitFor();
   await page.locator(`${PANE} .browser-strip-tab`, { hasText: /Old global|127\.0\.0\.1/ }).first().locator('.browser-strip-choose').click();
   await waitShown(PANE, 'Old global');
+  // ---- a website's page runs in the sandbox, without Node and without the app's bridge
+  const site = await app.evaluate(async ({ webContents }, prefix) => {
+    const page = webContents.getAllWebContents().find((one) => one.getURL().startsWith(prefix));
+    const { sandbox, nodeIntegration, preload } = page.getLastWebPreferences();
+    return { sandbox, nodeIntegration, preload: preload ?? null, inside: await page.executeJavaScript('({ bridge: typeof window.workforce, node: typeof require })') };
+  }, address);
+  assert.deepEqual(site, { sandbox: true, nodeIntegration: false, preload: null, inside: { bridge: 'undefined', node: 'undefined' } });
   const global = { titles: await stripTitles(PANE), shown: await shownTitle(PANE), file: (await file()).spaces.global };
   await shot('01-global');
 

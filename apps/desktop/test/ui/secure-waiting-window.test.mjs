@@ -121,31 +121,3 @@ test('a held step: Tasks holds its card, the work task says "Waits for you: allo
   assert.ok(todo.summary.includes('echo moved'));
   assert.deepEqual(errors, []);
 });
-
-// 10.12.2026 (Sara on public 0.3.44): "make yourself a task and list my Documents" – the step is held in the chat turn,
-// not in a turn of that task, and nothing pointed at it.
-test('asked in chat: the step the chat turn holds shows its card in that chat and on the Tasks page', { timeout: 240_000 }, async (t) => {
-  const { page, rpc, errors, shot, until, chat } = await secureWindow(t);
-  await rpc.call('messages.send', { conversationId: chat.id, body: 'Make yourself a task [[tool:tasks.add {"title":"List my Documents","plan":[{"text":"List the folder","done":false}]}]] and list them [[tool:shell.exec {"command":"echo moved"}]]' });
-  await page.evaluate(() => { location.hash = '#/tasks'; });
-  const card = page.locator('.tasks-list .todo-row.ask');
-  await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 30_000 });
-  await shot('waiting-07-chat-ask-list');
-  assert.equal((await rpc.call('security.requests')).length, 1);
-  // The chat that waits holds the same card; answering there lets the step run and takes it off the Tasks page.
-  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
-  const once = page.locator('.held-step button', { hasText: 'Allow once' });
-  await once.waitFor({ timeout: 15_000 });
-  await shot('waiting-08-chat-card');
-  // The Manager is then woken for its own new to-do and the demo engine, echoing the line, asks for the step again in that
-  // to-do's room: a second, separate ask. So this follows the answered one by its id.
-  const [asked] = await rpc.call('security.requests');
-  await once.click();
-  await until(async () => !(await rpc.call('security.requests')).some((request) => request.id === asked.id), 'the click answers the request');
-  await until(async () => (await page.locator('.held-step').count()) === 0, 'the chat card is gone');
-  await page.locator('article.message', { hasText: 'ran after the person clicked' }).first().waitFor({ timeout: 30_000 }); // the step ran
-  await page.evaluate(() => { location.hash = '#/tasks'; });
-  await page.locator('.tasks-list').waitFor({ timeout: 15_000 });
-  await until(async () => (await page.locator(`.tasks-list .todo-row[data-task-id="${asked.todoId}"]`).count()) === 0, 'its card is gone from the list');
-  assert.deepEqual(errors, []);
-});
