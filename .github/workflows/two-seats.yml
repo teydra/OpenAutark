@@ -1,0 +1,64 @@
+# Only on the branch ci/meet-two-people, never in main: two people with their own Autark in one outside meeting, with a stand-in for it.
+name: Two people outside
+on:
+  push:
+    branches: ['ci/meet-two-people']
+permissions:
+  contents: read
+concurrency:
+  group: two-people-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1'
+jobs:
+  two:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg xvfb pulseaudio pulseaudio-utils gnome-keyring libsecret-tools dbus-x11
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          google-chrome --version; nproc; free -m
+      - name: Chrome sends the meeting's address to the stand-in
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=meet.google.com -addext subjectAltName=DNS:meet.google.com -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null
+          sudo mv /opt/google/chrome/chrome /opt/google/chrome/chrome-itself
+          sudo tee /opt/google/chrome/chrome >/dev/null <<'END'
+          #!/bin/bash
+          exec /opt/google/chrome/chrome-itself "--host-resolver-rules=MAP meet.google.com:443 127.0.0.1:$(cat /tmp/room-port), MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --ignore-certificate-errors "$@"
+          END
+          sudo chmod 755 /opt/google/chrome/chrome
+      - name: Build
+        run: npm ci --no-fund --no-audit && node node_modules/electron/install.js && node scripts/build.mjs
+      - name: Two people, one link
+        run: |
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the app (as in build.yml).
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash ../../.github/release-ci/secret-service-ready.sh
+            printf fixture | timeout 20 secret-tool store --label=Autark-CI app autark-ci
+            node test/e2e/two-seats/run.mjs . "$RUNNER_TEMP/out" "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/cert.pem"
+          '
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: two-people
+          path: ${{ runner.temp }}/out
+          retention-days: 7
