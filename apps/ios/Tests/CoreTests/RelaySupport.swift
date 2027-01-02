@@ -136,7 +136,8 @@ final class RelayDevice: FindApp {
 
     static func sdp(_ op: String) -> String {
         let all = (samples["sdp"]?.list ?? []).compactMap { $0.object }
-        return all.first { $0["op"]?.text == op && $0["try"]?.whole == 1 && $0["out"]?.text != nil }?["out"]?.text ?? ""
+        let out = all.first { $0["op"]?.text == op && $0["try"]?.whole == 1 && $0["out"]?.text != nil }?["out"]?.text ?? ""
+        return Find.SdpCheck.own(out, offer: op == "offer", attempt: 1) ?? "" // as it goes out: what a STUN server saw comes first
     }
 
     /// `slow`: how far this device's own clock is off, in ms. `speed`: how many times faster than the real one its time runs.
