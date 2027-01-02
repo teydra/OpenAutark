@@ -81,6 +81,15 @@ test('postJson: a server that redirects never gets the API key sent on to anothe
 test('readJson: a connection lost in the middle of an answer is "unavailable", not a fault of the model', async () => {
   await assert.rejects(readJson(streamOf(['{"a":', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable');
 });
+
+test('an answer without end stops at its limit instead of filling the memory: one event, the whole stream, a JSON body', async () => {
+  const tooLarge = (error: unknown) => error instanceof HttpEngineError && /too large/.test(error.data.message);
+  const event = 'data: {"a":1}\n\n';
+  await assert.rejects(collect(streamOf(['data: ' + 'x'.repeat(1024 * 1024 + 10)])), tooLarge);
+  await assert.rejects(async () => { for await (const _ of readSse(streamOf([event, event, event]), 2 * event.length)) { /* read on */ } }, tooLarge);
+  await assert.rejects(readJson(streamOf(['{"a":1}', ' '.repeat(20)]), 20), tooLarge);
+});
+
 test('redact: removes keys of 8+ chars only', () => {
   assert.equal(redact('echo sk-12345678 and sk-12345678', 'sk-12345678'), 'echo [redacted] and [redacted]');
   assert.equal(redact('short key abc', 'abc'), 'short key abc');
