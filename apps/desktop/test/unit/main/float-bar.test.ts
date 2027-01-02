@@ -99,10 +99,12 @@ test('open takes a screenshot; Send uploads it and posts one quick task; the bar
   assert.equal(view.look, 'panel');
   assert.equal(view.shots.length, 1);
   await bar.act({ act: 'shot' });
-  const done = await bar.act({ act: 'send', text: 'The header looks broken here' });
+  // A spoken Send can meet a tapped one while the first is still going out.
+  const [done] = await Promise.all([bar.act({ act: 'send', text: 'The header looks broken here' }), bar.act({ act: 'send', text: 'The header looks broken here' })]);
   assert.equal(done.look, 'dot');
   assert.equal(done.done, true);
   assert.deepEqual(done.shots, []);
+  assert.equal(calls.filter((call) => call.method === 'tasks.addLine').length, 1, 'two Sends at once are one task');
   const post = calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, 'The header looks broken here');
   assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'screen-2.jpg']);

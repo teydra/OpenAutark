@@ -59,6 +59,7 @@ test('app:// serves the UI with the app CSP and maps / to index.html', async () 
 
 test('app:// serves only the shipped UI: traversal, other hosts and the old overlay path are refused', async () => {
   assert.equal((await handlers.app(get('app://app/%2e%2e/data/secret.txt'))).status, 404);
+  assert.equal((await handlers.app(get('app://app/..%2f..%2fdata%2fsecret.txt'))).status, 404, 'an encoded slash is no way out of the folder either');
   assert.equal((await handlers.app(get('app://app/..%5cdata%5csecret.txt'))).status, 404);
   assert.equal((await handlers.app(get('app://app/custom/theme.css'))).status, 404, 'theme.css reaches the window through theme.get, not a URL');
   assert.equal((await handlers.app(get('app://other/index.html'))).status, 404);
