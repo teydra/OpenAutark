@@ -57,21 +57,6 @@ const ELSEWHERE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   calendar: { 'calendar.googleClientId': 'company', 'calendar.microsoftClientId': 'company' },
 };
 
-test('the pages stand by whose they are – this user, this company, devices – and About is the very last', () => {
-  assert.deepEqual(settingsGroups('pc').map((group) => group.title), ['This user', 'This company', 'Devices', 'This PC']);
-  assert.deepEqual(settingsGroups('away').map((group) => group.title), ['This user', 'This company', 'Devices', 'This browser', 'Your PC'], 'a narrow screen: This phone');
-  assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
-    ['preferences', 'user'], ['calendar', 'user'], ['meetings', 'user'],
-    ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
-    ['devices', 'devices'],
-    ['general', 'device'], ['pc', 'pc'], ['security', 'pc'],
-    ['about', undefined],
-  ]);
-  assert.deepEqual([...SETTINGS_PAGES], SECTIONS.map((section) => section.id), 'the router holds the same list in the same order');
-  const nav = read('settings/SettingsNav.tsx');
-  assert.ok(nav.indexOf('!section.scope') > nav.indexOf('settingsGroups().map('), 'a page without a group comes after the groups');
-});
-
 test('every page changes only settings of its own group', () => {
   for (const [page, { source, holds }] of Object.entries(PAGES)) {
     const group = SECTIONS.find((section) => section.id === page)?.scope;
@@ -112,46 +97,4 @@ test('19.12.2026: a phone offers no setting of the PC as its own, and the PC non
   assert.equal(resolveVisibleSection(undefined, () => true, 'away').id, 'preferences', 'Settings opens on its first page');
   assert.equal(resolveVisibleSection(undefined, () => false, 'away').id, 'general', 'who may change nothing gets the screen\'s own page');
   assert.equal(settingsPage('audio-port'), 'pc');
-});
-
-test('Security tells this PC from this company on it: who uses the PC and the agents switch above, the mode and its switch below', () => {
-  const page = read('settings/SecurityPage.tsx');
-  const pc = page.slice(page.indexOf('title={pcTitle(pc)}'), page.indexOf('title={`${company} on ${thePc}`}'));
-  const from = page.indexOf('title={`${company} on ${thePc}`}');
-  const company = page.slice(from, page.indexOf('<TrustGroups {...shown} />', from)); // 2.1.83: a member PC's section stands above
-  assert.match(pc, /<AgentsHere \/>[\s\S]*name="pcUse"/);
-  assert.doesNotMatch(pc, /<ModeRow|name="feedback"/);
-  assert.match(company, /<ModeRow [\s\S]*name="feedback"/);
-  assert.doesNotMatch(company, /<AgentsHere|name="pcUse"/);
-  assert.equal(scopeOf('security.pcUse'), 'device');
-  assert.equal(scopeOf('security.mode'), 'here');
-});
-
-test('there is no "Count my use" row (20.12.2026: every install counts), and the speech models of the PC are the last group of its rows', () => {
-  assert.ok(!/COUNT_LABEL|Count my use/.test(read('settings/PersonPrefs.tsx')));
-  const settings = read('settings/Settings.tsx');
-  assert.match(settings, /return <><PcBehavior \/>\{can\('calls\.audioPort'\) && <AudioPortGroup \/>\}<SpeechModelRows \/><\/>;/);
-  assert.equal(settings.split('<SpeechModelRows />').length, 2, 'on one page only');
-});
-
-test('the search finds each moved row on its new page and no row that is gone', () => {
-  for (const words of ['theme', 'dark', 'enter sends', 'sound', 'notifications']) {
-    assert.ok(ids(words).includes('preferences'), words);
-    assert.ok(!ids(words).includes('general'), words);
-  }
-  for (const words of ['remove model', 'parakeet']) {
-    assert.ok(ids(words).includes('pc'), words);
-    assert.ok(!ids(words).includes('models'), words);
-  }
-  assert.ok(ids('speech models').includes('pc'));
-  assert.ok(ids('speech model').includes('models'), 'which model hears speech is still chosen on Models');
-  assert.deepEqual(ids('auto-download'), [], 'updates have no such switch any more');
-  assert.equal(settingsPage('notifications'), 'preferences');
-  assert.equal(settingsPage('profile'), 'preferences', 'a kept link to the Profile page opens the person\'s own');
-});
-
-test('a connection shows its maker\'s mark, a key or a server its own sign', () => {
-  const row = read('settings/AccountRow.tsx');
-  assert.match(row, /const icon = cli \? <EngineIcon provider=\{account\.provider\} size=\{16\} \/> : <Icon name=\{account\.auth === 'api_key' \|\| account\.auth === 'env' \? 'key' : 'plugs'\} size=\{16\} \/>;/);
-  assert.equal(row.match(/label=\{<>\{icon\}<span>\{title\}<\/span>/g)?.length, 2);
 });

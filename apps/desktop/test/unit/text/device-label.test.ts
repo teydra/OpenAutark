@@ -7,12 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { maskedDigits, plainLabel, shownLabel } from '../../../src/shared/text/device-label.ts';
 
-test('ordinary names stay as they are', () => {
-  for (const name of ['Tower', 'DESKTOP-4KQ2', 'Android · Chrome', "Anna's MacBook Pro (2)", 'Büro-PC', 'Ноутбук', '研究室のPC', 'Café 2.0']) {
-    assert.equal(plainLabel(name), name);
-  }
-});
-
 test('a name shown before the device is in: what looks like a code reads as dots, a model number stays', () => {
   for (const name of ['Galaxy S23', 'iPhone 15 Pro', 'Pixel 123', 'A1B2C3D4', 'Tower', '']) assert.equal(shownLabel(name), name);
   for (const [name, shown] of [

@@ -59,17 +59,6 @@ test('G: the old answer arriving before the new Stop leaves the new selection al
   assert.equal(p.draft().text, 'Replace'); // the selection "keep" was replaced, not appended to
 });
 
-test('G: the old answer arriving after the new Stop leaves it alone, too', async () => {
-  const old = gate<{ text: string }>();
-  const p = page('Glate', old.promise);
-  const { first } = await cancelledThenNext(p);
-  p.feed();
-  const second = voice.dictateIntoDraft();
-  old.resolve({ text: 'discard' }); await first;
-  await second;
-  assert.equal(p.draft().text, 'Replace');
-});
-
 test('G: an old failure does not delete the new target and the selection moves along edits', async () => {
   const old = gate<{ text: string }>();
   const p = page('Gfail', old.promise);

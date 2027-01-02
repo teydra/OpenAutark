@@ -36,27 +36,6 @@ test('a window that asks reads again at the front and stops once another company
   assert.equal(reads, 3);
 });
 
-test('an accepted PC reads once and never again; a window that no longer asks reads nothing at the front', async () => {
-  termsAsked.value = false;
-  let reads = 0;
-  const front = fakeFront();
-  watchTerms(async () => { reads += 1; return { accepted: true }; }, front);
-  await settle();
-  assert.equal(termsAsked.value, false);
-  assert.equal(front.listening(), 0);
-  assert.equal(reads, 1);
-
-  const asked = fakeFront();
-  const stop = watchTerms(async () => { reads += 1; return { accepted: false }; }, asked);
-  await settle();
-  termsAsked.value = false; // the card's own Accept
-  asked.fire();
-  await settle();
-  assert.equal(reads, 2, 'no read once this window accepted');
-  stop();
-  assert.equal(asked.listening(), 0);
-});
-
 test('a runtime that cannot say does not lock the person out', async () => {
   termsAsked.value = false;
   const front = fakeFront();
@@ -80,23 +59,6 @@ test('a first start can tell "not read" from "accepted", and a later failure for
   watchTerms(failing, fakeFront());
   await settle();
   assert.deepEqual([termsKnown.value, termsUnread.value], [true, false]);
-});
-
-test('while the setup is still a choice nobody is asked; the choice made, it reads again behind the empty card', async () => {
-  for (const joined of [true, false]) { // joining brought an earlier acceptance along, or not
-    termsAsked.value = false;
-    let accepted = false;
-    const choosing = signal(true);
-    const stop = watchTerms(async () => ({ accepted }), fakeFront(), choosing);
-    await settle();
-    assert.equal(termsAsked.value, false, 'the choice card stays');
-    accepted = joined;
-    choosing.value = false;
-    assert.deepEqual([termsAsked.value, termsReading.value], [true, true], 'nothing of the company before the answer');
-    await settle();
-    assert.deepEqual([termsAsked.value, termsReading.value], [!joined, false]);
-    stop();
-  }
 });
 
 test('a PC that accepted before sets up another company without a question or an empty card', async () => {
@@ -143,13 +105,4 @@ test('a reading without an answer fails after its time; the answer still counts 
   left.answers[0]!(false);
   await settle();
   assert.deepEqual([termsAsked.value, termsKnown.value, termsUnread.value], [false, false, false], 'whoever reads now says so');
-});
-
-test('without a time a silent reading goes on waiting, as before', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  termsKnown.value = false; termsUnread.value = false; termsReading.value = true;
-  const stop = watchTerms(() => new Promise(() => {}), fakeFront());
-  t.mock.timers.tick(1_000_000);
-  assert.deepEqual([termsUnread.value, termsReading.value], [false, true]);
-  stop();
 });

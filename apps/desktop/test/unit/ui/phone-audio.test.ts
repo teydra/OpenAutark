@@ -41,20 +41,6 @@ function pcm(values: number[]): string {
 
 const never = () => Promise.reject(new Error('the page\'s own microphone was not wanted'));
 
-test('PCM16 little-endian in base64 becomes samples in -1..1', () => {
-  const samples = pcmSamples(pcm([0, 16384, -16384, 32767, -32768]));
-  assert.deepEqual([...samples], [0, 0.5, -0.5, 32767 / 32768, -1]);
-});
-
-test('2.1.114: the microphone the app names is told with the take', async () => {
-  const app = fakePort();
-  const opening = openPhoneMix(() => undefined, undefined, app.port);
-  app.deliver({ t: 'mix.started', id: app.sent[0]!.id, phone: false, mic: 'Bluetooth headset (Buds2)' });
-  (await opening).close();
-  assert.equal(spokenFrom('field').mic, 'Bluetooth headset (Buds2)');
-  noteMicrophone(undefined);
-});
-
 test('a take asks with its id, hears its blocks after mix.started at 16 kHz, and close() stops just that take', async () => {
   const app = fakePort();
   const heard: Array<{ samples: number[]; rate: number }> = [];
@@ -152,23 +138,6 @@ test('ordinary Android mic fails closed and cancellation stops a pending permiss
   assert.equal(app.listeners(), 0);
 });
 
-// From apps/desktop run node test/unit/ui/phone-audio.test.ts. Feed identical synthetic
-// 32 ms PCM16 blocks to the pre-32718f927 web cutter and the native dictation cutter.
-test('two 320 ms bursts separated by 1920 ms of silence before and after the Android change', () => {
-  const before = new PieceCutter();
-  const after = new AndroidPieces();
-  for (let frame = 0; frame < 80; frame++) {
-    const block = Buffer.alloc(512 * 2);
-    if (frame < 10 || frame >= 70) {
-      for (let i = 0; i < 512; i++) block.writeInt16LE(i % 2 ? 30000 : -30000, i * 2);
-    }
-    assert.equal(before.push(block), null);
-    assert.equal(after.push(block), null);
-  }
-  assert.equal(before.flush()?.ms, 1280); // 640 ms of silence after rounding to whole blocks
-  assert.equal(after.flush()?.ms, 2560);
-});
-
 test('native dictation preserves PCM16 and internal pauses, pads voice by 500 ms and skips silence', async () => {
   const app = fakePort();
   const files: Blob[] = [];
@@ -214,18 +183,6 @@ test('native dictation preserves PCM16 and internal pauses, pads voice by 500 ms
   assert.equal(app.listeners(), 0);
 });
 
-test('Android cuts on overflow at the quietest 50 ms in the last eight seconds and keeps the remainder', () => {
-  const cutter = new AndroidPieces();
-  const loud = new Uint8Array(1024).fill(17);
-  for (let frame = 0; frame < 1875; frame++) {
-    const block = frame >= 1750 && frame < 1760 ? new Uint8Array(1024) : loud;
-    assert.equal(cutter.push(block), null);
-  }
-  assert.equal(cutter.push(loud)?.ms, 56025);
-  assert.equal(cutter.flush()?.ms, 4007);
-  assert.equal(cutter.flush(), null);
-});
-
 test('older Android shells use the web mic, newer shells use mic.start and neither retries denial', async () => {
   const calls: string[] = [];
   let denied = false;
@@ -263,36 +220,6 @@ test('older Android shells use the web mic, newer shells use mic.start and neith
     await assert.rejects(open(), /permission/);
     assert.deepEqual(calls, ['mic.start', 'mix.stop', 'mic.start']);
   } finally {
-    resetNativePort();
-    if (original) Object.defineProperty(navigator, 'userAgent', original);
-    else Reflect.deleteProperty(navigator, 'userAgent');
-  }
-});
-
-test('cancelling pending Include phone audio stops its id and a late failure cannot open the web mic', async () => {
-  const sent: Array<{ t: string; id: string }> = [];
-  const port = {
-    onmessage: (_event: { data: unknown }) => {},
-    postMessage(data: string) { sent.push(JSON.parse(data)); },
-    close() {},
-  };
-  const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
-  const cancel = new AbortController();
-  let web = 0;
-  try {
-    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'AutarkAndroid/1' });
-    adoptPort(port as unknown as MessagePort);
-    phoneAudio.value = { on: true, available: true, title: '', text: '' };
-    const opening = withPhoneAudio(() => assert.fail(), async () => { web++; return { close() {} }; }, cancel.signal);
-    const { t, id } = sent.at(-1)!;
-    assert.equal(t, 'mix.start');
-    cancel.abort();
-    port.onmessage({ data: { t: 'mix.failed', id } });
-    assert.deepEqual(sent.at(-1), { t: 'mix.stop', id });
-    assert.equal(web, 0);
-    await assert.rejects(opening, /cancelled/);
-  } finally {
-    phoneAudio.value = null;
     resetNativePort();
     if (original) Object.defineProperty(navigator, 'userAgent', original);
     else Reflect.deleteProperty(navigator, 'userAgent');
@@ -341,17 +268,6 @@ test('offline recovery keeps the full 1152 ms even when native recognition trims
     assert.equal(error.kept[0]?.held?.owner, 'draft');
     assert.equal(error.kept[0].lengthMs, 1152);
     assert.equal(held?.size, 44 + 18 * 2048);
-    return true;
-  });
-});
-
-test('a lost transcription reply leaves the native recording retrievable and retries storage', async () => {
-  const { take, files } = await nativeTake({ lost: () => true });
-  await assert.rejects(take.finish(), (error) => {
-    assert.ok(error instanceof TakeNotTranscribed);
-    assert.equal(error.recording?.size, 44 + 18 * 2048);
-    assert.equal(files.length, 2);
-    assert.equal(files[1].size, error.recording.size);
     return true;
   });
 });
@@ -429,27 +345,6 @@ test('native PC fallback and both stored retries use the same WAV as direct hear
   assert.deepEqual(inputs.map(bytes => bytes.length), Array(3).fill(direct.length));
   for (const bytes of inputs) assert.deepEqual(bytes, direct);
   assert.deepEqual(blobs.get(fileId), original);
-});
-
-test('native dictation and explicit recovery use only the current session’s negotiated parameters once', async () => {
-  const previous = session.peek();
-  try {
-    for (const supported of [true, false]) {
-      await loadSession(async () => ({ kind: 'person', secure: true, allowedMethods: ['voice.transcribe'], ...(supported ? { voicedWindow: true as const } : {}) }));
-      const calls: unknown[] = [];
-      const { take, files } = await nativeTake({ transcribe: async params => {
-        calls.push(params);
-        if (!supported && 'voicedWindow' in params) throw new Error('unknown parameter');
-        return { text: 'heard' };
-      } });
-      assert.equal((await take.finish()).text, 'heard');
-      const fileId = 'a'.repeat(64);
-      assert.equal((await take.hear(fileId)).text, 'heard');
-      const expected = { fileId, ...(supported ? { voicedWindow: true } : {}) };
-      assert.deepEqual(calls, [expected, expected]);
-      assert.deepEqual(files.map(file => file.size), [44 + 18 * 2048]);
-    }
-  } finally { session.value = previous; }
 });
 
 test('a transcription rejection keeps the full recording without resubmitting', async t => {

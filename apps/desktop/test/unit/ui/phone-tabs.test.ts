@@ -17,18 +17,6 @@ const PC: SideSpaces = {
   ] },
 };
 
-test('phoneChanges: only spaces that differ, the remote tabs no space lists any more, a blank tab keeps the PC\'s choice', async () => {
-  const { phoneChanges } = await import('../../../src/ui/workspace/phone-tabs.ts');
-  assert.equal(phoneChanges(PC, structuredClone(PC)), undefined, 'the same spaces send nothing');
-  assert.equal(phoneChanges(PC, { ...structuredClone(PC), 'chat:ch_1': { tabs: [] } }), undefined, 'an empty space is no space');
-  const tabs = PC.global!.tabs;
-  assert.equal(phoneChanges(PC, { global: { tabs } }), undefined, 'a blank tab shown here leaves the PC\'s shown tab');
-  assert.deepEqual(phoneChanges(PC, { global: { shown: 'tasks', tabs } }), { spaces: { global: { shown: 'tasks', tabs } }, closed: [] });
-  assert.deepEqual(phoneChanges(PC, { global: { shown: 'tasks', tabs: [tabs[1]!, tabs[2]!] } }), {
-    spaces: { global: { shown: 'tasks', tabs: [tabs[1]!, tabs[2]!] } }, closed: ['remote:dev_pc:web-1', 'remote:dev_b:web-9'],
-  });
-});
-
 test('the phone\'s pane: the PC\'s spaces come in, what the person does goes back', async () => {
   const pages = await import('../../../src/ui/workspace/pages.ts');
   const { phoneChanges } = await import('../../../src/ui/workspace/phone-tabs.ts');

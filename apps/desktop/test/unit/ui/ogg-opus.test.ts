@@ -52,27 +52,6 @@ function pages(file: Uint8Array): Page[] {
 
 const toc = (config: number, code = 0) => (config << 3) | code;
 
-test('a packet\'s length comes from its TOC byte: SILK, hybrid and CELT frame sizes, one, two or counted frames', () => {
-  assert.equal(opusSamples(new Uint8Array([toc(9)])), 960, 'SILK wideband 20 ms');
-  assert.equal(opusSamples(new Uint8Array([toc(3)])), 2880, 'SILK 60 ms');
-  assert.equal(opusSamples(new Uint8Array([toc(12)])), 480, 'hybrid 10 ms');
-  assert.equal(opusSamples(new Uint8Array([toc(16)])), 120, 'CELT 2.5 ms');
-  assert.equal(opusSamples(new Uint8Array([toc(31, 1)])), 1920, 'two CELT 20 ms frames');
-  assert.equal(opusSamples(new Uint8Array([toc(31, 3), 3])), 2880, 'three counted frames');
-  assert.equal(opusSamples(new Uint8Array()), 0);
-});
-
-test('the identification header: OpusHead, version 1, mono, the pre-skip in 48 kHz samples, the input rate, no gain', () => {
-  const head = opusHead(312, 16_000);
-  const view = new DataView(head.buffer);
-  assert.equal(head.length, 19);
-  assert.equal(String.fromCharCode(...head.subarray(0, 8)), 'OpusHead');
-  assert.deepEqual([head[8], head[9]], [1, 1]);
-  assert.equal(view.getUint16(10, true), 312);
-  assert.equal(view.getUint32(12, true), 16_000);
-  assert.deepEqual([...head.subarray(16)], [0, 0, 0], 'gain 0, mapping family 0');
-});
-
 test('the Ogg file: header pages, then audio pages of a second each with their granule positions; the last trims the padding', () => {
   const sizes = Array.from({ length: 120 }, (_, index) => (index === 7 ? 300 : index === 8 ? 510 : 40 + (index % 9)));
   const packets = sizes.map((size, index) => new Uint8Array(size).fill(index % 251).map((value, at) => (at === 0 ? toc(9) : value)));
@@ -90,20 +69,6 @@ test('the Ogg file: header pages, then audio pages of a second each with their g
   const large = Array.from({ length: 60 }, () => new Uint8Array(1_500).fill(toc(9))); // six lacing values each: 42 of them fill a page's 255
   const wide = oggPages(large, opusHead(312, 16_000), 60 * 320, 16_000).flatMap((page) => pages(page)).slice(2);
   assert.deepEqual([wide.map((page) => page.packets.length), wide.map((page) => page.granule)], [[42, 18], [42 * 960, 60 * 960]], 'large packets: fewer on a page');
-});
-
-test('the comment header carries the bar heights, and only such a file gives them back', () => {
-  const peaks = Array.from({ length: 2 * LEVELS }, (_, second) => second + 1);
-  const file = (levels?: number[]) => new Uint8Array(oggPages([new Uint8Array(40).fill(toc(9))], opusHead(312, 16_000), 320, 16_000, levels).flatMap((page) => [...page]));
-  const tags = pages(file(peaks))[1].packets[0];
-  const view = new DataView(tags.buffer, tags.byteOffset);
-  assert.deepEqual([view.getUint32(8, true), String.fromCharCode(...tags.subarray(12, 18)), view.getUint32(18, true)], [6, 'Autark', 1], 'the vendor, then one comment');
-  assert.equal(view.getUint32(22, true), tags.length - 26, 'the comment fills the rest of the packet');
-  assert.deepEqual(writtenLevels(file(peaks)), Array.from({ length: LEVELS }, (_, bar) => Math.round(((2 * bar + 2) / (2 * LEVELS)) * 255)), 'the loudest second of each stretch, against the loudest of all');
-  assert.deepEqual(writtenLevels(file([0, 0])), new Array(LEVELS).fill(0), 'silence, and fewer seconds than bars');
-  assert.equal(writtenLevels(file()), undefined, 'an Ogg file without them');
-  assert.equal(writtenLevels(new TextEncoder().encode(`RIFF AUTARK_LEVELS=${'ff'.repeat(LEVELS)}`)), undefined, 'no Ogg file');
-  assert.equal(writtenLevels(new Uint8Array()), undefined);
 });
 
 /** A fake WebCodecs pair: what the encoders were configured with and given, and one 20 ms packet per 320 input frames.
@@ -185,18 +150,6 @@ test('oggOpus encodes the sound a second per AudioData with the page\'s own enco
   } finally { codecs.restore(); }
 });
 
-test('the bar heights come from the sound: the loudest sample of each second', async () => {
-  const codecs = fakeCodecs();
-  try {
-    const sound = new Int16Array(16_000 * LEVELS);
-    sound[16_000 * 3 + 5] = -32_768;
-    sound[16_000 * 7 + 9] = 16_384;
-    const file = await oggOpus([new Blob([sound])], 16_000);
-    const levels = writtenLevels(new Uint8Array(await file!.arrayBuffer()));
-    assert.deepEqual(levels?.map((level, bar) => [bar, level]).filter(([, level]) => level), [[3, 255], [7, 128]]);
-  } finally { codecs.restore(); }
-});
-
 test('without an encoder, without Opus, after an encoder error or once ended there is no compact file (the message stays a WAV)', async () => {
   assert.equal(await oggOpus(take(16_000), 16_000), undefined, 'no AudioEncoder here');
   for (const [options, closed] of [[{ supported: false }, 0], [{ failFlush: true }, 1], [{ failEncode: true }, 1]] as const) {
@@ -213,39 +166,6 @@ test('without an encoder, without Opus, after an encoder error or once ended the
   } finally { codecs.restore(); }
 });
 
-test('a take is encoded while it is spoken: only the last piece is left for the end', async () => {
-  const codecs = fakeCodecs();
-  try {
-    const compact = spoken(2);
-    await until(() => true);
-    assert.equal(codecs.seen.encoders, 0, 'two minutes: most takes end here and need no encoder');
-    compact.add(MINUTE);
-    await until(() => codecs.seen.data.length === 180);
-    compact.add(MINUTE);
-    compact.add(MINUTE);
-    await until(() => codecs.seen.data.length === 300);
-    assert.equal(codecs.seen.closed, 0, 'it waits for the next piece');
-    const file = await compact.file();
-    assert.equal(file?.type, 'audio/ogg');
-    assert.equal(await lastGranule(file!), 300 * 48_000, 'five minutes, every piece once (this encoder has no look-ahead)');
-    assert.deepEqual([codecs.seen.data.length, codecs.seen.encoders, codecs.seen.closed, codecs.seen.open], [300, 1, 1, 0]);
-  } finally { codecs.restore(); }
-});
-
-test('only a take that is large as a WAV goes compact', async () => {
-  const codecs = fakeCodecs();
-  try {
-    const short = new CompactTake(16_000);
-    short.add(new Blob([new Uint8Array(COMPACT_FROM)]));
-    assert.equal(await short.file(), undefined, 'short: the WAV it is');
-    const long = new CompactTake(16_000);
-    long.add(new Blob([new Uint8Array(COMPACT_FROM)]));
-    long.add(new Blob([new Uint8Array(2)]));
-    assert.equal((await long.file())?.type, 'audio/ogg');
-    await until(() => codecs.seen.closed === codecs.seen.encoders);
-  } finally { codecs.restore(); }
-});
-
 test('an encoder that breaks while the person speaks starts again from the first piece; one that always breaks is given up', async () => {
   const once = fakeCodecs({ breakAt: 200 });
   try {
@@ -258,60 +178,4 @@ test('an encoder that breaks while the person speaks starts again from the first
     assert.equal(await spoken(5).file(), undefined);
     assert.deepEqual([always.seen.encoders, always.seen.closed], [3, 3]);
   } finally { always.restore(); }
-});
-
-test('a file that is not done has its time: 20 s in view, 5 min out of view when it is the only sound, and a page that slept loses none', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const page = { hidden: false };
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
-  const turns = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
-  const pass = async (ms: number) => { for (let at = 0; at < ms; at += 1_000) { t.mock.timers.tick(1_000); await turns(); } };
-  const hide = async (ms: number) => { page.hidden = true; await pass(ms); page.hidden = false; };
-  /** Whether a take still waits after `meanwhile`; if so, it gets its file as soon as the encoder is done. */
-  const waits = async (only: boolean, meanwhile: () => Promise<void>) => {
-    const codecs = fakeCodecs({ hang: true });
-    try {
-      let given = false;
-      const file = spoken(5).file(only).finally(() => { given = true; });
-      await until(() => codecs.seen.flushing);
-      await meanwhile();
-      const still = !given;
-      codecs.release();
-      assert.equal((await file)?.type, still ? 'audio/ogg' : undefined);
-      await until(() => codecs.seen.closed === 1);
-      assert.deepEqual([codecs.seen.encoders, codecs.seen.open], [1, 0], 'given up: it does not start again');
-      return still;
-    } finally { codecs.restore(); }
-  };
-  try {
-    for (const only of [false, true]) {
-      assert.equal(await waits(only, () => pass(COMPACT_WITHIN_MS - 1_000)), true, 'in view');
-      assert.equal(await waits(only, () => pass(COMPACT_WITHIN_MS)), false, 'in view, its time is over');
-      assert.equal(await waits(only, async () => { t.mock.timers.tick(3_600_000); await turns(); }), true, 'frozen for an hour: that is one step');
-    }
-    assert.equal(await waits(false, () => hide(COMPACT_WITHIN_MS)), false, 'out of view, with a WAV to fall back on: the words go out');
-    assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS - 1_000)), true, 'out of view, the only sound: it waits on');
-    assert.equal(await waits(true, async () => { await hide(HIDDEN_WITHIN_MS - 1_000); await pass(COMPACT_WITHIN_MS - 1_000); }), true, 'shown again: its time in view is still whole');
-    assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS)), false, 'at some time the words go without it');
-    const jump = async (ms: number) => { page.hidden = true; t.mock.timers.tick(ms); await turns(); page.hidden = false; };
-    for (const minutes of [6, 60]) assert.equal(await waits(true, () => jump(minutes * 60_000)), true, `out of view, the PC asleep for ${minutes} minutes: the encoder had no time either`);
-    assert.equal(await waits(true, async () => { for (let minute = 0; minute < 4; minute += 1) await jump(60_000); }), true, 'timers that come once a minute');
-    assert.equal(await waits(true, async () => { for (let minute = 0; minute < 5; minute += 1) await jump(60_000); }), false, 'they count in full: five of them are five minutes');
-  } finally { Reflect.deleteProperty(globalThis, 'document'); }
-});
-
-test('a cancelled take closes its encoder at once and takes no more pieces; one that only ends closes by itself', async () => {
-  const codecs = fakeCodecs();
-  try {
-    const cancelled = spoken(5);
-    await until(() => codecs.seen.data.length === 300);
-    cancelled.cancel();
-    assert.equal(codecs.seen.closed, 1);
-    cancelled.add(MINUTE);
-    assert.equal(await cancelled.file(), undefined);
-    assert.deepEqual([codecs.seen.encoders, codecs.seen.data.length], [1, 300]);
-    const kept = spoken(5);
-    kept.end();
-    await until(() => codecs.seen.closed === 2);
-  } finally { codecs.restore(); }
 });

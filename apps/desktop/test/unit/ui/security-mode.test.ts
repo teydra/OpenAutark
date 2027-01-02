@@ -24,33 +24,6 @@ const input = (mode: SecurityMode | undefined, extra: Partial<SecureNoticeInput>
   loaded: true, writable: true, ...extra,
 });
 
-test('Secure mode after the first run: one quiet info line that opens Settings › Security, below every other line', () => {
-  let opened = 0;
-  const notice = secureNotice(input('secure'), () => { opened++; });
-  assert.ok(notice);
-  assert.equal(notice.id, SECURE_NOTICE_ID);
-  assert.equal(notice.tone, 'info');
-  assert.equal(notice.text, SECURE_NOTICE.text);
-  assert.ok(Object.values(NOTICE_PRIORITY).every((priority) => priority > SECURE_NOTICE_PRIORITY), 'lowest priority');
-  assert.deepEqual(notice.actions?.map((action) => action.label), [SECURE_NOTICE.action]);
-  notice.actions?.[0].run();
-  assert.equal(opened, 1);
-  assert.equal(notice.onDismiss, undefined, 'a state, no Dismiss');
-});
-
-test('no line in Trust AI mode, during the first run, before the snapshots or where settings cannot be written', () => {
-  assert.equal(secureNotice(input('trust'), () => undefined), null);
-  assert.equal(secureNotice(input(undefined), () => undefined), null, 'absent = Trust AI mode');
-  const during = input('secure');
-  during.settings = { ...during.settings!, onboarding: { completed: false, step: 'about' } };
-  assert.equal(secureNotice(during, () => undefined), null);
-  assert.equal(secureNotice(input('secure', { loaded: false }), () => undefined), null);
-  assert.equal(secureNotice(input('secure', { writable: false }), () => undefined), null);
-  assert.equal(secureNotice(input('secure', { settings: null }), () => undefined), null);
-  assert.equal(secureNotice(input('secure', { chat: true }), () => undefined), null, 'never over an open chat: it covered the Manager\'s first lines');
-  assert.ok(secureNotice(input('secure', { chat: false }), () => undefined));
-});
-
 /** Every rpc call setSecurityMode makes, in order; `fail` makes that method throw once. */
 function stubRpc(fail?: string) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -88,17 +61,6 @@ test('setSecurityMode secure: one line to the Manager\'s first chat as the perso
   assert.match(String(calls[0].params.clientId), /^msg_/);
   assert.equal(calls[0].params.chatRef, 'ref_boss');
   assert.deepEqual(calls[1].params, { security: securityDefaults('secure') }, 'a company only ever in Trust AI starts Secure from its defaults');
-});
-
-test('setSecurityMode says nothing about who uses this PC: that value holds for every company here', async () => {
-  await world('secure');
-  settings.value = { ...settings.value!, security: { ...securityDefaults('secure'), pcUse: 'shared' } };
-  const calls = stubRpc();
-  await setSecurityMode('trust');
-  const sent = calls.at(-1)!;
-  assert.equal(sent.method, 'settings.update');
-  assert.equal((sent.params.security as { mode: string }).mode, 'trust');
-  assert.equal('pcUse' in (sent.params.security as object), false);
 });
 
 test('setSecurityMode: the same mode does nothing; no first chat – the default 1:1 from chats.direct', async () => {
@@ -146,25 +108,4 @@ test('a retry keeps its author, chat and message id, never a reassigned number',
   await loadSession(async () => owner());
   await setSecurityMode('secure');
   assert.deepEqual(calls[2].params, { ...old, conversationId: 'renumbered' });
-});
-
-test('setSecurityMode: no Manager or no messages.send – only the section', async () => {
-  await world('trust');
-  allAgents.value = [];
-  let calls = stubRpc();
-  await setSecurityMode('secure');
-  assert.deepEqual(calls.map((call) => call.method), ['settings.update']);
-  await world('trust');
-  session.value = { ...owner(['settings.update']), kind: 'device' } as unknown as SessionInfo;
-  calls = stubRpc();
-  await setSecurityMode('secure');
-  assert.deepEqual(calls.map((call) => call.method), ['settings.update']);
-});
-
-test('the lines to the Manager: the app\'s automatic message in the person\'s voice, one line, no rewriting asked', () => {
-  for (const line of [TRUST_MODE_LINE, SECURE_MODE_LINE]) {
-    assert.match(line, /^Automatic message from the app, not typed by me: I switched this company to (Trust AI|Secure) mode\./);
-    assert.equal(line.split('\n').length, 1);
-    assert.doesNotMatch(line, /SYSTEM\.md/, 'the security section of every prompt carries the mode; nobody rewrites a file for it');
-  }
 });

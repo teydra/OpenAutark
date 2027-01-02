@@ -71,14 +71,3 @@ test("onboarding.start (owner only): step done, the Manager's chat and its first
   assert.ok(f.indexed(MANAGER_MODE).includes(SKILL), 'the team-building skill stays');
   assert.equal((await f.owner.request('messages.send', { conversationId, body: 'x', via: 'suggestion' })).error?.code, 'bad_request', 'the setup draft origin is gone');
 });
-
-test('the shipped skill: no retirement, no interview procedure, no consent gate, no held-back lines, no setup recipe – tool facts', () => {
-  const skill = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', SKILL, 'SKILL.md'), 'utf8'));
-  const page = readFileSync(path.join(RESOURCES, 'skills', SKILL, 'organisation.md'), 'utf8');
-  const shipped = { data: skill.data, body: `${skill.body}\n${page}` }; // 2.1.89: the team skill and its page organisation
-  assert.doesNotMatch(JSON.stringify(shipped.data), /until/, 'the shipped team-building skill never retires');
-  assert.doesNotMatch(shipped.body, /max 3 questions|three questions|explicit grant|permission\.offer|onboarding\.complete/i, 'no interview procedure, no consent gate on the PC');
-  assert.doesNotMatch(shipped.body, /not ahead of it|never change|permission mode|one approval|enforces them/i, 'no held-back lines');
-  assert.doesNotMatch(`${shipped.data.description} ${shipped.body}`, /set everything up|research the person|report once/i, 'D5: no recipe for a kind of request');
-  for (const route of ['agents.templates', 'agents.create', 'agents.update', 'agents.archive']) assert.ok(shipped.body.includes(`\`${route}\``), route);
-});

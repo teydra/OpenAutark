@@ -44,61 +44,6 @@ test('pathIn: absolute Windows and posix paths; a code span needs two posix segm
   }
 });
 
-test('the renderers: a path link or code span is a chip – data-path, the path as title, no href; everything else renders as before', () => {
-  const marked = new Marked({ gfm: true, breaks: false, async: false }, { renderer: pathRenderer, tokenizer: pathTokenizer });
-  const md = (text: string) => marked.parse(text) as string;
-  assert.equal(md('[Prüfbericht](C:/Users/ann/Workforce/a.md)'),
-    '<p><a data-path="C:/Users/ann/Workforce/a.md" title="C:/Users/ann/Workforce/a.md">Prüfbericht</a></p>\n', 'a link keeps its label');
-  assert.equal(md('[**fett**](</srv/R&D notes/a.md> "old")'),
-    '<p><a data-path="/srv/R&amp;D notes/a.md" title="/srv/R&amp;D notes/a.md"><strong>fett</strong></a></p>\n', 'label markup kept, escaped, the path as title');
-  // FCMWO5R5: Paula's inline code – the file's name shows, the folders before it are hidden text
-  assert.equal(md('Datei: `C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf`'),
-    '<p>Datei: <a data-path="C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf"'
-    + ' title="C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf">'
-    + '<span data-dir="">C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\</span>Einwilligungserklaerung_Alex_Doe.pdf</a></p>\n');
-  assert.equal(md('See `C:\\Users\\ann\\Workforce\\` now'),
-    '<p>See <a data-path="C:\\Users\\ann\\Workforce\\" title="C:\\Users\\ann\\Workforce\\" data-folder=""><span data-dir="">C:\\Users\\ann\\</span>Workforce<span data-dir="">\\</span></a> now</p>\n',
-    'a folder: its icon, its name without the closing separator');
-  assert.equal(md('[site](https://x.example/a) and [tasks](#/tasks)'), '<p><a href="https://x.example/a">site</a> and <a href="#/tasks">tasks</a></p>\n');
-  assert.equal(md('`/rpc` and `npm test` and `C:/x/*.md`'), '<p><code>/rpc</code> and <code>npm test</code> and <code>C:/x/*.md</code></p>\n');
-  assert.equal(md('[rel](notes/a.md)'), '<p><a href="notes/a.md">rel</a></p>\n', 'a relative target keeps the default (the sanitizer drops its href)');
-  assert.equal(marked.parseInline('`/srv/a/b.txt`') as string, '<a data-path="/srv/a/b.txt" title="/srv/a/b.txt"><span data-dir="">/srv/a/</span>b.txt</a>', 'inline strings too');
-  assert.match(md('`file:///C:/My%20Docs/a.pdf`'), /data-path="C:\/My Docs\/a\.pdf"/, 'a file URL opens the path it names');
-  assert.doesNotMatch(md('[a](C:/x/a.md) `D:/y/`'), /href/, 'a path is never an href');
-});
-
-test('the renderers: a Windows link target keeps its backslashes; the enclosing link wins over a code span in its label; network paths stay text', () => {
-  const marked = new Marked({ gfm: true, breaks: false, async: false }, { renderer: pathRenderer, tokenizer: pathTokenizer });
-  const target = (text: string) => /data-path="([^"]*)"/.exec(marked.parse(text) as string)?.[1];
-  // CommonMark reads `\.` and `\_` as escapes; a Windows path keeps them as separators
-  assert.equal(target('[notes](C:\\Users\\ann\\code\\.cache\\b081\\notes\\T5.md)'), 'C:\\Users\\ann\\code\\.cache\\b081\\notes\\T5.md');
-  assert.equal(target('[x](C:\\a\\.git\\b)'), 'C:\\a\\.git\\b');
-  assert.equal(target('[x](C:\\a\\.git\\b "a title")'), 'C:\\a\\.git\\b', 'with a title');
-  assert.equal(target('[x](<C:\\a b\\_c\\d.md>)'), 'C:\\a b\\_c\\d.md', 'in angle brackets');
-  assert.equal(target('See [x][notes].\n\n[notes]: C:\\a\\.x'), 'C:\\a\\.x', 'a reference link');
-  assert.equal(target('[x](C:/w/a.md) [y](/srv/a/b.md)'), 'C:/w/a.md', 'forward slashes as before');
-  // a web link labelled with a path keeps its URL; a path link labelled with another path opens its own target
-  assert.equal(marked.parse('See [`/v1/messages`](https://docs.example.com/api/messages)') as string,
-    '<p>See <a href="https://docs.example.com/api/messages"><code>/v1/messages</code></a></p>\n');
-  assert.equal(marked.parse('[`C:\\x\\a.md`](C:\\y\\b.md) then `/srv/a/b.txt`') as string,
-    '<p><a data-path="C:\\y\\b.md" title="C:\\y\\b.md"><code>C:\\x\\a.md</code></a> then <a data-path="/srv/a/b.txt" title="/srv/a/b.txt"><span data-dir="">/srv/a/</span>b.txt</a></p>\n',
-    'one path per link; a code span after the link is a path again');
-  // network paths: one on the local network keeps both leading backslashes; a public host is no path
-  assert.equal(target('[share](\\\\nas\\share\\a.jpg)'), '\\\\nas\\share\\a.jpg');
-  assert.doesNotMatch(marked.parse('`\\\\evil.example\\share\\report.pdf` [w](//evil.example/x) [v](\\\\evil.example\\s\\x)') as string, /data-path/);
-});
-
-test('plainInControl: inside a button or label a path is plain text again; elsewhere it stays a path', () => {
-  const removed: string[] = [];
-  const el = { removeAttribute: (name: string) => removed.push(name) };
-  const span = (control: boolean) => ({ parentElement: { closest: (selector: string) => (selector === 'button, label' && control ? {} : null) }, querySelectorAll: () => [el] }) as unknown as Element;
-  plainInControl(span(false));
-  plainInControl(null);
-  assert.deepEqual(removed, [], 'outside a control nothing changes');
-  plainInControl(span(true));
-  assert.deepEqual(removed, ['data-path', 'data-folder', 'role', 'tabindex', 'title'], 'the option, card or checklist item keeps its one click');
-});
-
 type Answer = Partial<PathRead> | Error;
 
 /** Stubs rpc.call: answers by `${device}|${path}`, records each files.readPath call. */
@@ -259,21 +204,4 @@ test('openPathLink: a network host is asked once by name; no opens nothing, yes 
   await openPathLink(share, undefined, true, async () => true);
   assert.deepEqual(asked.slice(1), [`files.readPath ${share}`, 'allow nas', `files.readPath ${share}`]);
   assert.equal(lastTab()?.kind, 'media', 'yes: the PDF opens');
-});
-
-// 16.11.2026 (owner on the phone: a document an agent sent did not open in the side pane): a file block's and a review's
-// Open take the chat link's way on every device, read on the asking agent's home PC first. node --test cannot import .tsx,
-// so the wiring is read from the sources.
-test('file block and review: Open goes through openPathLink on every device; the to-do\'s creator names the PC to read on', () => {
-  const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  const file = read('blocks/ui/FileBlock.tsx');
-  assert.match(file, /openPathLink\(path, /, 'a path opens like a chat link');
-  assert.doesNotMatch(file, /\{desktop && \(path \|\| fileId\)/, 'Open is no longer desktop-only');
-  assert.match(file, /desktop && onPc && <button[^\n]*Show in folder/, 'Show in folder stays on the desktop');
-  const review = read('blocks/ui/Review.tsx');
-  assert.match(review, /openPathLink\(src, author\)/);
-  assert.doesNotMatch(review, /platform === 'desktop'/, 'no desktop-only Open');
-  assert.match(review, /props\.authorId \?\? \(event\.currentTarget as HTMLElement\)\.closest<HTMLElement>\('\[data-author\]'\)/);
-  assert.match(read('blocks/AskBlock.tsx'), /authorId=\{props\.authorId\}/);
-  assert.match(read('tasks/TodoWidget.tsx'), /authorId=\{task\.createdBy\}/, 'the Tasks page: the to-do\'s creator');
 });

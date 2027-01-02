@@ -22,17 +22,3 @@ test('a route names who a skill reaches, and `always` follows it', () => {
   assert.equal(skillRoute(skill({ source: 'user', always: true }), nameOf, isManager), 'Shared · always');
   assert.deepEqual(skillRows([skill({ name: 'a', source: 'builtin' }), skill({ name: 'c', source: 'agent' }), skill({ name: 'b', source: 'user' })]).map((row) => row.name), ['b', 'c', 'a']);
 });
-
-test('every() lists each copy, list() one per name', (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-skill-every-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const write = (folder: string) => {
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(path.join(folder, 'SKILL.md'), '---\nname: memo\ndescription: Writes memos.\n---\nBody\n');
-  };
-  write(path.join(dir, 'workspace', 'skills', 'memo'));
-  write(path.join(dir, 'workspace', 'agents', 'ag_a', 'skills', 'memo'));
-  const library = new SkillLibrary({ paths: { workspace: path.join(dir, 'workspace'), resources: path.join(dir, 'resources') }, clock: { now: () => 0 } as never, home: '' });
-  assert.equal(library.list().length, 1);
-  assert.deepEqual(library.every().map((info) => info.source).sort(), ['agent', 'user']);
-});

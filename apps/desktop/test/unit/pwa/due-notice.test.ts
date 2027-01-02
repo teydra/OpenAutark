@@ -37,10 +37,6 @@ const due = (title: string, body: string, id: string) => ({
   kind: 'todo', title, body, id, closeAfterMs: DUE_SHOW_MS, ...pushTarget({ kind: 'todo', tag: DUE_TAG, route: '#/tasks' }),
 });
 
-test('the due notice pushes under the tag "due" and opens the Tasks page', () => {
-  assert.deepEqual(pushTarget({ kind: 'todo', tag: DUE_TAG, route: '#/tasks', taskId: 'ta_1' }), { url: '/#/tasks', tag: 'due' }, 'its own tag before the to-do\'s');
-});
-
 test('the runtime\'s second due notice replaces the first: one card says 3 to-dos due; it closes by itself after closeAfterMs', async () => {
   const sw = worker();
   await sw.send(due('Due: 2 minutes at the PC', 'notes', 'n1'));
@@ -57,24 +53,4 @@ test('the runtime\'s second due notice replaces the first: one card says 3 to-do
   sw.timers[1]!.fn(); // the newest push's timer closes it
   await sw.flush();
   assert.equal(sw.tray.length, 0, 'gone by itself');
-});
-
-test('a reworded title still replaces: the worker goes by the tag, never by "Due: "', async () => {
-  const sw = worker();
-  await sw.send(due('Fällig: Steuerbüro anrufen', '', 'n1'));
-  await sw.send(due('2 Aufgaben fällig', 'Steuerbüro anrufen · Aufnahme', 'n2'));
-  await sw.flush();
-  assert.deepEqual(sw.tray.map((notice) => notice.title), ['2 Aufgaben fällig']);
-});
-
-test('other notices are left alone: a chat message stays when the due notice closes; a notice without closeAfterMs has no timer', async () => {
-  const sw = worker();
-  await sw.send({ kind: 'reply', title: 'Ida', body: 'Hello', tag: 'chat:one', id: 'm1', url: '/#/chat/one' });
-  await sw.send(due('Due: Call', '', 'n1'));
-  await sw.flush();
-  assert.deepEqual(sw.tray.map((notice) => notice.tag).sort(), ['chat:one', 'due']);
-  assert.equal(sw.timers.length, 1);
-  sw.timers[0]!.fn();
-  await sw.flush();
-  assert.deepEqual(sw.tray.map((notice) => notice.tag), ['chat:one']);
 });

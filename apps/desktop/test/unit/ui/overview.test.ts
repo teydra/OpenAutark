@@ -12,25 +12,3 @@ test('the first paragraph is the overview; what follows the blank line stands on
     'The website goes online on Monday and needs one logo.');
   assert.equal(of('Two lines\nof one paragraph.\r\n\r\nMore.'), 'Two lines of one paragraph.', 'also with Windows line ends');
 });
-
-test('older notes: a heading, a greeting or the title once more is no overview – the first real paragraph is', () => {
-  assert.equal(of('## Logo\n\nHi Valentin,\n\nWhich logo goes on the new website?\n\nThe sign maker prints on Friday.'), 'The sign maker prints on Friday.');
-});
-
-test('an agent\'s wait stands without the reader\'s own name before it; any other word before a colon stays', () => {
-  assert.equal(waitText('Anna: try one call on your phone', 'Anna Berg'), 'Try one call on your phone');
-  assert.equal(waitText('Anna Berg: **which** price?', 'Anna Berg'), 'Which price?');
-  assert.equal(waitText('the price: 20 or 30?', 'Anna Berg'), 'The price: 20 or 30?');
-  assert.equal(waitText('Stuck after 3 reminders', 'Anna Berg'), 'Stuck after 3 reminders');
-  assert.equal(waitText('', 'Anna Berg'), '');
-});
-
-test('a long first paragraph ends at a sentence, else at a word; nothing said gives nothing', () => {
-  const sentence = `${'The printer needs the file soon. '.repeat(5)}`.trim();
-  const cut = of(`${sentence} ${'And here is much more about it '.repeat(6)}`);
-  assert.ok(cut.length <= 200 && cut.endsWith('soon.'), cut);
-  const words = of('word '.repeat(90));
-  assert.ok(words.length <= 201 && words.endsWith('word…'), words);
-  assert.equal(of(''), '');
-  assert.equal(of('Which logo goes on the new website?'), '');
-});

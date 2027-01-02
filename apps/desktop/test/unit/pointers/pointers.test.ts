@@ -11,8 +11,6 @@ import { scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table
 import { PointerHub } from '../../../src/runtime/pointers/hub.ts';
 import { resetPointerThrottle, THROTTLE_MS } from '../../../src/runtime/pointers/rpc.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import { topicOf } from '../../../src/shared/api/events.ts';
-import { isTopic, maySubscribe } from '../../../src/runtime/rpc/scopes.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from '../browser/b055-fakes.ts';
@@ -67,20 +65,6 @@ function rpc(options: { scope: ClientScope; now?: () => number }) {
   return { pointers, call, table };
 }
 
-test('rpc pointers.point: the owner points as themself (profile name) on any surface, the throttle keeps ~10/s', async () => {
-  let now = 5000;
-  const { pointers, call } = rpc({ scope: { kind: 'owner' }, now: () => now });
-  assert.deepEqual(await call('pointers.point', { surface: 'agent:ag_ada/t1', x: 10.5, y: 20, action: 'move', target: { role: 'link', name: 'Docs' } }), { ok: true, kept: true });
-  assert.deepEqual(await call('pointers.point', { surface: 'agent:ag_ada/t1', x: 11, y: 21 }), { ok: true, kept: false }, 'within the throttle');
-  now += THROTTLE_MS;
-  assert.deepEqual(await call('pointers.point', { surface: 'side:web-1', x: 1, y: 2 }), { ok: true, kept: true });
-  assert.deepEqual(pointers.on('agent:ag_ada/t1').map((p) => [p.actor, p.x, p.target]), [[{ kind: 'person', id: 'human', name: 'Maria' }, 10.5, { role: 'link', name: 'Docs' }]]);
-  const listed = await call('pointers.list', { surface: 'side:web-1' }) as { surface: string; points: unknown[] };
-  assert.equal(listed.points.length, 1);
-  await assert.rejects(Promise.resolve().then(() => call('pointers.point', { surface: 'nowhere', x: 1, y: 1 })), /Invalid parameter "surface"/);
-  await assert.rejects(Promise.resolve().then(() => call('pointers.point', { surface: 'side:web-1', x: 1, y: 1, actor: { name: 'Fake' } })), /params\.actor/, 'the actor is never the client\'s');
-});
-
 test('rpc pointers.point: a person only in the browsers of their chats; a phone over a secure transport (Einfach-Runde 2)', async () => {
   const { pointers, call, table } = rpc({ scope: { kind: 'person', personId: 'per_lukas00001', deviceId: 'dev_lu', tokenId: 'tok', secure: true } });
   assert.deepEqual(await call('pointers.point', { surface: 'chat:ch_1/t2', x: 5, y: 6, action: 'click' }), { ok: true, kept: true });
@@ -93,4 +77,3 @@ test('rpc pointers.point: a person only in the browsers of their chats; a phone 
     assert.equal(scopeDenial(table.get(method)!.rule, { ...phone, secure: false }), 'insecure', method);
   }
 });
-

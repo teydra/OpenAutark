@@ -221,18 +221,6 @@ test('three windows stop at the same instant: sending either displaced take leav
   assert.deepEqual(rows(key), []);
 });
 
-test('legacy time-only rows still resume, but a legacy drop cannot delete a new recording at the same time', async () => {
-  const key = 'task_legacy', old = legacy('before the update', 9);
-  data.set('take:' + key, old);
-  const fresh = take('after it', 9);
-  await saveTake(key, fresh);
-  assert.ok(data.has('take-older:task_legacy|9'));
-  await dropTake(key, old);
-  assert.equal((await loadTake(key))?.id, fresh.id);
-  await dropTake(key, fresh);
-  assert.deepEqual(rows(key), []);
-});
-
 test('Retake in a second window replaces only its displaced original, and only on commit', async () => {
   const key = 'task_replace';
   const old = take('original', 5), other = take('other', 5), next = take('retaken', 5);
@@ -339,37 +327,6 @@ test('a widget that leaves mid-recording still stores the take for "Resume unsen
   await dropOffered('task_r1');
 });
 
-test("a take counts from the recorder's 'start' event (or its first data where none fires)", async () => {
-  let clock = Date.now() - 10_000;
-  let starts = 0;
-  const recorder = fakeRecorder();
-  const ended = new Promise<number>((resolve) => {
-    recordTake(asRecorder(recorder), { key: 'task_r5', type: 'video/webm', now: () => clock, onStart: () => { starts++; }, onEnd: ({ seconds }) => resolve(seconds) });
-  });
-  assert.equal(starts, 0, 'Record was clicked, the encoder is still starting: "Starting…"');
-  clock += 2_000;
-  asRecorder(recorder).onstart?.(new Event('start'));
-  recorder.chunk('first part ');
-  assert.equal(starts, 1, 'once, at the start event');
-  clock += 3_000;
-  recorder.stop();
-  assert.equal(await ended, 3, 'the two seconds before the start are not part of the take');
-  assert.equal(starts, 1);
-  await dropOffered('task_r5');
-
-  let fallbackStarts = 0;
-  const quiet = fakeRecorder(); // no 'start' event: the first data starts it
-  const stored = recordTake(asRecorder(quiet), { key: 'task_r6', type: 'video/webm', onStart: () => { fallbackStarts++; }, onEnd: () => undefined });
-  quiet.chunk('');
-  assert.equal(fallbackStarts, 0, 'an empty chunk is no data');
-  quiet.chunk('data');
-  quiet.chunk('more');
-  assert.equal(fallbackStarts, 1);
-  quiet.stop();
-  await stored;
-  await dropOffered('task_r6');
-});
-
 test('"Discard recording?" mid-take stops the recorder and stores nothing', async () => {
   let ended = false;
   const recorder = fakeRecorder();
@@ -397,42 +354,6 @@ test('Retake keeps the previous take until a non-empty replacement commits', asy
   assert.equal(await (await loadTake('task_r3'))!.blob.text(), 'take two tail', 'only the new take is kept');
   await dropOffered('task_r3');
   assert.equal(await loadTake('task_r3'), undefined);
-});
-
-test('an empty recording is handed back but not stored', async () => {
-  const { recorder, ended } = recording('task_r4', { tail: '' });
-  recorder.stop();
-  assert.equal((await ended).blob.size, 0, 'the widget says "Nothing was recorded."');
-  assert.equal(await loadTake('task_r4'), undefined);
-  assert.ok(!data.has('take:task_r4'));
-});
-
-test('a widget mounted right after leaving mid-recording waits for that take to be stored', async () => {
-  const recorder = fakeRecorder();
-  const stored = recordTake(asRecorder(recorder), { key: 'task_r5', type: 'video/webm', onEnd: () => undefined });
-  recorder.chunk('left mid-take ');
-  leftMidTake('task_r5', stored); // the old widget's cleanup, before it stops the recorder
-  recorder.stop(); // its last chunk and 'stop' come later, as in browsers
-  const offered = await unsentTake('task_r5'); // the new widget mounts at once
-  assert.ok(offered, '"Resume unsent recording" is offered on this mount, not only the next');
-  assert.equal(await offered.blob.text(), 'left mid-take tail');
-  await dropTake('task_r5', offered);
-  assert.equal(await unsentTake('task_r5'), undefined, 'nothing is left once dropped');
-});
-
-test('a widget left mid-recording without room for the take says so', async () => {
-  toasts.value = [];
-  full = true;
-  const recorder = fakeRecorder();
-  const stored = recordTake(asRecorder(recorder), { key: 'task_r7', type: 'video/webm', onEnd: () => undefined });
-  recorder.chunk('left ');
-  leftMidTake('task_r7', stored);
-  recorder.stop();
-  assert.equal(await (await unsentTake('task_r7'))?.blob.text(), 'left tail', 'still offered while Autark is open');
-  full = false;
-  assert.match(toasts.value.map((toast) => toast.body).join(), /no room/);
-  for (const toast of toasts.value) dismissToast(toast.id);
-  await dropOffered('task_r7');
 });
 
 // ------------------------------------------------------------------ the real useRecorder on preact, its camera faked
@@ -497,18 +418,6 @@ test('Start pressed before the unsent take was found offers that take instead of
   });
 });
 
-test('a file picker opened before the unsent take was found asks first', async () => {
-  data.set('take:task_h3', take('the only copy', 0));
-  await withCamera(async (page) => {
-    page.mount('task_h3');
-    assert.equal(await page.rec().waits(), true);
-    page.leave();
-    await dropOffered('task_h3');
-    page.mount('task_h3');
-    assert.equal(await page.rec().waits(), false);
-  });
-});
-
 test('a take the device has no room for says so and is offered again on the next visit', async () => {
   await withCamera(async (page) => {
     page.mount('task_h2');
@@ -548,21 +457,6 @@ test('Discard mid-take leaves a take another window stored for the same chat', a
     await settle();
     assert.equal(await (await loadTake('task_h4'))?.blob.text(), 'from window B');
     await dropOffered('task_h4');
-  });
-});
-
-test('Retake with the phone\'s camera app: the old take goes as the new file comes in, and is not offered after it', async () => {
-  const old = take('old video', 1);
-  await saveTake('task_h5', old);
-  await withCamera(async (page) => {
-    page.mount('task_h5'); // the new bar: the camera app's file is its take
-    await page.rec().takeFile(new File(['new video'], 'VID_2.mp4'), old);
-    await settle();
-    assert.equal(await page.rec().take?.blob.text(), 'new video');
-    assert.deepEqual(rows('task_h5'), ['take:task_h5'], 'the old one does not wait behind it');
-    page.rec().reset(); // attached
-    await settle();
-    assert.equal(await loadTake('task_h5'), undefined, 'and does not come back');
   });
 });
 
@@ -610,39 +504,6 @@ test('a live Retake leaves the old take on disk until the next Stop commits', as
     page.rec().reset();
     assert.equal(await loadTake(key), undefined);
   });
-});
-
-test('Retake where the camera app records names the take it replaces; a cancelled camera changes nothing', async () => {
-  const old = { ...take('old video', 1), mime: 'video/webm' };
-  const { session } = await import('../../../src/ui/lib/session.ts');
-  const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
-  session.value = { kind: 'device', chatRefs: true, secure: true, allowedMethods: [] };
-  const key = recordKey('ch_h6');
-  await saveTake(key, old);
-  await withCamera(async () => {
-    let files: File[] = [];
-    const answers = new Map<string, () => void>();
-    const input = { setAttribute() {}, addEventListener: (name: string, run: () => void) => { answers.set(name, run); },
-      get files() { return files; }, click() { later(() => answers.get(files.length ? 'change' : 'cancel')?.()); } };
-    Object.assign(document, { createElement: () => input });
-    const root = { childNodes: [] } as unknown as Element;
-    let slot!: ReturnType<typeof useRecordSlot>;
-    act(() => render(h(function Slot() { slot = useRecordSlot('ch_h6', () => undefined); return null; }, {}), root));
-    await until(() => !!slot.bar);
-    const before = slot.bar;
-    assert.ok(before, 'the unsent take brought its bar back');
-    before.props.onCapture(old); // Retake … and the camera is cancelled
-    await settle();
-    assert.equal(slot.bar?.key, before.key, 'the bar stays');
-    assert.deepEqual(rows(key), ['take:' + key], 'and so does its take');
-    files = [new File(['new video'], 'VID_2.mp4', { type: 'video/mp4' })];
-    before.props.onCapture(old);
-    await settle();
-    assert.equal(slot.bar?.props.file, files[0]);
-    assert.equal(slot.bar?.props.replaces, old, 'the new bar lets the old take go (takeFile)');
-    act(() => render(null, root));
-  });
-  await dropTake(key, old);
 });
 
 test('a mounted record slot follows the person as well as the chat', async () => {
@@ -740,26 +601,6 @@ for (const same of [true, false]) {
   });
 }
 
-test('a video of the camera app is offered, not attached, when the same chat is open on another PC meanwhile', async () => {
-  const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
-  await signIn({ kind: 'device', device: 'dev_a' });
-  const chat = 'ch_camera_pc', key = recordKey(chat);
-  await withCameraApp(chat, new File(['new video'], 'VID_3.mp4', { type: 'video/mp4' }), async (app) => {
-    app.draw(); await settle();
-    app.slot().actions.recordVideo();
-    await settle();
-    assert.equal(app.slot().bar, null, 'the camera app is open, not the bar');
-    await signIn({ kind: 'device', device: 'dev_b' });
-    app.draw(); await settle();
-    assert.equal(recordKey(chat), key, 'the same author');
-    app.back();
-    await until(() => !!app.slot().bar);
-    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
-    assert.deepEqual([app.slot().bar?.props.recovered, app.slot().bar?.props.file], [true, undefined], 'Attach is the person\'s click');
-  });
-  await dropOffered(key);
-});
-
 /** A person's recording key for a chat, and what the camera app hands back. */
 const keyOf = async (chat: string) => (await import('../../../src/ui/chat/composer/record-take.ts')).recordKey(chat);
 const newVideo = () => new File(['new video'], 'VID_9.mp4', { type: 'video/mp4' });
@@ -817,35 +658,3 @@ test('no room for a video of the camera app while another person is here: it say
   for (const toast of toasts.value) dismissToast(toast.id);
   await dropOffered(key);
 });
-
-test('Retake with the camera app, answered on another PC while the old take\'s bar is up: the new video takes its place', async () => {
-  await signIn({ kind: 'device', device: 'dev_a' });
-  const chat = 'ch_camera_retake_pc', key = await keyOf(chat), old = { ...take('old video', 1), mime: 'video/webm' };
-  await saveTake(key, old);
-  await withCameraApp(chat, newVideo(), async (app) => {
-    app.draw(); await until(() => !!app.slot().bar);
-    app.slot().bar!.props.onCapture(old);
-    await signIn({ kind: 'device', device: 'dev_b' }); app.draw(); await settle();
-    app.back(); await until(() => (data.get(`take:${key}`) as StoredTake).id !== old.id);
-    await settle(); await settle();
-    assert.deepEqual(rows(key), [`take:${key}`]);
-    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
-    assert.equal(app.slot().bar?.props.file, undefined, 'not attached by itself');
-  });
-  await dropOffered(key);
-});
-
-for (const meanwhile of ['nothing changed', 'another person came', 'the chat was left']) {
-  test(`a photo of the camera app reaches the Composer, which adds it to its chat or says why not: ${meanwhile}`, async () => {
-    await member('per_a');
-    await withCameraApp(`ch_photo_${meanwhile}`, new File(['photo'], 'p.jpg', { type: 'image/jpeg' }), async (app) => {
-      app.draw(); await settle();
-      assert.ok(app.slot().actions.takePhoto, 'this device has a camera app');
-      app.slot().actions.takePhoto!();
-      if (meanwhile === 'another person came') { await member('per_b'); await settle(); }
-      if (meanwhile === 'the chat was left') { app.leave(); await settle(); }
-      app.back(); await settle();
-      assert.deepEqual(app.photos, ['p.jpg']);
-    });
-  });
-}

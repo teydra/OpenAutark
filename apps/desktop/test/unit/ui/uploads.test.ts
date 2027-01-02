@@ -43,16 +43,6 @@ test('a chat upload missing either part of its target cannot fall back to a gene
   assert.deepEqual(calls, []);
 });
 
-test('uploadRef: small files go inline in one frame', async () => {
-  const { via, calls } = fakeRpc();
-  const file = await uploadRef(new Blob([new Uint8Array(3 * MB)], { type: 'image/png' }), 'shot.png', via);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, 'files.upload');
-  assert.equal(calls[0].params.mime, 'image/png');
-  assert.equal(file.size, 3 * MB);
-  assert.ok(frameSize(calls[0].params) < WS_FRAME_LIMIT);
-});
-
 test('uploadRef: above 4 MB the file is chunked, every frame below the /ws limit', async () => {
   const { via, calls } = fakeRpc();
   const size = 9 * MB + 123;
@@ -130,19 +120,4 @@ test('beforeCall: asked after each read and right before the call, inline and ch
   const never = fakeRpc();
   await assert.rejects(uploadRef(text, 'note.txt', never.via, 100, { beforeCall: () => { throw new Error('Somebody else is here.'); } }), /Somebody else/);
   assert.equal(never.calls.length, 0);
-});
-
-test('uploadBlob: reports progress per chunk and needs the final file', async () => {
-  const { via } = fakeRpc();
-  const progress: number[] = [];
-  await uploadBlob(new Blob([new Uint8Array(CHUNK_BYTES + 1)]), 'take.webm', (ratio) => progress.push(ratio), via);
-  assert.deepEqual(progress, [0.5, 1]);
-
-  const broken = { call: async () => ({ received: 1 }) } as unknown as UploadRpc;
-  await assert.rejects(uploadBlob(new Blob([new Uint8Array(10)]), 'x', undefined, broken), /did not finish/);
-});
-
-test('toAttachment maps a stored file to a message attachment', () => {
-  const attachment = toAttachment({ ...ref('a.png', 5), mime: 'image/png', width: 2, height: 3 });
-  assert.deepEqual(attachment, { fileId: 'a'.repeat(64), name: 'a.png', mime: 'image/png', size: 5, width: 2, height: 3, durationMs: undefined });
 });

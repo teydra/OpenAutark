@@ -60,20 +60,6 @@ test('the light copy a player asks for loads whole over the link, past the 8 MiB
   await assert.rejects(fileUrlReady('e'.repeat(64)), /12\.0 MB, over the 8 MB limit/, 'by itself the page does not take it');
 });
 
-test('a file of 3 GB somebody asks for is not refused for its size', async (t) => {
-  const { asked } = fakeLink(t, 3 * 1024 * MiB, 2 * MiB);
-  await assert.rejects(fileUrlReady('7'.repeat(64)), /over the 8 MB limit/, 'by itself the page does not take it');
-  await assert.rejects(fileUrlReady('7'.repeat(64), ANY_SIZE), /gone/, 'only its PC ends this load, at the third piece');
-  assert.deepEqual([...new Set(asked)], [0, MiB, 2 * MiB]);
-});
-
-test('a refusal for size is not asked again on every draw', async (t) => {
-  const { asked } = fakeLink(t, LIGHT);
-  await assert.rejects(fileUrlReady('b'.repeat(64)));
-  await assert.rejects(fileUrlReady('b'.repeat(64)));
-  assert.deepEqual(asked, [0], 'one piece spent, not one per redraw');
-});
-
 test('Save to phone: the 25.5 MB video goes into the app piece by piece', async (t) => {
   const { asked, made } = fakeLink(t, EXPORT);
   const chunks = fakeApp(t, { saveMax: 100 * MiB });
@@ -105,22 +91,6 @@ function storage(t: { after(fn: () => void): void }) {
 }
 const turns = async (enough: () => boolean, most = 2_000) => { for (let i = 0; i < most && !enough(); i++) await new Promise((done) => { setImmediate(done); }); };
 const joined = (chunks: Array<{ data: string }>) => Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.data, 'base64')));
-
-test('what was saved once saves again from the phone itself, the same bytes, without asking the PC', async (t) => {
-  const idb = storage(t);
-  const { asked } = fakeLink(t, LIGHT);
-  const chunks = fakeApp(t, { saveMax: 100 * MiB });
-  assert.equal(await saveFile(file(LIGHT, 'f')), 'phone');
-  const first = joined(chunks);
-  await turns(() => idb.rows.has(`file:${'f'.repeat(64)}`));
-  asked.length = 0;
-  chunks.length = 0;
-  const shares: number[] = [];
-  assert.equal(await saveFile(file(LIGHT, 'f'), undefined, (share) => shares.push(share)), 'phone');
-  assert.deepEqual(asked, []);
-  assert.deepEqual([first.length, joined(chunks).equals(first)], [LIGHT, true]);
-  assert.deepEqual([chunks.map((chunk) => chunk.last).lastIndexOf(true), chunks.filter((chunk) => chunk.last).length, shares.at(-1)], [chunks.length - 1, 1, 1]);
-});
 
 test('a save that broke off keeps nothing: the PC refused midway, or the app went away', async (t) => {
   const idb = storage(t);

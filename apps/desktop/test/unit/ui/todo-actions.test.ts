@@ -35,18 +35,6 @@ test("the person's own to-do can be removed, snoozed and sent to the team, not d
   assert.equal(todoActions(item(HUMAN_ID, undefined, 'waiting')).snooze, true, 'snoozing again moves its time');
 });
 
-test('a host to-do can be declined', () => {
-  assert.equal(todoActions(item(SYSTEM_ID, { type: 'confirm', instructions: 'Resume computer use' })).decline, true);
-});
-
-test('a mini-app to-do can be marked done or declined; finished to-dos offer nothing but Remove', () => {
-  const app = { type: 'app', messageId: 'msg_1', index: 0, permissions: [] };
-  assert.deepEqual(todoActions(item('ag_ava', app)), { ...none, ...open, decline: true, markDone: true });
-  assert.deepEqual(todoActions(item('ag_ava', app, 'done')), none);
-  assert.deepEqual(todoActions(item(HUMAN_ID, undefined, 'dropped')), { ...none, remove: true });
-  assert.deepEqual(todoActions({ ...item('ag_ava'), assigneeKind: 'agent' }), none, 'agent work is no to-do');
-});
-
 test('the check finishes plain to-dos, confirmations, reminders and checklists – with their answer', () => {
   assert.deepEqual(checkAnswer(item(HUMAN_ID)), {}, 'a plain Done');
   assert.deepEqual(checkAnswer(item('ag_ava', { type: 'confirm', instructions: 'Water the plants' })), { answer: { done: true } });

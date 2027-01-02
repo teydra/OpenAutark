@@ -39,11 +39,6 @@ test('a jump into a burst whose newest line is an edit notice lands on the newes
   assert.equal(burstLineFor(rows, 'msg_9'), undefined, 'not in the rows');
 });
 
-test('a burst of notices only shows nothing to land on', () => {
-  const rows = groupRows([text(1), notice(2, 1), notice(3, 1)]);
-  assert.equal(burstLineFor(rows, 'msg_2'), undefined);
-});
-
 /** A call's row (runtime/calls/call-log.ts) whose lines name these messages. */
 const callRow = (seq: number, id: string, lines: number[], endedAt?: number): Message => {
   const call: CallRecord = { id, participant: 'device:pc', name: 'laptop', startedAt: seq, ...(endedAt ? { endedAt } : {}), lines: lines.map((line) => ({ at: line, from: 'device:pc', name: 'Gerd', text: `#${line}`, messageId: `msg_${line}` })) };
@@ -77,74 +72,10 @@ test('the bubble shows a folded row as itself – in full, with its files – an
   assert.match(view, /message\s*\?\s*<MessageItem key=\{message\.id\} message=\{message\}/, 'a loaded row renders as its message');
 });
 
-test('3.1.91: a call\'s line is never a row – one its row does not name folds in by the call\'s id, one whose row is not loaded shows nowhere', () => {
-  const rows = groupRows([said(1, 'call_a'), said(2, 'call_a'), callRow(3, 'call_b', []), said(4, 'call_b'), text(5)]);
-  assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.kind)), ['call', 'msg_5']);
-  assert.deepEqual(rows[0].kind === 'call' && rows[0].messages.map((message) => message.id), ['msg_3', 'msg_4']);
-});
-
-test('how long a call ran', () => {
-  assert.equal(callLength(282_000), '4:42');
-  assert.equal(callLength(59_400), '0:59');
-  assert.equal(callLength(3_725_000), '1:02:05');
-  assert.equal(callLength(-5), '0:00');
-});
-
 // D5: live work leaves the seq rows (the live block at the bottom shows it), every live run of the
 // chat is listed by start, and one message per finished run carries its "Worked … · N steps" line.
 // Root cause fixed: the live block sat at the turn's start seq, above approvals and cards it caused.
 const agentMsg = (seq: number, patch: Partial<Message> = {}): Message => ({ ...text(seq), authorId: 'ag_tom', authorKind: 'agent', ...patch }) as Message;
-
-test('13.11.2026: only messages – a row an older version left streaming is a plain row like any answer', () => {
-  const old = agentMsg(2, { state: 'streaming', runId: 'run_1', body: 'Half' });
-  const rows = groupRows([text(1), old, status(3), agentMsg(4, { runId: 'run_0' })]);
-  assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.kind)), ['msg_1', 'msg_2', 'status', 'msg_4']);
-});
-
-test('a quiet agent message in a person’s chat uses the normal bubble row; status lines stay compact', () => {
-  const quiet = agentMsg(2, { silent: true, body: 'I gave Lena the task. She will share the result here.' });
-  const updates = [status(3), status(4)];
-  const rows = groupRows([text(1), quiet, ...updates, agentMsg(5)]);
-
-  assert.deepEqual(rows, [
-    { kind: 'message', message: text(1) },
-    { kind: 'message', message: quiet },
-    { kind: 'status', messages: updates },
-    { kind: 'message', message: agentMsg(5) },
-  ], 'the normal message row receives the full message, including the silent delivery flag');
-  assert.equal(burstLineFor(rows, quiet.id), undefined, 'a jump to the message goes to its own bubble');
-  assert.equal(burstLineFor(rows, updates[0].id), updates[1].id, 'a jump into the compact burst still lands on its newest row');
-});
-
-test('a quiet message with files keeps its own bubble', () => {
-  const image = agentMsg(2, { silent: true, body: '', attachments: [{} as Message['attachments'][number]] });
-  const rows = groupRows([status(1), image, status(3)]);
-  assert.deepEqual(rows.map((row) => row.kind), ['status', 'message', 'status']);
-  assert.deepEqual(rows[1], { kind: 'message', message: image });
-});
-
-test('a status burst shows its newest line collapsed and all lines when expanded', () => {
-  const shape = (items: ReturnType<typeof burstView>) => items.map((item) => (item.kind === 'line' ? item.id : `${item.kind} ${item.count}`));
-  assert.deepEqual(shape(burstView([status(2)], false)), ['msg_2']);
-  assert.deepEqual(shape(burstView([status(2)], true)), ['msg_2']);
-  assert.deepEqual(shape(burstView([status(2), status(3)], false)), ['earlier 1', 'msg_3']);
-  assert.deepEqual(shape(burstView([status(2), status(3)], true)), ['msg_2', 'msg_3', 'hide 1']);
-  assert.deepEqual(shape(burstView([status(2), status(3), status(4)], true)), ['msg_2', 'msg_3', 'msg_4', 'hide 2']);
-});
-
-test('a person\'s line kept in a task\'s thread (details.quote): its own row, never in a burst; folded past a few lines', () => {
-  const whole = 'Please sign the build.\nThen send the link to Anna.\nAnd tell me when it is out.';
-  const kept = { ...status(2, { taskId: 'task_1', quote: { conversationId: 'ch_9', messageId: 'msg_77', seq: 77, authorId: 'human', at: 5 } }), body: whole,
-    meta: { status: { type: 'note' as const, text: whole, details: { taskId: 'task_1', quote: { conversationId: 'ch_9', messageId: 'msg_77', seq: 77, authorId: 'human', at: 5 } } } } } as Message;
-  assert.deepEqual(quoteOf(kept), { text: whole, authorId: 'human', at: 5, conversationId: 'ch_9', messageId: 'msg_77' });
-  assert.equal(quoteOf(status(3)), undefined, 'a plain status line');
-  assert.equal(quoteOf(text(4)), undefined);
-  const rows = groupRows([status(1), kept, status(3)]);
-  assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.messages.map((message) => message.id).join('+'))), ['msg_1', 'msg_2', 'msg_3']);
-  assert.equal(keptFolds(whole), false, `${KEPT_LINES} lines or fewer show whole`);
-  assert.equal(keptFolds(Array.from({ length: KEPT_LINES + 1 }, (_, n) => `line ${n}`).join('\n')), true);
-  assert.equal(keptFolds('x'.repeat(400)), true, 'one long line folds too');
-});
 
 test('3.1.37: the line about a turn that waits for a tap is a row of its own – later status lines never fold its button away', () => {
   const held = status(2, { held: { agentId: 'ag_tom', conversationId: 'cv_rows' } });

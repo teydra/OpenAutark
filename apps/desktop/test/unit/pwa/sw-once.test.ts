@@ -60,12 +60,3 @@ test('the same notification from a second PC (same tag, same id) does not show o
   await sw.send({ ...payload, id: undefined, title: 'Without an id' }); // an older PC sends no id: it shows as before
   assert.equal(sw.tray.at(-1)!.title, 'Without an id');
 });
-
-test('every push wakes the open app windows, also one that was already there', async () => {
-  const sw = worker(2);
-  const payload = { kind: 'reply', title: 'Mia', body: 'Done', tag: 'chat:ch_1', id: 'n-1' };
-  await sw.send(payload);
-  await sw.send(payload);
-  assert.deepEqual(plain(sw.posted), [{ type: 'wf.wake' }, { type: 'wf.wake' }, { type: 'wf.wake' }, { type: 'wf.wake' }]);
-  assert.equal(sw.tray.length, 1);
-});

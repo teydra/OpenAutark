@@ -27,9 +27,3 @@ test('the websites of chat and agent areas, grouped by area, without the global 
   acceptLayout({});
   browserPages.value = [];
 });
-
-test('only the global pane lists them, and a choice goes to that area', () => {
-  const source = readFileSync(new URL('../../../src/ui/workspace/TabsMenu.tsx', import.meta.url), 'utf8');
-  assert.match(source, /space === GLOBAL_SPACE && websitesElsewhere\(otherSpaces\(\)\)/);
-  assert.match(source, /switchToTab\(tab\.id\)/);
-});

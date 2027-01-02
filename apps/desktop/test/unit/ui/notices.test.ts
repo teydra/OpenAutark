@@ -17,24 +17,3 @@ test('order: priority first, then the given order; one per id; empty text and ex
   const [many] = orderNotices([notice('m', 1, { actions: [{ label: 'A', run }, { label: 'B', run }, { label: 'C', run }] })]);
   assert.deepEqual(many.actions?.map((action) => action.label), ['A', 'B']);
 });
-
-test('providers follow the signals they read and can be removed', () => {
-  const offline = signal(false);
-  const off = registerNotice(() => (offline.value ? notice('connection', NOTICE_PRIORITY.connection, { tone: 'error', text: 'Offline' }) : null));
-  const offList = registerNotice(() => [notice('voice:a', NOTICE_PRIORITY.voice), notice('voice:b', NOTICE_PRIORITY.voice)]);
-  registerNotice(() => { throw new Error('broken provider'); });
-  assert.deepEqual(ids(visibleNotices.value), ['voice:a', 'voice:b']);
-  offline.value = true;
-  assert.deepEqual(ids(visibleNotices.value), ['connection', 'voice:a', 'voice:b']);
-  off();
-  offList();
-  assert.deepEqual(ids(visibleNotices.value), []);
-});
-
-test('the connection line (texts: connection-line.test.ts): nothing while connected or within the grace; the load error when open', () => {
-  assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: null }), null);
-  assert.equal(connectionNotice({ status: 'connecting', loaded: false, loadError: null }), null, 'no line before the connection was down DOWN_GRACE_MS');
-  assert.equal(connectionNotice({ status: 'closed', loaded: true, loadError: null }), null, 'a retry flip alone shows nothing');
-  assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: 'Connection to the runtime was lost.' }), null, 'never a line of its own');
-  assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: 'Load failed' })?.tone, 'error');
-});

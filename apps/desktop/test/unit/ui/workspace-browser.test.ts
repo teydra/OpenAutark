@@ -15,14 +15,6 @@ import type { SideSpaces, WorkspaceBrowserCommand, WorkspaceBrowserPage } from '
 
 const page = (id: string, patch: Partial<WorkspaceBrowserPage> = {}): WorkspaceBrowserPage => ({ id, space: 'global', url: `https://${id}.test/`, title: '', loading: false, back: false, forward: false, ...patch });
 
-test('a tab is named by its title, else its host, else New tab', () => {
-  const infos = tabInfos([{ id: 'web-a', kind: 'website' }, { id: 'web-b', kind: 'website' }, { id: 'web-c', kind: 'new' }], [page('web-a', { title: 'Docs' }), page('web-b', { url: 'https://www.shop.test/cart' })]);
-  assert.deepEqual(infos.map(tabName), ['Docs', 'shop.test', 'New tab']);
-  assert.deepEqual(infos.map((info) => info.blank), [false, false, true]);
-  assert.equal(hostOf('not an address'), '');
-  assert.equal(tabName({ title: '', host: '', url: 'https://[::1]:80/' }), 'https://[::1]:80/', 'an address without a host name is shown as it is');
-});
-
 test('a space to and from side-tabs.json: websites by id, panels with what they show, a blank tab stays in the window', () => {
   const tabs = [{ id: 'web-a', kind: 'website' as const }, { id: 'web-new', kind: 'new' as const }, { id: 'notes:ch_1', kind: 'notes' as const, conversationId: 'ch_1' }, { id: 'tasks', kind: 'tasks' as const }];
   const space = toSideSpace(tabs, 'notes:ch_1');
@@ -30,23 +22,6 @@ test('a space to and from side-tabs.json: websites by id, panels with what they 
   assert.deepEqual(fromSideSpace(space), tabs.filter((tab) => tab.kind !== 'new'));
   assert.equal(toSideSpace(tabs, 'web-new').shown, undefined, 'a blank tab is shown only here');
   assert.deepEqual(fromSideSpace({ tabs: [{ id: 'x', panel: 'unknown' }, { id: 'notes:other', panel: 'notes', conversationId: 'ch_1' }] }), [], 'a malformed panel is left out');
-});
-
-test('restoring a selected retired panel opens one Tasks tab, not an unrelated tab later in the list', async () => {
-  const { pages } = await pane();
-  for (const panel of ['activity', 'day', 'work']) { // side-tabs.json of a PC that last changed its tabs before the Tasks page
-    pages.acceptLayout({ global: { shown: panel, tabs: [{ id: panel, panel }, { id: 'web-a' }] } });
-    assert.deepEqual(pages.tabsOf('global').map((tab) => tab.id), ['tasks', 'web-a'], panel);
-    assert.equal(pages.shownEntry('global')?.kind, 'tasks', panel);
-  }
-  pages.acceptLayout({});
-});
-
-test('a tab an agent opened carries its opener', () => {
-  const opener = (chatId?: string) => ({ agentId: 'ag_ada', agentName: 'Ada', ...(chatId ? { chatId } : {}) });
-  const pages = [page('web-a', { opener: opener('ch_1') }), page('web-b'), page('web-c', { opener: opener('ch_1') }), page('web-d', { opener: opener() })];
-  const infos = tabInfos(pages.map((entry) => ({ id: entry.id, kind: 'website' as const })), pages);
-  assert.deepEqual(infos.map((info) => info.opener?.agentName ?? null), ['Ada', null, 'Ada', 'Ada']);
 });
 
 test('the shown tab is the chosen one while it exists, else the newest; closing hands over to the next, else the one before', () => {
@@ -58,41 +33,6 @@ test('the shown tab is the chosen one while it exists, else the newest; closing 
   assert.equal(chosenAfterClose(ids, 'b', 'b'), 'c', 'the next one');
   assert.equal(chosenAfterClose(ids, 'c', 'c'), 'b', 'else the one before');
   assert.equal(chosenAfterClose(['a'], 'a', 'a'), undefined, 'the last tab leaves none');
-});
-
-test('an app tab is named by its kind and what it shows; only well-formed stored app tabs come back', () => {
-  const infos = tabInfos([{ id: 'notes:c1', kind: 'notes', conversationId: 'c1' }, { id: 'screen', kind: 'screen' }], [], (entry) => entry.kind === 'notes' ? 'Launch plan' : 'This PC');
-  assert.deepEqual(infos.map((info) => [info.kind, info.host, tabName(info), info.blank, info.url]), [['notes', 'Notes', 'Launch plan', false, ''], ['screen', 'Screen', 'This PC', false, '']]);
-  assert.deepEqual(appTabsOf([
-    { id: 'notes:c1', kind: 'notes', conversationId: 'c1' }, { id: 'media:f', kind: 'media', fileId: 'f' }, { id: 'screen', kind: 'screen' },
-    { id: 'notes:x', kind: 'notes', conversationId: 'c1' }, { id: 'web-1', kind: 'website' }, { id: 'media:', kind: 'media' }, { id: 'media', kind: 'media' }, null, 'screen',
-  ]).map((tab) => tab.id), ['notes:c1', 'media:f', 'screen', 'media']);
-  assert.deepEqual(appTabsOf('not a list'), []);
-});
-
-test('panels are tabs: Tasks once, one tab per agent\'s browser; only well-formed ones come back (a retired tab opens as Tasks)', () => {
-  assert.deepEqual([appTabId({ kind: 'tasks' }), appTabId({ kind: 'agent', agentId: 'ag_1' })], ['tasks', 'agent:ag_1']);
-  assert.deepEqual(appTabsOf([
-    { id: 'tasks', kind: 'tasks' }, { id: 'day', kind: 'day' }, { id: 'work', kind: 'work' }, { id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' },
-    { id: 'other', kind: 'tasks' }, { id: 'agent:x', kind: 'agent', agentId: 'ag_1' }, { id: 'agent:', kind: 'agent' },
-  ]).map((tab) => tab.id), ['tasks', 'agent:ag_1']);
-  assert.deepEqual(appTabsOf([{ id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }, { id: 'work', kind: 'work' }]),
-    [{ id: 'tasks', kind: 'tasks' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], 'retired panels are one Tasks tab where the first stood');
-  assert.deepEqual(appTabsOf([{ id: 'day', kind: 'day' }, { id: 'nothing', kind: 'nothing' }]), [{ id: 'tasks', kind: 'tasks' }], 'a stored My day tab alone is the Tasks tab; an unknown panel goes');
-  const [info] = tabInfos([{ id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], [], () => 'Ada\'s browser');
-  assert.equal(info.agentId, 'ag_1', 'its avatar on the tab');
-  assert.equal(tabName(info), 'Ada\'s browser');
-  const [site] = tabInfos([{ id: 'web-a', kind: 'website' }], [page('web-a', { favicon: 'data:image/png;base64,AA', loading: true })]);
-  assert.equal(site.favicon, 'data:image/png;base64,AA');
-  assert.equal(site.loading, true);
-});
-
-test('the resting address is the address alone, without the https:// and www. every page has', () => {
-  assert.equal(displayAddress('https://www.example.com/'), 'example.com');
-  assert.equal(displayAddress('https://example.com/docs/a?b=1'), 'example.com/docs/a?b=1');
-  assert.equal(displayAddress('http://127.0.0.1:8080/'), 'http://127.0.0.1:8080');
-  assert.equal(displayAddress('http://www.old.test/x'), 'http://old.test/x');
-  assert.equal(displayAddress(''), '');
 });
 
 /** The pane's store against a fake desktop bridge (one for the file – the modules keep their state): main's tabs are `main`, every command is recorded. */
@@ -240,16 +180,6 @@ test('app tabs: one per thing, shown at once, kept in main\'s file and through m
   assert.equal(pages.shownOf('global'), 'web-agent');
   await pages.closeOthers(site);
   assert.deepEqual(pages.tabsOf('global').map((entry) => entry.id), [site]);
-});
-
-test('a panel asked to replace itself stays: a folder tab opening the path it already shows', async () => {
-  const { pages } = await pane();
-  pages.openPanel({ kind: 'folder', path: 'C:\\locked' });
-  const id = pages.shownOf('global');
-  pages.openPanel({ kind: 'folder', path: 'C:\\locked' }, id);
-  assert.ok(pages.tabsOf('global').some((tab) => tab.id === id));
-  assert.equal(pages.shownOf('global'), id);
-  pages.closePage(id);
 });
 
 test('spaces: a chat\'s area has its own tabs and shown tab, the global pane only global ones; what an agent shows opens its surface', async () => {

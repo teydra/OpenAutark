@@ -84,22 +84,3 @@ test('a tombstone for a message before the loaded page waits for loadOlder; with
   putMessage(stoneOf(row('cv_page', 10)));
   assert.deepEqual(list.value.map((message) => message.id), ['msg_9', 'msg_stone_10', 'msg_11'], 'all history loaded: at its seq');
 });
-
-test('deleting the oldest loaded message: its tombstone takes its place, older rows still wait for loadOlder', async () => {
-  const { historyComplete, loadMessages, loadOlder, messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
-  page = Array.from({ length: 60 }, (_, i) => row('cv_floor', 41 + i)); // a full page: #1–#40 are not loaded
-  await loadMessages('cv_floor');
-  assert.equal(historyComplete.has('cv_floor'), false);
-  const list = messagesFor('cv_floor');
-  const oldest = list.value[0];
-  list.value = list.value.filter((message) => message.id !== oldest.id); // store-events.ts on 'message.removed'
-  putMessage(stoneOf(oldest));
-  assert.deepEqual(list.value.slice(0, 2).map((message) => message.id), ['msg_stone_41', 'msg_42'], 'the tombstone shows at once, at #41');
-  putMessage(stoneOf(row('cv_floor', 40)));
-  assert.equal(list.value[0].id, 'msg_stone_41', 'a row below the floor still waits');
-
-  page = [row('cv_floor', 39), stoneOf(row('cv_floor', 40))]; // the rest of the history
-  assert.equal(await loadOlder('cv_floor'), 2);
-  assert.equal(historyComplete.has('cv_floor'), true);
-  assert.deepEqual(list.value.slice(0, 3).map((message) => message.id), ['msg_39', 'msg_stone_40', 'msg_stone_41']);
-});

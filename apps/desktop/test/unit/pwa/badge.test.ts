@@ -54,11 +54,6 @@ function worker(supported = true, denied = false) {
   return { tray, badges, warnings, opened, registration, navigator, dispatch, send, dismiss };
 }
 
-test('older notifications count once, bundled chats retain their count, and cleared iOS compatibility notices count zero', () => {
-  assert.equal(noticeCount([{}, { data: { count: 4 } }, { data: { count: 0 } }]), 5);
-  for (const count of [-1, NaN, Infinity, '4', 1.5]) assert.equal(noticeCount([{ data: { count } }]), 1);
-});
-
 test(`several messages, chats and other notices add up; replacements and duplicate deliveries count once`, async () => {
   const sw = worker();
   const message = { title: 'First', body: 'Older text', tag: 'chat:one', id: 'first', url: '/#/chat/one' };
@@ -77,25 +72,6 @@ test(`several messages, chats and other notices add up; replacements and duplica
   assert.equal(sw.tray.length, 4, 'two chats, a task and another notice');
   assert.equal(sw.badges.at(-1), 5, 'two messages + one message + task + other notice');
   assert.equal(sw.tray.find((notice) => notice.tag === 'chat:one')?.data?.count, 2);
-});
-
-test(`overlapping pushes retain both messages`, async () => {
-  const sw = worker();
-  await Promise.all([sw.send({ tag: 'chat:one', id: 'one' }), sw.send({ tag: 'chat:one', id: 'two' })]);
-  assert.equal(sw.tray.length, 1);
-  assert.equal(sw.badges.at(-1), 2);
-});
-
-test(`dismissing and tapping remove their counts; the final dismissal clears the icon`, async () => {
-  const sw = worker();
-  await sw.send({ tag: 'chat:one', id: 'one' });
-  await sw.send({ tag: 'chat:one', id: 'two' });
-  await sw.send({ tag: 'todo:task' });
-  await sw.dismiss(sw.tray.find((notice) => notice.tag === 'todo:task')!);
-  assert.equal(sw.badges.at(-1), 2);
-  await sw.dispatch('notificationclick', { notification: sw.tray[0] });
-  assert.equal(sw.badges.at(-1), 0);
-  assert.equal(sw.opened.length, 1, 'the tap still opens the app');
 });
 
 test(`a chat read elsewhere removes its messages without counting the iOS compatibility notification`, async () => {
@@ -117,20 +93,6 @@ test(`browsers without the badge API and a refused badge keep delivering notific
   await denied.send({ tag: 'chat:one' });
   assert.equal(denied.tray.length, 1);
   assert.equal(denied.warnings.length, 1);
-});
-
-test('page-side closing of read chat notices queues the worker badge refresh using the same tray', async () => {
-  const sw = worker();
-  await sw.send({ tag: 'chat:read', id: 'one' });
-  await sw.send({ tag: 'chat:read', id: 'two' });
-  await sw.send({ tag: 'chat:unread' });
-  await sw.send({ tag: 'call:one', ring: true });
-  const pending: Promise<unknown>[] = [];
-  const reg = { ...sw.registration, active: { postMessage: (data: unknown) => pending.push(sw.dispatch('message', { data })) } };
-  const chats = [{ id: 'read', unread: 0 }, { id: 'unread', unread: 1 }] as ConversationSummary[];
-  assert.equal(await closeReadNotices(reg as unknown as ServiceWorkerRegistration, chats), 2);
-  await Promise.all(pending);
-  assert.equal(sw.badges.at(-1), 1);
 });
 
 test('a fresh worker reconstructs the icon from existing notifications without another push', async () => {

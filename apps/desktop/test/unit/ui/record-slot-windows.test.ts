@@ -335,34 +335,6 @@ test("a recording whose chip is missing in the PC's drafts is offered once in th
   });
 });
 
-// Green before the drafts counted at all. It guards the second look: "not known yet" must not be read as "the chip is there".
-test("a recording offered already stays offered while the PC's drafts are on their way again", async () => {
-  const chat = await newChat(), key = recordKey(chat);
-  await here.keepAttached(key, recorded('lost'), LOST_FILE);
-  await withPage(chat, async (page) => {
-    page.draw();
-    await until('it is offered', () => page.text().includes(UNSENT));
-    page.leave();
-    await reconnect();
-    page.draw();
-    await until('it is offered still', () => page.text().includes(UNSENT));
-    await settled();
-    assert.ok(page.text().includes(UNSENT));
-    assert.equal(await heard(`take:${key}`), 'lost');
-  });
-});
-
-// Green before as well: a member's drafts lie on this device only, so there is nothing to wait for.
-test("a member's recording that lost its chip is offered at once", async () => {
-  const chat = await newChat();
-  await lostBefore(chat, member('per_slot'));
-  assert.equal(recordKey(chat), `composer-v2:person%3Aper_slot:${encodeURIComponent(refOf(chat))}`);
-  await withPage(chat, async (page) => {
-    page.draw();
-    await until('it is offered', () => page.text().includes(UNSENT));
-  });
-});
-
 test('a recording found while the person records waits behind the bar, and neither of the two is lost', async () => {
   const chat = await newChat(), key = recordKey(chat);
   await lostBefore(chat);

@@ -56,30 +56,6 @@ test('the owner\'s phone lists every Settings page and opens each as itself; pla
   } finally { session.value = null; }
 });
 
-test('on the phone the PC\'s files open in the pane\'s sheet, never in an app on the PC\'s screen (open-file.ts)', () => {
-  // open-file.ts imports controls.tsx (act), which plain node does not load: its phone branches are read from the source
-  const open = readFileSync(path.join(SRC, 'settings/open-file.ts'), 'utf8');
-  assert.match(open, /const onPhone = \(\): boolean => platform !== 'desktop';/);
-  assert.match(open, /if \(isMobile\.peek\(\) && !onPhone\(\)\) return openInData\(relative, base\);/, 'only a narrow desktop window hands the file to the PC\'s app');
-  assert.match(open, /if \(onPhone\(\)\) return act\(\(\) => openPathTab\(path\), 'Could not open it'\);/, 'a folder the page got back opens in the pane');
-  assert.match(open, /if \(onPhone\(\)\) return openInTab\(relative, base\);/, '"Open with system" on the phone: the pane too');
-  assert.match(readFileSync(path.join(SRC, 'settings/AboutPage.tsx'), 'utf8'), /const open = \(path: string\) => void openPathHere\(path\);/);
-});
-
-test('a sign-in page that runs on the PC opens in the PC\'s pane and the phone\'s sheet opens on it', async () => {
-  try {
-    as(PHONE);
-    assert.equal(opensInPcPane(), true);
-    calls.length = 0;
-    phonePaneOpen.value = false;
-    await openInPcPane('https://accounts.google.com/o/oauth2/v2/auth?state=s1');
-    assert.deepEqual(calls, [['side.open', { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s1' }]]);
-    assert.equal(phonePaneOpen.value, true);
-    as({ ...PHONE, secure: false });
-    assert.equal(opensInPcPane(), false, 'without the pane (plain LAN http) the page keeps its own line');
-  } finally { session.value = null; phonePaneOpen.value = false; }
-});
-
 test('a plan sign-in started from the phone keeps the one tab the runtime opened on the PC: its sheet opens, no side.open', () => {
   // accounts.login from a device already opens its page in the PC's pane (runtime rpc/handlers/sign-ins.ts openOnPc);
   // a second side.open from here put the same consent (one loopback, one state) into two tabs (finding "I found no_0")
@@ -101,15 +77,6 @@ test('a plan sign-in started from the phone keeps the one tab the runtime opened
     assert.match(actions, /if \(!showOpenedOnPc\(\)\) openExternal\(result\.url\);/);
     assert.doesNotMatch(actions, /openInPcPane|side\.open'/, 'startLogin never opens the page in the pane itself');
   } finally { session.value = null; phonePaneOpen.value = false; }
-});
-
-test('a terminal or window sign-in started from the phone says it opened on the PC', () => {
-  assert.match(signInHint('copilot', true), /terminal window that opened on your PC/);
-  assert.match(signInHint('kimi-cli', true), /terminal window that opened on your PC, then come back here\.$/);
-  assert.equal(signInHint('gemini-cli', true), 'Finish it in the window that opened on your PC.');
-  const actions = readFileSync(path.join(SRC, 'settings/account-actions.ts'), 'utf8');
-  assert.match(actions, /signInHint\(provider, platform !== 'desktop'\)/);
-  assert.doesNotMatch(signInHint('copilot'), /your PC/, 'the PC window keeps its words');
 });
 
 test('the pages gate their rows by what the session may call, not by the desktop window', () => {

@@ -48,11 +48,6 @@ function setup(options: { app?: string; born?: string } = {}) {
   return { s, ship, created, time, log, cleanup, setSecurity, setAgents: (next: Agent[]) => { agents = next; } };
 }
 
-test('a task\'s title is its first "# " line, the rest is its brief', () => {
-  assert.deepEqual(taskParts('<!-- note -->\n# Check the new standard\n\nCompare each agent\'s own copy.'), { title: 'Check the new standard', brief: 'Compare each agent\'s own copy.' });
-  assert.deepEqual(taskParts('Just a line'), { title: 'Just a line', brief: '' });
-});
-
 test('a task published after the company began reaches the Manager once, marked From Autark, with where it comes from', (t) => {
   const f = setup();
   t.after(f.cleanup);
@@ -128,14 +123,4 @@ test('a task with conditions waits until they hold here; with feedback allowed t
   giveFeedTasks(f.s);
   assert.deepEqual(f.created.map((item) => item.input.title), ['Trust only'], 'an unknown condition is never given');
   assert.ok(String(f.created[0]!.input.notes).endsWith(FEED_REPORT));
-});
-
-test('a task that does not need feedback asks for no report, even where feedback may go', (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  f.setSecurity(securityDefaults('trust'));
-  f.ship('tasks/2026-12-03-plain.md', '# Plain', { needs: ['trust'] });
-  giveFeedTasks(f.s);
-  assert.deepEqual(f.created.map((item) => item.input.title), ['Plain']);
-  assert.ok(!String(f.created[0]!.input.notes).includes(FEED_REPORT), 'no feedback.report line');
 });

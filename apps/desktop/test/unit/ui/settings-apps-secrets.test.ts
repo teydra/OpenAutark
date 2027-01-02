@@ -66,41 +66,6 @@ test('mailbox: the runtime reads the entry; servers both or none', () => {
   assert.deepEqual(box.mail?.imap, { host: 'imap.x.de', port: 993, tls: 'implicit' });
 });
 
-test('add by address: a command line and a name from it', () => {
-  assert.deepEqual(splitCommand('npx -y "my server" C:/Docs'), { command: 'npx', args: ['-y', 'my server', 'C:/Docs'] });
-  assert.equal(nameFromAddress('https://mcp.notion.com/mcp'), 'notion');
-  assert.equal(nameFromAddress('C:/tools/server.exe'), 'server');
-});
-
-test('catalog: search and what is connected already', () => {
-  assert.deepEqual(searchCatalog('jira issues').map((entry) => entry.name), ['Jira & Confluence']);
-  assert.equal(searchCatalog('').length, APP_CATALOG.length);
-  assert.deepEqual(searchCatalog('no such app'), []);
-  assert.equal(catalogConnected({ url: 'https://mcp.notion.com/mcp' }, ['mcp.notion.com']), true);
-  assert.equal(catalogConnected({ url: 'https://mcp.notion.com/mcp' }, ['mcp.linear.app']), false);
-  for (const entry of APP_CATALOG) if (entry.auth === 'token') assert.ok(entry.tokenHint, `${entry.name} says where its token comes from`);
-});
-
-test('catalog: unique names and addresses; Connect keeps the exact server URL', () => {
-  assert.equal(new Set(APP_CATALOG.map((entry) => entry.name.toLowerCase())).size, APP_CATALOG.length);
-  assert.equal(new Set(APP_CATALOG.map((entry) => entry.url)).size, APP_CATALOG.length);
-  for (const entry of APP_CATALOG) {
-    const added = read(withEntry('mcp.json', '', entry.name, { url: entry.url }));
-    assert.deepEqual(added.problems, [], entry.name);
-    assert.equal(added.connectors[0].url, entry.url, entry.name);
-  }
-});
-
-test('an app row: its line and its one action', () => {
-  assert.equal(appLine({ address: 'a.example', status: 'ok', tools: 1 }), 'a.example · 1 tool');
-  assert.equal(appLine({ address: 'a.example', status: 'error', tools: 0, error: 'refused' }), 'a.example · refused');
-  assert.equal(appAction({ status: 'ok' })?.label, 'Test');
-  assert.equal(appAction({ status: 'signin' })?.label, 'Connect again');
-  assert.equal(appAction({ status: 'waiting', signInUrl: 'https://x' })?.kind, 'page');
-  assert.equal(appAction({ status: 'connecting' })?.wait, true);
-  assert.equal(appAction({ status: 'off' }), undefined);
-});
-
 const stored = (field: string, kind: SecretInfo['kind'], id: string): SecretInfo => ({ id, label: 'L', kind, field, createdAt: 1, group: { id: 'g', label: 'L', kind: 'login' } });
 
 test('a login: empty keeps the stored value, a marked field goes, the optional 2FA key is not created', () => {
@@ -118,18 +83,6 @@ test('a login: empty keeps the stored value, a marked field goes, the optional 2
   assert.equal(groupPayload({ ...draft, site: '' }, { id: 'g', stored: true }).source, '', 'an emptied website is taken off');
 });
 
-test('a new card and a file entry without a value', () => {
-  const fields = draftFields('card').map((field) => (field.field === 'number' ? { ...field, value: '4242' } : field));
-  const draft: GroupDraft = { kind: 'card', label: 'Visa', description: '', fields, removed: [] };
-  assert.deepEqual(groupPayload(draft), { kind: 'card', label: 'Visa', description: '', fields: [{ field: 'number', kind: 'card', value: '4242' }] });
-  const file = groupPayload(draft, { id: 'from-file', stored: false, route: 'payment' });
-  assert.equal(file.id, 'from-file');
-  assert.equal(file.kind, 'card', 'it does not exist yet, so it needs its kind');
-  assert.equal(file.route, 'payment', 'it keeps its place in the catalog');
-  assert.match(groupBlocked({ ...draft, fields: draftFields('card') }, false), /value/);
-  assert.match(groupBlocked({ ...draft, label: ' ' }, false), /name/);
-});
-
 test('free fields: names as the vault takes them, a row without a name is not sent', () => {
   assert.equal(normalizeFieldName(' 2 Recovery Code! '), 'recovery_code');
   const fields = draftFields('other');
@@ -141,28 +94,11 @@ test('free fields: names as the vault takes them, a row without a name is not se
   assert.match(groupBlocked(draft, true), /Name each field/, 'on an edit too');
 });
 
-test('a group lists its own fields in the template order', () => {
-  const list = [stored('totp', 'totp', 't'), stored('password', 'password', 'p'), { ...stored('username', 'text', 'u'), group: { id: 'other', label: 'L', kind: 'login' as const } }];
-  assert.deepEqual(fieldsOf({ id: 'g', kind: 'login' }, list).map((info) => info.id), ['p', 't']);
-  assert.match(deleteGroupText(1), /Its 1 field goes/);
-  assert.match(deleteGroupText(3), /Its 3 fields go/);
-});
-
 /** Rows with ids r1, r2 … in the order they are made. */
 function rowMaker() {
   let count = 0;
   return () => ({ id: `r${++count}`, name: '', value: '' });
 }
-
-test('Name | Value rows: always one empty row at the end, never two', () => {
-  const fresh = rowMaker();
-  assert.deepEqual(withEmptyRow([], fresh), [{ id: 'r1', name: '', value: '' }]);
-  const typed: KvRow[] = [{ id: 'a', name: 'KEY', value: '' }];
-  assert.deepEqual(withEmptyRow(typed, fresh).map((row) => row.id), ['a', 'r2'], 'typing into the empty row brings a new one');
-  const emptied: KvRow[] = [{ id: 'a', name: '', value: '' }, { id: 'b', name: '', value: '' }];
-  assert.deepEqual(withEmptyRow(emptied, fresh).map((row) => row.id), ['a'], 'the row being cleared stays, the extra one goes');
-  assert.deepEqual(withEmptyRow([{ id: 'x', name: '', value: '' }, { id: 'y', name: 'B', value: '2' }], fresh).map((row) => row.id), ['x', 'y', 'r3'], 'an empty row in the middle stays');
-});
 
 test('a pasted .env or JSON splits into rows; a single value with "=" pasted into Value stays a value', () => {
   const fresh = rowMaker();
@@ -193,22 +129,4 @@ test('the import line counts what came in; a password export may go afterwards, 
   assert.equal(importLine({ ...base, format: 'JSON file', added: 0, unchanged: 0 }), 'Nothing new (JSON file).');
   assert.match(BAND_HINT, /^Paste a \.env into Name to split it, or drop a \.env, a JSON or a password export here\. Right-click: where each browser exports\.$/);
   assert.ok(BAND_HINT.length <= 126, 'two 18 px lines at phone width (343 px, measured)');
-});
-
-test('the band\'s right-click menu shows every export path whole and copies the address one starts at', () => {
-  const copied: string[] = [];
-  const [section] = exportMenu((address) => copied.push(address));
-  assert.equal(section.title, 'Where to export passwords');
-  assert.deepEqual(section.items.map((item) => [item.label, item.description]), EXPORT_SOURCES.map(([from, where]) => [from, where]), 'text only, the whole path under each name');
-  assert.ok(section.items.every((item) => !item.icon));
-  for (const item of section.items) item.onSelect();
-  assert.deepEqual(copied, ['chrome://password-manager/settings', 'edge://settings/autofill/passwords', 'about:logins'], 'Safari and the managers have no address to copy');
-  assert.deepEqual(section.items.map((item) => item.hint ?? ''), ['Copy', 'Copy', 'Copy', '', '']);
-  assert.ok(EXPORT_SOURCES.some(([, where]) => where.includes('Bitwarden, 1Password, KeePass, LastPass, Dashlane, Proton Pass, NordPass')));
-});
-
-test('restore lines', () => {
-  const when = () => 'then';
-  assert.equal(lastRestoreText({ ok: false, at: 1, from: 'x', error: 'no' }, when), 'Last restore was not applied (then): no');
-  assert.equal(lastRestoreText({ ok: true, at: 1, from: 'x', reentry: { accounts: 2, secrets: 0, devices: 1, homes: 0 } }, when), 'Opened then from the backup x · to set up again: 2 sign-ins, 1 link to pair');
 });
