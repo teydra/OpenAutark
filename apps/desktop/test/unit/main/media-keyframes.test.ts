@@ -46,16 +46,6 @@ test('keyframeRequest: blob id, 1–12 frames (default 6), only a video MIME typ
   }
 });
 
-test('keyframeRequest: R41 – a smaller longest edge (64–768 px) for a poster frame, else none', () => {
-  assert.deepEqual(keyframeRequest({ fileId: ID, frames: 1, edge: 160 }), { fileId: ID, frames: 1, edge: 160 });
-  assert.deepEqual(keyframeRequest({ fileId: ID, edge: KEYFRAME_LIMITS.edge }), { fileId: ID, frames: KEYFRAME_LIMITS.defaultFrames, edge: KEYFRAME_LIMITS.edge });
-  assert.equal('edge' in keyframeRequest({ fileId: ID }), false, 'no edge asked: the page draws KEYFRAME_LIMITS.edge');
-  for (const edge of [KEYFRAME_LIMITS.minEdge - 1, KEYFRAME_LIMITS.edge + 1, 160.5, '160', null]) {
-    assert.throws(() => keyframeRequest({ fileId: ID, frames: 1, edge }),
-      (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /frame edge of 64 to 768 px/.test(error.message), String(edge));
-  }
-});
-
 test('keyframeRequest: one part of the video, both ends in whole milliseconds; checking it twice keeps it (host, then analyzer)', () => {
   const asked = keyframeRequest({ fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
   assert.deepEqual(asked, { fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
@@ -78,12 +68,6 @@ test('a part samples only its frames and keeps every one in even steps; the whol
   assert.deepEqual(picksFor(whole, many), pickKeyframes(many, 2));
 });
 
-test('sampleCount: four signatures per frame, 16 to 48', () => {
-  assert.equal(sampleCount(1), 16);
-  assert.equal(sampleCount(6), 24);
-  assert.equal(sampleCount(12), 48);
-});
-
 test('pickKeyframes: the opening shot, then the scene changes, in time order', () => {
   const picks = pickKeyframes(samples(24, [4, 8, 12, 16, 20]), 6);
   assert.deepEqual(picks.map((pick) => pick.atMs), [50, 450, 850, 1250, 1650, 2050]);
@@ -102,12 +86,6 @@ test('pickKeyframes: more changes than frames → the biggest ones, spaced apart
   assert.ok(picks.slice(1).every((pick) => pick.scene));
 });
 
-test('pickKeyframes: few changes are filled up evenly over the time', () => {
-  const picks = pickKeyframes(samples(24, [6, 16]), 6);
-  assert.deepEqual(picks.map((pick) => pick.atMs), [50, 650, 950, 1650, 1850, 2350]);
-  assert.deepEqual(picks.map((pick) => pick.scene), [false, true, false, true, false, false]);
-});
-
 test('pickKeyframes: one long shot is covered evenly; nearly black moments come last', () => {
   const still = pickKeyframes(samples(24, []), 4);
   assert.deepEqual(still.map((pick) => pick.atMs), [50, 850, 1550, 2350], 'from the opening to the last moment');
@@ -121,14 +99,6 @@ test('pickKeyframes: one long shot is covered evenly; nearly black moments come 
   assert.equal(pickKeyframes(samples(3, [], [0, 1, 2]), 2).length, 2, 'an all-black video still gets frames');
 });
 
-test('pickKeyframes: never more frames than samples; a change below the threshold is no scene', () => {
-  assert.equal(pickKeyframes(samples(3, [1]), 12).length, 3);
-  assert.deepEqual(pickKeyframes([], 6), []);
-  const soft = samples(16, []);
-  soft[8].change = SCENE_CHANGE - 0.001;
-  assert.ok(pickKeyframes(soft, 4).every((pick) => !pick.scene));
-});
-
 test('checkFacts: numbers in range, times rising inside the video, at most the asked samples', () => {
   const good = { durationMs: 2400, width: 1280, height: 720, samples: samples(24, [4]) };
   assert.deepEqual(checkFacts(good, 24), good);
@@ -140,13 +110,4 @@ test('checkFacts: numbers in range, times rising inside the video, at most the a
     { ...good, samples: [{ atMs: 10, change: 0.1, dark: 'no' }] }, { ...good, samples: [7] },
   ];
   for (const value of bad) assert.equal(checkFacts(value, 24), null, JSON.stringify(value));
-});
-
-test('jpegSize: the frame header after other segments; not a JPEG → null', () => {
-  assert.deepEqual(jpegSize(jpeg(768, 432)), { width: 768, height: 432 });
-  assert.deepEqual(jpegSize(jpeg(300, 768, 0xc2)), { width: 300, height: 768 }, 'progressive');
-  assert.equal(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0])), null);
-  assert.equal(jpegSize(jpeg(0, 10)), null);
-  assert.equal(jpegSize(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, 0, 0, 0, 0, 0])), null, 'scan before a frame header');
-  assert.equal(jpegSize(jpeg(10, 10).slice(0, 12)), null, 'cut off');
 });

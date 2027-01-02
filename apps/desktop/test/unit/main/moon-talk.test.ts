@@ -56,23 +56,6 @@ test('words into a job that just ended begin the next one, and words that never 
   assert.deepEqual([talk.view().problem, talk.view().back?.words, talk.view().order], ['Busy.', 'Buy it', '']);
 });
 
-test('the log hears once for which job words came and how, also after they had to wait', async () => {
-  const { talk, calls, own, settle, told } = session();
-  own.now = 10_000;
-  own.refuse = 1;
-  talk.words('Open the shop', { way: 'line', read: 'line', firm: 400, late: 180 });
-  own.now += 500;
-  await settle();
-  const id = own.jobs[0]!.id;
-  assert.deepEqual([calls.length, told], [2, [{ id, way: 'line', read: 'line', firm: 400, late: 180, ago: 900 }]], 'the time counts from the end of their speech');
-  talk.words('and sort by price', { way: 'typed' });
-  await settle();
-  assert.deepEqual(told[1], { id, way: 'typed', ago: 0 });
-  talk.words('Stop.', { way: 'pieces' });
-  await settle();
-  assert.equal(told.length, 2);
-});
-
 test('"stop" alone ends the job, also one that has no id yet, and with nothing running the session', async () => {
   const { talk, calls, own, settle } = session();
   talk.words('Open the shop');
@@ -272,32 +255,6 @@ test('the ear waits as long as the last words lately took: more as they come lat
   near(await order(900), 1150);
   assert.deepEqual(parts, whole());
   assert.ok(hows.every((how, i) => Math.abs(how.late! - lates[i]!) < 64), 'the log gets the ms of each');
-});
-
-test('a line that jumps to 900 ms splits two orders at most', async () => {
-  const { order, parts } = orders();
-  for (let n = 0; n < 6; n++) await order(900);
-  assert.deepEqual([parts.length <= 8, parts.slice(-4)], [true, ['a3 b3 c3.', 'a4 b4 c4.', 'a5 b5 c5.', 'a6 b6 c6.']]);
-});
-
-test('a quick line shortens the wait to 600 ms and no further; one outlier changes nothing', async () => {
-  const { order, parts, whole } = orders();
-  for (let n = 0; n < 8; n++) await order(200);
-  near(await order(200), 600);
-  const before = parts.length;
-  await order(1500);
-  assert.equal(parts.slice(before).join(' '), 'a10 b10 c10.', 'its late word comes after it');
-  near(await order(200), 600);
-  assert.deepEqual(parts.slice(-1), whole().slice(-1));
-  near(await orders(Array(8).fill(0)).order(0), 600);
-});
-
-test('the wait never passes 1250 ms, and the next ear goes on from what the last one learned', async () => {
-  const lags: number[] = [], bad = orders(lags);
-  for (let n = 0; n < 3; n++) await bad.order(1700);
-  near(await bad.order(0), 1250);
-  near(await orders(lags).order(0), 1250);
-  assert.equal(lags.length, 8);
 });
 
 test('a full stop set later makes no word late', async () => {

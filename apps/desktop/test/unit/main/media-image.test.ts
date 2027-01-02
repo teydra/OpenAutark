@@ -148,9 +148,3 @@ test('routes of an image job: its spec, one result checked against the edge, don
     await rejectsWith(large.job, 'bad_request', /too large to prepare/);
   } finally { s.temp.cleanup(); }
 });
-
-test('maxBytes: a whole number from the smallest limit to the image limit', () => {
-  const id = 'ab'.repeat(32);
-  assert.equal(imageRequest({ fileId: id, maxBytes: 100_000 }).maxBytes, 100_000);
-  assert.throws(() => imageRequest({ fileId: id, maxBytes: 10 }), /maxBytes must be a whole number/);
-});

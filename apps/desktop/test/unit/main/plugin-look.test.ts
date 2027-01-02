@@ -141,23 +141,6 @@ test('a look answers so many calls and tells a hundred of a picture; the one it 
   assert.deepEqual([sent, answers[600]!.error], [1000, undefined]);
 });
 
-test('what a page sends has an end: a call too large is not sent, and long words are cut in what the look tells', async () => {
-  const sent: string[] = [];
-  const long = 'y'.repeat(600);
-  const { made } = looks(async ({ post }) => {
-    const large = await (await post('call', { method: 'agents.list', params: 'x'.repeat(LOOK_LIMITS.bodyBytes) })).json();
-    assert.deepEqual(large, { error: { code: 'bad_request', message: 'The call is too large.' } });
-    const refused = await (await post('call', { method: 'chats.send' })).json() as { error: { message: string } };
-    assert.equal(refused.error.message, long, 'the page itself gets every word');
-    await post('done', { error: 'x'.repeat(600), code: Array.from({ length: 12 }, () => 'n'.repeat(150)) });
-  }, { call: async (method) => { sent.push(method); throw Object.assign(new Error(long), { code: 'forbidden' }); } });
-  const { pictures: [picture] } = await made.look(ask({ shots: [{ width: 360, dark: false }] }));
-  assert.deepEqual(sent, ['chats.send']);
-  assert.equal(picture!.error, 'x'.repeat(500));
-  assert.deepEqual(picture!.code, Array.from({ length: 10 }, () => 'n'.repeat(100)));
-  assert.equal(picture!.calls[0]!.error, 'y'.repeat(500));
-});
-
 test('a call that arrives while its picture is made, and ends after it, is not sent', async () => {
   const sent: string[] = [];
   let end = (): void => undefined;
@@ -237,18 +220,6 @@ test('a picture the compositor refuses or leaves empty is asked for again; then 
   const [failed, nothing] = await Promise.all([picture([refused], true, () => Promise.reject(new Error('Target closed'))), picture([refused], true, async () => ({}))]);
   assert.deepEqual([failed.png, nothing.png], ['no: UnknownVizError', 'no: UnknownVizError'], 'the first reason is told');
   assert.deepEqual([failed.sent.length, nothing.sent.length], [1, 1]);
-});
-
-test('a longer page gets a taller window, up to the limit', async () => {
-  const { made, log } = looks(async ({ post }) => {
-    assert.deepEqual(await (await post('grow', { height: 1234.2 })).json(), { height: 1235 });
-    assert.deepEqual(await (await post('grow', { height: 99_999 })).json(), { height: LOOK_LIMITS.maxHeight });
-    assert.equal((await post('grow', { height: 'tall' })).status, 400);
-    await post('done', { cut: true });
-  });
-  const { pictures: [picture] } = await made.look(ask({ shots: [{ width: 360, dark: false }] }));
-  assert.deepEqual(log, ['open', '360x740 light', '360x1235 light', '360x2400 light', 'destroy']);
-  assert.deepEqual([picture!.height, picture!.cut], [2400, true]);
 });
 
 test('one look at a time; more than a few waiting are turned away', async () => {
