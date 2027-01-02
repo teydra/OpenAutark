@@ -17,6 +17,7 @@ import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.t
 import { goneLine } from '../context/gone-lines.ts';
 import { pluginQuote } from '../../shared/text/plugin-label.ts';
 import { dayName, fullDateTime, profileZone } from '../context/time.ts';
+import { OWN_COMPANY_RUN } from '../store/runs.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
@@ -128,7 +129,7 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
   }
   if (prefix === 'turn') {
     const [runId, step] = rest;
-    const run = services.db.get<SavedRunRow>(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ?`, [runId]) ?? gone();
+    const run = services.db.get<SavedRunRow>(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ? AND ${OWN_COMPANY_RUN}`, [runId]) ?? gone();
     const whose = runReach(services.db, agentId)(run) ?? gone();
     return paged((step === undefined ? runText(services, run, whose) : runStepText(services, run, whose, Number(step))) ?? gone(), page);
   }

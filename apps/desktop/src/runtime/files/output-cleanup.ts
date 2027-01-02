@@ -23,6 +23,7 @@ import { json, type Db } from '../db/database.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { OPEN_GROUPS } from '../splits/core.ts';
 import { MOVED_TEXT } from '../splits/handover.ts';
+import { RUN_OF_AGENT } from '../store/runs.ts';
 import { NamedFiles, stepSize } from './named.ts';
 import type { OutputRemoval } from './output-retirement.ts';
 import { KEEP_MS, outputsKnown, readJournal } from './tool-outputs.ts';
@@ -211,7 +212,7 @@ class OutputCleanup {
     if (item.split_id) {
       if (this.goesOn(item.split_id)) return true;
     } else if (db.get(
-      `SELECT 1 FROM (SELECT id FROM runs WHERE agent_id = ? AND split_id IS NULL ORDER BY started_at DESC, rowid DESC LIMIT ${NEWEST_RUNS}) WHERE id = ?`, [item.agent_id, item.run_id])) return true;
+      `SELECT 1 FROM (SELECT id FROM runs WHERE ${RUN_OF_AGENT} AND split_id IS NULL ORDER BY started_at DESC, rowid DESC LIMIT ${NEWEST_RUNS}) WHERE id = ?`, [item.agent_id, item.run_id])) return true;
     const kept = this.folds.get(item.agent_id);
     if (kept?.read) this.lookUp(kept);
     if (!kept?.read || kept.open.length) { this.unread = item.agent_id; return true; } // not known yet: it stays until it is
