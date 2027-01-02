@@ -1,7 +1,8 @@
 // One side of the pairing proof: a process inside that side's network namespace and desktop session. It launches the
 // packaged app (or the headless runtime) and does what run.mjs asks for, one JSON line each way; its answers start
 // with `@@`, so that whatever else is printed cannot pass for one.
-// Owns: its app and headless processes. Never: knows a story or a selector; prints what it typed or read.
+// A guest of a meeting has no app: there the page is a real browser's, and the same calls work on it.
+// Owns: its app, headless and browser processes. Never: knows a story or a selector; prints what it typed or read.
 
 import { spawn } from 'node:child_process';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import jsQR from 'jsqr';
-import { _electron as electron } from 'playwright';
+import { chromium, _electron as electron } from 'playwright';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from '../ui/lib/runtime-info.mjs';
 import { scrub } from './sides.mjs';
@@ -17,13 +18,27 @@ import { scrub } from './sides.mjs';
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shots = process.env.PROOF_SHOTS;
 const executablePath = process.env.PROOF_APP;
-let app, page, profile, rpc, headless;
+let app, page, profile, rpc, headless, browser;
+const sockets = new Map(); // host → how many the guest's page opened
+
+// Chromium's own test camera and microphone: a moving picture and a beep.
+const FAKE_MEDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
+
+/** In the page: keeps every peer connection it makes, so that `media` can ask them what arrived. */
+const watchPeers = () => {
+  if (window.proofPeers) return;
+  const Peer = window.RTCPeerConnection;
+  window.proofPeers = [];
+  window.RTCPeerConnection = class extends Peer {
+    constructor(...args) { super(...args); window.proofPeers.push(this); }
+  };
+};
 
 const at = (selector) => page.locator(selector).first();
 
 // Of a log line only these messages and fields are taken, and no address, id or number in them: the run's log is public.
-const WAY_LINES = /^(peer direct try|direct rtc|peer dialed|peer connected|peer link (closed|moved)|server-used|no way over the public relays|heard on the public relays|no relay to be found)/;
-const WAY_FIELDS = ['result', 'outcome', 'way', 'tried', 'reason', 'code', 'retry', 'cause', 'from', 'to', 'local', 'remote', 'error'];
+const WAY_LINES = /^(peer direct try|direct rtc|peer dialed|peer connected|peer link (closed|moved)|server-used|no way over the public relays|heard on the public relays|no relay to be found|meeting relay|a PC of the company passes a link on)/;
+const WAY_FIELDS = ['result', 'outcome', 'way', 'tried', 'reason', 'code', 'retry', 'cause', 'from', 'to', 'local', 'remote', 'error', 'port', 'ways', 'proven'];
 const clean = (value) => scrub((typeof value === 'string' ? value : JSON.stringify(value))
   .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, 'an-address')
   .replace(/(?:[0-9a-f]{0,4}:){3,}[0-9a-f]{0,4}/gi, 'an-address')
@@ -46,9 +61,14 @@ async function client() {
 }
 
 const ops = {
-  async launch() {
-    app = await electron.launch({ executablePath, args: [], env: process.env, timeout: 90_000 });
+  /** `media`: with a test camera and microphone, and its peer connections watched. */
+  async launch({ media }) {
+    app = await electron.launch({ executablePath, args: media ? FAKE_MEDIA : [], env: process.env, timeout: 90_000 });
     page = await app.firstWindow({ timeout: 90_000 });
+    if (media) {
+      await app.context().addInitScript(watchPeers);
+      await page.evaluate(watchPeers);
+    }
     page.setDefaultTimeout(20_000);
     profile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
     await at('.shell, .repair-card, .first-run-view').waitFor({ timeout: 90_000 });
@@ -73,6 +93,46 @@ const ops = {
     });
     rpc = await connect(info.port, info.token, 'cli');
     return {};
+  },
+
+  /** A browser with nothing of ours in it. Before the link is opened it asks for `server` and, to compare, for `other`, by
+   *  whatever way it finds names itself. */
+  async browser({ server, other }) {
+    browser = await chromium.launch({ headless: false, args: FAKE_MEDIA, timeout: 60_000 });
+    const context = await browser.newContext({ viewport: { width: 1200, height: 860 }, locale: 'en-US' });
+    await context.addInitScript(watchPeers);
+    page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    page.on('websocket', (socket) => { const { host } = new URL(socket.url()); sockets.set(host, (sockets.get(host) ?? 0) + 1); });
+    const answers = (host) => page.evaluate((url) => fetch(url, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then(() => true, () => false), `https://${host}/`);
+    return { server: await answers(server), other: await answers(other), version: browser.version() };
+  },
+  async open({ link }) {
+    const response = await page.goto(link, { timeout: 60_000 });
+    return { status: response?.status(), at: page.url().split('#')[0] };
+  },
+  async sockets() { return [...sockets].map(([host, times]) => ({ host, times })); },
+
+  /** What arrived over the peer connections that stand now, and by which kind of way. No address leaves the page. */
+  async media({ video }) {
+    return page.evaluate(async (selector) => {
+      const sum = { audio: 0, energy: 0, frames: 0, width: 0, height: 0, bytes: 0, ways: [], picture: false };
+      for (const peer of window.proofPeers.filter((one) => one.connectionState === 'connected')) {
+        const stats = await peer.getStats();
+        for (const one of stats.values()) {
+          if (one.type !== 'inbound-rtp') continue;
+          sum.bytes += one.bytesReceived ?? 0;
+          if (one.kind === 'audio') { sum.audio += one.packetsReceived; sum.energy += one.totalAudioEnergy ?? 0; }
+          else { sum.frames += one.framesDecoded ?? 0; sum.width = Math.max(sum.width, one.frameWidth ?? 0); sum.height = Math.max(sum.height, one.frameHeight ?? 0); }
+        }
+        const pair = stats.get([...stats.values()].find((one) => one.type === 'transport')?.selectedCandidatePairId);
+        const mine = stats.get(pair?.localCandidateId), theirs = stats.get(pair?.remoteCandidateId);
+        sum.ways.push({ for: peer.getTransceivers().length ? 'sound and picture' : 'words', mine: mine?.candidateType ?? 'unknown', theirs: theirs?.candidateType ?? 'unknown', protocol: mine?.relayProtocol ?? mine?.protocol ?? '' });
+      }
+      const shown = document.querySelector(selector);
+      sum.picture = !!shown && shown.videoWidth > 0 && shown.currentTime > 0;
+      return sum;
+    }, video);
   },
 
   async visible({ selector, timeout }) {
@@ -156,6 +216,7 @@ const ops = {
   async quit() {
     rpc?.close();
     headless?.kill('SIGKILL');
+    if (browser) await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 5_000))]).catch(() => undefined);
     if (app) await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))]).catch(() => undefined);
     setTimeout(() => process.exit(0), 100);
   },

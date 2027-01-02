@@ -16,6 +16,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 /** The person with a company, by the name nobody else in a story has: one name would make two people look like one. */
 export const PERSON = { name: 'Eva Example', company: 'Example Workshop' };
 
+/** Who comes to a meeting by its guest link. */
+export const GUEST = 'Gina Guest';
+
 /** A screen a story needs that has no selector yet. */
 export class Waiting extends Error {
   constructor(key) { super(`screen "${key}" has no selector yet`); }
@@ -44,7 +47,8 @@ export class Side {
     if (this.child) return;
     const base = await mkdtemp(path.join(os.tmpdir(), 'pp-'));
     const dirs = { HOME: 'home', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'data', XDG_CACHE_HOME: 'cache', XDG_RUNTIME_DIR: 'run' };
-    const env = { PATH: process.env.PATH, LANG: 'C.UTF-8', XDG_CURRENT_DESKTOP: 'GNOME', AUTARK_NO_COUNT: '1', PROOF_APP: this.app, PROOF_SHOTS: this.shots };
+    const env = { PATH: process.env.PATH, LANG: 'C.UTF-8', XDG_CURRENT_DESKTOP: 'GNOME', AUTARK_NO_COUNT: '1', PROOF_APP: this.app, PROOF_SHOTS: this.shots,
+      PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? path.join(os.homedir(), '.cache', 'ms-playwright') };
     for (const [name, folder] of Object.entries(dirs)) {
       env[name] = path.join(base, folder);
       await mkdir(env[name], { mode: 0o700 });
@@ -86,14 +90,29 @@ export class Side {
 
   // -------------------------------------------------------------- what a story calls
 
-  async launch() {
+  /** `media`: with a test camera and microphone. */
+  async launch({ media = false } = {}) {
     await this.start();
     this.say('starts the app');
-    const state = await this.call('launch');
+    const state = await this.call('launch', { media });
     if (!state.packaged) throw new Error('that is not the packaged app');
     this.up = true;
     if (state.repair) throw new Error('the app shows its repair screen: no keyring in this session');
   }
+
+  /** A browser in place of the app, for a guest. The answer: does our meeting server answer it, does the internet? */
+  async browser(server, other) {
+    await this.start();
+    this.say('starts a browser');
+    const state = await this.call('browser', { server, other });
+    this.up = true;
+    return state;
+  }
+
+  async open(link) { this.say('opens the link'); return this.call('open', { link }); }
+  /** What arrived so far; `key`: the other one's picture on this screen. */
+  async media(key) { return this.call('media', { video: selector(key) }); }
+  async sockets() { return this.call('sockets'); }
 
   async headless(code) {
     await this.start();

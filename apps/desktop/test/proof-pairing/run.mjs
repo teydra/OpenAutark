@@ -33,7 +33,12 @@ function net(...args) {
   if (done.status !== 0) throw new Error(`net.sh ${args[0]} failed`);
 }
 
-function network({ together, relaysBlocked }) {
+/** One word of net.sh's answer. */
+const asked = (...args) => spawnSync('bash', [path.join(here, 'net.sh'), ...args], { encoding: 'utf8' }).stdout?.trim();
+
+function network({ together, relaysBlocked, directClosed, meeting }) {
+  net('direct', directClosed ? 'closed' : 'open');
+  if (meeting) net('wall');
   net('block', MEETING, ...(relaysBlocked ? relays : []));
   net(together ? 'together' : 'apart');
   net('check', together ? 'together' : 'apart', ...(relaysBlocked ? relays.slice(0, 3) : []));
@@ -97,18 +102,75 @@ async function arrived(old, fresh) {
   return { ok: now.name && now.company, line: `${fresh.role}: the person's name ${now.name ? 'arrived' : 'is MISSING'}, their company ${now.company ? 'arrived' : 'is MISSING'}` };
 }
 
+// ---------------------------------------------------------------- what host and guest must have of each other
+
+const GUEST_PAGE = 'https://openautark.com/meet/3/';
+const CONTROL = 'api.github.com';
+
+/** The guest's browser finds names its own way, so it is asked itself whether the block holds for it. */
+async function guestBrowser(guest) {
+  const { server, other, version } = await guest.browser(MEETING, CONTROL);
+  if (server) throw new Error('the meeting server answers the guest\'s browser, so the block does not hold');
+  if (!other) throw new Error('the guest\'s browser has no way out, so the block shows nothing');
+  const packets = Number(asked('walled'));
+  return `guest: Chromium ${version.split('.')[0]}; the meeting server does not answer it, the internet does; ${packets ? `it found the server's address by itself, and ${packets} packets were dropped there` : 'the name alone was enough to block it'}`;
+}
+
+const SECONDS = 5;
+const grew = (before, now) => now.audio > before.audio + 50 && now.energy > before.energy && now.frames > before.frames + 20 && now.picture;
+
+/** Each one hears and sees the other: what arrives must go on rising, a tile alone counts for nothing. */
+async function met(host, guest, { directClosed }) {
+  const sides = [[host, 'hostSeesGuest'], [guest, 'guestSeesHost']];
+  const lines = [];
+  let ok = true;
+  for (const [side, key] of sides) {
+    let before, now;
+    await side.until('sound and picture of the other one', async () => {
+      before = await side.media(key);
+      if (!before.frames || !before.audio) return false;
+      await side.pause(SECONDS * 1000);
+      now = await side.media(key);
+      return grew(before, now);
+    }, 60_000).catch(() => undefined);
+    now ??= await side.media(key);
+    const fine = grew(before, now);
+    const ways = now.ways.map((way) => `${way.for}: ${way.mine} to ${way.theirs}${way.protocol ? `, ${way.protocol}` : ''}`);
+    const passedOn = now.ways.length > 0 && now.ways.every((way) => way.mine === 'relay' || way.theirs === 'relay');
+    const direct = now.ways.length > 0 && now.ways.every((way) => way.mine !== 'relay' && way.theirs !== 'relay');
+    lines.push(`${side.role}: ${fine ? 'hears and sees' : 'does NOT hear and see'} the other; in ${SECONDS} s ${now.audio - before.audio} sound packets, ${now.frames - before.frames} pictures of ${now.width}x${now.height}, ${Math.round((now.bytes - before.bytes) / 1024)} KB more; ${passedOn ? 'passed on by a PC' : direct ? 'direct' : 'ways mixed or none'} (${ways.join('; ') || 'no connection'})`);
+    ok &&= fine && (directClosed ? passedOn : direct);
+    await side.shot('in-the-end');
+  }
+  const sockets = await guest.sockets();
+  const ours = sockets.filter(({ host: name }) => name.startsWith(MEETING)).length;
+  const known = new Set(relays.map((name) => String(name).replace(/^wss:\/\//, '').replace(/\/$/, '')));
+  const listed = sockets.filter(({ host: name }) => known.has(name)).length;
+  lines.push(`guest: its page opened lines to ${sockets.length} servers: ${listed} public relays of our list, ${ours} our meeting server, ${sockets.length - listed - ours} others`, `packets to the meeting server's own addresses, both sides, whole story: ${asked('walled')}`);
+  return { ok: ok && listed > 0, lines };
+}
+
 // ---------------------------------------------------------------- one story
 
 async function play(story) {
   console.log(`\nStory ${story.id}: ${story.title}`);
   const shared = { id: story.id, count: 0, notes: [] };
-  const roles = story.holds === 'company' ? ['company', story.fresh ?? 'joiner'] : ['old', 'new'];
+  const roles = story.meeting ? ['host', 'guest'] : story.holds === 'company' ? ['company', story.fresh ?? 'joiner'] : ['old', 'new'];
   const [old, fresh] = roles.map((role, i) => new Side({ ns: ['ppa', 'ppb'][i], role, story: shared, app, shots }));
   const waits = story.needs.filter((key) => screens[key] === null);
   const result = { id: story.id, title: story.title, status: 'passed', lines: [], ways: [], waits };
   try {
     network(story);
-    await story.run({ old, fresh });
+    if (story.meeting) result.lines.push(await guestBrowser(fresh));
+    await story.run({ old, fresh, link: (link) => {
+      if (!link.startsWith(`${GUEST_PAGE}#`)) throw new Error('the guest link does not open the page on our website');
+      result.lines.push(`host: its screen gave out a link to ${GUEST_PAGE}`);
+    } });
+    if (story.meeting) {
+      const state = await met(old, fresh, story);
+      result.lines.push(...state.lines);
+      if (!state.ok) result.status = 'failed';
+    }
     if (story.holds) {
       for (const side of [old, fresh]) {
         const state = await held(side, story.holds);
@@ -128,8 +190,8 @@ async function play(story) {
     result.lines.push(scrub(error.message).split('\n').slice(0, 6).join(' | '));
     for (const side of [old, fresh]) await side.shot('where-it-stops').catch(() => undefined);
   } finally {
-    if (story.holds) {
-      for (const side of [old, fresh]) {
+    if (story.holds || story.meeting) {
+      for (const side of story.meeting ? [old] : [old, fresh]) {
         const said = await side.call('ways').catch(() => undefined);
         result.ways.push(`${side.role}: ${said ? `${said.files} log files, ${said.lines.length || 'no'} lines about the way` : 'log not read'}`, ...(said?.lines ?? []).map((line) => `  ${line}`));
       }
@@ -170,6 +232,7 @@ try {
 const failed = results.filter((story) => story.status === 'failed');
 const waiting = results.filter((story) => story.status === 'waits');
 const apart = results.filter((story) => story.status === 'added, NOT connected');
+const guestApart = failed.some((story) => STORIES.find(({ id }) => id === story.id).meeting && !STORIES.find(({ id }) => id === story.id).directClosed);
 const side = (name) => reach[name].failed ?? `heard the other side: ${reach[name].heard > 0 ? `yes, after ${reach[name].seconds} s` : 'no'}; relays open ${reach[name].open}; relay names in the app's runtime ${reach[name].listed} of ${reach[name].relays}`;
 const report = [
   '## Pairing without our server',
@@ -185,6 +248,7 @@ const report = [
   waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length || apart.length ? '' : '**Every chosen story passed.**',
   apart.length ? `
 **Added but not connected: ${apart.map((story) => story.id).join(', ')}. The pictures "what-it-says-then" show what the two screens say.${passes === 'no' ? ' This machine\'s network passes nothing from one side to the other, so no app could connect them directly: run it again, on another machine.' : ''}**` : '',
+  guestApart && passes === 'no' ? '**This machine\'s network passes nothing from one side to the other, so the guest\'s browser and the host could not meet directly: run that story again, on another machine.**' : '',
   '',
   `Both sides leave by the same public address: ${sameExit}. One side reaches the other by it: ${passes}.`,
   '',

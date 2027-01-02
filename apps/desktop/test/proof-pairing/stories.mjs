@@ -3,6 +3,8 @@
 // A name in quotes is a screen (screens.mjs).
 // Owns: the steps. Never: a selector, a process or the network (run.mjs), the checks on what both sides hold.
 
+import { GUEST } from './sides.mjs';
+
 // ---------------------------------------------------------------- shared steps
 
 /** The terms a person accepts once, wherever in the first run they come. */
@@ -13,8 +15,8 @@ async function acceptTerms(side, ms) {
 }
 
 /** A first start, up to the first question after the terms. */
-async function begin(side) {
-  await side.launch();
+async function begin(side, how) {
+  await side.launch(how);
   await acceptTerms(side, 15_000);
   await side.has('firstRunCard', 10_000);
   await side.shot('first-run');
@@ -47,8 +49,8 @@ async function openCompanyField(side) {
 }
 
 /** A first start, and the first run skipped: the person has a company of their own. */
-async function openAndSetUp(side) {
-  await begin(side);
+async function openAndSetUp(side, how) {
+  await begin(side, how);
   await side.setUp();
   await side.see('app');
   await side.shot('app');
@@ -293,8 +295,49 @@ async function joinByCode({ old: company, fresh }) {
   await seeTheNewDevice(company);
 }
 
+// ---------------------------------------------------------------- a guest in a meeting
+
+/** A guest without the app: the link from the host's own screen, opened in a browser on the live page. */
+async function guestJoins({ old: host, fresh: guest, link: checkLink }) {
+  await openAndSetUp(host, { media: true });
+  await host.click('meetings');
+  await host.shot('meetings');
+  await host.click('newMeeting');
+  await host.type('newMeetingName', 'Garden plans');
+  await host.press('Enter');
+  await host.see('inviteGuests');
+  await host.shot('new-meeting');
+  await host.click('inviteGuests');
+  await host.click('guestLinkCopy', 60_000);
+  await host.shot('guest-link');
+  const link = await host.until('copied link', async () => { const text = await host.clipboard(); return text.startsWith('https://') && text; }, 10_000);
+  checkLink(link);
+  await host.click('guestSheetClose');
+  await host.click('meetingJoin');
+  await host.see('hostInMeeting', 60_000);
+  await host.click('cameraOn', 60_000);
+  await host.see('cameraOff');
+  await host.shot('in-the-meeting');
+
+  await guest.open(link);
+  await guest.see('guestName', 60_000);
+  await guest.shot('opened-the-link');
+  await guest.type('guestName', GUEST);
+  await guest.click('cameraOn');
+  await guest.see('cameraOff');
+  await guest.shot('typed-a-name');
+  await guest.click('meetingJoin');
+  await guest.has('guestWaits', 20_000); // short where the host is found at once
+  await guest.shot('asks-to-come-in');
+  await host.see('guestAsks', 120_000);
+  await host.shot('somebody-wants-to-join');
+  await host.click('guestLetIn');
+  await guest.see('guestInMeeting', 120_000);
+}
+
 // `needs`: the screens of screens.mjs a story cannot do without. While one of them is not there, the story is reported
-// as waiting. `relaysBlocked` and `together`: the network it runs in.
+// as waiting. `relaysBlocked`, `together` and `directClosed`: the network it runs in. `meeting`: the second side is a guest's
+// browser, and what counts is what each one hears and sees of the other.
 const company = ['settingsRow', 'settingsDevices', 'otherUsers', 'companyDeviceAdded'];
 const addPerson = [...company, 'settingsTeam', 'companyIdOpen', 'companyAccept', 'joinConnected'];
 const own = ['askRow', 'digitsInput', 'digitsConfirm', 'deviceAdded', 'newConnected'];
@@ -308,4 +351,6 @@ export const STORIES = [
   { id: 'e', title: "join a company by its QR code's text", needs: [...addPerson, 'companyQr'], holds: 'company', run: joinByQrText },
   { id: 'f', title: 'join by a join code, headless', needs: company, holds: 'company', fresh: 'headless', run: joinByCode },
   { id: 'g', title: 'own device with the relays blocked too, same network', needs: ['newDigits', ...own], holds: 'own', together: true, relaysBlocked: true, run: byNumber },
+  { id: 'h', title: "a guest's browser joins a meeting by its link", needs: [], holds: null, meeting: true, run: guestJoins },
+  { id: 'i', title: "a guest's browser joins, no direct way: the host's PC passes it on", needs: [], holds: null, meeting: true, directClosed: true, run: guestJoins },
 ];
