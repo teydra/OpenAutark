@@ -18,6 +18,9 @@ import { MemberGuests } from './member-guests.ts';
 import { limitedMix } from './mix-limit.ts';
 
 const GATHER_MS = 2_000;
+/** Between the two windows nothing leaves this PC: room enough that this way takes nothing from picture or sound. */
+const INSIDE_PC = { picture: 4_000_000, sound: 128_000 };
+const clear = (sdp: string): string => sdp.replace(/^(a=fmtp:\d+ .*useinbandfec=1.*)$/m, `$1;maxaveragebitrate=${INSIDE_PC.sound}`);
 const ctx = new AudioContext();
 const inside = limitedMix(ctx); // the call, for the meeting
 const outside = limitedMix(ctx); // the meeting, for the call
@@ -69,6 +72,7 @@ const circle = (part: Pick<PeopleAudioDeps, 'play' | 'send' | 'media' | 'side'>)
   peer: () => new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
   mic: async () => outside.stream.clone(), // a circle stops its own when it closes
   videoCodecs: vp8Codecs,
+  large: true, // one person alone with the meeting: their camera in 720p, if their line carries it
   both: true,
   ...part,
 });
@@ -129,15 +133,17 @@ const page: BridgePage = {
       channel.onmessage = ({ data }) => { if (leg === pc) show(data === 'seen' ? theirs : null); };
     };
     pc.addTrack(inside.stream.getAudioTracks()[0], inside.stream);
-    await pc.setRemoteDescription({ type: 'offer', sdp });
+    await pc.setRemoteDescription({ type: 'offer', sdp: clear(sdp) });
     const picture = pc.getTransceivers().find(({ receiver }) => receiver.track.kind === 'video');
     if (picture) { picture.direction = 'sendrecv'; await picture.sender.replaceTrack(seen.track); }
     await pc.setLocalDescription(await pc.createAnswer());
+    const sent = picture?.sender.getParameters();
+    if (sent?.encodings?.[0]) { sent.encodings[0].maxBitrate = INSIDE_PC.picture; await picture!.sender.setParameters(sent).catch(() => undefined); }
     if (pc.iceGatheringState !== 'complete') await new Promise<void>((done) => {
       setTimeout(done, GATHER_MS);
       pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
     });
-    return pc.localDescription!.sdp;
+    return clear(pc.localDescription!.sdp);
   },
 };
 Object.assign(window, { autarkBridge: page });
