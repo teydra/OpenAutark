@@ -40,12 +40,24 @@ const TROUBLE: Record<NonNullable<GuestTrouble>, { title: string; text: string }
   blocked: { title: 'This Wi-Fi blocks the call.', text: 'Switch to mobile data or another Wi-Fi.' },
 };
 
-/** For who was in a meeting a button, before that and for who was turned away a quiet line; during the call nothing. */
+const SITE = 'https://openautark.com';
+/** Autark for the device this page is open on, told apart as the website does (apps/website/src/assets/site.js): Windows and Mac
+ * get the file, Linux and Android their page (two kinds of file there, install steps here), an iPhone the App Store. */
+function autarkFor(agent: string, touchPoints = 0): { words: string; href: string; file?: boolean } {
+  if (/Android/i.test(agent)) return { words: 'Download for Android', href: `${SITE}/download/android/?start` };
+  if (/iPhone|iPad|iPod/i.test(agent) || (/Macintosh/i.test(agent) && touchPoints > 1)) return { words: 'Get it in the App Store', href: 'https://apps.apple.com/app/id6842164989' }; // an iPad may call itself a Mac
+  if (/Windows/i.test(agent)) return { words: 'Download for Windows', href: `${SITE}/get/windows`, file: true };
+  if (/Mac OS X|Macintosh/i.test(agent)) return { words: 'Download for Mac', href: `${SITE}/get/mac`, file: true };
+  if (/Linux/i.test(agent)) return { words: 'Download for Linux', href: `${SITE}/download/linux/` };
+  return { words: 'Get Autark', href: `${SITE}/download/` };
+}
+
+/** For who was in a meeting a button for their device, before that and for who was turned away a quiet line; during the call nothing. */
 function GetAutark(props: { button?: boolean }): ComponentChild {
-  const link = (words: string, name?: string) => h('a', { class: name, href: 'https://openautark.com/download/', target: '_blank', rel: 'noopener' }, words);
-  return props.button
-    ? h('div', { class: 'guest-autark' }, h('p', null, 'This meeting ran on Autark.'), link('Get Autark', 'button secondary'))
-    : h('p', { class: 'guest-autark' }, link('Get Autark'));
+  const link = (words: string, href = `${SITE}/download/`, name?: string, file?: boolean) => h('a', { class: name, href, target: file ? undefined : '_blank', rel: 'noopener' }, words);
+  if (!props.button) return h('p', { class: 'guest-autark' }, link('Get Autark'));
+  const own = autarkFor(navigator.userAgent, navigator.maxTouchPoints);
+  return h('div', { class: 'guest-autark' }, h('p', null, 'This meeting ran on Autark.'), link(own.words, own.href, 'button secondary', own.file), link('Other devices'));
 }
 
 const look: Look<Icon> = {

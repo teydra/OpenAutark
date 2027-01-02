@@ -1,0 +1,1 @@
+- **After a meeting, guests get Autark for the device they joined on.** The button at the end now says "Download for Windows", "Download for Mac" and so on, and on an iPhone it opens the App Store. Before, it only led to the general download page.
