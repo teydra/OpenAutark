@@ -339,6 +339,7 @@ export interface Play {
   /** The person speaks into the running job; `parts`: also its first words may break off. */
   listen?: MoonJob['listen'];
   parts?: boolean;
+  alone?: boolean;
   silence?: MoonJob['silence'];
   /** Which login the model picks. */
   small?: string;
@@ -413,8 +414,8 @@ export interface Played extends MoonResult {
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, worker, strong } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts, silence, quick } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts, silence, quick });
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts, alone, silence, quick } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts, alone, silence, quick });
   return { ...r, asked, worker: worker(), strong: strong(), done: site.done };
 }
 

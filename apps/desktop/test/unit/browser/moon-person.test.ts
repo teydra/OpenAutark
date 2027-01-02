@@ -44,7 +44,8 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   const services = h.services as RuntimeServices;
   services.bus.on('moonwalk.state', (state) => { states.push(state); });
   const mock = provider((sent) => answered(options.says?.(sent) ?? ANSWER));
-  const start = (args: { job: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
+  const start = (args: { job: string; tab?: string }, alone?: true): Promise<void> => startPersonMoon(services, args, {
+    alone,
     openTab: async (address) => { opened.push(address); if (options.opens) return options.opens(); return 'tab' in options ? options.tab : 'web-9'; },
     wait: async (ms) => { waits.push(ms); }, fetch: mock.fetch, pause: noPause,
   });
@@ -147,6 +148,13 @@ test('words in the instant the job ends become its next order, in the same tab',
   assert.equal(r.live.state().jobs[0]!.job, `${job}\nAnd the closed ones?`);
   assert.equal(r.opened.length, 1, 'no second tab');
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
+});
+
+test('ordered in a call, a question ends the job instead of waiting where nobody sees it', async () => {
+  const r = await rig({ says: () => '? "Which shop?"' });
+  await r.start({ job, tab: 'web-1' }, true);
+  assert.ok(r.states.every((s) => !s.jobs[0]?.ask));
+  assert.deepEqual([r.end()!.kind, r.end()!.asked, r.end()!.text], ['stopped', 'Which shop?', 'I still needed to know: Which shop?']);
 });
 
 test('a job that hangs ends by itself, and an old choice of a slower pace no longer counts', async (t) => {

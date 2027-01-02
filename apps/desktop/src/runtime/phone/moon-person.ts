@@ -12,7 +12,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats, talksWith, type MoonOrdered } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { silence } from '../moonwalk/still-speaking.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
@@ -39,7 +39,7 @@ const TITLES: Record<MoonwalkEndKind, string> = {
 export interface PhoneSession { earlier: readonly string[] }
 
 /** Starts the job on the phone `device` and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
-export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions = {}, session?: PhoneSession): Promise<void> {
+export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions & MoonOrdered = {}, session?: PhoneSession): Promise<void> {
   const list = moonLiveOf(services);
   const order = session ? sessionOrder(session.earlier, words) : words.trim();
   const screen = mayStart(services, 'phone', () => {
@@ -76,7 +76,7 @@ function screenOf(services: RuntimeServices, id: string): Screen {
   return phones.moon;
 }
 
-async function work(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions & MoonOrdered): Promise<MoonwalkEnd> {
   const { signal } = live;
   const run = `moonwalk:${live.id}`;
   const release = screen.holdMoon?.(id, run);
@@ -85,7 +85,7 @@ async function work(services: RuntimeServices, screen: Screen, { job, id, app }:
   } finally { release?.(); }
 }
 
-async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions, step: PhoneStepOptions): Promise<MoonwalkEnd> {
+async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, { alone, ...options }: MoonLineOptions & MoonOrdered, step: PhoneStepOptions): Promise<MoonwalkEnd> {
   const { signal } = live;
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
@@ -108,7 +108,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const worked = await workPhoneMoon(services, {
     job, phone: hands, serial: id, app, without: async () => { await aside(await look()); }, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk?.model), onStep: live.step, last: () => '',
-    onAsk: live.ask, listen: live.listen, parts: true, silence: () => silence(services, id), apps: () => appsOn(services, id),
+    ...talksWith(live, alone), silence: () => silence(services, id), apps: () => appsOn(services, id),
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }

@@ -54,7 +54,7 @@ async function rig(options: { quick?: boolean; programs?: string[]; says?: (sent
   const services = h.services as RuntimeServices;
   const mock = provider((sent) => answered(options.says?.(sent) ?? '= "It says milk." "Milk and eggs"'));
   const line = { fetch: mock.fetch, pause: noPause };
-  return { services, computer, line, read, launched, live: moonLiveOf(services), start: (job: string) => startPcMoon(services, job, { computer, ...line }) };
+  return { services, computer, line, read, launched, live: moonLiveOf(services), start: (job: string, alone?: true) => startPcMoon(services, job, { computer, alone, ...line }) };
 }
 
 test('the program a job says to begin with, as they wrote it', () => {
@@ -98,6 +98,13 @@ test('a program that is missing: a person\'s job goes on from the window in fron
   await assert.rejects(workPcMoon(r.services, {
     computer: r.computer, caller: callerOf({ agent: { id: 'ag_ada', name: 'Ada' } }), app: 'Notepad', job: 'What does it say?', signal, payer: 'ag_ada', ref: 'run_1',
   }, r.line), /no program "Notepad"/);
+});
+
+test('ordered in a call, a question ends the job instead of waiting where nobody sees it', async () => {
+  const r = await rig({ says: () => '? "Which list?"' });
+  await r.start('Open Notepad and read the list', true);
+  const { end } = r.live.state().jobs[0]!;
+  assert.deepEqual([end?.kind, end?.asked], ['stopped', 'Which list?']);
 });
 
 test('words in the instant the job ends are worked on in the window it ended in', async () => {
