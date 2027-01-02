@@ -171,7 +171,7 @@ extension Find {
         }
 
         /// True when the entries lead from the person `id` to the device `key`, each signed by the device before it.
-        private static func leads(_ chain: ArraySlice<Value>, _ id: PersonKey, _ key: String) -> Bool {
+        static func leads(_ chain: ArraySlice<Value>, _ id: PersonKey, _ key: String) -> Bool {
             var last: PersonKey?
             for value in chain {
                 guard let entry = PersonEntry(value.any), entry.root == id else { return false }
