@@ -52,10 +52,14 @@ test('what the agent opened lately wins a near tie, never a clearly better match
   for (const name of ['alpha', 'beta']) knowledge.memoryWrite({ folder: 'company', title: `Quay ${name}`, text: 'The quay closes at six.' });
   knowledge.memoryWrite({ folder: 'company', title: 'Quay crane', text: 'The quay crane is booked; crane hours on the quay.' });
   const first = await knowledge.search('quay', 8, by);
-  const second = first.filter((hit) => /alpha|beta/.test(hit.title))[1];
+  const [top, second] = first.filter((hit) => /alpha|beta/.test(hit.title));
   h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at) VALUES ('run_o', 'ag_tom', 'chat', 'done', ?)`, [now]);
   h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_o', 'run_o', 1, 'tool_call', 'knowledge.open', ?, ?)`,
     [JSON.stringify({ callId: 'c1', args: JSON.stringify({ id: second.id }) }), now]);
+  // What an agent of another company with the same id opened here later says nothing about this one.
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, source) VALUES ('run_g', 'ag_tom', 'event', 'done', ?, 'company:Side Shop')`, [now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_g', 'run_g', 1, 'tool_call', 'knowledge.open', ?, ?)`,
+    [JSON.stringify({ callId: 'c1', args: JSON.stringify({ id: top.id }) }), now + 1000]);
   const ties = (await knowledge.search('quay', 8, by)).filter((hit) => /alpha|beta/.test(hit.title));
   assert.equal(ties[0].id, second.id, 'the one opened lately comes first among equals');
   assert.equal((await knowledge.search('quay crane', 8, by))[0].title, 'Quay crane', 'a clearly better match stays first');

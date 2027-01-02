@@ -60,10 +60,10 @@ function world(lifecycle: LifecycleSettings = {}) {
   } as unknown as RuntimeServices;
   let groups = 0;
   /** A run that ended `days` ago with these items. */
-  const run = (id: string, days: number, items: Item[] = STEPS, split: string | null = null) => {
+  const run = (id: string, days: number, items: Item[] = STEPS, split: string | null = null, source: string | null = null) => {
     const ended = clock.now() - days * DAY_MS;
-    db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at, summary, cost_usd, split_id) VALUES (?, ?, 'message', 'done', ?, ?, 'rendered', 1.5, ?)`,
-      [id, AGENT, ended - 1000, ended, split]);
+    db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at, summary, cost_usd, split_id, source) VALUES (?, ?, 'message', 'done', ?, ?, 'rendered', 1.5, ?, ?)`,
+      [id, AGENT, ended - 1000, ended, split, source]);
     db.tx(() => items.forEach(([kind, name, data, effect], seq) => db.run(
       'INSERT INTO run_items (id, run_id, seq, kind, name, data, effect_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [`${id}_${seq}`, id, seq, kind, name, JSON.stringify(data ?? {}), effect ?? null, ended])));
@@ -189,6 +189,7 @@ test('a quiet agent finds its context as it left it: its newest 60 turns stay, w
   const steps = (i: number): Item[] => [['tool_call', 'files.read', { callId: 'c', args: `{"n":${i}}` }], ['tool_result', 'files.read', { callId: 'c', output: `text ${i}` }]];
   for (let i = 0; i <= 60; i++) f.run(`run_${i}`, 80 - i / 2, steps(i));
   for (let i = 0; i < 70; i++) f.part(`part_${i}`, 5, []); // its parts never push its own turns out
+  for (let i = 0; i < 70; i++) f.run(`guest_${i}`, 5, [], null, 'company:Side Shop'); // nor does another company's agent with its id
   const read = () => contextItems(f.services, AGENT, MAIN_THREAD);
   const before = read();
   assert.equal(before.length, 60);
