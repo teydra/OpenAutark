@@ -22,13 +22,13 @@ import {
   type CompanyOpenDeps,
 } from '../../../src/main/companies.ts';
 import { CREATING_FILE } from '../../../src/host/company-folder.ts';
-import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
+import { HostServices } from '../../../src/main/host-services.ts';
 import { launchWindowsCompanies } from '../../../src/main/launcher-companies.ts';
 import { sharedValueFile } from '../../../src/shared/model/settings-files.ts';
 import { writeRunState } from '../../../src/main/launcher.ts';
 import { launcherArgs } from '../../../src/main/launcher-windows.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { nextCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-companies-'));
 /** A company folder that holds a company (its database), as every company that ever ran does. */

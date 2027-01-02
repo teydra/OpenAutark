@@ -2,7 +2,6 @@
 // box makes AppKit cancel a Dock / osascript quit (src/main/box-in-window.ts, index.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
 import { askInWindow, boxHeight, failStart, noticeBox, specPage, tellInWindow, type BoxWindow, type NoticeStart } from '../../../src/main/box-in-window.ts';
 
 function fakeWindow() {

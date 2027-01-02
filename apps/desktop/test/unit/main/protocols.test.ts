@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { ProtocolHandlers, PRIVILEGED_SCHEMES, registerProtocolHandlers } from '../../../src/main/protocols/handlers.ts';
+import { ProtocolHandlers } from '../../../src/main/protocols/handlers.ts';
 import { APP_CSP, SANDBOX_CSP, ortDirOf, routeAppUrl, routeSandboxUrl, turnFilePath } from '../../../src/main/protocols/rules.ts';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf-protocols-'));

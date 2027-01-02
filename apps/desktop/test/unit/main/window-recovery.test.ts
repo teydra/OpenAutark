@@ -3,7 +3,6 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { MAX_RELOADS, RendererRecovery, WINDOW_MS, pageReload, stuckDialog } from '../../../src/main/window-recovery.ts';
 
 test('a crash reloads; too many within a minute stop and ask; reset starts over', () => {

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYFRAME_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { checkFacts, jpegSize, keyframeRequest, partOf, pickKeyframes, picksFor, sampleCount, samplesFor, SCENE_CHANGE } from '../../../src/main/media-keyframes.ts';
+import { checkFacts, keyframeRequest, partOf, pickKeyframes, picksFor, sampleCount, samplesFor } from '../../../src/main/media-keyframes.ts';
 import type { Sample } from '../../../src/main/media-keyframes.ts';
 
 const ID = 'ab'.repeat(32);

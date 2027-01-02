@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TabMarks } from '../../../src/main/workspace-marks.ts';
-import { browserCommand } from '../../../src/main/workspace-commands.ts';
 
 const ada = { agentId: 'ag_ada', agentName: 'Ada', chatId: 'ch_1' };
 const bo = { agentId: 'ag_bo', agentName: 'Bo' };

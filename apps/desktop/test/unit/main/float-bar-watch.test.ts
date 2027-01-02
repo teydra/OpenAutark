@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { openFloatBar, readAction, type FloatElectron } from '../../../src/main/float-bar-window.ts';
+import { openFloatBar, type FloatElectron } from '../../../src/main/float-bar-window.ts';
 import { LOAD_MS, PING_EVERY_MS, PING_MS } from '../../../src/main/float-bar-watch.ts';
 import type { FloatDeps, FloatPlace } from '../../../src/main/float-bar-types.ts';
 import { DOT, PANEL_W, type Rect } from '../../../src/main/float-bar-place.ts';

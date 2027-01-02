@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { SideCaster } from '../../../src/main/side-driver/caster.ts';
 import { WORLD } from '../../../src/main/side-driver/cdp.ts';
 import { PERSON_PRIORITY_MS, SideDriver } from '../../../src/main/side-driver/driver.ts';
-import { browserCommand } from '../../../src/main/workspace-commands.ts';
 import { TabChrome } from '../../../src/main/workspace-chrome.ts';
 import { WORKSPACE_BROWSER } from '../../../src/shared/api/workspace-browser.ts';
 import type { PickedElement } from '../../../src/shared/model/page-pick.ts';

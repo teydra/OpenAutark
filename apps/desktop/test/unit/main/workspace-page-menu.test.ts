@@ -1,7 +1,5 @@
-// The native right-click menu of a personal tab's page (main/workspace-page-menu.ts): Back, Forward,
-// Reload always; Open link in new tab and Copy link only on an http(s) link; Copy on a selection and
-// Paste in a field; Send page to chat (an http(s) page) and Inspect last, groups divided by
-// separators; every item does its one thing – Send page to chat tells the app window on the key channel.
+// The native right-click menu of a personal tab's page (main/workspace-page-menu.ts): Open link in new tab and Copy link only on an
+// http(s) link; Send page to chat only on an http(s) page, and it tells the app window which one; it opens in the app's window.
 // Owns: these assertions. Never: Electron or a window.
 
 import { test } from 'node:test';

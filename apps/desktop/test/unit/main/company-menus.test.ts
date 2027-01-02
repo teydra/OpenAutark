@@ -1,16 +1,13 @@
-// Companies side by side (src/main/company-menus.ts): the companies' menu names (shared names as they are, an unnamed one
-// as the profile menu shows it), the Windows jump list's category with each company's start command (quoted where a path
-// has spaces; entries the person removed stay out), the dock and tray items, and the refresh: Windows writes the jump
-// list, macOS the dock menu, every platform the tray; one company alone clears them; the same list twice writes nothing
-// again; a pick on this company shows its window, another starts that company. The tray menu carries the items after Open.
+// Companies side by side (src/main/company-menus.ts): the Windows jump list's category with each company's start command (quoted
+// where a path has spaces; entries the person removed stay out), the macOS dock menu and the tray, and their refresh: one company
+// alone clears them, the same list twice writes nothing again, a pick on this company shows its window, another starts that company.
 // Owns: these assertions only. Never: starts a process or touches Electron.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JumpListCategory, Menu, MenuItemConstructorOptions } from 'electron';
-import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, windowTitle, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
+import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
 import { quoteArg } from '../../../src/shared/windows-args.ts';
-import { trayMenu } from '../../../src/main/tray.ts';
 import type { CompanyEntry } from '../../../src/shared/model/companies.ts';
 
 const entry = (id: string | null, label: string, current = false): CompanyEntry => ({ id, label, folder: id ?? 'first', current });

@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ShownTabs, fit, type SlotTab } from '../../../src/main/workspace-shown.ts';
+import { ShownTabs, type SlotTab } from '../../../src/main/workspace-shown.ts';
 import type { BrowserBounds } from '../../../src/shared/api/workspace-browser.ts';
 
 const PANE: BrowserBounds = { x: 900, y: 96, width: 380, height: 600 };

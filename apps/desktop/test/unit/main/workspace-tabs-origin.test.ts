@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PersonalTabs, readSpaces, type TabFiles } from '../../../src/main/workspace-tabs.ts';
+import { PersonalTabs, type TabFiles } from '../../../src/main/workspace-tabs.ts';
 import { ClosedTabs } from '../../../src/main/workspace-tab-memory.ts';
 
 const tasks = { id: 'tasks', panel: 'tasks' };

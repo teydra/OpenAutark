@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_HEIGHT, MIN_WIDTH, clampBounds, loadWindowState, parseWindowState, saveWindowState,
+  clampBounds, loadWindowState, saveWindowState,
 } from '../../../src/main/window-state.ts';
 
 const PRIMARY = { x: 0, y: 0, width: 1920, height: 1040 };

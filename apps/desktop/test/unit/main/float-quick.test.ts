@@ -1,20 +1,17 @@
-// CEO 15.12.2026: the PC bubble's panel follows the phone's (src/main/float-quick.ts, float-bar.ts acts 'details' and
-// 'go', float-bar-page.ts): the important chats of android phoneuse/BubbleQuick and the phone's words (its list is what is up now
-// since 19.12.2026, without a heading since 20.12.2026, TodoButton.renderNow), the same head (arrow, "To: Your tasks", Call, ×) and input (attach, text, Dictate, Send task); no grip, no fold block.
-// Owns: these assertions only. Never: Electron, a real runtime or the Android build.
+// The PC bubble's panel (src/main/float-quick.ts, float-bar.ts acts 'details' and 'go'): which important chats it lists, and what a
+// tap on a line opens.
+// Owns: these assertions only. Never: Electron or a real runtime.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { QUICK_WORDS, quickLines, quickMore, quickTarget, type QuickLine } from '../../../src/main/float-quick.ts';
+import { quickLines, quickTarget, type QuickLine } from '../../../src/main/float-quick.ts';
 import { FloatBar } from '../../../src/main/float-bar.ts';
 import type { FloatDeps, FloatView } from '../../../src/main/float-bar-types.ts';
 import { DOT, type Rect } from '../../../src/main/float-bar-place.ts';
 import { readAction } from '../../../src/main/float-bar-window.ts';
-import { floatPage } from '../../../src/main/float-bar-page.ts';
 import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
-const PHONE = '../android/app/src/main/java/com/teydralab/autark/android/phoneuse/';
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 
 const chat = (id: string, unread: number, at: number, extra: Record<string, unknown> = {}) =>

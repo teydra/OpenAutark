@@ -6,15 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/full-autark.ts';
 import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { fullAutark, inFullAutark, leads, strokesOf } from '../../../src/runtime/security/full-autark.ts';
 import { aroundSection } from '../../../src/runtime/context/environment.ts';
 import { companyPage } from '../../../src/runtime/context/company-page.ts';
-import { cleanTemplate, HOW_FILES } from '../../../src/runtime/context/templates.ts';
-import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { drawnEnough, FULL_AUTARK_WORDS, MAX_POINTS, MAX_STROKES, type FullAutarkState } from '../../../src/shared/model/full-autark.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';

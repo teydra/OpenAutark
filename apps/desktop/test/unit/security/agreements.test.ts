@@ -1,13 +1,12 @@
-// Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI says the app holds nothing (CEO 21.12.2026),
-// whatever its switches store, and whether reports to the maker are off; Full Autark adds its own line; Secure says what is
-// open, what asks first and what is closed, from the switches as stored, and that a held or declined step has not happened;
-// the last line of each mode is GOTCHA's (CEO 24.12.2026); deterministic. Never: the gate itself (policy and service tests).
+// Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI says the app holds nothing, whatever its switches
+// store, and whether reports to the maker are off; Secure says what is open, what asks first and what is closed, from the switches
+// as stored. Never: the gate itself (policy and service tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { securityLine } from '../../../src/runtime/security/agreements.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 
-/** The lines of a mode without the last one, which is GOTCHA's and has its own test. */
+/** The lines of a mode without the last one, which is GOTCHA's. */
 const own = (security: SecuritySettings): string[] => securityLine({ security }).split('\n').slice(0, -1);
 const trust = (change: Partial<SecuritySettings> = {}): string => own({ ...securityDefaults('trust'), ...change }).join('\n');
 const CODE = "A code sent to the CEO's phone or mail for a login I read there myself.";

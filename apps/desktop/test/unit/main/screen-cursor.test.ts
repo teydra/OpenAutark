@@ -1,16 +1,12 @@
-// B-081: the AI cursor over this PC's screen (src/main/screen-cursor.ts) with a fake RPC, fake displays, fake overlays,
-// manual timers and a fake BrowserWindow: nothing on macOS and Linux; on Windows only agents' moves on screen:local are
-// drawn, each once, on the display that holds the end of the path, in that display's DIP with the shared lean and
-// colour; a cursor that leaves a display goes there; one timer hides every overlay HIDE_MS after the last move ends and
-// closes them KEEP_MS later (the next move in between reuses the loaded page), and an old move is never drawn again; a
-// late draw skips what was travelled; the Electron window is click-through, never focused, untitled, out of
-// screenshots, shown only once its self-contained page loaded, hidden and shown again without a new page.
+// The AI cursor over this PC's screen (src/main/screen-cursor.ts) with a fake RPC, fake displays, fake overlays, manual timers and a
+// fake BrowserWindow: an agent's move is drawn on the display that holds its end; one timer hides every overlay HIDE_MS after the
+// last move ended and closes them KEEP_MS later; the Electron window is click-through, never focused and out of screenshots.
 // Owns: these assertions only. Never: Electron, real windows or timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { HIDE_MS, KEEP_MS, OVERLAY_SCRIPT, SCREEN_LOCAL, ScreenCursor, displayAt, electronCursorOverlays, overlayPage, type CursorDisplay } from '../../../src/main/screen-cursor.ts';
+import { HIDE_MS, KEEP_MS, SCREEN_LOCAL, ScreenCursor, electronCursorOverlays, overlayPage, type CursorDisplay } from '../../../src/main/screen-cursor.ts';
 import { cursorColor } from '../../../src/shared/model/agent-cursor.ts';
 import type { PointerPoint, PointerState } from '../../../src/shared/model/pointers.ts';
 

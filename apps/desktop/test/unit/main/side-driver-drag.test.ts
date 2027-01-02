@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SideDriver } from '../../../src/main/side-driver/driver.ts';
-import { checkCall } from '../../../src/main/side-driver/validate.ts';
 import { FakeContents, checkoutTree, fakeBrowser, pageHandlers } from './side-driver-fakes.ts';
 
 const agent = { id: 'ag_ada', name: 'Ada' };
@@ -125,9 +124,6 @@ test('drag: the person during the held drag – let go at once where the pointer
   assert.notDeepEqual([events[release]!.x, events[release]!.y], [650, 430], 'not on the target');
   assert.equal(out.error, `The person used this tab during the drag, so it was let go early at ${Math.round(last.x)},${Math.round(last.y)} – something may have been dropped there. Take a snapshot first.`);
 });
-
-// The person's mouse wheel (the page reports it as 'scroll', trusted events only) is their input like a move: it stops the agent's pointer.
-const personWheel = { k: 'in', e: 'scroll', x: 900, y: 40 };
 
 test('drag: the person is also seen when every move is late and the driver never has to wait', async () => {
   const { driver, dbg, clock, waiting } = setup();

@@ -9,7 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { bubblePlaceFile, keptPlace } from '../../../src/main/float-bar-kept.ts';
-import { bubbleLockAddress } from '../../../src/main/bubble-owner.ts';
 
 function folders(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-place-test-'));

@@ -8,8 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkStopControl, stopNotice, type ShortcutRegistry, type TrayWorkStop } from '../../../src/main/work-stop.ts';
-import { trayMenu, trayTooltip } from '../../../src/main/tray.ts';
+import { WorkStopControl, type ShortcutRegistry, type TrayWorkStop } from '../../../src/main/work-stop.ts';
 import { WORK_STOP_ACCELERATOR, type WorkStopState } from '../../../src/shared/model/work-stop.ts';
 
 function rig(initial: WorkStopState, options: { failStop?: boolean } = {}) {

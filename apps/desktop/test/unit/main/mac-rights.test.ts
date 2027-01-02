@@ -8,9 +8,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type GuidePick, guideBody, guidePick } from '../../../src/main/mac-rights/page.ts';
-import { besideSettings } from '../../../src/main/mac-rights/place.ts';
 import { leftFile, MacRights, type MacRightsDeps } from '../../../src/main/mac-rights/rights.ts';
-import { type Area, MacRightsSystem, type MacSystemDeps, textLanguages } from '../../../src/main/mac-rights/system.ts';
+import { type Area, MacRightsSystem, type MacSystemDeps } from '../../../src/main/mac-rights/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MAC_RIGHTS, type MacRight, type MacRightsStatus } from '../../../src/shared/model/mac-rights.ts';
 

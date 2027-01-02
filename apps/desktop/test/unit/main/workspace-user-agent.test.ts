@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromeUserAgent, WorkspaceSession } from '../../../src/main/workspace-session.ts';
+import { WorkspaceSession } from '../../../src/main/workspace-session.ts';
 
 const ELECTRON = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) autark/0.3.9 Chrome/157.0.8103.50 Electron/40.1.0 Safari/537.36';
 

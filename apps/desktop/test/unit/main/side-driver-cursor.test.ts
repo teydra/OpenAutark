@@ -1,7 +1,5 @@
-// The side driver's AI cursor (B-081): the drawn cursor comes in the agent's colour (shared/model/agent-cursor.ts)
-// with a lean on every step and stands upright on the target; with no motion named the pointer travels like a hand
-// (21.11.2026), 'glide' with the glide's short hold, 'instant' as a jump.
-// Owns: these checks. Never: the driver's other behaviour (side-driver.test.ts) or the in-page drawer (agent-cursor.test.ts).
+// How the side driver's pointer travels: with no motion named like a hand, 'glide' with its short hold, 'instant' as a jump.
+// Owns: this check. Never: the driver's other behaviour (side-driver.test.ts) or the in-page drawer (agent-cursor.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

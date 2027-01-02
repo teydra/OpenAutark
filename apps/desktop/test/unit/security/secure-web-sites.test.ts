@@ -9,8 +9,6 @@ import assert from 'node:assert/strict';
 import { securityDefaults, siteListed, siteOf, siteOfUrl, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { asPerson, guardPage, guardRoute, heldSite, installGuard, takeHeld, withPass, type GuardState, type NavGuard, type RequestLike, type RouteLike } from '../../../src/runtime/browser/nav-guard.ts';
 import { webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
-import { questionOf } from '../../../src/runtime/tasks/approval-todo.ts';
-import { plainSentence } from '../../../src/shared/text/permission-words.ts';
 import { validateSecurity } from '../../../src/runtime/settings/security-keys.ts';
 import { ownTempEnv, secureShellEnv, withOwnTemp } from '../../../src/runtime/engines/temp-env.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
