@@ -7,7 +7,9 @@ import type { CallMember } from '../../shared/model/call.ts';
 import { cleanGuestName, guestId, type GuestPerson } from './guest-link.ts';
 
 /** The line to another window in the call (chat/call/people-call.ts MemberLine), and the id its person or agent has for the guests. */
-export interface Seat { line: { name: string; agent?: string; own?: true }; seat: string }
+export interface Seat { line: { name: string; agent?: string; own?: true }; seat: string; /** The guests hear this one through an outside meeting, not from its window. */ away?: boolean }
+
+const media = (one: Seat): { media?: true } => (one.away ? {} : { media: true });
 
 /** The opaque id guests know one of the call's people or agents by. */
 const idOf = (ids: Map<string, string>, key: string): string => ids.get(key) ?? ids.set(key, guestId()).get(key)!;
@@ -23,8 +25,8 @@ export function guestRoster(me: { id: string; name: string }, mine: string, memb
   for (const one of seats) {
     const { agent, name, own } = one.line;
     if (agent) showing.add(one.seat = idOf(ids, `agent:${agent}`));
-    else if (own) people.push({ id: one.seat, name: me.name, media: true });
-    else if (name) devices.set(name, [...(devices.get(name) ?? []), { id: one.seat, name: cleanGuestName(name) || 'Member', media: true }]);
+    else if (own) people.push({ id: one.seat, name: me.name, ...media(one) });
+    else if (name) devices.set(name, [...(devices.get(name) ?? []), { id: one.seat, name: cleanGuestName(name) || 'Member', ...media(one) }]);
   }
   const named = new Set([mine]);
   for (const member of members) {

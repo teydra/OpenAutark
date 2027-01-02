@@ -133,7 +133,7 @@ export function meetingPage(camera = false, pictures = false): void {
       theirs.tick();
       const now = theirs.live() ? 'seen' : 'off';
       if (now !== told && line?.readyState === 'open') { line.send(now); told = now; }
-    }, 80);
+    }, 16); // MIX_MS, which this text cannot reach
 
     /** A card with the names. It is sent again and again, as a camera would: who joins later gets a picture too. */
     const filmed = (): MediaStreamTrack => {
@@ -174,7 +174,14 @@ export function meetingPage(camera = false, pictures = false): void {
 
     return {
       roster: (next) => { names = next; },
-      camera: () => { film ??= filmed(); const mine = film.clone(); films.push(mine); return mine; },
+      camera: () => {
+        film ??= filmed();
+        const mine = film.clone();
+        // An invented track does not know its size; a service that asks would take it for a small camera.
+        mine.getSettings = () => ({ deviceId: 'autark-names', groupId: 'autark', width: 1280, height: 720, aspectRatio: 16 / 9, frameRate: 30 });
+        films.push(mine);
+        return mine;
+      },
       hear: (track) => {
         if (track.kind === 'video' && theirs) {
           theirs.put(track.id, { track });
@@ -192,7 +199,7 @@ export function meetingPage(camera = false, pictures = false): void {
         const last = leg;
         const pc = leg = new NativePeer();
         pc.addTrack(toVoice.stream.getAudioTracks()[0], toVoice.stream);
-        if (theirs) pc.addTransceiver(theirs.track, { direction: 'sendrecv' });
+        if (theirs) pc.addTransceiver(theirs.track, { direction: 'sendrecv', sendEncodings: [{ maxBitrate: 4_000_000 }] }); // inside this PC
         pc.ontrack = ({ track }) => (track.kind === 'video' ? pass(track) : join(track, said));
         const channel = pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
         if (theirs) {
@@ -244,7 +251,8 @@ export function meetingPage(camera = false, pictures = false): void {
 
   const about = { deviceId: 'default', groupId: 'autark', kind: 'audioinput' as const, label: 'Autark' };
   const refuse = (name: string, text: string): Promise<never> => Promise.reject(new DOMException(text, name));
-  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
+  const ear = { ...about, kind: 'audiooutput' as const }; // without one Meet says "Speaker not found"
+  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }, ear] : [about, ear];
   // Replaced on the prototype: a page calling MediaDevices.prototype.…call(…) would else reach this PC's real devices.
   const give = (on: object, name: string, value: unknown): void => { Object.defineProperty(on, name, { configurable: true, writable: true, value }); };
   const media = typeof MediaDevices === 'function' ? MediaDevices.prototype : devices;
@@ -259,9 +267,10 @@ export function meetingPage(camera = false, pictures = false): void {
     if (name in Navigator.prototype) give(Navigator.prototype, name, (wanted: MediaStreamConstraints, done: (stream: MediaStream) => void, failed: (error: unknown) => void) => { void devices.getUserMedia(wanted).then(done, failed); });
   }
   if (!seat) return;
-  // Zoom's web client plays the others through Web Audio, with no track a connection would show: there the seat also hears
-  // what the page sends to the speaker. Only there – elsewhere a voice would be heard twice.
-  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$/.test(top!.location.hostname ?? '')) {
+  // Zoom's web client plays the others through Web Audio, with no track a connection would show, and so does Meet in a group
+  // call: it decodes them itself, and its tracks stay silent (2 Jan 2027). There the seat also hears what the page sends to
+  // the speaker. Only there – elsewhere a voice would be heard twice.
+  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$|^meet\.google\.com$/.test(top!.location.hostname ?? '')) {
     type Wire = (this: AudioNode, ...to: unknown[]) => unknown;
     const connect = AudioNode.prototype.connect as unknown as Wire;
     const disconnect = AudioNode.prototype.disconnect as unknown as Wire;

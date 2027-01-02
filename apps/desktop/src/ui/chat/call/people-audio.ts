@@ -24,6 +24,7 @@
 
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
+import { ownSeat } from '../../../shared/model/outside-seats.ts';
 import { ARRIVED_MS, arrived, bindMedia, projected, publish, publishSeen, type MediaChannel, type MediaLink } from './people-channel.ts';
 import { LOOK_MS, LargePicture, type LinePeer } from './people-large.ts';
 import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
@@ -183,7 +184,7 @@ export class PeopleAudio {
     }
   }
 
-  /** Whether this window's camera goes to one device alone, whoever else it is connected to counted: that one gets it large, if it takes it and its line carries it. */
+  /** Whether this window's camera goes to one device alone, whoever else it is connected to counted: that one gets it large, if it takes it and its line carries it. This PC's own seat in an outside meeting always may: that line is inside the PC. */
   setAlone(on: boolean): void {
     this.alone = on;
     for (const [id, link] of this.links) this.size(id, link);
@@ -191,7 +192,7 @@ export class PeopleAudio {
 
   /** The camera's size on this link: small, or for as long as it may be large what the line carries (people-large.ts). */
   private size(id: string, link: Link): void {
-    const may = () => this.alone && !!link.farLarge && this.sending.video?.kind === 'camera' && this.links.get(id) === link;
+    const may = () => (this.alone || ownSeat(this.me, id)) && !!link.farLarge && this.sending.video?.kind === 'camera' && this.links.get(id) === link;
     if (may()) void link.line.watch(link.pc, may, () => this.wait(LOOK_MS), (on) => link.slots.enlarge(on));
     else { link.line.stop(); link.slots.enlarge(false); } // the watching may outlive a moment without: it only sees `may` at its looks
   }

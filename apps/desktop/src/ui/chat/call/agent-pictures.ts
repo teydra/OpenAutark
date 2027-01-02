@@ -52,7 +52,7 @@ export interface PictureCircleInput {
 /** The connections with the call's agents' pictures: `audio` takes their peers and signals. */
 export function pictureCircle(input: PictureCircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId } = input;
-  const players = new Players();
+  const players = new Players(callId);
   const offQuiet = effect(() => players.silence(quietHere(conversationId)));
   const words = new Map<string, string>();
   const streams = new Map<string, MediaStream>();

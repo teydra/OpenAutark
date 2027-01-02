@@ -4,7 +4,7 @@
 // the visit, or in a whole call's seat holds it for the person who goes on in the window –, a call, a voice, or the words
 // people read.
 
-import { needsPerson, type MeetingAsk, type MeetingLink, type MeetingPhase, type MeetingTell } from '../../../shared/model/outside-meeting.ts';
+import { needsPerson, type MeetingAsk, type MeetingLink, type MeetingPhase, type MeetingTell, type SeatBrowserFiles } from '../../../shared/model/outside-meeting.ts';
 import type { Assist } from './assist.ts';
 
 export const LOOK_MS = 1_000;
@@ -16,6 +16,7 @@ export const STUCK_LOOKS = 8;
 export const ASSIST_STEPS = 8;
 /** Looks in a row without getting anywhere before a whole call's seat asks for a person: a page that only loads slowly is through by then. */
 const HAND_LOOKS = 30;
+const UNSEEN_LOOKS = 150; // nobody can take over there, and Teams alone takes 45 s to its lobby
 /** In a lobby the model is asked again once the page's controls change, else after this many rounds of STUCK_LOOKS. */
 export const LOBBY_ROUNDS = 8;
 /** A lobby has its own count of asks, enough for the whole wait at the door, never closer than this many rounds. */
@@ -26,6 +27,8 @@ export interface DoorDeps {
   meeting: (ask: MeetingAsk) => Promise<MeetingTell>;
   warn: (text: string, details: Record<string, unknown>) => void;
   wait?: (ms: number) => Promise<void>;
+  /** The PC's own browser for a seat there; undefined: Autark's own window. */
+  browser?: (meeting: MeetingLink) => SeatBrowserFiles | undefined;
   /** Assisted setup; absent, only the fixed words of main count. */
   assist?: Assist;
 }
@@ -39,6 +42,8 @@ export interface Visitor {
   /** Why it ended, when no phase says it. */
   why?: string;
   sharing?: string;
+  /** It sits in the PC's own browser. */
+  browser?: SeatBrowserFiles;
   /** A person just opened the window: the wait at the door starts anew. */
   shown?: boolean;
   over: boolean;
@@ -103,7 +108,8 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
   // In this beta a model helps on other meeting pages only, not on Meet, Teams or Zoom.
   const assist = seat.meeting.service === 'web' && deps.assist;
   try {
-    await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...(camera ? { camera } : {}) });
+    const browser = seat.browser = deps.browser?.(seat.meeting);
+    await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...(camera ? { camera } : {}), ...(browser ? { browser } : {}) });
     for (let door = 0, lost = 0, since = Date.now(); !seat.over; await waited(deps, LOOK_MS)) {
       if (seat.shown) { seat.shown = false; door = 0; since = Date.now(); }
       const seen = await deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
@@ -125,9 +131,9 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
           if (seat.over) return;
           if (camera && needsPerson(seat.phase)) held = seat.phase;
         }
-        if (camera && !inside && !held && seat.phase === 'joining' && still >= HAND_LOOKS) held = seat.phase = 'person';
+        if (camera && !inside && !held && seat.phase === 'joining' && still >= (browser ? UNSEEN_LOOKS : HAND_LOOKS)) held = seat.phase = 'person';
       }
-      const person = camera === true && !inside && needsPerson(seat.phase);
+      const person = camera === true && !inside && needsPerson(seat.phase) && (!browser || seat.phase === 'signin'); // an unseen browser comes to the screen for a sign-in only
       inside ||= seat.phase === 'in';
       if (seat.phase !== 'in' && !atDoor(seat.phase) && !person) return;
       await looked();

@@ -307,6 +307,8 @@ export interface LiveCall {
   /** The devices in it (running): the holder's name, with those joined beside it ("Pixel and laptop"). */
   device?: string;
   holder?: string;
+  /** Running: the legs joined beside the holder (callHolder form): `device` names two of one name once, as the seats two people have in one outside meeting. */
+  legs?: string[];
   /** The call's newest line. */
   last?: { name: string; text: string };
   /** Running: the call is being recorded – shown for as long as it is, on every device. */
@@ -328,6 +330,8 @@ export interface CallPeer {
   own?: true;
   /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
   audio?: boolean;
+  /** Both are in the same outside meeting, each with their own seat: its sound comes from there, so none of it plays here. */
+  away?: true;
   /** This peer is the picture of the agent with this id: it only sends – what the agent shows, with a video's own sound. */
   agent?: string;
 }

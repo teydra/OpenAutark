@@ -119,8 +119,10 @@ export interface MeetingPage {
   state(): { heard: number; spoken: number; voices: number; leg: string; sharing: boolean; taken: boolean; /** The service takes the camera picture now. */ filmed: boolean };
 }
 
+export interface SeatBrowserFiles { file: string; profile: string }
+
 export type MeetingAsk = { seat: string } & (
-  | { do: 'open'; link: string; name: string; /** With a camera that shows who is there (`people`). */ camera?: true }
+  | { do: 'open'; link: string; name: string; /** With a camera that shows who is there (`people`). */ camera?: true; /** Sit in this Chrome or Edge, with this profile of its own. */ browser?: SeatBrowserFiles }
   | { do: 'look' }
   | { do: 'offer' }
   | { do: 'answer'; sdp: string }

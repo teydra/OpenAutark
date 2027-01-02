@@ -24,11 +24,11 @@ export interface PictureMix<T> {
   say(line: string): void;
   /** Somebody is seen now. */
   live(): boolean;
-  /** Sends the next frame if one is due; the page calls it every MIX_MS. */
+  /** Sends the next frame if one is due: 30 a second of one picture, 15 of several. The page calls it every MIX_MS. */
   tick(): void;
 }
 
-export const MIX_MS = 80; // 12 frames a second
+export const MIX_MS = 16; // far more often than a frame is due: a camera's own beat comes through
 
 /** Leaves the maker of a mix in the page's window: what runs there as text cannot import it. */
 export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
@@ -51,13 +51,15 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
   interface Tile { track: T; about: NonNullable<MixedPicture<T>['about']>; canvas: Canvas; at: number; stop(): void }
   const WIDTH = 1280;
   const HEIGHT = 720;
-  const FRAME_MS = 80; // MIX_MS, which this text cannot reach
+  const ONE_MS = 33; // one picture as fluent as a camera sends it (CAMERA_LARGE)
+  const MORE_MS = 66; // in a larger call nobody's camera sends more (VIDEO_CAPS), and each mixed frame costs more
+  const EARLY = 0.8; // frames never come exactly on time
   const REPEAT_MS = 500; // a still picture is sent again, so that who comes later sees it too
   const STOPPED_MS = 4_000;
   const GAP = 8;
   const MOST = 16;
   const FONT = 'px system-ui, sans-serif';
-  // In plain memory: on a graphics chip the pictures taken from a canvas held over 1 GB within a minute (2 Jan 2027).
+  // In plain memory: on a graphics chip each picture taken from a canvas stayed there, 600 MB more in 20 seconds (2 Jan 2027).
   const PLAIN = { willReadFrequently: true };
 
   const make = (): PictureMix<T> => {
@@ -121,7 +123,7 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
       const all = seen();
       if (all.length !== count) { count = all.length; fresh = true; }
       const now = performance.now();
-      if (!all.length || (!fresh && now - sent < REPEAT_MS)) return;
+      if (!all.length || now - sent < (!fresh ? REPEAT_MS : EARLY * (all.length > 1 ? MORE_MS : ONE_MS))) return;
       if (fresh) paint(all);
       fresh = false;
       sent = now;
@@ -145,7 +147,7 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
             const { value: frame, done } = await reader.read();
             if (done || !frame) return;
             const now = performance.now();
-            if (now - tile.at >= FRAME_MS * 0.8 && frame.displayWidth) {
+            if (now - tile.at >= ONE_MS * EARLY && frame.displayWidth) {
               const by = Math.min(1, WIDTH / frame.displayWidth, HEIGHT / frame.displayHeight);
               const [width, height] = [Math.max(2, Math.round(frame.displayWidth * by)), Math.max(2, Math.round(frame.displayHeight * by))];
               if (tile.canvas.width !== width || tile.canvas.height !== height) { tile.canvas.width = width; tile.canvas.height = height; }

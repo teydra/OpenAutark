@@ -10,17 +10,31 @@ import { callVolume } from './call-volume.ts';
 /** One stream of a call: a person's microphone (`person`: as tileKey names them) or, without one, the agents' voice another PC sends. */
 export interface CallSound { callId: string; person?: string; stream: MediaStream }
 
-/** By connection; a stream that is replaced keeps its key. */
-export const callSounds = signal<ReadonlyMap<string, CallSound>>(new Map());
+const arrived = signal<ReadonlyMap<string, CallSound>>(new Map());
+/** The connections (`<callId> <peerId>`) whose sound comes through an outside meeting already (CallPeer.away): it arrives here too, for who speaks, and is neither played nor recorded. */
+export const awaySounds = signal<ReadonlySet<string>>(new Set());
+
+/** The peers of a call that are away now; none of them: an empty list. */
+export function soundsAway(callId: string, peerIds: readonly string[]): void {
+  const last = awaySounds.peek();
+  const next = new Set([...[...last].filter((key) => !key.startsWith(`${callId} `)), ...peerIds.map((id) => `${callId} ${id}`)]);
+  if (next.size !== last.size || [...next].some((key) => !last.has(key))) awaySounds.value = next;
+}
+
+/** By connection, without those that are away; a stream that is replaced keeps its key. */
+export const callSounds = computed<ReadonlyMap<string, CallSound>>(() => {
+  const away = awaySounds.value;
+  return away.size ? new Map([...arrived.value].filter(([key]) => !away.has(key.replace(/ voice$/, '')))) : arrived.value;
+});
 
 /** A stream came, changed or (null) went. */
 export function soundArrived(key: string, sound: CallSound | null): void {
-  const all = callSounds.peek();
+  const all = arrived.peek();
   const last = all.get(key);
   if (last?.stream === sound?.stream && last?.person === sound?.person) return;
   const next = new Map(all);
   if (sound) next.set(key, sound); else next.delete(key);
-  callSounds.value = next;
+  arrived.value = next;
 }
 
 // A tab can reach any microphone on this page via the speaker. Never label it as a person's or an agent's voice.

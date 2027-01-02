@@ -23,14 +23,15 @@ export const ROBOT = "not a robot|verify (that )?you('re| are) (a )?human|charac
 export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
   meet: {
     name: 'input[type=text][aria-label*="name" i], input[type=text][placeholder*="name" i]',
-    enter: '^(ask to join|join now|join anyway|continue without camera)$',
+    enter: '^(continue as guest|ask to join|join now|join anyway|continue without camera)$',
     leave: '^leave call$', confirm: '^just leave the call$',
     present: ['^(present now|share screen)$', '^(your entire screen|a window|entire screen)$'],
     camera: '^turn on camera',
     waiting: "asking to be let in|you'll join the (call|meeting) when|please wait until|waiting for .{0,40}let you in",
     refused: "you can't join this (video )?call|denied your request|request to join was denied|no one responded|check your meeting code|invalid video call",
     ended: "you('ve)? left the (meeting|call)|removed (you )?from the (meeting|call)|the (meeting|call) has ended",
-    signin: 'sign in to join|need to sign in|must be signed in', passcode: '$^',
+    // "Or sign in to join" stands beside "Continue as guest" (seen 2.1.2027): an offer, not a demand.
+    signin: '(?<!\\bor )sign in to join|need to sign in|must be signed in', passcode: '$^',
     noShare: "(can't|cannot|not allowed to) (present|share)[^.]{0,60}|presenting is turned off",
   },
   teams: {

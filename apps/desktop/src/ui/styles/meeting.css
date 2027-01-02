@@ -126,7 +126,8 @@
   background: var(--call-control); color: var(--call-fg); font: inherit; font-weight: 600; cursor: pointer;
 }
 .meeting-button:disabled { cursor: default; opacity: .55; }
-.meeting-button:hover:not(:disabled) { background: var(--call-control-hover); }
+.meeting-button:hover:not(:disabled, .on, .off) { background: var(--call-control-hover); }
+.meeting-button:is(.on, .off):hover:not(:disabled) { filter: brightness(.92); }
 .meeting-button.on { background: var(--meeting-on); color: var(--meeting-on-fg); }
 .meeting-button.off { background: var(--meeting-off); color: var(--meeting-off-fg); }
 .meeting-button.leave { width: auto; padding: 0 20px; background: var(--call-danger); color: var(--call-on-fill); }
