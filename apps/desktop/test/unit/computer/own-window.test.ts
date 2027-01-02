@@ -260,6 +260,16 @@ const method = (signature: string) => {
   return SOURCE.slice(start, start + end);
 };
 
+test('told so, the Windows helper takes a press for the window in front too', () => {
+  const body = method('public static void Point(int x, int y, long cleared, bool still = false)');
+  let at = 0;
+  for (const step of ['IntPtr root = AppRoot(under);', 'bool front = root == IntPtr.Zero && FrontToo;', 'if (front) root = AppRoot(Native.GetForegroundWindow());', 'if (root == IntPtr.Zero || root.ToInt64() == cleared) return;', 'throw new AppWindowException(front']) {
+    const found = body.indexOf(step, at);
+    assert.ok(found >= 0, step);
+    at = found + step.length;
+  }
+});
+
 test('a press on a normal window behind Autark brings it to the front first, then the window in front is read anew', () => {
   const body = method('public static void Point(int x, int y, long cleared, bool still = false)');
   let at = 0;
