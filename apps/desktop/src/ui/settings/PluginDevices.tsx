@@ -1,6 +1,7 @@
-// Settings › Plugins for another device: one chooses the device on the page, and then its own bar and its own plugins stand
-// where this device's stood. A phone or a browser holds no plugin, so it has a bar alone; on the PC of somebody else a CEO
-// sees what came there for the company, and no bar. What is set here goes there by itself, also when that device is off now.
+// Settings › Plugins for another device: one chooses it in the menu beside the search, a line says so, and then its own bar and
+// its own plugins stand where this device's stood. A phone or a browser holds no plugin, so it has a bar alone; on the PC of
+// somebody else a CEO sees what came there for the company, and no bar. What is set here goes there by itself, also when that
+// device is off now.
 // Owns: the choice of the device, and these two groups. Never: what stands in a bar (plugins/device-bar.ts), the calls
 // (plugins/devices.ts), or the sentences (device-words.ts).
 
@@ -11,25 +12,30 @@ import { can } from '../lib/session.ts';
 import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } from '../plugins/device-bar.ts';
 import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { ActionButton, Group, Row, Select, Toggle, useInline } from './controls.tsx';
+import { ActionButton, Group, Row, Toggle, useInline } from './controls.tsx';
 import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, STAYS_WIDE, THEIR_BAR, WHICH_HINT, yourOrder } from './device-words.ts';
 import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
 import { askForOthers } from './store-question.tsx';
 
-/** Which device the page is about. */
-export function WhichDevice() {
+/** The other devices the page can be about, for the menu beside the search; with one device there is nothing to choose. */
+export function deviceChoices(): MenuSection[] {
   const here = hereDevice.value;
-  const devices = deviceList.value?.devices ?? [];
-  if (!several.value || !here) return null;
-  return (
-    <Group id="settings-plugin-device">
-      <Row label="Device" hint={WHICH_HINT}>
-        <Select label="Device" value={otherDevice.value?.key ?? here.key} onChange={(key) => setDevice(key === here.key ? undefined : key)}
-          options={[here, ...devices.filter(({ key }) => key !== here.key)].map((device) => ({ value: device.key, label: deviceName(device, isHere(device)) }))} />
-      </Row>
-    </Group>
-  );
+  if (!several.value || !here) return [];
+  const others = (deviceList.value?.devices ?? []).filter(({ key }) => key !== here.key);
+  const chosen = otherDevice.value?.key ?? here.key;
+  return [{ title: 'Show the plugins of', items: [here, ...others].map((device) => ({
+    label: deviceName(device, isHere(device)), checked: device.key === chosen, onSelect: () => setDevice(device.key === here.key ? undefined : device.key),
+  })) }];
 }
+
+/** Says that the page is about another device, and leads back. */
+export const OtherDeviceLine = ({ device }: { device: PluginDevice }) => (
+  <Group id="settings-plugin-device">
+    <Row label={`You see “${deviceName(device, false)}”`} hint={WHICH_HINT}>
+      <ActionButton label="Back to this device" onClick={() => setDevice(undefined)} />
+    </Row>
+  </Group>
+);
 
 function BarRow({ device, bar, at }: { device: PluginDevice; bar: DeviceBar; at: number }) {
   const inline = useInline();
@@ -116,7 +122,7 @@ function DevicePlugins({ device, find }: { device: PluginDevice; find: Find }) {
       {there.map(({ plugin }) => <ThereRow key={plugin.folder} device={device} id={plugin.store} there={plugin} />)}
       {coming.map(({ plugin }) => <ThereRow key={plugin} device={device} id={plugin} />)}
       {known > 0 && !there.length && !coming.length && (
-        <Row label={`No plugin there matches “${find.words}”`}>
+        <Row label={`No plugin there matches “${find.words}”`} hint={device.knows ? undefined : noPlugins(device)}>
           <ActionButton label="Show all" onClick={find.clear} />
         </Row>
       )}
