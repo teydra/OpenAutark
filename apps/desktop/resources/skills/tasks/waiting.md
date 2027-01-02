@@ -39,7 +39,6 @@ I wait for the percent to go, since I don't know what it will say at the end; `a
 - A call begins or ends: the apps that hold the microphone,
   `Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone -Recurse | Where-Object { $_.GetValue('LastUsedTimeStop') -eq 0 } | ForEach-Object PSChildName`
 - A stick is plugged in: `(Get-Volume).DriveLetter -join ' '`
-- The printer is through: `(Get-Printer | Get-PrintJob | Measure-Object).Count`
 
 A tool of mine that only looks is a source too (`{tool, args}`). One that gives a picture says "the picture changed".
 

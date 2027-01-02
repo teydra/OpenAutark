@@ -1012,8 +1012,8 @@
    ]
   },
   "skills/tasks/waiting.md": {
-   "v": 1,
-   "sha256": "94801f3ce8a4ee1a1bc6c04d62391acaeb9c0b2e47d6225d309ac9f26d5dcd37",
+   "v": 2,
+   "sha256": "3d8921d0a1f43eb2052af502c73e3e15d015332e10f59f845e25415207ea5ea1",
    "minApp": "0.3.80-beta.1",
    "uses": [
     "knowledge.open",
