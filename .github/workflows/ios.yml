@@ -141,6 +141,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
+            -only-testing:AutarkTests/FindVectorTests -only-testing:AutarkTests/FindTests \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/RingDeskTests -only-testing:AutarkTests/RingSearchTests -only-testing:AutarkTests/AiConsentTests \
@@ -269,7 +270,7 @@ jobs:
           xcrun() { local n rc; for n in 1 2; do rc=0; perl -e 'alarm 90; exec @ARGV' /usr/bin/xcrun "$@" || rc=$?; [ $rc = 142 ] || return $rc; echo "::warning::hung for 90 s (try $n): xcrun $*" >&2; done; return $rc; }
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
-          [ "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["voip"]' ] || { echo "::error::UIBackgroundModes is not voip alone"; exit 1; }
+          [ "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["audio","voip"]' ] || { echo "::error::UIBackgroundModes is not voip and, outside the App Store, audio (project.yml)"; exit 1; }
           xcrun simctl uninstall "$UDID" com.teydralab.autark || true
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl privacy "$UDID" grant camera com.teydralab.autark || true
