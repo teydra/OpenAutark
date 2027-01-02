@@ -5,7 +5,7 @@
 // taken out of an agent's room by its lead or creator, never out of a chat they started or one the
 // runtime opened for them (createdBy SYSTEM_ID, e.g. 'From <PC>'); external members go only by the lead; the person is never added to a room (B-078 D7: the refusal
 // names the 1:1 and chat.open, nobody is told); rename only by the lead or creator and
-// never over a name the person gave (in Trust AI mode when they asked for it); lead only by the current lead, with one line; app-owned
+// never over a name the person gave (in Trust AI mode when they asked for it); lead only by the current lead, with one line; in Trust AI mode any agent in the chat takes another out and hands the lead on; app-owned
 // chats refuse every change; chat.open hides a hidden room from its first event on.
 // Owns: these assertions only. Never: real engines, timers or network.
 
@@ -179,6 +179,41 @@ test('rename in Trust AI mode (CEO 01.01.2027): any chat it is in, also one the 
   assert.equal(h.chats.get(chatId)?.title, 'Venues 2027');
   assert.equal((await h.run('ag_ben', 'chat.update', { chat: chatId, title: 'Venues', asked: true })).failed, false, 'neither lead nor creator; an asked from before is no error');
   assert.equal(h.chats.get(chatId)?.title, 'Venues');
+});
+
+test('Trust AI mode (CEO 01.01.2027): any agent in the chat takes another one out and hands the lead on – never from outside it, never a guest', async () => {
+  const h = setup();
+  const mode = (now: 'trust' | 'secure') => { (h.services as { security?: unknown }).security = { current: () => ({ mode: now }) }; };
+  h.org.add(agent('ag_dan', 'Dan'));
+  const chatId = await h.room({ with: ['ag_ben', 'ag_cal'] }); // Ava leads and started it; Cal is neither, and nobody's manager
+  const cal = (args: Record<string, unknown>, extra: Partial<ToolContext> = {}) => h.run('ag_cal', 'chat.update', { chat: chatId, ...args }, extra);
+
+  mode('secure');
+  assert.match((await cal({ remove: ['ag_ben'] })).text, /Only this chat's lead or creator, or a manager of Ben/);
+  assert.match((await cal({ lead: 'ag_ben' })).text, /Only this chat's current lead/);
+
+  mode('trust');
+  const standIn = { ...h.org.get('ag_cal')!, name: 'Cal (Other Co)' };
+  for (const extra of [{ fromPc: 'Laptop' }, { agent: standIn }] as Array<Partial<ToolContext>>) {
+    assert.match((await cal({ remove: ['ag_ben'] }, extra)).text, /Only this chat's lead or creator/);
+    assert.match((await cal({ lead: 'ag_ben' }, extra)).text, /Only this chat's current lead/);
+  }
+  for (const args of [{ remove: ['ag_ben'] }, { lead: 'ag_ben' }, { lead: 'ag_dan' }]) {
+    const outside = await h.run('ag_dan', 'chat.update', { chat: chatId, ...args }).then((out) => out.failed, () => true);
+    assert.equal(outside, true, `Dan is not in this chat: ${JSON.stringify(args)}`);
+  }
+  assert.equal(h.chats.lead(chatId), 'ag_ava');
+  assert.deepEqual(h.active(chatId).sort(), ['ag_ava', 'ag_ben', 'ag_cal'], 'nothing changed so far');
+
+  assert.match((await cal({ lead: 'ag_ava' })).text, /^Ava leads this chat already/);
+  assert.equal((await cal({ lead: 'ag_ben' })).failed, false);
+  assert.equal(h.chats.lead(chatId), 'ag_ben');
+  assert.equal((await cal({ remove: ['ag_ava'] })).failed, false, 'also the one who started it');
+  assert.deepEqual(h.active(chatId).sort(), ['ag_ben', 'ag_cal']);
+  assert.deepEqual([...h.lines(chatId, 'lead_changed'), ...h.lines(chatId, 'member_removed')].map((line) => [line.body, line.authorId]),
+    [['Ben leads this chat now', 'ag_cal'], ['Removed Ava', 'ag_cal']], 'each with a line that names who did it');
+  assert.equal((await cal({ lead: 'ag_cal' })).failed, false, 'also to itself');
+  assert.equal(h.chats.lead(chatId), 'ag_cal');
 });
 
 test('app-owned chats keep their members, name and lead', async () => {
