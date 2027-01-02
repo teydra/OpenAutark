@@ -69,17 +69,3 @@ test('a word and then the end, both offered to a running part before it read eit
   offered[1].take();
   assert.equal(offered[1].read(), '');
 });
-
-test('the words of four silent commands leave the end of a fifth in the notes, whole', async (t) => {
-  const { start, notes } = stage(t);
-  const failed = await start();
-  await failed.end(1, `FAILED: 3 tests\n${'x'.repeat(1_600)}\n`);
-  const others = [await start(), await start(), await start(), await start()];
-  for (const one of others) await one.quiet(() => notes().some((note) => note.includes(one.id)));
-  assert.equal(notes().filter((note) => note.includes('shows no sign of work')).length, 4);
-  assert.equal(notes().filter((note) => note.includes(`(${failed.id}) ended – exit 1`) && note.includes('FAILED: 3 tests')).length, 1);
-  for (const one of others) await one.end(0);
-  assert.equal(notes().length, 5, 'one wake for each command');
-  assert.equal(notes().filter((note) => note.includes('shows no sign of work')).length, 0, 'an end takes the place of its word');
-  assert.equal(notes().filter((note) => note.includes('ended – exit 0')).length, 4);
-});

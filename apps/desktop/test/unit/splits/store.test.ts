@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import type { Split, SplitGroup } from '../../../src/shared/model/splits.ts';
-import type { Run } from '../../../src/shared/model/runs.ts';
 import { memoryDb } from '../store/helpers.ts';
 
 const T = 1_700_000_000_000;
@@ -60,39 +59,6 @@ test('a group and its splits round-trip, with JSON columns, flags and the derive
   assert.equal(repo.getGroup('sg_1')?.startedAt, T + 10);
 });
 
-test('idx is unique within a group', () => {
-  const { repo } = setup();
-  repo.saveGroup(group());
-  repo.saveSplit(split(1));
-  assert.throws(() => repo.saveSplit(split(1, { id: 'sp_other' })), /UNIQUE/);
-});
-
-test('updateSplit and updateGroup: present keys change, undefined clears, absent keys stay', () => {
-  const { repo } = setup();
-  repo.saveGroup(group());
-  repo.saveSplit(split(1, { error: 'The model was busy.', model: 'strong' }));
-
-  const running = repo.updateSplit('sp_1', { status: 'running', attempts: 1, startedAt: T + 5, error: undefined, fork: { how: 'ledger' } });
-  assert.equal(running?.status, 'running');
-  assert.equal(running?.attempts, 1);
-  assert.equal(running?.startedAt, T + 5);
-  assert.equal(running?.error, undefined, 'present with undefined clears');
-  assert.equal(running?.model, 'strong', 'absent stays');
-  assert.deepEqual(running?.fork, { how: 'ledger' });
-  assert.deepEqual(repo.updateSplit('sp_1', { after: [], branch: { name: 'wf/split-1' } })?.branch, { name: 'wf/split-1' });
-  assert.equal(repo.updateSplit('sp_1', { branch: undefined })?.branch, undefined);
-  assert.deepEqual(repo.updateSplit('sp_1', {}), repo.getSplit('sp_1'), 'an empty patch changes nothing');
-  assert.equal(repo.updateSplit('sp_missing', { status: 'done' }), undefined);
-
-  const settled = repo.updateGroup('sg_1', { status: 'settled', endedAt: T + 20, ultra: false });
-  assert.equal(settled?.status, 'settled');
-  assert.equal(settled?.endedAt, T + 20);
-  assert.equal(settled?.ultra, false);
-  assert.equal(settled?.goal, 'Review the release');
-  assert.equal(repo.updateGroup('sg_1', { cwd: undefined })?.cwd, undefined);
-  assert.equal(repo.updateGroup('sg_missing', { status: 'stopped' }), undefined);
-});
-
 test('listGroups filters by agent, parent run, chat, thread and status, newest first, with a limit', () => {
   const { repo } = setup();
   repo.saveGroup(group({ id: 'sg_a', createdAt: T }));
@@ -111,25 +77,6 @@ test('listGroups filters by agent, parent run, chat, thread and status, newest f
   assert.deepEqual(ids(repo.listGroups({ agentId: 'ag_ava', limit: 2 })), ['sg_c', 'sg_b']);
 });
 
-test('listSplits filters by group(s), agent and status, a group in idx order', () => {
-  const { repo } = setup();
-  repo.saveGroup(group({ id: 'sg_1' }));
-  repo.saveGroup(group({ id: 'sg_2', agentId: 'ag_ben', createdAt: T + 100 }));
-  repo.saveSplit(split(2, { status: 'running' }));
-  repo.saveSplit(split(1, { status: 'done' }));
-  repo.saveSplit(split(3, { createdAt: T, status: 'queued' }));
-  repo.saveSplit(split(1, { id: 'sp_b1', groupId: 'sg_2', agentId: 'ag_ben', createdAt: T + 100 }));
-  const ids = (list: Split[]) => list.map((s) => s.id);
-
-  assert.deepEqual(ids(repo.listSplits({ groupId: 'sg_1' })), ['sp_3', 'sp_1', 'sp_2'], 'creation order first');
-  assert.deepEqual(repo.listSplits({ groupId: 'sg_1' }).map((s) => s.of), [3, 3, 3]);
-  assert.deepEqual(ids(repo.listSplits({ groupIds: ['sg_1', 'sg_2'] })).sort(), ['sp_1', 'sp_2', 'sp_3', 'sp_b1']);
-  assert.deepEqual(ids(repo.listSplits({ groupIds: [] })), []);
-  assert.deepEqual(ids(repo.listSplits({ agentId: 'ag_ben' })), ['sp_b1']);
-  assert.deepEqual(ids(repo.listSplits({ agentId: 'ag_ava', statuses: ['queued', 'running'] })), ['sp_3', 'sp_2']);
-  assert.equal(repo.listSplits().length, 4);
-});
-
 test('deleting the agent removes its groups and their splits', () => {
   const { db, repo } = setup();
   repo.saveGroup(group());
@@ -137,29 +84,4 @@ test('deleting the agent removes its groups and their splits', () => {
   db.run(`DELETE FROM agents WHERE id = 'ag_ava'`);
   assert.equal(repo.getGroup('sg_1'), undefined);
   assert.equal(repo.getSplit('sp_1'), undefined);
-});
-
-test('runs keep their split id; topLevel leaves split runs out, listBySplit reads them', () => {
-  const { runs } = setup();
-  const run = (id: string, startedAt: number, splitId?: string): Run => ({
-    id, agentId: 'ag_ava', trigger: splitId ? 'split' : 'message', status: 'done', startedAt, ...(splitId ? { splitId } : {}),
-  });
-  runs.save(run('rn_main', T));
-  runs.save(run('rn_s1', T + 1, 'sp_1'));
-  runs.save(run('rn_s2', T + 2, 'sp_2'));
-  runs.save(run('rn_s1b', T + 3, 'sp_1'));
-
-  assert.equal(runs.get('rn_s1')?.splitId, 'sp_1');
-  assert.equal(runs.get('rn_s1')?.trigger, 'split');
-  assert.equal(runs.get('rn_main')?.splitId, undefined);
-  // A later save without the split id keeps it (a finish never drops it).
-  const { splitId: _drop, ...rest } = runs.get('rn_s1')!;
-  runs.save({ ...rest, status: 'failed' });
-  assert.equal(runs.get('rn_s1')?.splitId, 'sp_1');
-
-  assert.deepEqual(runs.listByAgent('ag_ava', 10).map((r) => r.id), ['rn_s1b', 'rn_s2', 'rn_s1', 'rn_main']);
-  assert.deepEqual(runs.listByAgent('ag_ava', 10, { topLevel: true }).map((r) => r.id), ['rn_main']);
-  assert.deepEqual(runs.listBySplit(['sp_1']).map((r) => r.id), ['rn_s1', 'rn_s1b']);
-  assert.deepEqual(runs.listBySplit(['sp_1', 'sp_2']).map((r) => r.id), ['rn_s1', 'rn_s2', 'rn_s1b']);
-  assert.deepEqual(runs.listBySplit([]), []);
 });

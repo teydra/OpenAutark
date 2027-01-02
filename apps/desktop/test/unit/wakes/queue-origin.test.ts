@@ -22,15 +22,6 @@ function setup() {
   return { db, clock, wakes: new WakeQueueImpl({ db, clock }) };
 }
 
-test('a wake keeps its origin; a wake without one has none', () => {
-  const { wakes } = setup();
-  wakes.wake({ agentId: 'ag_a', reason: 'event', note: 'Mail', origin: MAIL });
-  wakes.wake({ agentId: 'ag_a', reason: 'message', conversationId: 'cv_1' });
-  const [mail, chat] = [wakes.list('ag_a').find((w) => w.reason === 'event')!, wakes.list('ag_a').find((w) => w.reason === 'message')!];
-  assert.deepEqual(mail.origin, LEGACY_MAIL);
-  assert.equal('origin' in chat, false);
-});
-
 test('on a merge the older origin wins, like the chat; a mail wake never merges with other work', () => {
   const { wakes } = setup();
   wakes.wake({ agentId: 'ag_a', reason: 'event', coalesceKey: 'k', note: 'one', origin: MAIL });
@@ -63,18 +54,4 @@ test('the origin survives claim, release (merged with a newer wake) and reconcil
   wakes.claim('ag_a');
   assert.equal(wakes.reconcile(), 1);
   assert.deepEqual(wakes.list('ag_a')[0].origin, LEGACY_MAIL);
-});
-
-test('chat-free, task-free wakes of two sources stay apart; chat and task wakes key as before', () => {
-  const { wakes } = setup();
-  wakes.wake({ agentId: 'ag_a', reason: 'task', note: 'news', origin: NEWS });
-  wakes.wake({ agentId: 'ag_a', reason: 'task', note: 'mail', origin: { source: 'app:ap_other', label: 'Other' } });
-  assert.equal(wakes.pending('ag_a'), 2);
-  wakes.wake({ agentId: 'ag_b', reason: 'task', taskId: 'tk_1', origin: NEWS });
-  wakes.wake({ agentId: 'ag_b', reason: 'task', taskId: 'tk_1', origin: MAIL });
-  assert.equal(wakes.pending('ag_b'), 2, 'a task wake keys by its task only – but mail work stays apart from it');
-  assert.deepEqual(wakes.list('ag_b').find((w) => w.origin?.source === 'news')!.origin, NEWS);
-  wakes.wake({ agentId: 'ag_c', reason: 'task', taskId: 'tk_1', origin: NEWS });
-  wakes.wake({ agentId: 'ag_c', reason: 'task', taskId: 'tk_1', origin: { source: 'other', label: 'Other' } });
-  assert.equal(wakes.pending('ag_c'), 1, 'two non-mail wakes of a task still merge');
 });

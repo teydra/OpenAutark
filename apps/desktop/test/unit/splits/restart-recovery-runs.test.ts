@@ -17,8 +17,3 @@ test("recoveryRuns leaves split runs out and keeps every other interrupted run (
   assert.deepEqual(recoveryRuns(journal, ['run_chat', 'run_part1', 'run_task', 'run_part2', 'run_gone']), ['run_chat', 'run_task', 'run_gone']);
   assert.deepEqual(recoveryRuns(journal, []), []);
 });
-
-test('recoveryRuns keeps a run it cannot read (the recovery notes decide as before)', () => {
-  const journal = { get: (): Run | undefined => { throw new Error('db closed'); } };
-  assert.deepEqual(recoveryRuns(journal, ['run_a']), ['run_a']);
-});

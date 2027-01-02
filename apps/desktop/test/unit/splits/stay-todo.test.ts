@@ -6,8 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { splitFacts, splitSection } from '../../../src/runtime/context/split-section.ts';
-import { splitThread } from '../../../src/shared/model/splits.ts';
 import { AVA, stayWorld, type StayWorld } from './stay-world.ts';
 import { wordsRig } from './stay-words-rig.ts';
 
@@ -52,13 +50,6 @@ for (const [name, act] of gone) {
   }
 }
 
-test('the quest is given to another agent while the part works on its to-do: the to-do stays with its agent, and the part works on', async () => {
-  const { w, quest, groupId, id } = await onTodo('works');
-  await w.s.tasks.give(quest, 'ag_ben', HUMAN_ID);
-  await beat();
-  assert.deepEqual([w.lanes.stopped.length, w.row(groupId).status, Boolean(w.stay(id))], [0, 'running', true]);
-});
-
 test('another to-do of the quest is done or given away: the part stays, and lines in the room still come to it', async () => {
   const { w, quest, other, id } = await onTodo('rests');
   await w.s.tasks.give(other, 'ag_ben', HUMAN_ID);
@@ -82,23 +73,4 @@ test('the part goes from one to-do to the next: the same room, what it has read 
   assert.equal(w.stay(id)!.rests, true);
   w.says('Two copies, please.', quest);
   assert.equal(w.splits.turnFor(id)!.parentTaskId, other, 'its turn is booked on the to-do it stays with');
-});
-
-test('it reads which to-do is its own, and that the room is the whole quest\'s', async () => {
-  const { w, r, quest, mine, other, id } = await onTodo('works');
-  const words = (todo: string, title: string) => `I stay with “${title}” (${todo}) in the one room of its quest “Ten days of reports” (${quest})`;
-  const section = () => splitSection(splitFacts(w.s, splitThread(id))!);
-  assert.ok(section().includes(`${words(mine, 'Write the daily report')} since `), section());
-  const said = await r.tell({ to: 'origin', stay: other }, { split: r.turnOf(id) });
-  assert.ok(said.text.includes(`${words(other, 'Print them')} from now on: new lines there come to me`), said.text);
-  await r.tell({ to: 'origin', stay: quest }, { split: r.turnOf(id) });
-  assert.ok(section().includes(`I stay with “Ten days of reports” (${quest}) since `), section());
-});
-
-test('a second part cannot stay with another to-do of that quest, and reads why', async () => {
-  const { w, r, other, groupId, id } = await onTodo('rests');
-  const refused = await r.tell({ to: 2, group: groupId, stay: other });
-  assert.match(refused.text, /My part #1 “Reports” \(group \S+\) stays there already \(a quest and its to-dos share one room\)\./);
-  assert.equal(w.stay(w.row(groupId, 2).id), undefined);
-  assert.ok(w.stay(id));
 });

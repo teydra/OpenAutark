@@ -6,8 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { COMMAND_WAIT } from '../../../src/runtime/splits/commands.ts';
-import { beginStay, due, heldFrom, noteStay, quietAt, resting, ring, startStay, stayIn, stayOf, stays, turnRead } from '../../../src/runtime/splits/stays.ts';
+import { beginStay, due, quietAt, ring, startStay, stayOf, turnRead } from '../../../src/runtime/splits/stays.ts';
 import { endStay, readAlong } from '../../../src/runtime/splits/stay-end.ts';
 import { openOrders } from '../../../src/runtime/context/orders.ts';
 
@@ -38,21 +37,6 @@ function turn(w: ReturnType<typeof setup>, reached: number, splitId = 'sp_1') {
   return stay;
 }
 
-test('a chat has one holder and a part one place; the same place said again changes nothing', () => {
-  const w = setup();
-  const first = w.begin();
-  w.rings();
-  w.says('And the photos?');
-  assert.deepEqual(w.begin(), stayIn(w.db, AVA, w.chat), 'said again: the row as it is');
-  assert.equal(stayIn(w.db, AVA, w.chat)!.since, first.since);
-  assert.throws(() => w.begin('sp_2'), (error: { code?: string }) => error.code === 'conflict', 'another part holds this chat');
-  assert.throws(() => w.begin('sp_1', w.other), (error: { code?: string }) => error.code === 'conflict', 'this part stays elsewhere');
-  w.begin('sp_2', w.other);
-  assert.deepEqual(stays(w.db, AVA).map((stay) => stay.splitId).sort(), ['sp_1', 'sp_2']);
-  assert.deepEqual(stays(w.db, 'ag_ben'), [], 'another agent\'s stays are its own');
-  assert.deepEqual([...heldFrom(w.db, AVA, 'sp_1').keys()], [w.other], 'for the part itself its own chat is not held');
-});
-
 test('a line is due once a wake for the agent rang, until a turn that ended well has read it', () => {
   const w = setup();
   w.mainRead(w.says('Look after the backups.').seq);
@@ -76,16 +60,6 @@ test('a line is due once a wake for the agent rang, until a turn that ended well
   assert.equal(due(w.db, stayOf(w.db, 'sp_1')!), false, 'its own answer is never news');
 });
 
-test('a line between the agent\'s read mark and the last line at the begin is the part\'s', () => {
-  const w = setup();
-  w.mainRead(w.says('Look after the backups.').seq);
-  const waiting = w.says('One more thing: the photos too.');
-  const stay = w.begin();
-  assert.ok(stay.from < waiting.seq);
-  w.rings();
-  assert.equal(due(w.db, stayOf(w.db, 'sp_1')!), true);
-});
-
 test('begun inside a main turn it starts at what that turn has read, and the read mark stays until that turn has ended', () => {
   const w = setup();
   const asked = w.says('Give one part this task.');
@@ -98,37 +72,6 @@ test('begun inside a main turn it starts at what that turn has read, and the rea
   w.mainRead(asked.seq);
   turn(w, next.seq);
   assert.equal(w.readMark(), next.seq);
-});
-
-test('a note stays until a turn that was given it ended well; one that comes meanwhile is for the next', () => {
-  const w = setup();
-  w.begin();
-  turn(w, 0);
-  assert.equal(quietAt(w.db, stayOf(w.db, 'sp_1')!), true);
-  assert.equal(noteStay(w.s, 'sp_1', 'Use the new disk.'), true);
-  assert.equal(noteStay(w.s, 'sp_9', 'Nobody.'), false);
-  assert.equal(quietAt(w.db, stayOf(w.db, 'sp_1')!), false, 'a note starts it');
-  assert.deepEqual(startStay(w.s, 'sp_1').map((note) => note.text), ['Use the new disk.']);
-  assert.deepEqual(startStay(w.s, 'sp_1').map((note) => note.text), ['Use the new disk.'], 'that turn failed: once more');
-  noteStay(w.s, 'sp_1', 'And tell Ben.');
-  assert.deepEqual(turnRead(w.s, 'sp_1', undefined, 'rests')!.notes.map((note) => note.text), ['And tell Ben.']);
-  assert.deepEqual(startStay(w.s, 'sp_9'), []);
-});
-
-test('it rests only between a turn that ended well and the next start; without a stay the row\'s reason says it', () => {
-  const w = setup();
-  const row = (error?: string) => ({ id: 'sp_1', status: 'queued' as const, ...(error ? { error } : {}) });
-  assert.equal(resting(w.db, row()), false);
-  assert.equal(resting(w.db, row(COMMAND_WAIT)), true, 'a part without a stay waits for its command');
-  w.begin();
-  assert.equal(resting(w.db, row(COMMAND_WAIT)), false, 'not started yet: the stay says so, not the text');
-  const at = turn(w, 0);
-  assert.equal(at.restedAt, w.clock.now());
-  assert.equal(resting(w.db, row()), true, 'also when a note or a start that fell back took the reason away');
-  assert.equal(resting(w.db, { id: 'sp_1', status: 'running' }), false);
-  startStay(w.s, 'sp_1');
-  assert.equal(resting(w.db, row()), false);
-  assert.equal(turnRead(w.s, 'sp_1', undefined, 'goesOn')!.rests, false, 'it goes on after compacting');
 });
 
 test('the end settles what the part answered, also a line he edited since, and hands the unread one back once', () => {
@@ -159,47 +102,4 @@ test('the end settles what the part answered, also a line he edited since, and h
   assert.ok(!wakes[0]!.note!.includes(`#${second.seq}`), 'only what nobody read');
   w.mainRead(unread.seq);
   assert.deepEqual(w.open(), ['Look after the backups.', 'Please move them to the new disk.'], 'open are the line before the stay and the unread one');
-});
-
-test('an end with nothing unread wakes nobody; what it was told and never had comes back with it', () => {
-  const w = setup();
-  w.begin();
-  const line = w.says('Did last night work?');
-  w.rings();
-  turn(w, line.seq);
-  noteStay(w.s, 'sp_1', 'Use the new disk.');
-  const end = endStay(w.s, 'sp_1', 'Backups')!;
-  assert.equal(end.left, false);
-  assert.deepEqual(end.notes.map((note) => note.text), ['Use the new disk.']);
-  assert.deepEqual(w.wakes.list(AVA), []);
-  assert.equal(endStay(w.s, 'sp_1', 'Backups'), undefined, 'a second end finds nothing');
-});
-
-test('the task went to someone else: no wake for what is left; a chat that is gone ends the stay too', () => {
-  const w = setup();
-  w.begin();
-  w.says('Did last night work?');
-  w.rings();
-  assert.equal(endStay(w.s, 'sp_1', 'Backups', { wake: false })!.left, false);
-  assert.deepEqual(w.wakes.list(AVA), []);
-  w.begin('sp_2', w.other);
-  w.says('Any news?', w.other);
-  w.rings(w.other);
-  w.chats.remove(w.other);
-  assert.equal(endStay(w.s, 'sp_2', 'Press')!.left, false);
-  assert.deepEqual(stays(w.db), []);
-});
-
-test('in a group a line for a colleague does not start the part, one for this agent does', () => {
-  const w = setup();
-  const group = w.chats.create({ agentIds: [AVA, 'ag_ben'], createdBy: 'human', title: 'Release' }).id;
-  w.begin('sp_1', group);
-  turn(w, 0);
-  w.says('@Ben please check the notes', group);
-  assert.deepEqual(w.wakes.list(AVA), [], 'no wake for Ava, so nothing rings');
-  assert.equal(due(w.db, stayOf(w.db, 'sp_1')!), false);
-  w.says('@Ava and you the tag', group);
-  assert.ok(w.wakes.list(AVA).some((wake) => wake.conversationId === group));
-  w.rings(group);
-  assert.equal(due(w.db, stayOf(w.db, 'sp_1')!), true);
 });

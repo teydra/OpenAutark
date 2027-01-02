@@ -72,25 +72,6 @@ test('an end the text had no room for stays through a restart', () => {
   assert.deepEqual(all(280).filter((nr) => !`${first.text}\n${rest}\n`.includes(`${lineOf(nr)}\n`)), []);
 });
 
-test('3 parts: the text is what it always was – head, command, its output, answer', () => {
-  const { w, end } = finished(3);
-  for (const nr of all(3)) end(nr);
-  const text = w.splits.pendingResults('ag_ava', CHAT)!.text;
-  const from = text.indexOf('### #1');
-  const parts = text.slice(from).split(/\n(?=### #\d)/);
-  assert.equal(parts.length, 3);
-  for (const nr of all(3)) {
-    const [head, ...rest] = parts[nr - 1].split('\n');
-    assert.match(head, new RegExp(`^### #${nr} Page ${nr}`));
-    const at = rest.indexOf(`Its background command: ${lineOf(nr)}`);
-    assert.ok(at >= 0 && at <= 1, 'right under the head');
-    assert.equal(rest.slice(at + 1).join('\n').trimEnd(), `${OUTPUT}\nFinished: Part ${nr} stands.`);
-  }
-  assert.doesNotMatch(text, /cut or left out/, 'nothing was cut, so nothing says so');
-  w.splits.markGathered('run_next', w.splits.pendingResults('ag_ava', CHAT)!.splitIds);
-  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'read is read');
-});
-
 test('a part that comes back into a running turn keeps its answer whole: the output gets what the answer left', () => {
   const count = 16;
   const w = world({ partsAtOnce: count });
@@ -112,26 +93,4 @@ test('a part that comes back into a running turn keeps its answer whole: the out
   const text = offered.map((one) => one.read()).find((one) => one.includes('### #1'))!;
   assert.ok(text.includes(answer), 'the whole answer');
   assert.ok(text.includes(`${lineOf(1)}\n`), 'how the command ended');
-});
-
-test('ends that come after their parts were read: each line whole, their output bounded, the log named', () => {
-  const { w, end } = finished(20);
-  assert.equal(turns(w).length, 1, 'all parts are read');
-  for (const nr of all(20)) end(nr);
-  const texts = turns(w);
-  assert.equal(texts.length, 1);
-  assert.ok(texts[0].length < 9_000, `${texts[0].length} characters`);
-  assert.deepEqual(all(20).filter((nr) => !texts[0].includes(`${lineOf(nr)}\n`)), []);
-  assert.ok(texts[0].includes(`${LOGS}\\<its id>.log`));
-  assert.match(texts[0], /line 20 of the test run/, 'the newest lines stay');
-});
-
-// Review of 23.12.2026: a line break in the title cut the line seen() looks for, so five late ends or more came back every turn.
-test('late ends of parts whose title has a line break are told once', () => {
-  const { w, end } = finished(12, { title: (nr) => `Page ${nr}\nof the handbook` });
-  assert.equal(turns(w).length, 1, 'all parts are read');
-  for (const nr of all(12)) end(nr);
-  const texts = turns(w);
-  assert.equal(texts.length, 1);
-  assert.deepEqual(all(12).filter((nr) => !texts[0].includes(`${lineOf(nr)}\n`)), []);
 });

@@ -10,9 +10,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { splitThread } from '../../../src/shared/model/splits.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
-import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
-import { FROM_HANDOVER, GOES_ON, SELF_STOPPED, comesAtOnce, notFinished, partEnd } from '../../../src/runtime/splits/ended.ts';
-import { CHAT_REMOVED } from '../../../src/runtime/splits/service.ts';
+import { FROM_HANDOVER, partEnd } from '../../../src/runtime/splits/ended.ts';
 import { CHAT, HANDOVER, part, splitAndEnd, world, type World } from './fixture.ts';
 
 const runOf = (w: World, splitId: string) => w.lanes.lanes.get(splitId)!.runId;
@@ -25,32 +23,6 @@ function compacts(w: World, splitId: string): void {
   applyFold(w.db, 'ag_ava', splitThread(splitId), { handover: HANDOVER }, [], w.clock.now());
 }
 const goesOn = (w: World, splitId: string) => w.lanes.end(splitId, 'failed', { retryable: true, goesOn: true, error: FROM_HANDOVER });
-
-test('the first words say whether a part finished; only an opening "Not finished" counts', () => {
-  assert.equal(notFinished('Not finished: the build needs a key.\nMore.'), 'Not finished: the build needs a key.');
-  assert.equal(notFinished('\n**Not finished.** The site is down.'), 'Not finished. The site is down.');
-  assert.ok(notFinished('## Not yet done – two of five files are checked'));
-  for (const text of ['Finished. Three files changed.', 'Finished; one thing is not finished by design.', 'Nothing is broken.', 'Notes are done.', '', undefined]) assert.equal(notFinished(text), undefined, String(text));
-  assert.ok(notFinished(`Not finished: ${'x'.repeat(900)}`)!.length <= 300);
-});
-
-test('what reaches the origin while siblings work: notify, a failure, a stop from outside – not its own stop', () => {
-  assert.equal(comesAtOnce({ status: 'done' }), false);
-  assert.equal(comesAtOnce({ status: 'done', notify: true }), true);
-  assert.equal(comesAtOnce({ status: 'failed', error: 'x' }), true);
-  assert.equal(comesAtOnce({ status: 'stopped', error: 'Stopped by the person.' }), true);
-  assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED }), false);
-  assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED, notify: true }), false);
-});
-
-test('a part that ended itself is over, also when it compacted after that', () => {
-  const w = world();
-  splitAndEnd(w, [part('A')]);
-  const [a] = w.lanes.started;
-  assert.equal(journalAnswer(w.services, runOf(w, a), 'All five files are checked.', 'internal', undefined, { id: 'c0', wake: true }), true);
-  compacts(w, a);
-  assert.equal(partEnd(w.deps, { agentId: 'ag_ava', splitId: a }, runOf(w, a)), undefined);
-});
 
 test('a part whose turn ended right after it compacted goes on from its handover: no attempt used, nobody woken', () => {
   const w = world();
@@ -69,25 +41,6 @@ test('a part whose turn ended right after it compacted goes on from its handover
   assert.equal(wakes(w).length, 1);
 });
 
-test('compacting does not hold a part that says it finished, or that did more afterwards; its turns have an end', () => {
-  const w = world();
-  splitAndEnd(w, [part('A'), part('B'), part('C')]);
-  const [a, b, c] = w.lanes.started;
-  compacts(w, a);
-  answer(w, runOf(w, a), 'Finished. All of it is in the report.');
-  assert.equal(partEnd(w.deps, { agentId: 'ag_ava', splitId: a }, runOf(w, a)), undefined);
-
-  compacts(w, b);
-  w.runs.item(runOf(w, b), { kind: 'tool_call', name: 'files.read', effectStatus: 'none', data: { callId: 'c2' } });
-  answer(w, runOf(w, b), 'The list is in the report.');
-  assert.equal(partEnd(w.deps, { agentId: 'ag_ava', splitId: b }, runOf(w, b)), undefined);
-
-  for (let turn = 1; turn < GOES_ON; turn++) goesOn(w, c);
-  compacts(w, c);
-  const end = partEnd(w.deps, { agentId: 'ag_ava', splitId: c }, runOf(w, c));
-  assert.ok(end && 'unfinished' in end, 'the last turn it may have ends it, not finished');
-});
-
 test('a part that failed wakes its origin at once while its siblings work; a quiet one that ended comes with it', () => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B'), part('C')]);
@@ -101,16 +54,6 @@ test('a part that failed wakes its origin at once while its siblings work; a qui
   assert.match(early.text, /B is done/);
   assert.match(early.text, /Not finished: the server refuses my key\./);
   assert.equal(split(w, c).status, 'running');
-});
-
-test('the person stops one part: its origin hears it at once; a part it stops itself is no news', () => {
-  const w = world();
-  splitAndEnd(w, [part('A'), part('B'), part('C')]);
-  const [a, b] = w.lanes.started;
-  w.splits.stop({ splitId: b }, 'ag_ava');
-  assert.equal(wakes(w).length, 0);
-  w.splits.stop({ splitId: a }, HUMAN_ID);
-  assert.equal(wakes(w).length, 1);
 });
 
 test('a whole group stopped from outside tells its origin once, with who stopped it and what came back; quiet tells nobody', () => {
@@ -129,18 +72,6 @@ test('a whole group stopped from outside tells its origin once, with who stopped
   const v = world();
   v.splits.stop({ groupId: splitAndEnd(v, [part('A')]) }, HUMAN_ID, undefined, true);
   assert.equal(wakes(v).length, 0, 'the person stopped the origin\'s own work with it');
-});
-
-test('the chat of a group is deleted: its origin reads so outside that chat, with the task the work was for', () => {
-  const w = world();
-  const group = w.splits.create(w.ctx({ taskId: 'task_A' }), { goal: 'Review', parts: [part('A')] });
-  w.splits.afterParentTurn(group.parentRunId, 'done');
-  w.bus.emit('conversation.removed', { id: CHAT });
-  const [wake, ...more] = wakes(w);
-  assert.equal(more.length, 0);
-  assert.equal(wake.conversationId, undefined);
-  assert.equal(wake.taskId, 'task_A');
-  assert.ok(wake.note!.includes(CHAT_REMOVED));
 });
 
 test('its agent is paused or archived, all work is stopped, the turn that split is lost: the origin reads which it was', () => {

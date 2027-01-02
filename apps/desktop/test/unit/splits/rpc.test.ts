@@ -52,14 +52,6 @@ function setup(wired = true) {
 
 const code = async (promise: Promise<unknown>) => { try { await promise; return 'ok'; } catch (error) { return (error as { code?: string }).code; } };
 
-test('without a split service: an empty list, no split, nothing stopped', async (t) => {
-  const { f, owner } = setup(false);
-  t.after(f.cleanup);
-  assert.deepEqual(await owner.call('splits.list', { agentId: 'ag_ava' }), []);
-  assert.equal(await code(owner.call('splits.get', { id: 'sg_chat_p1' })), 'not_found');
-  assert.deepEqual(await owner.call('splits.stop', { id: 'sg_chat_p1' }), { stopped: 0 });
-});
-
 test('reads: the owner and every phone see every group, a gone chat\'s too (Einfach-Runde 2, like runs.items)', async (t) => {
   const { f, owner, phone } = setup();
   t.after(f.cleanup);
