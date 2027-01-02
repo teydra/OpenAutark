@@ -163,7 +163,7 @@ async function byNumber({ old, fresh }) {
   await fresh.shot('shows-four-digits');
   const digits = fourDigits(await fresh.read('newDigits'));
   await openRequest(old, 'digitsInput', 60_000);
-  await old.type('digitsInput', digits);
+  await old.type('digitsInput', digits.slice(0, 2)); // through the server: the first two
   await old.shot('typed-digits');
   await old.click('digitsConfirm');
   await bothConnected(old, fresh);
@@ -256,12 +256,11 @@ async function joinByNumber({ old: company, fresh }) {
   await fresh.click('firstRunJoin');
   await fresh.see('joinDigits', 120_000);
   await fresh.shot('shows-four-digits');
-  const digits = fourDigits(await fresh.read('joinDigits'));
+  const digits = await fresh.until('the eight digits', async () => /eight digits:\s*(\d{4} ?\d{4})/.exec(await fresh.read('wholeWindow'))?.[1].replace(' ', ''), 60_000);
   await company.see('companyDigits', 60_000);
   await company.shot('somebody-wants-to-join');
   await company.type('companyDigits', digits);
   await company.shot('typed-digits');
-  await company.click('companyDigitsConfirm');
   await company.see('companyAccept', 60_000);
   await company.shot('asks-to-accept');
   await accept(company, fresh);

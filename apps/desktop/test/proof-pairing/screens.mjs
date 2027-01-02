@@ -54,7 +54,7 @@ export const screens = {
   /** Device with My ID: the row that says another device asks. The request also opens by itself as the menu opens. */
   askRow: 'button.my-id-asks',
   /** Where the four digits are typed there. */
-  digitsInput: 'role=textbox[name="The four numbers"]',
+  digitsInput: 'role=textbox[name="The two numbers"]',
   /** No button: typing the last digit is enough. */
   digitsConfirm: '',
   /** Device with My ID, large view: the link as text (there once the QR code shows). */
@@ -77,8 +77,10 @@ export const screens = {
   companyQr: '.add-panel .remote-id-row img.remote-qr-code',
   /** Joiner: the element with its FOUR digits (its spoken label holds them). */
   joinDigits: '.remote-code-big',
+  /** Through the server the company asks for the eight digits that stand under them. */
+  wholeWindow: 'body',
   /** Company side: the request comes into the same window; its digits field and button, then Accept. */
-  companyDigits: '.add-panel input[aria-label="The four digits"]',
+  companyDigits: '.add-panel .remote-request input.remote-typed-input',
   companyDigitsConfirm: '.add-panel button.remote-digits-go',
   companyAccept: '.add-panel .remote-request button:text-is("Accept")',
   /** Joiner: says it is in, or the company stands open. Company side: the second row in Settings › Devices. */
