@@ -29,7 +29,7 @@ const UNIT = rms(Float32Array.from({ length: 512 }, (_, i) => harmonics(i)));
 /** One 85 ms block of a voice whose RMS is `level` (0: silence); `at` keeps the waveform continuous. */
 const block = (level: number, at: number) => Float32Array.from({ length: BLOCK }, (_, i) => (level / UNIT) * harmonics(at + i));
 
-function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () => boolean; turnModels?: () => Promise<TurnModels>; utterance?: (fileId: string) => Promise<void>; upload?: (index: number) => Promise<void>; ticket?: string; opens?: () => Promise<void> } = {}) {
+function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () => boolean; turnModels?: () => Promise<TurnModels>; utterance?: (fileId: string) => Promise<void>; upload?: (index: number) => Promise<void>; ticket?: string; opens?: () => Promise<void>; peopleOnly?: true } = {}) {
   let now = 0;
   let sample = 0;
   let feed: ((samples: Float32Array, rate: number) => void) | undefined;
@@ -53,6 +53,7 @@ function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () =>
     now: () => now,
     speaking: options.speaking,
     turnModels: options.turnModels,
+    peopleOnly: options.peopleOnly,
   });
   const run = (level: number, ms: number) => { for (let t = 0; t < ms; t += BLOCK_MS) { now += BLOCK_MS; feed!(block(level, sample), RATE); sample += BLOCK; } };
   const view = (status: VoiceSessionView['status']) => capture.follow({ id: 'mic_1', conversationId: 'ch_a', status });
@@ -75,6 +76,19 @@ test('a take starts with the pre-roll before the voice, ends after the silence a
   const firstVoice = pcm.findIndex((v) => Math.abs(v) > 0.01);
   assert.ok(firstVoice >= ((PRE_ROLL_MS - 100) * RATE) / 1000, `the take begins before the voice (${firstVoice} samples of quiet)`);
   assert.ok(pcm.length / RATE >= 0.8 + 1.1, 'the whole voice and the silence that ended it');
+  r.capture.close();
+});
+
+test('a microphone open for the people only takes no line and uploads nothing', async () => {
+  const r = rig({ peopleOnly: true });
+  await r.capture.open();
+  r.view('listening');
+  r.run(0, 600);
+  r.run(0.1, 800);
+  assert.equal(r.capture.busy, false);
+  r.run(0, 1400);
+  await r.tick();
+  assert.deepEqual([r.uploads, r.utterances], [[], []]);
   r.capture.close();
 });
 

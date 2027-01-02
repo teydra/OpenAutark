@@ -22,6 +22,9 @@ import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
 import { liveVoice, showVoiceState } from './voice-state.ts';
 import { chatTarget, checkChatTarget, resolveChat } from '../../lib/chat-target.ts';
 import { conversations, loaded, shownConversationId } from '../../lib/store.ts';
+import { conversationMap } from '../../lib/chat-map.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
+import { liveStates } from '../../calls/call-live-store.ts';
 import { can, negotiated } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
@@ -66,13 +69,21 @@ function conversation(): PageConversation {
   return made;
 }
 
-/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build: this voice sends recordings, which stay off there, so a call needs a live voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
+/** Whether an agent is in the chat's running call. */
+const agentIn = (conversationId: string): boolean => liveStates.peek().some((call) => call.conversationId === conversationId && call.state === 'running' && call.agents.some((agent) => agent.role === 'in' || agent.role === 'listening'));
+
+/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast). The iPhone Store build
+ *  sends no recordings, so an agent hears the person only through a live voice there: without one it starts in a meeting alone, for
+ *  the people in it (conversation-audio.ts peopleCapture), and says so when an agent is in. Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
  *  `goesOn`: the chat's call goes on in it after its live voice ended. */
 export async function startVoice(conversationId: string, callId?: string, goesOn = false, chatRef?: string, roomPublished?: string): Promise<boolean> {
   if (iosStoreTextOnly()) {
-    toastError(new Error('In this app a call needs a live voice. You choose one in Settings › Models › Calling.'), 'No live voice for this call');
-    return false;
+    const chat = conversationMap.peek().get(conversationId);
+    const meeting = chat !== undefined && isMeeting(chat.settings);
+    if (!meeting || agentIn(conversationId)) toastError(new Error(meeting
+      ? 'The people here hear you, the agents do not: in this app they need a live voice. You choose one in Settings › Models › Calling.'
+      : 'In this app a call needs a live voice. You choose one in Settings › Models › Calling.'), 'No live voice for this call');
+    if (!meeting) return false;
   }
   const target = chatTarget(conversationId), author = localAuthor();
   if (!target || (chatRef !== undefined && target.chatRef !== chatRef)) return false;

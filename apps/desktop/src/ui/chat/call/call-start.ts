@@ -175,7 +175,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     else if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, still.hungUp(), deps.chatRef); // the last ask may not have gone out, but one before it
   };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
-  // The iPhone Store build has none (voice.ts startVoice): there the ring stays with the person's other devices.
+  // In the iPhone Store build no agent hears that voice (voice.ts startVoice): there the ring stays with the person's other devices.
   const askRing = async () => {
     if (!there || !callId || iosStoreTextOnly()) return;
     await ring(async (here) => { if (here) { await deps.call('calls.start', { conversationId, callId, there: true }); opened = callId; } });

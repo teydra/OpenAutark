@@ -9,7 +9,7 @@ import { AGAIN_MS, LOOK_MS, PATIENCE_MS, watchLiveComes, type LiveComesDeps } fr
 
 type Call = ReturnType<LiveComesDeps['states']>[number];
 type Role = Call['agents'][number]['role'];
-const room = (...roles: Role[]): Call => ({ callId: 'call_a', conversationId: 'ch_a', state: 'running', agents: roles.map((role, at) => ({ id: `ag_${at}`, role })) as Call['agents'] });
+const room = (...roles: Role[]): Call => ({ callId: 'call_a', conversationId: 'ch_a', state: 'running', agents: roles.map((role, at) => ({ id: `ag_${at}`, role })) as unknown as Call['agents'] });
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function setup(first: Call[], over: Partial<LiveComesDeps> = {}) {

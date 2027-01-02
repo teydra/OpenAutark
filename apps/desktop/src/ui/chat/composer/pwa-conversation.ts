@@ -26,6 +26,8 @@ import { speechTicket } from '../call/room-speech.ts';
 import { checkAudience, checkCallTarget, voiceRefusal } from '../call/call-target.ts';
 import { startLeft } from '../call/start-turn.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
+import { microphoneProblem } from '../../lib/dictation-notes.ts';
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { platform } from '../../lib/platform.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -35,7 +37,7 @@ import { leaveCall, linkedAgain, START_LOST, startError, startThroughBreak, thro
 import { leaveLost } from '../call/realtime-call.ts';
 import { staying, type StartAttempt } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
-import { browserCapture, ConversationCapture } from './conversation-audio.ts';
+import { browserCapture, ConversationCapture, peopleCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
 import { browserSpeech, type SpeechOutput } from './device-speech.ts';
 import { stayIn } from '../call/quiet-here.ts';
@@ -440,12 +442,12 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     rpc,
     target: chatTarget,
     holdTopic: holdChatTopic,
-    capture: browserCapture,
+    capture: iosStoreTextOnly() ? peopleCapture : browserCapture,
     speech: browserSpeech(),
     guestReading: beginGuestReading,
     wakeLock: screenWakeLock,
     onHide: onPageHidden,
-    microphoneProblem: () => recordingProblem(), // one recording path (lib/microphone.ts PCM), no MediaRecorder needed
+    microphoneProblem: () => iosStoreTextOnly() ? microphoneProblem() : recordingProblem(), // one recording path (lib/microphone.ts PCM), no MediaRecorder needed
     language: () => navigator.language,
     nameOf: (agentId) => agentMap.peek().get(agentId)?.name,
     shown: shownWith,
