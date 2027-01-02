@@ -1,0 +1,1 @@
+- **In Trust AI, any agent in a chat can take another agent out of it and pass on who leads it.** Until now only the chat's lead could pass the lead on, and only its lead, its creator or the agent's manager could take an agent out. A quiet line in the chat says who did it. Secure mode stays as it was.

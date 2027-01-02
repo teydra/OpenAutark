@@ -197,7 +197,7 @@ test('whatever a phone, a PC or a page can refuse has its own code', () => {
   for (const name of ['CHANGED', 'NO_MORE', 'NOT_HERE']) said.push(own.get(name)!.replaceAll('\\\'', '\''));
   assert.ok(said.length > 20, `${said.length} found`);
   assert.deepEqual(said.filter((one) => whyCode(one) === 'other'), []);
-  assert.equal(whyCode('the phone is locked, only the person can open it: stop with x'), 'locked');
+  assert.equal(whyCode('the phone is locked: stop with x and say so'), 'locked');
 });
 
 test('every reason with a code is still said somewhere in these words', () => {

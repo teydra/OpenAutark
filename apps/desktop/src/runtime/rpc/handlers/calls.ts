@@ -19,6 +19,7 @@ import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { comesHere } from '../../calls/phone-legs.ts';
 import { STAY_MAX, stayIn } from '../../calls/stay.ts';
+import { callAgents } from '../../calls/live/agent-call.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
@@ -170,6 +171,7 @@ export function register(table: HandlerTable): void {
       const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
       if (opened) {
         const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
+        callAgents(ctx.services, callId); // 3.1.157: one at work decides itself
         for (const person of place.people) {
           const state = hub?.state(callId);
           if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
@@ -425,7 +427,7 @@ export function register(table: HandlerTable): void {
     mayCall(ctx, conversationId);
     return { sent: await sendSignal(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
-  table.add('calls.outsideJoin', { agent: 'person', secure: true, params: {
+  table.add('calls.outsideJoin', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of the PC that holds the call, or a try that ended starts again.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },

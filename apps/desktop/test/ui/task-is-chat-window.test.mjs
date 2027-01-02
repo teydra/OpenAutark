@@ -1,5 +1,6 @@
 // Electron window check of 2.1.103 (Stanislaus, 22.12.2026: "you tap a task and are in its chat, not in this odd small
-// overview") with the fake engine in an isolated profile, at PC and at phone width:
+// overview") with the fake engine in an isolated profile, at PC and at phone width. The to-dos are parts of one quest; each
+// has its own chat, where its message, the person's answer and the agent's reply stand:
 //   * the list shows each task's title and its overview – the first paragraph of the agent's message – and not the rest;
 //   * a click on a task shows its chat at the agent's message, whole, with no details view over or beside it – also for a
 //     to-do from before that has no message of its own yet, and for one the person made themselves, which never gets one;
@@ -95,20 +96,20 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
     }));
     assert.equal(await page.locator('.chat-panel').count(), 0, `"${task.title}": no details view`);
   };
-  const answers = async () => (await rpc.call('messages.list', { conversationId: quest.id, limit: 100 })).filter((line) => line.kind === 'answer');
+  const room = (task) => rpc.call('messages.list', { conversationId: task.id, limit: 100 });
+  const answers = async (task) => (await room(task)).filter((line) => line.kind === 'answer');
   /** The person's answer to `task`: one message of theirs that shows in the chat, answered by the agent, off the list. */
   const answered = async (task, words) => {
     await lines.filter({ hasText: words }).last().waitFor({ timeout: 20_000 });
-    const line = (await until('the answer', async () => (await answers()).filter((item) => item.taskId === task.id)))[0];
-    await until('the agent\'s answer', async () => (await rpc.call('messages.list', { conversationId: quest.id, limit: 100 })).some((item) => item.authorId === manager.id && item.kind === 'text' && item.seq > line.seq));
-    assert.equal((await answers()).filter((item) => item.taskId === task.id).length, 1, `"${task.title}": one message`);
+    const line = await until('the answer', async () => (await answers(task))[0]);
+    await until('the agent\'s answer', async () => (await room(task)).some((item) => item.authorId === manager.id && item.kind === 'text' && item.seq > line.seq));
+    assert.equal((await answers(task)).length, 1, `"${task.title}": one message`);
     assert.equal(line.authorKind, 'human');
     await list();
     await row(task).waitFor({ state: 'detached', timeout: 20_000 });
   };
 
-  const room = () => rpc.call('messages.list', { conversationId: quest.id, limit: 100 });
-  const oldLine = await until('the older to-do\'s message', async () => (await room()).find((line) => line.taskId === old.id));
+  const oldLine = await until('the older to-do\'s message', async () => (await room(old)).find((line) => line.authorKind === 'agent'));
   assert.equal(oldLine.authorId, manager.id);
   assert.equal(oldLine.silent, true, 'written at the start: it rings nobody');
 
@@ -131,8 +132,10 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   await page.screenshot({ path: path.join(shots, '02-pc-choice.png') });
   await list(); // its button in the list, tapped twice, is the same one message in the chat
   await row(choice).locator('.w-option', { hasText: 'Wheat ear' }).dblclick();
-  await until('the answer', async () => (await answers()).length === 1);
+  await until('the answer', async () => (await answers(choice)).length === 1);
   await open(form, 'closed from 24 to 26 December');
+  assert.equal(await lines.filter({ hasText: 'Wheat ear' }).count(), 0, 'another to-do of the quest shows its own lines only');
+  await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, choice.id);
   await answered(choice, 'Wheat ear');
 
   // ---- phone width: a plain to-do's Done, tapped twice, and a form

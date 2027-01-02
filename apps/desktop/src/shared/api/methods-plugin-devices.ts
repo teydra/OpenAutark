@@ -132,7 +132,7 @@ declare module '../api/methods.ts' {
     'plugins.cancel': { params: { key: string }; result: { ok: true } };
     /** The icon bar of one of this person's own devices: what they unticked there, and the order. */
     'plugins.bar': { params: { key: string; off: string[]; order: string[] }; result: { ok: true } };
-    /** The person's yes or no to an order that waits at this PC; only their own click. `agreed`: the tick, when `ask` was true. */
+    /** The person's yes or no to an order that waits at this PC; in Secure mode only their own click. `agreed`: the tick, when `ask` was true. */
     'plugins.answer': { params: { mark: string; yes: boolean; agreed?: boolean }; result: { ok: true } };
   }
 }

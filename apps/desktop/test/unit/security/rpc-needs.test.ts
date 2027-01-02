@@ -55,7 +55,10 @@ test('the person\'s own steps: the security setup in every mode; what hands out 
   for (const method of ['security.saveTopic', 'security.answer']) assert.deepEqual(methodNeed(method, {}), { kind: 'person', always: true }, method);
   // CEO 19.12.2026: whose a profile or device is – and all else in the app but the security setup – an agent's in Trust AI mode
   for (const method of ['profiles.save', 'profiles.join', 'profiles.createCompany', 'devices.give', 'devices.giveBack', 'devices.given', 'secrets.browserSources', 'secrets.browserImport', 'agents.context']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
+  // CEO 01.01.2027 ("alles ist erlaubt"): the rest of the app too
+  for (const method of ['moonwalk.start', 'moonwalk.stop', 'plugins.add', 'plugins.allow', 'plugins.answer', 'plugins.rate', 'cloud.start', 'cloud.remove', 'folders.end', 'spaces.archive', 'tasks.now', 'tasks.watchUrl', 'spend.list', 'splits.note', 'calls.outsideJoin']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
   assert.deepEqual(methodNeed('devices.commOnly', {}), { kind: 'person', always: true }, 'a device closed to agents: no agent opens it again');
+  assert.deepEqual(methodNeed('terms.accept', {}), { kind: 'person', always: true }, 'a person agrees to the terms');
   for (const method of ['secrets.export', 'companies.export', 'system.restore', 'remote.connect', 'remote.decide', 'remote.confirm', 'remote.checkCode']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
 });
 

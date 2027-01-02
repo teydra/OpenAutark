@@ -5,8 +5,8 @@
 // company's runtime). For those:
 // What each method needs is its own declaration (rpc/table.ts add, security/rpc-needs.ts):
 // - the person's own steps – the security setup (security.saveTopic, security.answer, settings.update with `security`)
-//   and whatever makes a new device or person token (such a token is a person session, REVIEW-2 5) – are refused in every mode ('person'), what hands out power (exports, restore, linked
-//   PCs: 'person-secure') in Secure mode – Trust AI stays the open system;
+//   and whatever makes a new device or person token (such a token is a person session, REVIEW-2 5) – are refused in every mode ('person'); every other
+//   person's step ('person-secure': exports, restore, plugins, Moonwalk) in Secure mode only – in Trust AI agents may do everything (1.1.2027, 3.1.134);
 // - an approval request's to-do (client id apr:…, tasks/approval-todo.ts) is not finished, changed or removed through
 //   the tasks/todos methods – it ends with the person's answer (REVIEW-2 11);
 // - every other method that changes something passes the switch it declares (a tool call of its kind passes the same):
@@ -134,8 +134,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   if (taken) throw new WorkforceError('forbidden', `Refused: wf ${method} is an outside step. ${taken}`);
   const name = personName(ctx);
   const security = (ctx.services as Partial<Pick<HandlerContext['services'], 'security'>> | undefined)?.security;
-  // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and
-  // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
+  // Trust AI mode is the open system (owner 19.11.2026, 1.1.2027): only what 'person' names stays the person's there (rpc-needs.ts).
   // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
   if (need.kind === 'person' && (need.always || ctx.scope.guest || plugin !== undefined || modeOf(security) !== 'trust')) {
     throw new WorkforceError('forbidden', personOnlyText(method, name));

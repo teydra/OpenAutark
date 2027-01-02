@@ -70,7 +70,7 @@ export interface SideBrowserCall {
   agent: { id: string; name: string };
   /** The chat the agent works for (the opener of a tab it opens). */
   chat?: string;
-  /** close: the person asked for this tab to be closed, although it is not this agent's own. */
+  /** close: also a tab that is not this agent's own, or that the person has in front of them – the agent works in Trust AI mode, or the person asked for it. */
   asked?: boolean;
   url?: string;
   /**

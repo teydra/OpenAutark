@@ -14,6 +14,7 @@ import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWork
 import { MoonPhone } from '../phone/moon-run.ts';
 import type { MoonScreen } from '../phone/moon-touch.ts';
 import { DUMP_FORMAT, renderDump } from '../phone/uiautomator.ts';
+import { modeOf } from '../security/policy.ts';
 import type { ComputerCaller } from './lease.ts';
 import { PC_RULES } from './moon-rules.ts';
 import { MoonPcSide, type PcHands, type PcSideDeps } from './moon-side.ts';
@@ -68,10 +69,12 @@ export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, op
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
   const marks = live && moonMarksOf(services);
+  const { host } = services;
   const side = new MoonPcSide({
-    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, asked, early, ahead,
+    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, asked, early, ahead, trust: modeOf(services.security) === 'trust',
     // One mark at a time, around what the next step touches. A mark that can't be drawn never holds the step.
     ...(marks ? { mark: (box) => { try { marks.clear({ job: live.id }); marks.draw({ job: live.id, kind: 'circle', box }); } catch { /* only a mark */ } } } : {}),
+    ...(services.settings.get().moonwalk?.showInRecordings && host.moonAside ? { aside: (on) => host.moonAside!(on) } : {}),
   });
   const hand = new MoonPhone(side);
   const named = (): void => { const { place } = side; if (place) live?.program(programName(place)); };

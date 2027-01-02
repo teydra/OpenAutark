@@ -134,20 +134,18 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   const row = (id, title) => group(id).locator('.set-row', { has: page.locator('.set-row-label', { hasText: title }) });
   const says = (locator, text, ms = 60_000) => locator.filter({ hasText: text }).first().waitFor({ timeout: ms });
   const shot = async (name, at) => { await at?.scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
-  const open = async () => { await page.evaluate(() => { location.hash = '#/settings/plugins'; }); await group('plugin-device').waitFor({ timeout: 60_000 }); };
-  const tab = (name) => page.getByRole('radiogroup', { name: 'Plugins' }).getByRole('radio', { name, exact: true }).click({ timeout: 15_000 });
-  const device = page.getByRole('combobox', { name: 'Device', exact: true });
+  const open = async () => { await page.evaluate(() => { location.hash = '#/settings/plugins'; }); await page.locator('#settings-plugins, #settings-device-plugins').waitFor({ timeout: 60_000 }); };
+  const device = group('plugin-device'); // the line that says the page is about another device
   const pick = async (name) => {
-    await tab('Installed');
-    await device.click();
-    await page.getByRole('option', { name }).click({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'More ways and devices', exact: true }).click({ timeout: 15_000 });
+    await page.getByRole('menuitemcheckbox', { name }).click({ timeout: 10_000 });
     await (name === 'Laptop' ? group('device-plugins') : group('plugins')).waitFor({ timeout: 10_000 });
   };
   const search = group('plugin-search');
   const ways = search.getByRole('radiogroup', { name: 'Install on' });
   const way = (label) => ways.getByRole('radio', { name: label, exact: true });
   const yes = search.getByRole('button', { name: 'Install', exact: true });
-  const ask = async (title) => { await tab('Discover'); await search.getByRole('button', { name: `Install ${title}`, exact: true }).click({ timeout: 30_000 }); await ways.waitFor({ timeout: 30_000 }); };
+  const ask = async (title) => { await search.getByRole('button', { name: `Install ${title}`, exact: true }).click({ timeout: 30_000 }); await ways.waitFor({ timeout: 30_000 }); };
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
   let off = false; // Laptop is stopped
@@ -208,7 +206,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await pick('Laptop');
     await says(row('device-plugins', 'Garden'), 'Enabled there, and has a dashboard');
     await shot('2-laptop-page');
-    await tab('Discover');
     await says(row('plugin-search', 'Garden'), 'Installed there');
     await pick('Studio PC');
   });
@@ -223,7 +220,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await shot('3-install-while-off', ways);
     await yes.click();
     await until(() => has('here', 'recipes'), Boolean, 'Recipes on this device');
-    await tab('Installed');
     const order = row('plugin-orders', 'Recipes');
     await says(order, 'Laptop: installs it when it is back online');
     await shot('3-waits-for-laptop', order);
@@ -259,7 +255,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await shot('4-bar-of-laptop', group('device-bar'));
     await pick('Studio PC');
     assert.equal(await page.locator('.rail-dashboards [data-dashboard]').count(), 2, 'both are still in the bar here');
-    await shot('4-bar-here', group('dashboard'));
+    await shot('4-bar-here', group('plugins'));
   });
 
   await part('5 a plugin for phones says so, and no bar of a PC offers it', async () => {
@@ -279,7 +275,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   });
 
   await part('5b the question says it is for phones before the yes', async () => {
-    await tab('Discover');
     await search.getByRole('button', { name: 'Steps on other devices', exact: true }).click();
     await ways.waitFor({ timeout: 30_000 });
     await says(row('plugin-search', 'Steps'), 'Its dashboard shows on phones only.', 10_000);
@@ -295,7 +290,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await way('All my devices').check();
     await yes.click();
     await until(() => has('here', 'tides'), Boolean, 'Tides on this device');
-    await tab('Installed');
     const order = row('plugin-orders', 'Tides');
     await order.getByRole('button', { name: 'Pause everywhere Tides', exact: true }).click({ timeout: 30_000 });
     await order.getByRole('button', { name: 'Resume everywhere Tides', exact: true }).waitFor({ timeout: 30_000 });
@@ -325,7 +319,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     const { asks } = await until(() => laptop.client.call('plugins.devices', {}), (list) => list.asks.length === 1, 'the question on Laptop');
     assert.deepEqual([asks[0].plugin, asks[0].want], ['mila.reading', 'install']);
     await until(() => stageOf('mila.reading'), (stage) => stage === 'asks', 'this device to know that it waits there');
-    await tab('Installed');
     await says(row('plugin-orders', 'Reading'), 'Laptop: waits for a yes there');
     await shot('6-waits-for-a-yes', row('plugin-orders', 'Reading'));
     await page.waitForTimeout(5_000); // longer than an order without a question takes
@@ -346,10 +339,11 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
       for (const [name, width, height] of [['narrow', 640, 480], ['wide again', 1280, 900]]) {
         await size(width, height);
         await page.waitForTimeout(1_000);
-        assert.match(await device.innerText(), /^Laptop/, `${name}: what is pressed now would be done on another device`);
+        assert.match(await device.innerText(), /^You see “Laptop”/, `${name}: what is pressed now would be done on another device`);
       }
     } finally { await size(1280, 900); }
-    await pick('Studio PC');
+    await device.getByRole('button', { name: 'Back to this device', exact: true }).click();
+    await group('plugins').waitFor({ timeout: 10_000 });
   });
 
   await part("7 Laptop's page in every look", async () => {

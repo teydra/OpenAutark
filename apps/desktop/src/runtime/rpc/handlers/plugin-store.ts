@@ -2,7 +2,7 @@
 // Who may call: looking is open to people and agents. Installing and updating is the person's, and in Trust AI mode also this
 // company's own agents'; the refusal for everyone else stands in the call itself, because it hands over the link. A dashboard
 // and a plugin's own session reach none of these four (security/page-calls.ts, plugin-calls.ts, and here once more).
-// Stars and switching on again are the person's own click, in every mode. Installing on other devices too (`on`) follows the
+// Stars and switching on again go the same way. Installing on other devices too (`on`) follows the
 // rules of plugin-devices.ts on top.
 // Owns: param checks, these rules, and what an agent gets to read. Never: what an install does.
 
@@ -46,7 +46,7 @@ function callerOf(ctx: HandlerContext, id: string): StoreCaller {
 const deviceOf = ({ scope }: HandlerContext): string | undefined => (scope?.kind === 'device' ? scope.deviceId : scope && isPersonScope(scope) ? OWN_BAR : undefined);
 
 function mustClick(ctx: HandlerContext, what: string): void {
-  if (!ctx.scope || !isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', `Only the person ${what}, in Autark's window or on their phone.`);
+  if (!ctx.scope || (!isPersonClick(ctx.scope) && !trustsCaller(ctx))) throw new WorkforceError('forbidden', `Only the person ${what}, in Autark's window or on their phone.`);
 }
 
 export function register(table: HandlerTable): void {
@@ -84,7 +84,7 @@ export function register(table: HandlerTable): void {
     return answer.step === 'look' && !caller.person ? plainLook(answer) : answer;
   });
 
-  table.add('plugins.rate', { agent: 'person', secure: true, params: {
+  table.add('plugins.rate', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: "The person's stars for a plugin that is installed from the store.",
     properties: { id: ID, stars: { type: 'integer', minimum: 1, maximum: 5 } }, required: ['id', 'stars'], additionalProperties: false,
   } }, async (params, ctx) => {
@@ -96,7 +96,7 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('plugins.again', { agent: 'person', secure: true, params: {
+  table.add('plugins.again', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'Switches on again what the store took out.', properties: { id: ID }, required: ['id'], additionalProperties: false,
   } }, async (params, ctx) => {
     mustClick(ctx, 'switches this on again');

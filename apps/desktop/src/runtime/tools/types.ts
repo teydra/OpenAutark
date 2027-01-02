@@ -98,6 +98,8 @@ export interface ToolContext {
   deviceId?: string;
   services: RuntimeServices;
   signal: AbortSignal;
+  /** Somebody calls this agent (McpHub.letGo): a call that waits on a command answers now, and the command runs on. */
+  letGo?: AbortSignal;
   /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
   requestedMoonwalk?(): boolean;
   /** The turn holds a line this PC's person wrote or said themselves (context/moon-order.ts ownerLine). */
@@ -141,6 +143,13 @@ export function localAgentId(ctx: ToolContext): string | undefined {
   if (typeof id !== 'string' || !id.trim()) return undefined;
   const agent = turn.org.get(id);
   return agent?.id === id && agent.archivedAt === undefined ? id : undefined;
+}
+
+/** Under whom what a call leaves behind here is kept (its run, a command that runs on). Ids are unique only within one
+ *  company, so the agent of another company counts under that company's name, never as the agent here that has its id. */
+export function ownerKey(ctx: Pick<ToolContext, 'agent' | 'fromCompany'>): string {
+  const id = ctx.agent?.id ?? '';
+  return ctx.fromCompany === undefined ? id : `company:${ctx.fromCompany}:${id}`;
 }
 
 /** B-054: longest ToolContext.wakeNote. */

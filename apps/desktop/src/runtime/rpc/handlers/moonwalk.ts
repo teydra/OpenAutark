@@ -1,7 +1,7 @@
 // RPC handlers: Moonwalk for the person (shared/model/moonwalk.ts). They start a job of their own in the PC's side panel, in
 // the PC's programs (its words decide which: computer/moon-place.ts) or, from Autark's app on a phone, on that phone; see what every running job does at this moment, an agent's too, and stop
 // it. The owner's phone reaches them over a secure transport and works the same panel. An agent has its own tool for this (browser.moonwalk), with its own gates: these calls
-// skip them because the person sits in front of the job, so they are the person's alone in every mode.
+// skip them because the person sits in front of the job, so in Secure mode they are the person's alone.
 // Owns: the param checks and who may call. Never: runs a job (browser/, computer/ and phone/moon-person.ts) or keeps the list (browser/moon-live.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -36,14 +36,14 @@ function callersPhone(ctx: HandlerContext): { id: string; name: string } {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('moonwalk.state', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.state', { agent: 'person-secure', secure: true, params: {
     ...NONE, description: 'The Moonwalk jobs this PC runs right now, in a browser tab, a program or on a phone, and how the person\'s own ended.',
   } }, (_params, ctx) => {
     personsTabs(ctx);
     return moonLiveOf(ctx.services).state();
   });
 
-  table.add('moonwalk.start', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.start', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Starts the person\'s own Moonwalk job on this PC. Its words decide between a new tab of the side panel and the PC\'s programs; with `pc` it is the programs. `phone`: it works the apps of the phone this call comes from instead. `earlier`, with `phone`: what the person ordered before in the bubble\'s open session, [] for its first job; the bubble shows the answer, so no notice comes.',
     properties: { job: { type: 'string', minLength: 1, maxLength: 4000 }, phone: { type: ['boolean', 'null'] }, pc: { type: ['boolean', 'null'] }, earlier: { type: ['array', 'null'], maxItems: 3, items: { type: 'string', maxLength: 4000 } } },
@@ -103,7 +103,7 @@ export function register(table: HandlerTable): void {
     return { ready, ...(app ? { app } : {}) };
   });
 
-  table.add('moonwalk.stop', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.stop', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'Ends one Moonwalk job, an agent\'s too; without an id all of them.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false,
   } }, (params, ctx) => {
@@ -115,7 +115,7 @@ export function register(table: HandlerTable): void {
     return live.state();
   });
 
-  table.add('moonwalk.say', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.say', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'Words the person adds to a running Moonwalk job that takes them (`hears`).',
     properties: { id: { type: 'string', maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['id', 'text'], additionalProperties: false,
   } }, (params, ctx) => {
@@ -144,14 +144,14 @@ export function register(table: HandlerTable): void {
     });
   });
 
-  table.add('moonwalk.marks', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.marks', { agent: 'person-secure', secure: true, params: {
     ...NONE, description: 'What Moonwalk writes and draws over this PC\'s screen right now.',
   } }, (_params, ctx) => {
     personsTabs(ctx);
     return moonMarksOf(ctx.services).state();
   });
 
-  table.add('moonwalk.unmark', { agent: 'person', secure: true, params: {
+  table.add('moonwalk.unmark', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'Takes one text, circle or arrow of Moonwalk off this PC\'s screen; without an id all of them.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false,
   } }, (params, ctx) => {

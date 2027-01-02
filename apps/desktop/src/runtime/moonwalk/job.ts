@@ -22,6 +22,7 @@ import type { MoonFound, MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
 import { brokeOff } from './job-ends.ts';
+import { isSilent } from './job-whole.ts';
 import { handsOn, takesBack } from './display.ts';
 import { digitOn } from './pad.ts';
 import { JobDraw } from './job-draw.ts';
@@ -87,10 +88,7 @@ class Walk extends JobDraw {
     }
     if (c.tail && !repeatsName(c.tail, nameOf(page, c.n))) {
       const words = quotedOnly(c.tail);
-      if (words === null) {
-        this.note({ talk: line });
-        return;
-      }
+      if (words === null) return this.passOver(c, line);
       // Its letter is missing. Passed over as talk, the Send right behind it would send an empty mail (seen with Haiku, 29.12.2026).
       if (page.kinds[c.n ?? 0] !== 'field') {
         this.failed.push(`"${line.slice(0, 80)}" is no command`);
@@ -193,6 +191,7 @@ class Walk extends JobDraw {
     }
     if (await this.spokeOn(c)) return; // the worker reads that first
     this.went.add(line.trim());
+    this.goes(c);
     if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);
     if (c.do === 'touch') return this.sketch(c.text!);
@@ -314,11 +313,14 @@ class Walk extends JobDraw {
     const meanwhile = this.tellWorker();
     const unheard = this.unheard;
     this.unheard = false;
+    const went = failed.filter(isSilent);
+    const open = failed.filter((why) => !isSilent(why));
     return page.safe([
       head,
-      this.help && !this.help.asked ? `YOU TAKE OVER THIS SPOT from a quicker model that is stuck here (${this.help.why}). Find the way it did not see. Stop with x only when there is none.\n` : '',
+      this.help && !this.help.asked ? `YOU TAKE OVER THIS SPOT from a quicker model that is stuck here (${this.help.why}). ${this.silent ? 'The presses that changed nothing went through, this page only does not show them: never send them again. ' : ''}Find the way it did not see. Stop with x only when there is none.\n` : '',
       added ? `THE PERSON ADDS TO THE JOB: ${added}\n` : '',
-      failed.length ? `NOT DONE: ${failed.join('; ')}\n` : '',
+      went.length ? `DONE: ${went.join('; ')}\n` : '',
+      open.length ? `NOT DONE: ${open.join('; ')}\n` : '',
       did.length && !messages.length ? `DONE by the program: ${did.join(', ')}\n` : '',
       unheard ? 'NOTHING OF YOUR LAST ANSWER RAN.\n' : '',
       meanwhile.length && messages.length ? `PRESSED MEANWHILE by the program for this JOB: ${meanwhile.join(', ')}. Go on from here.\n` : '',
@@ -339,6 +341,7 @@ class Walk extends JobDraw {
     this.blind = false;
     this.dropped = false;
     this.went.clear();
+    this.newAnswer();
     let chain = Promise.resolve();
     const broke: unknown[] = [];
     /** The lines so far, and what they still draw. */

@@ -48,7 +48,7 @@ import { standingHash, standingNews, standingOf, startOf } from './stable-delta.
 import { foldPending, readFold, withoutContextLine } from './compact.ts';
 import { freshStart, freshText, handoverAgain, readOrders } from '../context/fresh-start.ts';
 import { ordersText, revisionsOf } from '../context/orders.ts';
-import { isPaused } from '../../shared/model/tasks.ts';
+import { isPaused, roomOf } from '../../shared/model/tasks.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { beginsAnew, chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
@@ -131,6 +131,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
       }
     }
   }
+  // My own work brings me back into its room when somebody took me out of it (tasks/thread.ts settle).
+  if (task && request.conversationId === roomOf(task) && task.assigneeKind === 'agent' && task.assigneeId === agent.id) roomFor(services, task, agent.id);
   const conversationId = request.conversationId ?? (task && !mailMarker(request.origin) ? roomFor(services, task, agent.id) : undefined);
   const conversation = conversationId ? services.chats.get(conversationId) : undefined;
   if (conversationId && !conversation) return undefined;

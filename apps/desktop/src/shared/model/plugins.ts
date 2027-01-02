@@ -117,6 +117,6 @@ export function withoutPlugin(choice: PluginChoice | undefined, id: string): Plu
   if (!paused && !limited && !Object.keys(bars).length) return undefined;
   return { ...(paused ? { paused: rest(choice!.paused) } : {}), ...(Object.keys(bars).length ? { bars } : {}), ...(limited ? { only: { [id]: null } } : {}) };
 }
-/** A plugin's name in the address of Settings › Plugins: `discover` is the other page's, so a folder of that name is `/discover` (no folder name holds a slash). */
+/** A plugin's name in the address of Settings › Plugins: `discover` is an older address of the page itself, so a folder of that name is `/discover` (no folder name holds a slash). */
 export const pluginEntryName = (id: string): string => (id === 'discover' ? '/' + id : id);
 export const pluginLink = (id: string): string => '#/settings/plugins/' + encodeURIComponent(pluginEntryName(id));

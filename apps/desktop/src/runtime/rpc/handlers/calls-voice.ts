@@ -12,9 +12,11 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { TRANSPORT } from '../../calls/voice/engine-choice.ts';
-import { callRecordOf } from '../../calls/call-row.ts';
+import { callRecordOf, quiet } from '../../calls/call-row.ts';
 import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
+import { voiceAgentOf } from '../../calls/voice/voice-setup.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
+import { startsEmpty } from '../../calls/live/calls-chat.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
 import { takeMicTurn } from '../../calls/live/mic-turns.ts';
 import { roomMic } from '../../calls/topics/speech.ts';
@@ -35,6 +37,13 @@ function voice(ctx: Pick<HandlerContext, 'services'>) {
   return calls;
 }
 
+/** Whether a live voice has an agent to speak as: always outside a meeting; in one only with an agent seated in its call. */
+function speaksIn(s: HandlerContext['services'], conversationId: string): boolean {
+  if (!startsEmpty(s, conversationId)) return true;
+  const callId = liveOf(s)?.hub.byChat(conversationId)?.callId;
+  return quiet(() => !!voiceAgentOf(s, conversationId, undefined, callId), false);
+}
+
 export function register(table: HandlerTable): void {
   table.add('calls.engines', { agent: 'open', params: {
     type: 'object',
@@ -42,8 +51,10 @@ export function register(table: HandlerTable): void {
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    id(input(params), 'conversationId');
-    return voice(ctx).engines();
+    const conversationId = id(input(params), 'conversationId');
+    const offers = voice(ctx).engines();
+    // A meeting without an agent has nobody a live voice could speak as: none is named, and none is missed.
+    return speaksIn(ctx.services, conversationId) ? offers : { engines: offers.engines };
   });
   table.add('calls.voiceOffer', { agent: 'person', params: {
     type: 'object',

@@ -26,12 +26,13 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['changed', /the screen changed: look again/],
   ['unknown', /refused without a reason known here/],
   ['silent', /answered only now|still working on it/],
+  ['silent_page', /this page shows nothing for them/],
   ['nothing_changed', /the page did not change|nothing changed on the page|changed nothing on this screen/],
   ['page_asks', /asks something first|a window opened/],
   ['page_says', /the page says/],
   ['not_shown', /do not stand on (?:the|any) page/],
   // somebody else, or not allowed
-  ['locked', /is locked, only the person can open it/],
+  ['locked', /is locked: stop with x/],
   ['secret_field', /a secret field: only a saved login goes in there|a secret field, no user name goes in there/],
   ['person_touched', /the person is using the mouse|Android broke the touch off/],
   ['agent_has_it', /another agent has the mouse/],
@@ -48,6 +49,8 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['done_already', /the program did just this already/],
   ['already_on', /stands on already/],
   ['final', /nothing takes this press back/],
+  ['not_whole', /compare it with every part of the JOB/],
+  ['passed_over', /these lines pressed nothing/],
   ['look_first', /look at this page first|read first what|you have to see|stands in this field already/],
   // the answer
   ['no_command', /is no command|no command came/],

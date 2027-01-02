@@ -387,7 +387,7 @@ export class CallLive implements CallLiveHub {
     if ((role === 'in' || role === 'listening') && prior !== 'in' && prior !== 'listening') joinedVoiceSeat(entry.voices.values(), agentId);
     const before = at >= 0 ? agents[at] : { agentId, name: quiet(() => this.s.org.get(agentId)?.name, undefined) ?? agentId, since: now };
     const next: CallAgentState = { ...before, role, by, since: now, ...(why ? { why: why.slice(0, 200) } : {}) };
-    if (role !== 'in') delete next.speaking;
+    delete next.asked; if (role !== 'in') delete next.speaking;
     if (at >= 0) agents[at] = next; else agents.push(next);
     entry.state = { ...entry.state, agents, ...(role === 'in' && !entry.state.lead ? { lead: agentId } : {}) }; // a people-only call: the first agent in leads
     if (role === 'in') entry.inEver.add(agentId);

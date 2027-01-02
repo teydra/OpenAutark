@@ -19,7 +19,6 @@ import { personalAssistant } from '../day/assistant.ts';
 import { mayUseAgent } from '../people/access.ts';
 import { KvRepo } from '../store/kv.ts';
 import { namesFor } from '../tasks/names.ts';
-import { roomOf } from '../tasks/thread.ts';
 import { peopleHere, type PeopleListsDeps } from './people-lists.ts';
 
 export type TodoCareDeps = PeopleListsDeps & Pick<RuntimeServices, 'db'>;
@@ -63,19 +62,20 @@ function standIn(s: TodoCareDeps, agents: readonly Agent[], who: string): string
 
 /**
  * The newest spoken line about a to-do (silent agent lines – its notes, and a question that mentions nobody – are none: the
- * person never saw them). A part's chat is its quest's: there an agent's line counts when it carries the part, and a person's
- * line after it counts too, as their answer may carry no task.
+ * person never saw them). A part of a quest was spoken about in the quest's chat until it had its own (#1434): there an
+ * agent's line counts when it carries the part, and a person's line after it counts too, as their answer may carry no task.
  */
 function lastLine(s: TodoCareDeps, task: Task): { author: string; at: number } | undefined {
-  const room = roomOf(task);
-  const newest = (where: string, args: Array<string | number>) => s.db.all<{ author: string; at: number; seq: number }>(
+  const newest = (room: string, where: string, args: Array<string | number>) => s.db.all<{ author: string; at: number; seq: number }>(
     `SELECT author_kind AS author, created_at AS at, seq FROM messages WHERE conversation_id = ? AND kind = 'text' AND state = 'final'
        AND ${where} ORDER BY seq DESC LIMIT 1`,
     [room, ...args],
   )[0];
-  if (!task.parentId) return newest("(author_kind = 'human' OR (silent = 0 AND (task_id IS NULL OR task_id = ?)))", [task.id]);
-  const about = newest("task_id = ? AND (silent = 0 OR author_kind = 'human')", [task.id]);
-  return about?.author === 'agent' ? newest("author_kind = 'human' AND seq > ?", [about.seq]) ?? about : about;
+  const own = newest(task.id, "(author_kind = 'human' OR (silent = 0 AND (task_id IS NULL OR task_id = ?)))", [task.id]);
+  if (!task.parentId) return own;
+  const about = newest(task.parentId, "task_id = ? AND (silent = 0 OR author_kind = 'human')", [task.id]);
+  const before = about?.author === 'agent' ? newest(task.parentId, "author_kind = 'human' AND seq > ?", [about.seq]) ?? about : about;
+  return own && before ? (before.at > own.at ? before : own) : own ?? before;
 }
 /** The open to-dos left open long enough that `agentId` keeps, the longest untouched first. */
 function staleFor(s: TodoCareDeps, agentId: string): Stale[] {

@@ -1,5 +1,6 @@
-// A person's "Use my words for invitations" on the meeting screen: what ends it, and that the PC is told at once. The real
-// button, microphone signal and phone routes run in a tiny DOM with a PC and an Android app that answer from here.
+// Invitations from what a person says in a company meeting: the one question, its three answers, what shares their words by
+// itself afterwards and what ends it. The real question, microphone signal and phone routes run in a tiny DOM with a PC and an
+// Android app that answer from here.
 // Owns: these assertions. Never: a real microphone, phone, network or layout.
 
 import assert from 'node:assert/strict';
@@ -18,16 +19,20 @@ const stubs: Record<string, string> = {
     export const rpc = { status: signal('open'), call: (method, params) => pc.call(method, params) };
     export const dropThisLink = () => () => { pc.dropped++; };`,
   'lib/store.ts': `import { signal } from '@preact/signals';
-    export const isMobile = signal(false), shownConversationId = signal(null), conversationMap = signal(new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company', roomMatching: true } }]]));`,
+    export const isMobile = signal(false), shownConversationId = signal(null), conversationMap = signal(new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company'} }]]));
+    export const settings = signal({ preferences: { meetingInvites: 'ask' } });
+    export const updatePreferences = async (patch) => { if (pc.saveFails) throw new Error('no link'); pc.saved.push(patch.meetingInvites); settings.value = { preferences: patch }; };`,
+  'meeting/room-topics.ts': `import { signal } from '@preact/signals'; export const topics = signal([{ conversationId: 'ch_room', callId: 'call_1', canMatch: true }, { conversationId: 'ch_room', callId: 'call_2', canMatch: true }]);
+    export const useRoomTopics = () => topics.value; export const roomTopic = (list, id, callId) => list.find((one) => one.conversationId === id && one.callId === callId);`,
   'lib/microphone.ts': 'export const openMicrophone = (listen, opts) => pc.open(listen, opts);',
   'chat/composer/device-speech.ts': 'export const deviceSpeech = { speaking: () => pc.speaking };',
-  'lib/toasts.ts': 'export const toastError = () => {};',
+  'lib/toasts.ts': 'export const toastError = () => { pc.errors++; };',
   'pwa/native-port.ts': 'export const nativeCan = () => true, sendNative = () => true; export const onNative = (type, run) => { pc.phone[type] = run; };',
 };
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h, render } from 'preact'; import { act } from 'preact/test-utils';
-    import { RoomSpeechControl } from './meeting/RoomSpeechControl.tsx'; import { askPhoneRoutes } from './calls/phone-route.ts';
+    import { signal } from '@preact/signals'; import { RoomInviteQuestion } from './meeting/RoomInviteQuestion.tsx'; import { watchRoomWords } from './meeting/room-listening.ts'; import { askPhoneRoutes } from './calls/phone-route.ts';
     export { rpc } from './lib/rpc.ts'; export { setCallMuted } from './chat/call/mute.ts'; export { microphoneChanged, tabPlaying, microphoneIn, soundArrived } from './chat/call/call-sound.ts';
     import { speechTicket } from './chat/call/room-speech.ts';
     export const ticket = () => speechTicket(() => ({ conversationId: 'ch_room', chatRef: 'ref_1' }));
@@ -35,8 +40,12 @@ const bundle = await build({
     export { voiceSessions } from './lib/shell-state.ts';
     export { setCallVolume } from './chat/call/call-volume.ts';
     export { rememberAudio } from './chat/call/audio-devices.ts';
-    export const show = (root) => { askPhoneRoutes(); return act(() => render(h(RoomSpeechControl, { conversationId: 'ch_room', callId: 'call_1' }), root)); };
-    export const leave = (root) => act(() => render(null, root));` },
+    import { session } from './lib/session.ts'; session.value = { kind: 'owner', allowedMethods: [] };
+    export { onlyThisNow } from './meeting/room-listening.ts';
+    export { settings, conversationMap } from './lib/store.ts'; export { topics } from './meeting/room-topics.ts';
+    export const here = signal({ conversationId: 'ch_room', callId: 'call_1' });
+    export const show = (root) => { askPhoneRoutes(); const off = watchRoomWords(() => here.value);
+      act(() => render(h(() => here.value ? h(RoomInviteQuestion, here.value) : null, null), root)); return () => { off(); act(() => render(null, root)); }; };` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -64,8 +73,12 @@ interface Page {
   ticket(): string | undefined;
   setCallVolume(value: number): void;
   rememberAudio(patch: { input?: string }): void;
-  show(root: Node): Promise<void>;
-  leave(root: Node): Promise<void>;
+  settings: { value: { preferences: { meetingInvites?: string } } };
+  conversationMap: { value: Map<string, object> };
+  onlyThisNow: { value: boolean };
+  topics: { value: { conversationId: string; callId: string; canMatch?: true }[] };
+  here: { value: { conversationId: string; callId: string } | undefined };
+  show(root: Node): () => void;
 }
 interface Ask { action: string; ticket: string; conversationId: string; callId: string; chatRef?: string; stamp?: number; wav?: string; epoch?: number }
 
@@ -89,6 +102,9 @@ async function screen(t: TestContext) {
       return { stream: opts.stream ?? stream, close: () => { mic.closed = true; } };
     },
     dropped: 0,
+    errors: 0,
+    saved: [] as string[],
+    saveFails: false,
     phone: {} as Record<string, (msg: object) => void>,
     /** What the PC says to each action; a promise: it answers late. */
     says: { allow: { active: true }, here: { active: true }, stop: { active: false } } as Record<string, unknown>,
@@ -105,10 +121,12 @@ async function screen(t: TestContext) {
   const context = vm.createContext({ document, pc, crypto, Date, btoa, performance, setTimeout, clearTimeout, queueMicrotask, console, localStorage, addEventListener: windows.addEventListener.bind(windows) });
   vm.runInContext(bundle.outputFiles[0]!.text, context);
   const page = context.page as Page;
-  await page.show(root);
-  t.after(() => page.leave(root));
-  const button = () => root.all('button')[0]!;
-  const tap = async () => { button().fire('click'); await settle(); };
+  t.after(page.show(root));
+  const tap = async (label: string) => { root.all('button').find((one) => one.textContent === label)!.fire('click'); await settle(); };
+  /** The answer they gave before, in Settings or an earlier meeting. */
+  const answer = (meetingInvites: string) => { page.settings.value = { preferences: { meetingInvites } }; };
+  const begin = async () => { answer('always'); await settle(); };
+  const tickets = () => new Set(asks.map((one) => one.ticket)).size;
   const said = () => asks.map((one) => one.action);
   const route = (current: string) => pc.phone['call.audioRoutes']!({ routes: ['earpiece', 'speaker', 'bluetooth'], current });
   /** Another window picks a microphone, and the browser tells this one. */
@@ -119,33 +137,104 @@ async function screen(t: TestContext) {
     const silence = new Float32Array(tone.length);
     for (let i = 0; i < voiced + quiet; i++) mic.listen(i < voiced ? tone : silence, rate);
   }
-  return { root, page, pc, asks, button, tap, said, route, elsewhere, beat, sound, mics, track, stream };
+  return { root, page, pc, asks, tap, answer, begin, tickets, said, route, elsewhere, beat, sound, mics, track, stream };
 }
 
-test('sharing begins with a tap and ends with another, for one ticket; the page says every second that it still shares', async (t) => {
-  const { button, tap, asks, said, beat, pc } = await screen(t);
-  assert.deepEqual(said(), [], 'nothing without a tap');
+test('before a yes nothing is shared; "Yes, always" is asked once and holds for every later meeting, without another press', async (t) => {
+  const { root, tap, asks, said, beat, pc, page, tickets } = await screen(t);
+  await beat();
+  assert.deepEqual(said(), [], 'no word leaves before the answer');
+  assert.equal(pc.saved.length, 0);
+  assert.match(root.textContent, /Invite people and agents who fit the topic\?.*your AI provider hears/);
+  assert.deepEqual([...root.all('button')].map((one) => one.textContent), ['Yes, always', 'Only this meeting', 'No']);
   pc.says.allow = { active: true, stamp: 1 };
-  await tap();
-  assert.equal(button().textContent, 'Stop using my words');
+  await tap('Yes, always');
+  assert.deepEqual([...pc.saved], ['always']);
+  assert.equal(root.all('button').length, 0, 'answered: gone');
   pc.says.here = { active: true, stamp: 2 };
   await beat();
   await beat();
   assert.deepEqual(asks.map((one) => one.stamp), [undefined, 1, 2], 'each word names the newest reply this page has read');
-  await tap();
-  await beat();
-  assert.deepEqual(said(), ['allow', 'here', 'here', 'stop']);
-  assert.equal(new Set(asks.map((one) => one.ticket)).size, 1);
+  assert.deepEqual(said(), ['allow', 'here', 'here']);
+  assert.equal(tickets(), 1);
   assert.deepEqual([asks[0]!.conversationId, asks[0]!.callId, asks[0]!.chatRef], ['ch_room', 'call_1', 'ref_1']);
-  assert.equal(button().textContent, 'Use my words for invitations');
-  await tap();
-  assert.equal(new Set(asks.map((one) => one.ticket)).size, 2, 'a new choice is a new ticket');
+  page.here.value = undefined;
+  await settle();
+  page.here.value = { conversationId: 'ch_room', callId: 'call_2' };
+  await settle();
+  assert.equal(root.all('button').length, 0, 'the next meeting asks nothing');
+  assert.deepEqual(said().slice(3), ['stop', 'allow']);
+  assert.equal(asks.at(-1)!.callId, 'call_2');
+  assert.equal(tickets(), 2, 'another call is a new ticket');
 });
 
-test('tab sound withdraws the dictation ticket and stops confirming Live words until a fresh tap', async (t) => {
-  const { root, page, pc, asks, said, tap, beat } = await screen(t);
+test('"No" shares nothing and is not asked again; "Only this meeting" ends with the meeting', async (t) => {
+  await t.test('no', async (t) => {
+    const s = await screen(t);
+    await s.tap('No');
+    await s.beat();
+    assert.deepEqual([...s.pc.saved], ['never']);
+    assert.equal(s.root.all('button').length, 0);
+    s.page.here.value = { conversationId: 'ch_room', callId: 'call_2' };
+    await s.beat();
+    assert.equal(s.root.all('button').length, 0);
+    assert.deepEqual(s.said(), []);
+  });
+  await t.test('only this meeting', async (t) => {
+    const s = await screen(t);
+    await s.tap('Only this meeting');
+    assert.deepEqual([...s.pc.saved], ['never'], 'later meetings neither ask nor listen');
+    assert.deepEqual(s.said(), ['allow']);
+    assert.equal(s.page.onlyThisNow.value, true, 'Settings says so while it counts');
+    s.page.here.value = { conversationId: 'ch_room', callId: 'call_2' };
+    await s.beat();
+    assert.deepEqual(s.said(), ['allow', 'stop']);
+    assert.equal(s.page.onlyThisNow.value, false);
+    assert.equal(s.root.all('button').length, 0);
+  });
+  await t.test('an answer that could not be kept is asked again', async (t) => {
+    const s = await screen(t);
+    s.pc.saveFails = true;
+    await s.tap('Yes, always');
+    assert.equal(s.pc.errors, 1);
+    assert.equal(s.root.all('button').length, 3);
+    assert.deepEqual(s.said(), []);
+  });
+  await t.test('an older PC that cannot keep the answer is not asked about', async (t) => {
+    const s = await screen(t);
+    s.page.settings.value = { preferences: {} };
+    await s.beat();
+    assert.equal(s.root.all('button').length, 0);
+    assert.deepEqual(s.said(), []);
+  });
+});
+
+test('without a plan that can find who fits nobody is asked; once there is one they are, and a yes stays a yes', async (t) => {
+  const { root, page, tap, beat, said } = await screen(t);
+  const topic = { conversationId: 'ch_room', callId: 'call_1' };
+  const buttons = () => root.all('button').length;
+  for (const list of [[], [topic], [{ ...topic, callId: 'call_2', canMatch: true as const }]]) {
+    page.topics.value = list;
+    await beat();
+    assert.equal(buttons(), 0, JSON.stringify(list));
+  }
+  page.topics.value = [{ ...topic, canMatch: true }];
+  await beat();
+  assert.equal(buttons(), 3, 'a plan was connected: now the question makes sense');
+  assert.deepEqual(said(), []);
+  await tap('Yes, always');
+  page.topics.value = [topic];
+  await beat();
+  page.topics.value = [{ ...topic, canMatch: true }];
+  await beat();
+  assert.equal(buttons(), 0, 'answered: not asked again when the plan comes back');
+  assert.ok(!said().includes('stop'));
+});
+
+test('audible tab sound withdraws the dictation ticket at once; when it is over, sharing starts again under a new one', async (t) => {
+  const { page, pc, asks, said, begin, beat } = await screen(t);
   const a = {}, b = {};
-  await tap();
+  await begin();
   assert.equal(page.ticket(), asks[0]!.ticket);
   page.setCallVolume(0);
   page.tabPlaying(a, true);
@@ -160,48 +249,53 @@ test('tab sound withdraws the dictation ticket and stops confirming Live words u
   page.tabPlaying(b, true);
   page.tabPlaying(a, false);
   await beat();
-  assert.match(root.all('span').at(-1)!.textContent, /Shared tab sound/);
-  await tap();
+  assert.deepEqual(said(), ['allow', 'here', 'stop'], 'no confirmation of a sentence while another tab is heard');
   page.tabPlaying(b, false);
-  await beat();
-  assert.deepEqual(said(), ['allow', 'here', 'stop'], 'no confirmation of a sentence, no automatic regrant');
-  await tap();
+  await settle();
+  assert.deepEqual(said(), ['allow', 'here', 'stop', 'allow']);
   assert.notEqual(page.ticket(), asks[0]!.ticket);
   assert.equal(page.ticket(), asks[3]!.ticket);
 });
 
-test('another microphone, a mute, a lost link or leaving the screen ends sharing at once, also while the PC is still asked', async (t) => {
-  const changed = /Your microphone changed\. Tap again to share\./;
-  const ends: Array<[name: string, end: (s: Awaited<ReturnType<typeof screen>>) => unknown, notice?: RegExp]> = [
-    ['another microphone', (s) => s.page.microphoneChanged(), changed],
-    ['another one is picked, and none is open yet', (s) => s.page.rememberAudio({ input: 'headset' }), changed],
-    ['another window picks one', (s) => s.elsewhere('headset'), changed],
-    ['a headset on the phone is gone', (s) => s.route('speaker'), changed],
-    ['mute', (s) => s.page.setCallMuted(true)],
-    ['tab sound', (s) => s.page.tabPlaying({}, true), /Shared tab sound/],
-    ['the link', (s) => { s.page.rpc.status.value = 'closed'; }],
-    ['the screen', (s) => s.page.leave(s.root)],
+test('whatever ends sharing ends it in the same step, also while the PC is still asked; afterwards it comes back by itself under a new ticket', async (t) => {
+  type Screen = Awaited<ReturnType<typeof screen>>;
+  const tab = {};
+  const room = (settings: object) => new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company', ...settings } }]]);
+  const ends: Array<[name: string, end: (s: Screen) => unknown, over?: (s: Screen) => unknown]> = [
+    ['another microphone', (s) => s.page.microphoneChanged()],
+    ['another one is picked, and none is open yet', (s) => s.page.rememberAudio({ input: 'headset' })],
+    ['another window picks one', (s) => s.elsewhere('headset')],
+    ['a headset on the phone is gone', (s) => s.route('speaker')],
+    ['mute', (s) => s.page.setCallMuted(true), (s) => s.page.setCallMuted(false)],
+    ['tab sound', (s) => s.page.tabPlaying(tab, true), (s) => s.page.tabPlaying(tab, false)],
+    ['the link', (s) => { s.page.rpc.status.value = 'closed'; }, (s) => { s.page.rpc.status.value = 'open'; }],
+    ['leaving the call', (s) => { s.page.here.value = undefined; }, (s) => { s.page.here.value = { conversationId: 'ch_room', callId: 'call_1' }; }],
+    ['no in Settings', (s) => s.answer('never'), (s) => s.answer('always')],
+    ['the room stops inviting', (s) => { s.page.conversationMap.value = room({ roomMatching: false }); }, (s) => { s.page.conversationMap.value = room({}); }],
   ];
   for (const asking of [false, true]) {
-    for (const [name, end, notice] of ends) {
+    for (const [name, end, over] of ends) {
       await t.test(`${name}${asking ? ', while asked' : ''}`, async (t) => {
         const s = await screen(t);
         const late = Promise.withResolvers<{ active: boolean }>();
         if (asking) s.pc.says.allow = late.promise;
         s.route('bluetooth');
-        await s.tap();
-        const done = end(s);
+        await s.beat();
+        await s.begin();
+        end(s);
         assert.deepEqual(s.said(), ['allow', 'stop'], 'in the same step');
         assert.equal(s.asks[1]!.ticket, s.asks[0]!.ticket);
-        await done;
         late.resolve({ active: true });
         await settle();
-        await s.beat();
-        assert.deepEqual(s.said(), ['allow', 'stop'], 'and nothing more');
-        if (name === 'the screen') return;
-        assert.equal(s.button().textContent, 'Use my words for invitations');
-        const status = s.root.all('span').at(-1)!.textContent;
-        if (notice) assert.match(status, notice); else assert.equal(status, '');
+        assert.deepEqual(s.said(), ['allow', 'stop'], 'a late yes counts for nothing');
+        if (over) {
+          await s.beat();
+          assert.deepEqual(s.said(), ['allow', 'stop'], 'and nothing more while it lasts');
+          over(s);
+          await settle();
+        } else await s.beat();
+        assert.deepEqual(s.said(), ['allow', 'stop', 'allow']);
+        assert.equal(s.tickets(), 2);
       });
     }
   }
@@ -210,7 +304,8 @@ test('another microphone, a mute, a lost link or leaving the screen ends sharing
 test('the phone\'s earpiece and loudspeaker share one microphone; a headset that comes is another', async (t) => {
   const s = await screen(t);
   s.route('earpiece');
-  await s.tap();
+  await s.beat();
+  await s.begin();
   s.route('speaker');
   s.route('speaker');
   s.route('earpiece');
@@ -219,42 +314,60 @@ test('the phone\'s earpiece and loudspeaker share one microphone; a headset that
   assert.deepEqual(s.said(), ['allow', 'stop']);
 });
 
-test('a PC that says no, or lets go of it later, is told to the person; a stop nobody confirms drops the link', async (t) => {
+test('a PC that says no is asked again after a while, one that lets go soon; a stop nobody confirms drops the link first', async (t) => {
   const s = await screen(t);
-  const status = () => s.root.all('span').at(-1)!.textContent;
   s.pc.says.allow = { active: false };
-  await s.tap();
-  assert.match(status(), /Not available on this connection, or because others speak into this microphone\./);
-  assert.equal(s.button().textContent, 'Use my words for invitations');
+  await s.begin();
+  for (let i = 0; i < 9; i++) await s.beat();
+  assert.deepEqual(s.said(), ['allow'], 'no hammering');
   s.pc.says.allow = { active: true };
-  await s.tap();
-  assert.equal(status(), '');
+  await s.beat();
+  assert.deepEqual(s.said(), ['allow', 'allow']);
   s.pc.says.here = { active: false };
   await s.beat();
-  assert.match(status(), /Not available/);
-  s.page.microphoneChanged();
+  assert.equal(s.page.ticket(), undefined);
   assert.deepEqual(s.said(), ['allow', 'allow', 'here'], 'nothing left to stop');
-  assert.match(status(), /Not available/);
+  s.pc.says.here = { active: true };
+  await s.beat();
+  assert.deepEqual(s.said(), ['allow', 'allow', 'here', 'allow']);
   s.pc.says.stop = new Promise(() => undefined);
-  await s.tap();
-  await s.tap();
-  assert.equal(s.button().textContent, 'Stopping…');
+  s.page.setCallMuted(true);
+  s.page.setCallMuted(false);
+  await settle();
+  await s.beat();
+  assert.deepEqual(s.said().slice(4), ['stop'], 'no new start while the old permission may still stand');
   assert.equal(s.pc.dropped, 0);
   await s.beat();
-  await s.beat();
   assert.equal(s.pc.dropped, 1);
-  assert.equal(s.button().textContent, 'Use my words for invitations');
+  assert.deepEqual(s.said().slice(4), ['stop', 'allow']);
 });
 
-test('alone: only a tap and fresh PC permission open the chosen input; voice is one bounded WAV, never a queue', async (t) => {
+test('a microphone that does not open is not asked for again until another one is there', async (t) => {
   const s = await screen(t);
-  assert.match(s.root.all('span')[0]!.textContent, /ChatGPT for transcription/);
+  s.pc.ready = Promise.reject(new Error('blocked'));
+  s.pc.ready.catch(() => undefined);
+  s.pc.says.allow = { active: true, turnEpoch: 3 };
+  await s.begin();
+  assert.deepEqual(s.said(), ['allow', 'stop']);
+  for (let i = 0; i < 12; i++) await s.beat();
+  assert.deepEqual(s.said(), ['allow', 'stop'], 'the browser\'s question does not come back by itself');
+  assert.equal(s.mics.length, 1);
+  s.pc.ready = Promise.resolve();
   s.page.rememberAudio({ input: 'headset' });
+  await s.beat();
+  assert.deepEqual(s.said(), ['allow', 'stop', 'allow']);
+  assert.equal(s.mics.length, 2);
+});
+
+test('alone: only a yes and fresh PC permission open the chosen input; voice is one bounded WAV, never a queue', async (t) => {
+  const s = await screen(t);
+  s.page.rememberAudio({ input: 'headset' });
+  await s.beat();
   assert.equal(s.mics.length, 0);
   s.pc.says.allow = { active: true, turnEpoch: 2 };
   const heard = Promise.withResolvers<{ active: boolean }>();
   s.pc.says.turn = heard.promise;
-  await s.tap();
+  await s.begin();
   assert.equal(s.mics[0]!.opts.constraints?.deviceId?.exact, 'headset');
   s.sound(0, 60);
   s.sound(1);
@@ -277,18 +390,18 @@ test('alone: only a tap and fresh PC permission open the chosen input; voice is 
   s.sound(270);
   assert.deepEqual(s.said(), ['allow', 'turn', 'turn']);
   assert.equal(parseWav(Buffer.from(s.asks[2]!.wav!, 'base64')).samples.length, 128000);
-  await s.tap();
+  s.answer('never');
   assert.ok(s.mics[0]!.closed);
   s.sound(15);
   assert.deepEqual(s.said(), ['allow', 'turn', 'turn', 'stop']);
 });
 
-test('one call mic, no echo or dictation; source changes discard the whole partial turn, Live releases the tap', async (t) => {
+test('one call mic, no echo or dictation; source changes discard the whole partial turn, Live releases the microphone', async (t) => {
   const s = await screen(t);
   s.page.microphoneIn(s.stream, true);
   s.pc.says.allow = { active: true, turnEpoch: 5 };
   s.pc.says.turn = { active: true };
-  await s.tap();
+  await s.begin();
   assert.equal(s.mics[0]!.opts.stream, s.stream);
   s.sound(12, 0);
   s.pc.speaking = true;
@@ -338,13 +451,13 @@ test('a late microphone or heartbeat never reinstates permission', async (t) => 
   const open = Promise.withResolvers<void>();
   s.pc.ready = open.promise;
   s.pc.says.allow = { active: true, turnEpoch: 11 };
-  await s.tap();
+  await s.begin();
   s.page.setCallMuted(true);
   open.resolve();
   await settle();
   assert.ok(s.mics[0]!.closed);
   s.page.setCallMuted(false);
-  await s.tap();
+  await settle();
   const here = Promise.withResolvers<{ active: true; turnEpoch: number }>();
   s.pc.says.here = here.promise;
   await s.beat();

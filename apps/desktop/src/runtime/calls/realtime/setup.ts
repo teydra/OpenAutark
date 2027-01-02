@@ -21,7 +21,7 @@ import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
-import { AGENT_APPROVAL_REQUIRED, chatAgents, isRoomChat, joinCallsChat, requireVoiceAdmission, systemLead, voiceEligible, voiceLead } from '../live/calls-chat.ts';
+import { AGENT_APPROVAL_REQUIRED, chatAgents, isRoomChat, joinCallsChat, requireVoiceAdmission, voiceEligible, voiceLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { modelsToTry } from './newest.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
@@ -96,13 +96,9 @@ function choose(s: RealtimeServices, allowed: (accounts: Account[]) => Account[]
   return undefined;
 }
 
-/** A room with no agent borrows the company lead. Only agents admitted to this call may speak, even the lead. */
+/** Whose voice speaks: an agent with a seat in the call. A meeting without one has none – its people talk to each other. */
 export function realtimeAgent(s: Pick<RuntimeServices, 'db' | 'chats' | 'org'>, conversationId: string, caller?: string, missing = 'Realtime voice speaks as an agent of the chat; this chat has none.', callId = ''): string {
   const ids = chatAgents(s, conversationId).map((agent) => agent.id);
-  if (!ids.length && isRoomChat(s, conversationId)) {
-    const lead = systemLead(s);
-    if (lead) ids.push(lead);
-  }
   if (!ids.length) throw new WorkforceError('unavailable', missing);
   const eligible = ids.filter(voiceEligible(s, conversationId, callId));
   const agentId = voiceLead(s, conversationId, eligible, caller);

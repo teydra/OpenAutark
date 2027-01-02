@@ -118,19 +118,21 @@ async function lastOf(file: string, chars: number): Promise<string> {
 const lastSaid = async (run: Running, chars: number): Promise<string> => [await lastOf(run.file, chars), run.news.open()].filter(Boolean).join('\n').slice(-chars);
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds` – at once when it shows no sign of work any more. Undefined when this agent has none of that id running and no
- *  end of it to read. */
+ *  end of it to read – as never for another company's agent: it has none here, only its id may be one of ours. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
+  if (ctx.fromCompany !== undefined) return undefined;
   const run = background.get(id);
   if (!run) return endedUnread(id, ctx);
   if (!run.done || run.agentId !== ctx.agent?.id) return undefined;
   const mine = run.part?.splitId === ctx.split?.splitId;
   if (mine) run.reading.now++;
   const over = sayTurn(ctx, run, queued(run));
-  const { end, words } = await (mine ? run.news.wait(run.done, seconds * 1000, ctx.signal) : within(run.done, seconds * 1000, ctx.signal).then((came) => ({ end: came, words: [] })))
+  const until = ctx.letGo ? AbortSignal.any([ctx.signal, ctx.letGo]) : ctx.signal; // somebody calls: how it stands, now
+  const { end, words } = await (mine ? run.news.wait(run.done, seconds * 1000, until) : within(run.done, seconds * 1000, until).then((came) => ({ end: came, words: [] })))
     .finally(() => { over(); if (mine) run.reading.now--; });
-  if (end === 'aborted') return textResult(`Stopped waiting for ${id}; it runs on.`, true);
+  if (end === 'aborted' && ctx.signal.aborted) return textResult(`Stopped waiting for ${id}; it runs on.`, true);
   const ran = Math.round((Date.now() - (run.begun?.() ?? run.started)) / 1000); // from its start; while it waits, from when it was given
-  if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
+  if (end && end !== 'aborted') return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
   const sofar = await lastSaid(run, 2000);
   const heard = words.map((word) => `It ${wordText(word)} `).join('');
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself.${aheadText(run.ahead)}` : `still runs after ${ran} s; it has not ended.`} ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);

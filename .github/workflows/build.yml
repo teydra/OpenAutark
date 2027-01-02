@@ -234,6 +234,8 @@ jobs:
           node --test --test-concurrency=1 test/native/files/recycle-bin.test.mjs test/native/files/own-archives.test.mjs test/unit/files/delete-tree-asar.test.ts
       - name: The app window starts maximized behind another program's window and is painted when it comes to the front (real Electron)
         run: node --test test/native/window/start-behind.test.mjs
+      - name: Recordings show Moonwalk's panel only when the person wants it, and its own pictures never (real Electron)
+        run: node --test test/native/window/moon-panel-recording.test.mjs
       - name: The programs Moonwalk can open on this PC are listed by name (real Windows PowerShell)
         run: node --test test/native/computer/windows-open.test.mjs
       - name: Real TCP port and company binds

@@ -13,7 +13,8 @@ import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
 import { BREAKS, held, said } from './moon-words.ts';
-import { readScreen, type ScreenRead } from './moon-screen.ts';
+import { sameThings, type Seen } from './moon-same.ts';
+import { readScreen } from './moon-screen.ts';
 import { barOn, Pages, takesLogin } from './moon-site.ts';
 import { coverAt, listOf, middleOf, pointOf, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
@@ -75,7 +76,6 @@ export const KEYBOARD = 'keyboard';
 /** What a phone's password fields hold never leaves it, so there is nothing to learn; what a login put in is under the veil. */
 const NOTHING: MoonHidden = { learn: () => {}, typed: () => {}, known: () => [], redact: (text) => text };
 
-interface Now { screen: MoonScreen; read: ScreenRead }
 interface Reply { done: boolean; why: string; over: string; changed: boolean; screen: MoonScreen | null }
 
 const object = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? value as Record<string, unknown> : {});
@@ -95,7 +95,7 @@ function nodeOf(value: unknown, index: number): MoonNode {
   const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up', 'login', 'apart'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
   const long = raw.long === true && raw.edit === true ? words(raw.text, LONG_TEXT) : '';
-  return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...(typeof raw.doc === 'number' ? { doc: raw.doc } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
+  return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...(typeof raw.doc === 'number' ? { doc: raw.doc } : {}), ...(typeof raw.rid === 'string' ? { rid: raw.rid } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
 }
 
 /** The screen in an answer of the app, or null when it could not read one. */
@@ -119,9 +119,11 @@ export class MoonPhone {
   private readonly looks = new MoonLooks(this.veil);
   private readonly pages = new Pages();
   /** The reading the numbers stand for. */
-  private now: Now | null = null;
+  private now: Seen | null = null;
   /** The newest reading of the app. After a step it is not looked at yet. */
   private last: { screen: MoonScreen; changed: boolean; looked: boolean } | null = null;
+  /** The row pressed last, in the reading the numbers stand for. */
+  private pressed: number | undefined;
   /** The window without fields that took the words of the step just before. */
   private typed: number | undefined;
   constructor(side: MoonPhoneSide) { this.side = side; }
@@ -196,9 +198,11 @@ export class MoonPhone {
       const free = freeArea(screen, k);
       if (free) read.read.lines.push([`(empty area ${free}: m draws there)`]);
     }
+    const same = this.now && this.pressed !== undefined && !closed ? sameThings(this.now, this.pressed, { screen, read }) : null;
+    this.pressed = same?.pressed;
     this.now = { screen, read };
     if (this.last) this.last.looked = true;
-    return { ...this.looks.view(read.read, null, NOTHING, { pending: false }), site: this.siteOf(screen) };
+    return { ...this.looks.view(read.read, null, NOTHING, { pending: false, kept: same?.kept }), site: this.siteOf(screen) };
   }
 
   /** Where a saved login would go on this screen; '' where that can't be told for sure, or where no job works. */
@@ -247,6 +251,7 @@ export class MoonPhone {
     const ask = free ? this.keys(step, screen, now) : this.touch(step, now);
     if (typeof ask === 'string') return ask;
     this.typed = undefined;
+    this.pressed = ask.act === 'tap' || ask.act === 'double' || ask.act === 'hold' ? ask.row : undefined;
     const reply = await this.send({ ...ask, seen: screen.id });
     if (reply.done && ask.act === 'text' && ask.row === undefined) this.typed = screen.window;
     if (!reply.done) {
@@ -300,10 +305,10 @@ export class MoonPhone {
     }
   }
 
-  private get locked(): string { return `the ${this.side.pc ? 'PC' : 'phone'} is locked, only the person can open it: stop with x`; }
+  private get locked(): string { return `the ${this.side.pc ? 'PC' : 'phone'} is locked: stop with x and say so`; }
 
   /** What goes to the cursor or to the screen as a whole. */
-  private keys(step: MoonStep, screen: MoonScreen, now: Now): MoonPhoneStep | string {
+  private keys(step: MoonStep, screen: MoonScreen, now: Seen): MoonPhoneStep | string {
     const row = screen.nodes.findIndex((node) => node.focused && node.edit);
     if (step.do === 'write') {
       const text = step.text ?? '';
@@ -335,7 +340,7 @@ export class MoonPhone {
     return list < 0 ? NO_MORE : { act: 'scroll', row: list, up };
   }
 
-  private touch(step: MoonStep, { screen, read }: Now): MoonPhoneStep | string {
+  private touch(step: MoonStep, { screen, read }: Seen): MoonPhoneStep | string {
     const n = step.n;
     if (step.do === 'back') return { act: 'back' };
     if (step.do === 'scroll') return this.scroll(screen, n === undefined ? null : this.row(n), step.up === true);
@@ -380,7 +385,7 @@ export class MoonPhone {
   }
 
   /** A value of a saved login: only on the place it was given out for, a password only into a real password field, a user name never into one. */
-  private login({ host, open, text = '' }: MoonStep, { screen, read }: Now, row: number, n: number): MoonPhoneStep | string {
+  private login({ host, open, text = '' }: MoonStep, { screen, read }: Seen, row: number, n: number): MoonPhoneStep | string {
     const node = screen.nodes[row];
     const it = `${n} "${this.looks.thing(n)?.name ?? ''}"`;
     if (!node?.edit) return `${it} is no field to write in`;

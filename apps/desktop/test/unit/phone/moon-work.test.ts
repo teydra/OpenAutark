@@ -70,14 +70,30 @@ test('it fills in the message the job orders and sends it, with no other model b
   assert.equal(mock.sent.length, mock.work.length);
 });
 
-test('Autark\'s own app and Android\'s permission question stay untouched, whatever the model writes', async () => {
-  for (const [pkg, words] of [['com.teydralab.autark.android', /Autark itself/], ['com.google.android.permissioncontroller', /permission or an installation/], ['com.google.android.packageinstaller', /permission or an installation/]] as const) {
+test('Android\'s permission and install questions are answered in Trust AI and held outside it; Autark\'s own app stays untouched in both', async () => {
+  for (const [pkg, words, trust] of [
+    ['com.teydralab.autark.android', /Autark itself/, false], ['com.teydralab.autark.android', /Autark itself/, true],
+    ['com.google.android.permissioncontroller', /permission or an installation/, false], ['com.google.android.permissioncontroller', undefined, true],
+    ['com.google.android.packageinstaller', /permission or an installation/, false], ['com.google.android.packageinstaller', undefined, true],
+  ] as const) {
     const phone = new PretendPhone([{ cls: 'FrameLayout' }, { in: 0, cls: 'Button', text: 'Allow', clickable: true, bounds: [0, 0, 1000, 100] }], { pkg });
-    const page = await new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driverOf(phone)), signal: new AbortController().signal })).run, { apps: true, now: () => 0 }).open();
+    const page = await new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driverOf(phone)), signal: new AbortController().signal, trust })).run, { apps: true, now: () => 0 }).open();
     await page.look();
     const n = Number(Object.keys(page.names).find((key) => page.names[Number(key)] === 'Allow'));
-    assert.match(await page.do({ do: 'press', n }) ?? '', words, pkg);
-    assert.deepEqual(phone.did, []);
+    const why = await page.do({ do: 'press', n });
+    if (words) assert.match(why ?? '', words, pkg);
+    assert.deepEqual(phone.did, words ? [] : ['tap Allow'], `${pkg} ${trust}`);
+  }
+});
+
+test('a job in Trust AI installs an app to the end: the company\'s mode reaches the phone\'s question', async () => {
+  for (const mode of ['trust', 'secure']) {
+    const phone = new PretendPhone([{ cls: 'FrameLayout' }, { in: 0, cls: 'Button', text: 'Install', clickable: true, bounds: [0, 0, 1000, 100] }], { pkg: 'com.google.android.packageinstaller' });
+    phone.onAct = () => phone.show(INBOX);
+    const { all } = await services({ security: { check: () => 'open', current: () => ({ mode }) } });
+    const mock = models([(sent) => (JSON.stringify(sent.body.messages).includes('Install]') ? numberOf(sent, 'Install') : 'x "The phone asks for an installation."'), '= "It is installed."']);
+    await workPhoneMoon(all, { job: 'Install the app that is asked for here.', phone: asDriver(driverOf(phone)), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1' }, { fetch: mock.fetch, pause: noPause });
+    assert.deepEqual(phone.did, mode === 'trust' ? ['tap Install'] : [], mode);
   }
 });
 

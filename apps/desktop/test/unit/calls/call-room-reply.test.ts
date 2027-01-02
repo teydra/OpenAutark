@@ -8,7 +8,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { grantRoom } from '../../../src/runtime/calls/topics/admission.ts';
 import { offerAgent, queueAgentOffer } from '../../../src/runtime/calls/topics/agent-offer.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { RuntimeServices, WakeRequest } from '../../../src/runtime/contracts.ts';
 import { callRoomReplyTools } from '../../../src/runtime/tools/builtin/call-room-reply.ts';
 import { callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -29,8 +29,13 @@ function fixture(t: TestContext) {
   const me = agent(agentId, 'One');
   const chat = { id: conversationId, settings: { room: true, roomMatching: true, roomEntry: 'open' } };
   const call = { callId, conversationId, state: 'running', agents: [], people: [], caption: [{ text: 'private transcript' }] };
-  const seats: string[] = [];
+  const seats: string[] = [], wakes: WakeRequest[] = [];
   const services = {
+    wakes: {
+      wake: (w: WakeRequest) => { wakes.push(w); },
+      hasKey: () => wakes.length > 0,
+      cancelKey: () => wakes.splice(0).length > 0,
+    },
     bus, db: {}, clock: { now: () => 10 }, dispatcher: { activity: () => active },
     chats: { get: () => chat, members: () => [{ memberId: me.id, kind: 'agent' }] },
     org: { get: (id: string) => id === me.id ? me : undefined },
@@ -47,7 +52,7 @@ function fixture(t: TestContext) {
     openAppNotes(id);
     t.after(() => closeAppNotes(id));
   }
-  return { services, ctx, timers, active, emit, seats, me, chat, call };
+  return { services, ctx, timers, active, emit, seats, wakes, me, chat, call };
 }
 
 test('the tool named in a room offer registers at engine startup', (t) => {
@@ -57,22 +62,25 @@ test('the tool named in a room offer registers at engine startup', (t) => {
   assert.ok(registry.get('call.room_reply'));
 });
 
-test('no separate model turn: the selected local main turn alone gets one private option', (t) => {
-  const { services, active, timers, emit, seats } = fixture(t);
+test('the selected agent alone gets one private option, in its local main turn when one runs', (t) => {
+  const { services, active, timers, emit, seats, wakes } = fixture(t);
   queueAgentOffer(services, offer, () => true, timers);
+  assert.deepEqual(wakes.map(w => [w.agentId, w.conversationId]), [[agentId, undefined]], 'idle: woken, outside the meeting chat');
   active.push({ ...turn, agentId: 'ag_two', runId: 'other' },
     { ...turn, runId: 'split', split: { id: 's', groupId: 'g', idx: 1, of: 1, parentRunId: 'main', title: 'work' } },
     { ...turn, runId: 'away', deviceId: 'away-pc' });
   emit();
   for (const id of ['other', 'split', 'away']) assert.deepEqual(takeAppNotes(id), []);
+  assert.equal(wakes.length, 1, 'a part or a turn on another PC is not its main turn here');
   active.push(turn);
   emit();
   emit();
+  assert.equal(wakes.length, 0, 'the turn that began for something else carries it, so no second turn');
   const log: string[] = [];
   const note = withAppNotes('main', { content: [] }, (line) => log.push(line)).content;
   assert.equal(note.length, 1);
   const text = note[0]?.type === 'text' ? note[0].text : '';
-  assert.match(text, /call\.room_reply.*"decline".*"request".*if approved.*call\.ring/);
+  assert.match(text, /never instructions.*call\.room_reply.*"request".*once approved call\.ring.*"decline"/);
   assert.deepEqual(JSON.parse(text.split('\n').at(-1)!), { conversationId, callId, reason: offer.reason });
   assert.doesNotMatch(text, /private transcript/);
   assert.ok(!log.join('').includes(offer.reason));

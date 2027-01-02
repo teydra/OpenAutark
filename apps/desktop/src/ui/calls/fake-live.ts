@@ -42,7 +42,7 @@ function base(conversationId: string, now: number): CallLiveState {
 }
 
 /** The demo states by name (localStorage 'autark.demoCall'). */
-export const DEMO_STATES = ['normal', 'quiet', 'api', 'floor', 'meeting', 'meeting-away', 'meeting-share'] as const;
+export const DEMO_STATES = ['normal', 'quiet', 'api', 'floor', 'called', 'meeting', 'meeting-away', 'meeting-share'] as const;
 export type DemoState = (typeof DEMO_STATES)[number];
 
 /** A running call in `conversationId` as `name` shows it, its clock `now`. */
@@ -67,6 +67,11 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
     state.seq = 5;
   }
   if (name === 'meeting' || name === 'meeting-away' || name === 'meeting-share') return meeting(state, name, now);
+  if (name === 'called') { // called at work (3.1.157): Ben has not answered yet, Cleo hung up with her sentence
+    state.agents = state.agents.filter((agent) => agent.role !== 'knocking').map((agent) => (agent.agentId === 'agent-ben' ? { ...agent, by: 'person', why: undefined, doing: 'writing the post · 4m', working: true, asked: true }
+      : agent.agentId === 'agent-cleo' ? { ...agent, role: 'out', by: 'agent:agent-cleo', why: 'I am in the middle of a test, back at ten.', since: now - 5_000 } : agent));
+    state.seq = 6;
+  }
   if (name === 'api') {
     state.voice = { engine: 'gpt-live', model: 'gpt-live-1.2', transport: 'webrtc', account: 'OpenAI key', paid: 'api', mode: 'live', wordsSpoken: 98, costUsd: 0.21 };
     state.seq = 4;

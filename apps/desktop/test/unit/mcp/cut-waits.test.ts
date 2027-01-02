@@ -16,7 +16,7 @@ const WAITS = new Set(['browser.snapshot', 'browser.wait', 'computer.wait']);
 const OFFER = ['browser.snapshot', 'browser.wait', 'computer.wait', 'shell.exec', 'files.write', 'tools.call'];
 
 function setup() {
-  const running: Array<{ name: string; runId: string; signal: AbortSignal }> = [];
+  const running: Array<{ name: string; runId: string; signal: AbortSignal; letGo?: AbortSignal }> = [];
   const services = {
     log: new MemoryLogger(),
     host: { app: { version: '9.9.9' } },
@@ -25,7 +25,7 @@ function setup() {
       specsFor: () => [],
       get: (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, ...(WAITS.has(name) ? { waits: true } : {}) }),
       call: (name: string, _args: unknown, ctx: Omit<ToolContext, 'services'>) => new Promise<ToolOutput>((resolve) => {
-        running.push({ name, runId: ctx.runId!, signal: ctx.signal });
+        running.push({ name, runId: ctx.runId!, signal: ctx.signal, letGo: ctx.letGo });
         const done = () => resolve({ content: [{ type: 'text', text: ctx.signal.aborted ? `${name}: stopped` : `${name}: done` }] });
         ctx.signal.addEventListener('abort', done, { once: true });
         setTimeout(done, 300);
@@ -61,6 +61,22 @@ test('cutWaits aborts only waits tools of that run – also one behind tools.cal
   assert.ok(performance.now() - started >= 250, 'the others ran to their end');
   assert.equal(hub.cutWaits('run_1'), 0, 'nothing left to cut');
   assert.equal(hub.cutWaits('run_none'), 0);
+});
+
+test('letGo: what only waits ends, a command is told to go on by itself and is not stopped; another run hears nothing', async () => {
+  const { hub, running } = setup();
+  const one = hub.lease({ agent: AGENT, runId: 'run_1', mode: 'general' }, OFFER);
+  const two = hub.lease({ agent: AGENT, runId: 'run_2', mode: 'general' }, OFFER);
+  const replies = [
+    hub.handle(one.token, call(1, 'browser__wait', { text: 'Done' })),
+    hub.handle(one.token, call(2, 'shell__exec', { command: 'npm test' })),
+    hub.handle(two.token, call(3, 'shell__exec', { command: 'npm test' })),
+  ];
+  await new Promise((resolve) => setImmediate(resolve));
+  hub.letGo('run_1');
+  assert.deepEqual(running.map((each) => [each.name, each.signal.aborted, each.letGo?.aborted]),
+    [['browser.wait', true, true], ['shell.exec', false, true], ['shell.exec', false, false]]);
+  await Promise.all(replies);
 });
 
 test("a stopped run's lease refuses its later tool calls (401) and aborts what is in flight", async () => {

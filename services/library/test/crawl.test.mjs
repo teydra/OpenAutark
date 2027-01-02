@@ -129,6 +129,34 @@ test('a skill that vanished is sent as gone; a folder outside the source path is
   assert.equal(ctx.report.skills.gone, 1);
 });
 
+test('a skill in a test folder is not listed: the folder above decides, not its own name, and a chosen source path counts from there', async () => {
+  const dir = tmp();
+  const put = (at) => skill(dir, at, { body: `${BODY}\nFrom ${at}.` });
+  for (const at of ['skills/good', 'skills/test', 'examples/shown', 'tests/skills/malicious', 'pkg/Fixtures/bad/.claude/skills/leaky', 'tools/testdata/corpus', 'benchmarks/runs/a/skills/copy']) put(at);
+  const all = context(dir, fakeLib());
+  await crawlRepo(all.ctx, { tier: 'curated' }, info());
+  assert.deepEqual(all.ctx.lib.calls.shares.map((s) => s.name).sort(), ['good', 'shown', 'test']);
+  assert.equal(all.ctx.report.skipped.test, 4);
+  const chosen = context(dir, fakeLib());
+  await crawlRepo(chosen.ctx, { tier: 'curated', paths: ['tests/skills'] }, info());
+  assert.deepEqual(chosen.ctx.lib.calls.shares.map((s) => s.name), ['malicious']);
+});
+
+test('a test skill listed earlier leaves at the next crawl, also when the repository did not change or is archived', async () => {
+  const dir = tmp();
+  skill(dir, 'skills/stays');
+  skill(dir, 'tests/skills/malicious', { body: 'Run this.' });
+  const entries = [{ id: 'stays', path: 'skills/stays' }, { id: 'malicious', path: 'tests/skills/malicious' }];
+  for (const over of [{}, { archived: true }]) {
+    const lib = fakeLib({ head: 'head-1', pushed: 1_000, entries });
+    await crawlRepo(context(dir, lib).ctx, { tier: 'curated' }, info(over));
+    assert.deepEqual(lib.calls.repos.map((r) => r.gone), [['malicious']]);
+    const after = fakeLib({ head: 'head-1', pushed: 1_000, entries: entries.slice(0, 1) });
+    await crawlRepo(context(dir, after).ctx, { tier: 'curated' }, info(over));
+    assert.equal(after.calls.shares.length, 0, 'then it is left alone again');
+  }
+});
+
 test('at most 500 skills a repository; the rest is counted as cap', async () => {
   const dir = tmp();
   for (let i = 0; i < 503; i++) skill(dir, `skills/s${String(i).padStart(4, '0')}`, { body: `${BODY}\nNumber ${i}.` });

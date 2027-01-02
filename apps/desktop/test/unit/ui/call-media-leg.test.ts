@@ -1297,7 +1297,7 @@ test('media leg: its microphone ends by itself (unplugged) – the choice is ope
   const h = harness();
   const leg = new MediaLeg(CALL, ME, h.deps, events().events);
   await leg.start();
-  const heard: boolean[] = []; // whether the newest microphone was already heard when the page was told of it (RoomSpeechControl ends sharing then)
+  const heard: boolean[] = []; // whether the newest microphone was already heard when the page was told of it (meeting/room-listening.ts ends sharing then)
   t.after(microphoneChanges.subscribe(() => { heard.push(h.peer.replaced.includes(h.mics.at(-1)!.stream.tracks[0])); }));
   const unplug = async () => { h.mics.at(-1)!.stream.tracks[0].dispatchEvent(new Event('ended')); t.mock.timers.tick(2_000); for (let round = 0; round < 10; round++) await Promise.resolve(); };
   await unplug();

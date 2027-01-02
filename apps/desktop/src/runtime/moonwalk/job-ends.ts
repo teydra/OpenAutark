@@ -4,10 +4,11 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
-import { linesOf, notYet, place } from './job-shown.ts';
+import { linesOf, notYet, place, UNMOVED } from './job-shown.ts';
 import { handsOn, told } from './display.ts';
-import { JobState, Stopped } from './job-state.ts';
+import { Stopped } from './job-state.ts';
 import { errorCode } from './job-story.ts';
+import { JobWhole } from './job-whole.ts';
 import { padNames, showsPad } from './pad.ts';
 import { quote } from '../../shared/model/moon-look.ts';
 import { bare, inGerman } from './words.ts';
@@ -33,7 +34,7 @@ export function brokeOff(error: unknown): MoonEnd {
   };
 }
 
-export class JobEnds extends JobState {
+export class JobEnds extends JobWhole {
   /** It was asked once about a number that is typed and not handed on. */
   private unsent = false;
 
@@ -87,15 +88,22 @@ export class JobEnds extends JobState {
         this.failed.push(`= : ${open}`);
         return;
       }
-      if (no) {
-        this.failed.push(`= : ${no}`);
+      const known = this.silent; // told once; a = behind a series holds then
+      const unseen = no === UNMOVED ? this.unseen() : null;
+      if (no && !(unseen && known)) {
+        this.failed.push(unseen ?? `= : ${no}`);
+        return;
+      }
+      const part = how === 'done' && !unseen ? this.notWhole(c.shown, before, now) : null;
+      if (part) {
+        this.failed.push(`= : ${part}`);
         return;
       }
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
       this.end = { end, ...says, said, shown: on && linesOf(on, c.shown ?? '') };
       return;
     }
-    const open = how === 'done' ? this.notHandedOn() : null;
+    const open = how === 'done' ? this.notHandedOn() ?? this.unpressed() : null;
     if (open) {
       this.failed.push(open);
       return;

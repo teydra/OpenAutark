@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Conversation, ConversationSettings } from '../../../src/shared/model/chat.ts';
+import { roomMatching } from '../../../src/shared/model/room-topics.ts';
 import { peopleRig } from '../people/rig.ts';
 import { PHONE, TestClient } from '../rpc/s1-helpers.ts';
 
@@ -29,6 +30,17 @@ test('a person can set company room options on creation; a phone can change them
   assert.equal(settings.everyone, true);
   assert.deepEqual(r.chats.members(id), before);
   await assert.rejects(client.call('chats.update', { id, settings: { roomMatching: true } }), forbidden);
+});
+
+test('a new company room looks for who fits without anyone turning it on; a restricted one or an outside link never does', async (t) => {
+  const r = peopleRig();
+  t.after(r.cleanup);
+  const create = (options: { access?: 'company' | 'restricted'; outsideLink?: string; roomMatching?: boolean }) =>
+    r.owner.call<Conversation>('chats.create', { title: 'Lobby', agentIds: [], access: 'company', ...options });
+  assert.equal(roomMatching(await create({})), true);
+  assert.equal(roomMatching(await create({ roomMatching: false })), false, 'whoever turned it off keeps it off');
+  assert.equal(roomMatching(await create({ access: 'restricted' })), false);
+  assert.equal(roomMatching(await create({ outsideLink })), false);
 });
 
 test('open live entry in a restricted meeting does not open the chat or permit matching', async (t) => {

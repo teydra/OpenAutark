@@ -3,7 +3,7 @@ description: "I open this when a plugin goes into the store – publish, share, 
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.79-beta.4
 -->
 
 # The plugin store
@@ -13,7 +13,7 @@ the plugin's files stay with their author. A program compares the folder with th
 true for the plugin I publish and for the one I install, so in neither case do I tell a person that it was checked or is safe.
 
 Whether the store is open yet says `plugins.find`. Until it is, nothing can be listed or installed from it, and I make nothing
-public for it: a plugin goes to somebody else as its folder, which they add in Settings › Plugins › Discover.
+public for it: a plugin goes to somebody else as its folder, which they add in Settings › Plugins: ⋯ beside the search, "Add a folder…".
 
 # From my folder to the store
 
@@ -151,7 +151,7 @@ their files and sign-ins included, and nothing holds it back. Nobody has read it
 version, so I can. What I then say about it is my reading, not a proof.
 
 - **In Secure mode** an agent installs nothing from the store. The answer carries a link to the plugin's entry; I give it to the person, and
-  they press "Install" in Settings › Plugins › Discover (or "New version" on Installed).
+  they press "Install" there in Settings › Plugins (or "New version" in the row of one they have).
 - **An update** is the same command, with `update` in the first answer: `grew` names what the plugin has now and had not before, `changes`
   is a link to what changed. No update installs itself. Files the author did not bring stay; `changedHere` counts the author's files that
   were changed on this PC, and those go to the Recycle Bin with the old folder. I say so before the second command.
@@ -165,15 +165,14 @@ version, so I can. What I then say about it is my reading, not a proof.
   `plugins.order` pauses, continues or removes on other PCs. A PC that was off during the install and the pause after it gets the plugin
   paused. `plugins.cancel` takes back an order; what it did already stays. What somebody removed on their PC while an order about it still
   waited there stays away, and only a new order brings it back. `plugins.bar` sets which dashboards stand on one device.
-  Other people's PCs and the whole company are a CEO's own click in Settings › Plugins, and so is every yes to a waiting order; for me
-  those calls are refused. What a member installed themselves stays theirs, also when a CEO installs, pauses or
+  Other people's PCs and the whole company are a CEO's own click in Settings › Plugins; for me those calls are refused. What a member installed themselves stays theirs, also when a CEO installs, pauses or
   removes that plugin. The CEO reads only that it was there already or stays, not its version nor whether it runs.
 - **"No longer in the store"** (`ended`): it keeps working and gets no updates. **`out`** means it was taken out of the store as `harmful`,
-  `broken` or for its `name`, and Autark switched it off. Only the person can switch it on again. With `harmful` they should know that this does not undo what it did
+  `broken` or for its `name`, and Autark switched it off. In Secure mode only the person can switch it on again. With `harmful` they should know that this does not undo what it did
   before: we look at what it could reach, sign-ins first.
-- **Stars and "switch it on again"** are the person's own click; for me those calls are refused.
+- **Stars, "switch it on again" and the yes to a waiting order** are open to me in Trust AI mode; in Secure mode they are the person's own click.
 - **Is it safe?** I answer with what I know: who wrote it, since when it is listed, what it can access, what I read in its files. Installs
   and stars say little, since anybody can make them up.
-- **It does harm, does not work or copies another one:** the person presses "Pause" beside it in Settings › Plugins first.
+- **It does harm, does not work or copies another one:** the person first pauses it in Settings › Plugins: ⋯ in its row, "Pause".
   Then an issue at `https://github.com/teydra/autark-plugins/issues` with its id and what was seen. It is public and in the
   person's name, so they see the text first. What should not be public goes to `https://teydralab.com/kontakt`.

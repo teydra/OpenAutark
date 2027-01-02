@@ -63,8 +63,9 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
 
   const now = s.clock.now();
   const roomPublished = randomUUID();
-  const next = { ...settings, room: true as const, everyone: true, roomEntry: entry, roomMatching: false, roomPublished };
+  const next = { ...settings, room: true as const, everyone: true, roomEntry: entry, roomPublished };
   delete next.automaticEntry;
+  delete next.roomMatching; // like every company meeting from here on (shared/model/room-topics.ts)
   delete next.meeting;
   delete next.ownOf;
   delete next.peopleChat;

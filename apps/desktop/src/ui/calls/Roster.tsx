@@ -2,7 +2,7 @@
 // who is in the call, on the in-call screen. The agents the voice speaks for as big faces (a ring on who speaks now) with
 // their Digest line under each ("running tests · 2m", "idle" – tap: their live work page); a long
 // press or right click on a face: Send to background, Remove, Show work. The agents in the background as one line
-// ("Listening: Cleo, Dan +8 ›") that opens their list with Bring in; the Gate's quiet line under it; people in the call or
+// ("Listening: Cleo, Dan +8 ›") that opens their list with Bring in; the Gate's quiet line under it, and why an agent hung up; people in the call or
 // ringing as a line of names. With a call floor the face of the agent who speaks next has a dashed ring.
 // Owns: the roster's markup and its menus. Never: changes roles itself (call-live-store.ts setRole).
 
@@ -18,7 +18,7 @@ import { Icon } from '../lib/ui.tsx';
 import { callStops } from './call-stops.ts';
 import { StopRun } from '../chat/StopRun.tsx';
 import { setRole } from './call-live-store.ts';
-import { digestLine, gateLine, inAgents, listeningAgents, listeningLine, whyLine } from './in-call-model.ts';
+import { digestLine, gateLine, hungUpLines, inAgents, listeningAgents, listeningLine, whyLine } from './in-call-model.ts';
 
 /** An agent's face: its own picture when this device knows it, else its initials. */
 export function Face(props: { agentId: string; name: string; size: number; working?: boolean }) {
@@ -73,6 +73,7 @@ export function Roster(props: { state: CallLiveState; now: number; compact?: boo
       {people.length > 0 && <p class="call-people">{people.map((person) => `${person.name}${person.state === 'ringing' ? ' (ringing)' : ''}`).join(' · ')}</p>}
       {listening && <ListeningLine state={state} text={listening} />}
       {gate && <p class="call-gate-line" role="status">{gate}</p>}
+      {hungUpLines(state, props.now).map((line) => <p key={line} class="call-hung-up" role="status">{line}</p>)}
     </div>
   );
 }

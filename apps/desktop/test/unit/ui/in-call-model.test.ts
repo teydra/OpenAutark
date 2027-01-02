@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeLive } from '../../../src/ui/calls/fake-live.ts';
 import {
-  andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
+  andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, hungUpLines, inAgents, knockingAgents, listeningLine,
   paidOffNote, pillLine, titleLine, whyLine,
 } from '../../../src/ui/calls/in-call-model.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
@@ -29,6 +29,16 @@ test('the Digest line: what it does, "working", or "idle"', () => {
   assert.equal(digestLine({ doing: 'running tests · 2m', working: true }), 'running tests · 2m');
   assert.equal(digestLine({ working: true }), 'working');
   assert.equal(digestLine({}), 'idle');
+  assert.equal(digestLine({ doing: 'running tests · 2m', working: true, asked: true }), 'being called…', 'a person called it at work, and it has not answered yet');
+});
+
+test('an agent that hung up says why for two minutes; one a person took out says nothing', () => {
+  const state = fakeLive('called', 'c1', NOW);
+  assert.deepEqual(hungUpLines(state, NOW), ['Cleo hung up: I am in the middle of a test, back at ten.']);
+  assert.deepEqual(hungUpLines(state, NOW + 120_000), []);
+  assert.deepEqual(inAgents(state).map((agent) => [agent.name, digestLine(agent)]), [['Ava', 'running tests · 2m'], ['Ben', 'being called…']]);
+  const out = (by: 'person' | 'agent:agent-ava' | 'agent:agent-cleo', why?: string) => hungUpLines({ agents: [{ agentId: 'agent-cleo', name: 'Cleo', role: 'out', by, ...(why ? { why } : {}), since: NOW }] }, NOW);
+  assert.deepEqual([out('person', 'x'), out('agent:agent-ava', 'x'), out('agent:agent-cleo')], [[], [], []]);
 });
 
 test('names in a sentence', () => {

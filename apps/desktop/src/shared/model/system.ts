@@ -38,6 +38,8 @@ export interface Preferences {
   workspaceOpen: boolean; // global right pane
   workspaceWidth: number;
   enterSends: boolean;
+  /** The person's answer to "Invite people and agents who fit the topic?" (ui/meeting/RoomInviteQuestion.tsx). Absent = not asked yet. */
+  meetingInvites?: 'ask' | 'always' | 'never';
   openAtLogin: boolean;
   /** Ask Codex for models again on this PC even when the last full refresh is recent. */
   relistCodexOnQuickRestart?: boolean;

@@ -1,5 +1,5 @@
 // Owns: which links phone.open takes and the form they go to the phone in: an http(s) URL, or tel: with a number or code
-// that the dialer only fills in (the person taps Call). Never: dialling, or any other scheme (intent:, file: …).
+// that the dialer only fills in (Call is a tap of its own). Never: dialling, or any other scheme (intent:, file: …).
 // Both drivers (adb.ts, app-driver.ts) take a link through here; the Android app repeats no character check.
 import { WorkforceError } from '../../shared/errors.ts';
 

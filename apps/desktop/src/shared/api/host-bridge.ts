@@ -125,6 +125,8 @@ export interface HostOps {
   picture: { args: PictureAsk; result: PictureTell };
   /** 22.12.2026, macOS: an agent's step needs a right macOS has not given – Autark's own window for them (main/mac-rights/rights.ts). */
   'mac.rights': { args: { need: MacRight }; result: { ok: true } };
+  /** Moonwalk is about to take a picture of the screen (on), or has it: its panel stays out of it where recordings show it (main/moon-window.ts). */
+  'moon.aside': { args: { on: boolean }; result: { ok: true } };
   /** 25.12.2026: a plugin's dashboard drawn out of sight, as pictures (main/plugin-look.ts). */
   'plugin.look': { args: LookAsk; result: LookTell };
 }
@@ -192,6 +194,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'mac.rights', // 22.12.2026
   'notify.close', // 24.12.2026
   'plugin.look', // 25.12.2026
+  'moon.aside', // 01.01.2027
 ];
 
 export interface AppInfo {

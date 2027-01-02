@@ -1,6 +1,5 @@
-// Every room gets the live voice (workspace calls/GLOBAL-CALLS.md, Sara 0.3.53): a room without any agent in its chat
-// (the company room, a room of people) used to refuse the voice with "No agent in this chat can speak in a call" and fell to
-// the free voice. Now the company's lead speaks for it; any other chat without an agent still has none.
+// Who a room's voice speaks as (Stanislaus, 2 Jan 2027: a new or reopened room has no agent in it): nobody borrows the company's
+// lead any more, a member speaks only once it was brought in, and then the room opens the live voice as that agent.
 // Owns: these checks. Never: a real login, a socket or a fetch.
 
 import assert from 'node:assert/strict';
@@ -11,7 +10,7 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { joinVoiceAgent, realtimeAgent } from '../../../src/runtime/calls/realtime/setup.ts';
-import { chatAgents, systemLead } from '../../../src/runtime/calls/live/calls-chat.ts';
+import { chatAgents, startsEmpty, systemLead } from '../../../src/runtime/calls/live/calls-chat.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { voiceAgentOf } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -37,47 +36,51 @@ function setup() {
   return { h, room, group, services, log: new CallLog(() => services) };
 }
 
-test('a room without an agent is spoken by the company\'s lead; another chat without an agent still has none', () => {
+test('a room without an agent has no voice of its own, as any other chat without one; no agent is added', () => {
   const { services, room, group } = setup();
-  assert.equal(realtimeAgent(services, room.id), 'ag_boss');
-  assert.equal(voiceAgentOf(services, room.id), 'ag_boss');
-  assert.throws(() => voiceAgentOf(services, group.id), (error: Error & { code?: string }) => error.code === 'unavailable' && /No agent in this chat/.test(error.message));
+  for (const chat of [room, group]) {
+    assert.throws(() => voiceAgentOf(services, chat.id), (error: Error & { code?: string }) => error.code === 'unavailable' && /No agent in this chat/.test(error.message));
+    assert.deepEqual(chatAgents(services, chat.id), []);
+  }
 });
 
-test('a room with an agent still speaks as that agent, not as the company\'s lead', () => {
-  const { h, services } = setup();
+test('a room with a member speaks as nobody until that member is brought in, then as it; a phone call\'s meeting keeps its helper', () => {
+  const { h, services, log } = setup();
   const own = h.chats.create({ title: 'Team room', agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava', settings: { room: true } });
-  assert.equal(realtimeAgent(services, own.id), 'ag_ava');
+  const callId = log.start(own.id, { key: 'pc-1', name: 'PC' });
+  assert.throws(() => realtimeAgent(services, own.id, undefined, undefined, callId), (error: Error & { code?: string }) => error.code === 'forbidden');
+  log.join(own.id, callId, 'ag_ava');
+  assert.equal(realtimeAgent(services, own.id, undefined, undefined, callId), 'ag_ava');
+  const phone = h.chats.create({ title: 'Phone call', agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava', settings: { meeting: 'restricted', source: { kind: 'phone', label: 'Phone' } } as never });
+  assert.equal(startsEmpty(services, phone.id), false);
 });
 
-test('a call in a room without an agent opens the live voice (codex-live), not the free voice', async () => {
-  const { room, services, log } = setup();
+test('a room with an agent brought in opens the live voice (codex-live) as that agent, not the free voice', async () => {
+  const { h, room, services, log } = setup();
   const configs: LiveVoiceConfig[] = [];
   const opened: LiveVoiceSession = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, close() {} } as unknown as LiveVoiceSession;
   const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config) => { configs.push(config); return { session: opened, answer: ANSWER }; } });
   const voice = new VoiceCalls({ services: () => services, log, fetch: (async () => ({ status: 500, headers: { get: () => null }, text: async () => '' })) as never, connect: fakeConnect().connect, engine });
   const device = { key: 'pc-1', name: 'PC' };
   const callId = log.start(room.id, device);
+  await assert.rejects(voice.connect(callId, device.key, OFFER), /No agent in this chat/);
+  h.chats.setMembers(room.id, { add: ['ag_ava'] }, HUMAN_ID);
+  log.join(room.id, callId, 'ag_ava');
   const result = await voice.connect(callId, device.key, OFFER);
   assert.equal(result.engine, 'codex-live');
   assert.equal(configs.length, 1);
-  assert.match(configs[0].instructions, /I am Boss, speaking live/);
+  assert.match(configs[0].instructions, /I am Ava, speaking live/);
   voice.stop();
 });
 
-test('the lead joins the room as a member when its voice starts – before the voice reads the room\'s lines', async () => {
-  const { h, room, services, log } = setup();
-  const lines: string[] = [];
-  const opened: LiveVoiceSession = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, close() {} } as unknown as LiveVoiceSession;
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config) => { lines.push(`${chatAgents(services, room.id).map((agent) => agent.id).join(',')}|${config.history?.length ?? 0}`); return { session: opened, answer: ANSWER }; } });
-  h.chats.send({ conversationId: room.id, authorId: HUMAN_ID, authorKind: 'human', body: 'the room\'s line' } as never);
+test('an agent the call named becomes a member of the room before its voice reads the lines; one nobody named does not', () => {
+  const { room, services, log } = setup();
+  const callId = log.start(room.id, { key: 'pc-1', name: 'PC' });
+  assert.throws(() => joinVoiceAgent(services, room.id, 'ag_boss', callId), (error: Error & { code?: string }) => error.code === 'forbidden');
   assert.deepEqual(chatAgents(services, room.id), []);
-  const voice = new VoiceCalls({ services: () => services, log, fetch: (async () => ({ status: 500, headers: { get: () => null }, text: async () => '' })) as never, connect: fakeConnect().connect, engine });
-  const device = { key: 'pc-1', name: 'PC' };
-  await voice.connect(log.start(room.id, device), device.key, OFFER);
-  assert.deepEqual(chatAgents(services, room.id).map((agent) => agent.id), ['ag_boss']); // the lead is a member now, through the one path a room's call uses
-  assert.equal(lines[0].startsWith('ag_boss|'), true); // already a member when the engine opens with the history
-  voice.stop();
+  log.join(room.id, callId, 'ag_boss');
+  joinVoiceAgent(services, room.id, 'ag_boss', callId);
+  assert.deepEqual(chatAgents(services, room.id).map((agent) => agent.id), ['ag_boss']);
 });
 
 test('a chat that is not a room never gets an agent added by its voice', () => {

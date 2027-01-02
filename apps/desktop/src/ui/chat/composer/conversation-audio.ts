@@ -57,6 +57,8 @@ export interface CaptureDeps {
   speaking?(): boolean;
   /** B-082: the turn models (Silero VAD, Smart Turn); missing or failing -> the level detector decides. */
   turnModels?(): Promise<TurnModels>;
+  /** The microphone is open for the people in the call only: no line is taken from it and nothing is uploaded. */
+  peopleOnly?: true;
 }
 
 export const browserCapture: CaptureDeps = {
@@ -66,6 +68,14 @@ export const browserCapture: CaptureDeps = {
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),
   turnModels: () => import('../../lib/turn-models.ts').then((loaded) => loaded.loadTurnModels()),
+};
+
+/** The iPhone Store build records nothing: there the conversation keeps a person in a meeting, and its people hear each other directly. */
+export const peopleCapture: CaptureDeps = {
+  ...browserCapture,
+  openMicrophone: (onSamples, constraints) => openMicrophone(onSamples, { call: true, sampleRate: PCM_RATE, blockMs: 85, sinkless: true, watched: true, constraints }),
+  turnModels: undefined,
+  peopleOnly: true,
 };
 
 const modelsLost = (error: unknown) => { console.warn('[workforce] turn models off, the level detector decides:', String(error)); };
@@ -94,6 +104,7 @@ export class ConversationCapture {
   private models: TurnModels | null = null; // loaded, waiting for the gap between two lines
   private readonly barge = new BargeInDetector();
   private handing: Promise<void> = Promise.resolve(); // the takes go to the sink one after another, in the order said
+  private onTheWay = 0; // takes said and not with the sink yet
   private closed = false;
   private quietUntil = 0;
   private aec = false; // the browser cancels this device's echo on the microphone
@@ -106,6 +117,9 @@ export class ConversationCapture {
   }
 
   get sessionId(): string | null { return this.micId; }
+
+  /** A line is said right now, or one said is on its way to the loop. */
+  get busy(): boolean { return this.take !== null || this.onTheWay > 0; }
 
   /** Opens the microphone (blocks before the first `follow` are dropped). */
   async open(): Promise<void> {
@@ -152,7 +166,7 @@ export class ConversationCapture {
 
   private samples(samples: Float32Array, rate: number): void {
     const micId = this.micId;
-    if (this.closed || !micId) return;
+    if (this.closed || !micId || this.deps.peopleOnly) return;
     if (callMuted.peek()) { this.discard(); this.detector.reset(); return; } // B-085 mute: a block is silence, a take in progress goes
     const fresh = !this.encoder;
     if (!this.encoder || rate !== this.rate) { this.encoder = new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); this.rate = rate; }
@@ -237,6 +251,7 @@ export class ConversationCapture {
     const session = this.sink.listening?.();
     const upload = this.deps.upload(blob, 'Utterance.wav');
     upload.catch(() => undefined); // its failure is reported in its turn below
+    this.onTheWay++;
     this.handing = this.handing.then(async () => {
       try {
         const ref = await upload;
@@ -246,7 +261,7 @@ export class ConversationCapture {
         }
       } catch (error) {
         if (!this.closed) this.onFailure(error, session);
-      }
+      } finally { this.onTheWay--; }
     });
   }
 }

@@ -7,21 +7,23 @@
 //    read from their join on), by id or name (chat-joins.ts); never "human" – the owner is reached in the agent's 1:1
 //    with him or a group with him (chat.open), so an internal room never pings him – and never into a 1:1
 //    (DIRECT_STAYS_TWO); colleagues only by the chat's starter and only with agents they may work with (chat-joins.ts).
-//  - remove: the chat's lead or creator, or a manager in a removed agent's chain; the person only from a chat an agent
+//  - remove: the chat's lead or creator, or a manager in a removed agent's chain; in Trust AI mode this company's own
+//    agent takes any agent out of a chat it is in (CEO 01.01.2027); the person only from a chat an agent
 //    started (never one they own or the runtime opened for them, e.g. 'From <PC>' by SYSTEM_ID), by its lead or creator;
-//    external members only by the lead. Another agent that still owns open work in the chat stays until that work is
-//    handed on (its turns could not post there). Removing yourself is leaving.
+//    external members only by the lead. Open tasks keep nobody in (CEO 02.01.2027): an agent taken
+//    out of its task's room comes back with its own next turn or line there (tasks/thread.ts settle). Removing yourself is leaving.
 //  - title: the lead or the creator – never a name the person gave (settings.namedBy, else a title given at creation by
-//    the person); CEO 21.12.2026, in Trust AI mode that too with asked: true, by this company's own agent alone.
-//  - lead: only the current lead hands the lead to another agent member.
+//    the person); in Trust AI mode any chat the agent is in, by this company's own agent.
+//  - lead: the current lead hands the lead to another agent member; in Trust AI mode this company's own agent does so in
+//    any chat it is in, also to itself (CEO 01.01.2027).
 //  - parent: under another chat the agent is in (one level, chat/children.ts), "" back on top.
 //  - replyMode: how the agent answers group lines that @mention nobody (chat/reply-modes.ts), with one quiet line.
 //  - archive: out of the person's list (C2: its agents keep working there; an important message or an @mention of the
 //    person brings it back) – a room of agents only, or one the agent started where the person is the only one besides
 //    agents; never a default 1:1 (K1: the one chat of its pair, the person's to hide) or a chat with colleagues or outside
 //    members (they could not write there any more); one quiet line names the agent.
-//    With asked: true (the person asked for it) also the person's own chat, and in Trust AI mode (CEO 21.12.2026) one
-//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back, also one
+//    With asked: true (the person asked for it) also the person's own chat. In Trust AI mode this company's own agent
+//    archives any chat but a default 1:1 (CEO 01.01.2027); archive false brings a chat back, also one
 //    with a person in it that is only hidden from the list.
 //  - pinned, muted: the person's list and notifications, when they ask for it (owner 17.12.2026: the agents do this, the
 //    chat's right-click menu is gone).
@@ -37,7 +39,6 @@ import { CHAT_ID_PROPERTY, failure, json, localAgentId, text } from '../types.ts
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
-import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
 import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.ts';
 import { dueText } from '../../context/time.ts';
@@ -53,7 +54,6 @@ import { authorName, defineTool, internal, memberIds, parseWhen, resolveChat } f
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
 const APP_CHAT = 'This chat belongs to the app: its members, name, lead and place in the list stay as they are.';
-const OPEN: TaskStatus[] = ['open', 'waiting'];
 const ANSWERS: Record<ReplyMode, string> = { auto: 'when the lead or a pick decides', mentions: 'only when @mentioned', all: 'to every message' };
 const KEEPS: Record<KeepTime, string> = { week: 'remove messages older than a week', month: 'remove messages older than a month', year: 'remove messages older than a year', always: 'keep all its messages' };
 
@@ -77,14 +77,6 @@ function managerOf(ctx: ToolContext, managerId: string, agentId: string): boolea
   try { return ctx.services.org.managers(agentId).some((agent) => agent.id === managerId); } catch { return false; }
 }
 
-/** Open work `agentId` owns whose room this chat is – the task and its parts (rebuild tasks P2: no task lives in any other chat). */
-function openWork(ctx: ToolContext, chatId: string, agentId: string): number {
-  try {
-    const room = ctx.services.tasks.get(chatId);
-    return room ? [room, ...room.steps].filter((task) => task.assigneeKind === 'agent' && task.assigneeId === agentId && OPEN.includes(task.status)).length : 0;
-  } catch { return 0; }
-}
-
 /** Why the caller may not remove `member`; undefined when it may. */
 function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lead: string | undefined): string | undefined {
   const me = ctx.agent.id;
@@ -97,15 +89,13 @@ function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lea
     return leadOrCreator ? undefined : `Only this chat's lead or creator can take ${who} out.`;
   }
   if (member.kind === 'external') return lead === me ? undefined : "Only this chat's lead removes external members.";
-  const name = authorName(ctx, member.memberId);
-  if (!leadOrCreator && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
-  const open = openWork(ctx, chat.id, member.memberId);
-  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.save for).` : undefined;
+  if (leadOrCreator || trustedHere(ctx) || managerOf(ctx, me, member.memberId)) return undefined;
+  return `Only this chat's lead or creator, or a manager of ${authorName(ctx, member.memberId)}, can remove them.`;
 }
 
 /** CEO 21.12.2026 ("generell soll die KI mit Trust AI-Modus doch jede solche Sache tun können"): in Trust AI mode this
- *  company's own agent in its own turn (localAgentId – never a linked PC's or another company's agent) does what was
- *  the person's alone here once they asked for it. An unreadable mode counts as Secure. */
+ *  company's own agent in its own turn (localAgentId – never a linked PC's or another company's agent) does what is
+ *  the person's alone here in Secure mode. An unreadable mode counts as Secure. */
 function trustedHere(ctx: ToolContext): boolean {
   if (!localAgentId(ctx)) return false;
   try { return ctx.services.security?.current().mode === 'trust'; } catch { return false; }
@@ -115,21 +105,18 @@ function trustedHere(ctx: ToolContext): boolean {
  *  person's chat leads it without having started it. */
 function archiveRefusal(ctx: ToolContext, chat: Conversation, asked: boolean): string | undefined {
   if (chat.settings.direct) return 'A default 1:1 stays: it is the one chat of its pair.';
+  if (trustedHere(ctx)) return undefined;
   const people = ctx.services.chats.members(chat.id).filter((member) => !member.leftAt && member.kind !== 'agent');
-  if (people.some((member) => member.memberId !== HUMAN_ID)) {
-    const others = 'Colleagues or outside members are in this chat (they could not write here any more)';
-    if (!trustedHere(ctx)) return `${others}: only the person archives it.`;
-    if (!asked) return `${others}: in Trust AI mode I archive it only when the person asked for it (asked: true).`;
-    return undefined;
-  }
+  if (people.some((member) => member.memberId !== HUMAN_ID)) return 'Colleagues or outside members are in this chat (they could not write here any more): only the person archives it.';
   return people.length && !asked && chat.createdBy !== ctx.agent.id ? 'The person is in this chat and I did not start it: only they archive it, or I do when they asked for it (asked: true).' : undefined;
 }
 
-function rename(ctx: ToolContext, chat: Conversation, given: string, asked: boolean): Step {
+function rename(ctx: ToolContext, chat: Conversation, given: string): Step {
   const me = ctx.agent.id;
-  if (ctx.services.chats.lead(chat.id) !== me && chat.createdBy !== me) return { refused: "Only this chat's lead or creator can rename it." };
-  if (personNamed(chat) && !trustedHere(ctx)) return { refused: 'The person named this chat; only they rename it.' };
-  if (personNamed(chat) && !asked) return { refused: 'The person named this chat: in Trust AI mode I rename it only when they asked for it (asked: true).' };
+  if (!trustedHere(ctx)) {
+    if (ctx.services.chats.lead(chat.id) !== me && chat.createdBy !== me) return { refused: "Only this chat's lead or creator can rename it." };
+    if (personNamed(chat)) return { refused: 'The person named this chat; only they rename it.' };
+  }
   const title = given.trim();
   if (!title) return { refused: 'Give the chat a name.' };
   if (title === chat.title) return { note: 'The chat already has this name.' };
@@ -176,8 +163,9 @@ function remove(ctx: ToolContext, chat: Conversation, given: string[]): Step {
 
 function handLead(ctx: ToolContext, chat: Conversation, agentId: string): Step {
   const me = ctx.agent.id;
-  if (ctx.services.chats.lead(chat.id) !== me) return { refused: "Only this chat's current lead can hand the lead on." };
-  if (agentId === me) return { note: 'I lead this chat already.' };
+  const lead = ctx.services.chats.lead(chat.id);
+  if (lead !== me && !trustedHere(ctx)) return { refused: "Only this chat's current lead can hand the lead on." };
+  if (agentId === lead) return { note: lead === me ? 'I lead this chat already.' : `${authorName(ctx, lead)} leads this chat already.` };
   if (!ctx.services.chats.members(chat.id).some((m) => m.memberId === agentId && m.kind === 'agent' && !m.leftAt)) {
     return { refused: `${agentId} is not an agent in this chat. I add them first (add).` };
   }
@@ -251,7 +239,7 @@ function leave(ctx: ToolContext, chat: Conversation): Step {
 function steps(args: Args, system: boolean): Array<[string, (ctx: ToolContext, chat: Conversation) => Step]> {
   const app = (run: (ctx: ToolContext, chat: Conversation) => Step) => (system ? () => ({ refused: APP_CHAT }) : run);
   const out: Array<[string, (ctx: ToolContext, chat: Conversation) => Step]> = [];
-  if (args.title !== undefined) out.push(['renamed', app((ctx, chat) => rename(ctx, chat, args.title!, args.asked === true))]);
+  if (args.title !== undefined) out.push(['renamed', app((ctx, chat) => rename(ctx, chat, args.title!))]);
   if (args.add !== undefined) out.push(['added', app((ctx, chat) => add(ctx, chat, args.add!))]);
   if (args.lead !== undefined) out.push(['lead handed on', app((ctx, chat) => handLead(ctx, chat, args.lead!))]); // before remove: a lead hands on, then steps out
   if (args.remove !== undefined) out.push(['removed', app((ctx, chat) => remove(ctx, chat, args.remove!))]);
@@ -274,7 +262,7 @@ const update = defineTool<Args>({
     type: 'object',
     properties: {
       chat: CHAT_ID_PROPERTY,
-      title: { type: 'string', minLength: 1, maxLength: 120, description: 'A new name, for a chat I lead or started. A name the person gave changes only in Trust AI mode, with asked.' },
+      title: { type: 'string', minLength: 1, maxLength: 120, description: 'A new name. In Secure mode only for a chat I lead or started, and not one the person named.' },
       add: { ...IDS, description: 'Agents or colleagues (ids or names) who read along from now on. A 1:1 stays two; for more of us chat.open makes a group.' },
       remove: { ...IDS, description: 'Members who go: agent ids, "human", per_… or external member ids.' },
       lead: { type: 'string', minLength: 1, description: "The agent who leads it from now on: it answers lines addressed to nobody and picks owners for its team's tasks." },
@@ -285,8 +273,8 @@ const update = defineTool<Args>({
       start: { type: 'string', maxLength: 60, description: 'A meeting (room) only: when it starts, an ISO time or e.g. "tomorrow 15:00". It shows in the calendars and its people are reminded. "" takes the time off.' },
       end: { type: 'string', maxLength: 60, description: 'With start: when it ends. Without it the meeting keeps its length, else one hour.' },
       keep: { type: 'string', enum: KEEP_TIMES, description: 'How long it keeps its messages. Once a day the older ones go for good, for everyone in it, from a day after the change; the last ten always stay. With a person in it only with asked.' },
-      archive: { type: 'boolean', description: "true takes it out of the person's list: a chat I started, or any chat with asked (one with colleagues or outside members only in Trust AI mode). Work there goes on, and an important line or an @mention of the person brings it back; false brings it back now." },
-      asked: { type: 'boolean', description: 'With archive, title or keep: true when the person asked for it in their own words.' },
+      archive: { type: 'boolean', description: "true takes it out of the person's list: in Trust AI mode any chat but a default 1:1, in Secure mode one I started, or one of the person's with asked. Work there goes on, and an important line or an @mention of the person brings it back; false brings it back now." },
+      asked: { type: 'boolean', description: 'With keep, and in Secure mode with archive: true when the person asked for it in their own words.' },
       leave: { type: 'boolean', description: 'true: I leave the chat and its lines no longer reach me.' },
     },
     additionalProperties: false,

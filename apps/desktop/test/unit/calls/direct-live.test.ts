@@ -7,6 +7,8 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
 import { pcRecord } from './away-stage.ts';
+import { entered } from '../models/harness.ts';
+import { company } from '../moonwalk/ask-company.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { refreshFocus } from '../../../src/runtime/calls/live/voice-focus.ts';
 import { sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
@@ -18,7 +20,10 @@ test('Live: orders, not mentions, in either language', () => {
     ['file', 'Open the file Plan.pdf.', 'Öffne die Datei Plan.pdf!'],
     ['share', 'Share your screen.', 'Show me your screen', 'Zeig mir deinen Bildschirm.', 'Teile den Bildschirm'],
     ['look', 'Please read the two words you see on my screen now.', 'What is on the screen?', 'Was siehst du auf dem Bildschirm?'],
-    ['moon', 'Moonwalk—go to probe dot test and click the green button', 'Moonwalk, find the green button', 'Click there.', 'Klick auf Weiter', 'Go to example.org'],
+    ['moon', 'Moonwalk—go to probe dot test and click the green button', 'Moonwalk, find the green button', 'Click there.', 'Klick auf Weiter', 'Go to example.org',
+      'Moonwalk, make me a beat: bass on one and three, snare on two and four, hi-hat on every half beat, and hit play.',
+      'Moonwalk, draw a big square. Then turn it into a cat.', 'Moonwalk, play Für Elise on this piano.', 'Moonwalk, write hello.',
+      'Moonwalk, mach mir einen Beat.', 'Moonwalk, mal eine Katze.', 'Moonwalk, zeichne ein Haus', 'Moonwalk, schreib Hallo.', 'Moonwalk, spiel Für Elise.'],
     ['stop', 'Stop!', 'Stopp.', 'Halt.'],
   ]) for (const line of lines) assert.equal(directOrder(line)?.kind, kind, line);
   assert.deepEqual(directOrder('Show me your screen two'), { kind: 'share', phone: false, display: 1 });
@@ -28,7 +33,7 @@ test('Live: orders, not mentions, in either language', () => {
   });
   assert.equal(directOrder('Share my phone screen')?.kind, 'share');
   for (const line of ['Moonwalk', 'Moonwalk, what is it?', 'Moonwalk, don’t click', 'Moonwalk, klicke nicht darauf',
-    'Moonwalk is a dance.', 'Moonwalk, please do not open the site', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
+    'Make me a beat.', 'Play some music', 'Mach mir einen Kaffee', 'Moonwalk, mal sehen, ob das geht', 'Moonwalk makes me happy', 'Moonwalk is a dance.', 'Moonwalk, please do not open the site', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
     'Open app.exe', 'Can you explain Moonwalk?', 'Show your screen later', '']) assert.equal(directOrder(line), undefined, line);
 });
 
@@ -99,6 +104,30 @@ test('Live: the owner’s line opens its file without a turn; a guest joining be
   assert.match(session.said.at(-1)!, /need the site/);
   await h.flush();
   assert.deepEqual(files, ['Plan.txt']);
+  assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live: a spoken Moonwalk order starts without an agent, and the voice is not asked to speak over it', async () => {
+  const h = liveSetup();
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  const opened: string[] = [];
+  const { accounts, catalog, settings, paths } = (await company([entered('acc_key', 'anthropic')])).services;
+  Object.assign(h.services, { accounts, catalog, settings, paths, secrets: { redact: (text: string) => text }, security: { current: () => ({ mode: 'trust' }) } });
+  Object.assign(h.services.host, { sideBrowser: async (call: { action: string; url?: string }) => {
+    if (call.action === 'open') opened.push(call.url!);
+    return { ok: false, error: 'no tab in this test' };
+  } });
+  h.startCall();
+  h.log.records.get('call_1')!.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const words = 'Moonwalk, draw a big square on jspaint.app. Then turn it into a cat.';
+  events.heard(words, 'person-mic');
+  events.delegated('Draw a square', 'now');
+  events.inputTurnDone?.(words);
+  for (let i = 0; i < 50 && !session.said.some((line) => line.includes('Moonwalk started')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(session.said.filter((line) => line.includes('Moonwalk started')).map((line) => line.split(':')[0]), ['inform'], session.said.join('\n'));
+  assert.deepEqual(opened, ['https://jspaint.app/']);
   assert.equal(h.executor.calls.length, 0);
 });
 

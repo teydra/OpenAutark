@@ -135,6 +135,7 @@
 .call-listening-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .call-listening-list .call-stops { grid-column: 2 / -1; justify-self: start; }
 .call-listening-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-hung-up { margin: 0; font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
 .call-gate-line { margin: 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); }
 
 .call-knock {

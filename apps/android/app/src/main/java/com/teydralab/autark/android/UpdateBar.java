@@ -3,7 +3,8 @@
 // found; while it shows, a step only changes its text, the button's label and the progress – nothing moves, except that
 // a sentence too long for the 52 dp row makes it taller: the sentence is never cut (S9 at density 640, 30.11.2026:
 // "Confirm the update in" without "Android's dialog").
-// Never: decides about updates (UpdateCheck), downloads (SelfUpdate) or covers the web UI.
+// Once a person pressed Update, the same steps stand on the app's own screen instead (UpdateScreen), and the line is away.
+// Never: decides about updates (UpdateCheck), downloads (SelfUpdate) or covers the web UI for an update nobody pressed.
 package com.teydralab.autark.android;
 
 import android.app.Activity;
@@ -30,8 +31,11 @@ final class UpdateBar {
     private final ProgressBar progress;
     private Runnable onAction;
     private boolean closed;
+    private final Activity activity;
+    private UpdateScreen screen;
 
     UpdateBar(Activity activity) {
+        this.activity = activity;
         float density = activity.getResources().getDisplayMetrics().density;
         boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int background = dark ? Color.rgb(0x1E, 0x2A, 0x27) : Color.rgb(0xE6, 0xF0, 0xED);
@@ -73,8 +77,28 @@ final class UpdateBar {
         view.addView(progress, new LinearLayout.LayoutParams(-1, px(density, 4)));
     }
 
+    /** The app's own update screen in `page`'s place; it goes into the same column right behind it. */
+    View screen(View page) {
+        screen = new UpdateScreen(activity, page);
+        return screen.view;
+    }
+
+    /** Back: a person who would rather go on leaves the update to itself. */
+    boolean back() {
+        if (screen == null || !screen.shown()) return false;
+        SelfUpdate.later();
+        return true;
+    }
+
     /** Shows a step (main thread). An update the person hid stays hidden until the next start, unless it is running. */
     void step(String text, int percent, String action, Runnable onAction) {
+        if (screen != null && SelfUpdate.covers()) {
+            closed = false;
+            view.setVisibility(View.GONE);
+            screen.step(text, percent, action, onAction);
+            return;
+        }
+        if (screen != null) screen.hide();
         boolean running = percent >= 0 || action == null;
         if (closed && !running) return;
         if (running) closed = false;

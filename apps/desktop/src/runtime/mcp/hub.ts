@@ -53,7 +53,7 @@ export interface McpHttpResponse {
 interface LeaseState {
   ctx: LeaseContext;
   controller: AbortController;
-  inflight: Map<string, { call: AbortController; tool: string }>; // JSON-RPC request id → call (notifications/cancelled, cutWaits)
+  inflight: Map<string, { call: AbortController; go: AbortController; tool: string }>; // JSON-RPC request id → call (notifications/cancelled, cutWaits)
   specs?: ToolSpec[]; // offered tools, computed once per lease (mode is fixed for a run)
   tools?: readonly string[]; // the names the turn offers (S2: a resumed session's own)
   engine?: string; // the engine's id: how it writes a tool's name (tools.find's description)
@@ -111,6 +111,13 @@ export class Mcp implements McpHub {
       }
     }
     return cut;
+  }
+
+  /** A person calls the agent (calls/live/agent-call.ts): what only waits ends, and a command it waits on runs on under its
+   *  id while the call answers now (command.ts) – so the agent reads who calls before a long build is through. */
+  letGo(runId: string): void {
+    for (const lease of this.leases.values()) if (lease.ctx.runId === runId) for (const { go } of lease.inflight.values()) go.abort();
+    this.cutWaits(runId);
   }
 
   /** Shutdown: aborts every in-flight call and forgets all leases. */
@@ -253,15 +260,15 @@ export class Mcp implements McpHub {
     const services = this.deps.services();
     const name = new McpToolNames(this.specs(lease)).resolve(called) ?? oldName(services, called);
     if (!name) return rpcError(id, RPC_ERROR.invalidParams, `Unknown tool: ${clip(called)}`);
-    const call = new AbortController();
+    const [call, go] = [new AbortController(), new AbortController()];
     const key = String(id);
     // tools.call runs another tool: remember the one that runs, so cutWaits sees a wait behind it.
     const inner = name === 'tools.call' && typeof args.name === 'string' ? args.name : name;
-    const entry = { call, tool: inner };
+    const entry = { call, go, tool: inner };
     lease.inflight.set(key, entry);
     try {
       const signal = AbortSignal.any([lease.controller.signal, call.signal]);
-      const output = await services.tools.call(name, args, { ...lease.ctx, signal, status: () => {} }, this.callId(params));
+      const output = await services.tools.call(name, args, { ...lease.ctx, signal, letGo: go.signal, status: () => {} }, this.callId(params));
       // What the app tells the running turn comes with this result (agents/app-notes.ts), never as a person's line.
       const runId = lease.ctx.runId;
       const taken = (line: string) => { if (runId) try { services.runs.item(runId, { kind: 'note', data: { appNote: safeRedact(services.secrets, line) }, effectStatus: 'none' }); } catch { /* the run log only */ } };

@@ -1,1 +1,0 @@
-- **When an agent only waits, no program runs for it any more.** Each of these waits used to hold a shell open and its memory with it, for minutes and often several at once. Nothing has to be set up.

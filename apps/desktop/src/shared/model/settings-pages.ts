@@ -43,8 +43,8 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   preferences: {
-    title: 'Preferences', scope: 'user', about: 'the person\'s own theme, Enter key, notification sound, ringtone, what notifies and quiet hours, the same on every device (name and picture are changed in the profile menu)',
-    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'], methods: ['profiles.save'],
+    title: 'Preferences', scope: 'user', about: 'the person\'s own theme, Enter key, notification sound, ringtone, what notifies, quiet hours and whether their words in company meetings may invite who fits, the same on every device (name and picture are changed in the profile menu)',
+    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'preferences.meetingInvites', 'notifications'], methods: ['profiles.save'],
   },
   general: {
     title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; in the PC\'s own window also everything of page pc',

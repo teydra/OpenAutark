@@ -400,7 +400,7 @@ test('who may call: a dashboard is open, removing is a setup step, adding is the
   assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }), { kind: 'open' }, 'the plugin itself writes what it keeps');
   assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }, '2.1.1'), { kind: 'switch', capability: 'setup' }, 'an agent changes a plugin with it');
   assert.deepEqual(rules('plugins.remove'), ['setup', true]);
-  assert.deepEqual(rules('plugins.add'), ['person', true]);
+  assert.deepEqual(rules('plugins.add'), ['person-secure', true]);
   for (const scope of [{ kind: 'device' }, { kind: 'owner', agentId: '2.1.1' }, { kind: 'owner', person: true }]) await assert.rejects(call('plugins.add', { path: temp.dir }, scope), code('forbidden'));
 });
 

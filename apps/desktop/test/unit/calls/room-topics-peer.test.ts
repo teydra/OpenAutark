@@ -19,6 +19,7 @@ import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { agent } from '../chat/harness.ts';
+import { standardSetup } from '../models/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table, settle } from '../rpc/s1-helpers.ts';
 
 const room = 'ch_room_peer', host = 'dev_host', remote = 'dev_remote', ben = 'per_ben000001', cleo = 'ag_cleo';
@@ -97,9 +98,9 @@ test('a linked PC sees only its own offer, can decline or ask and needs the actu
   const h = await pair(t, { room: true, roomEntry: 'ask', roomMatching: true });
   const { a, b, callId, person, owner } = h;
   const before = a.chats.members(room);
-  roomSpeech(a.s, { conversationId: room, callId, personId: owner, text: 'Which of the four hydraulic valves needs to be changed?' }, async () => [person]);
+  roomSpeech(a.s, { conversationId: room, callId, personId: owner, text: 'Which of the four hydraulic valves needs to be changed?' }, async () => ({ ids: [person], topic: 'Changing a hydraulic valve' }));
   await flushRoomSpeech(a.s, callId);
-  assert.ok((await h.read())?.offer);
+  assert.equal((await h.read())?.offer, '“Changing a hydraulic valve” fits your work. Would you like to join?');
   assert.equal(h.admitted(), false);
   await h.reply({ action: 'decline' });
   assert.equal((await h.read())?.offer, undefined);
@@ -194,4 +195,23 @@ test('only a question shown to the present linked person can take a private repl
     assert.ok(!JSON.stringify(a.chats.messages(room)).includes(question));
     assert.ok(!JSON.stringify(b.chats.messages(room)).includes(text));
   } finally { stop.abort(); }
+});
+
+test('whether a plan can find who fits comes from the PC that runs the meeting, and only for those in it', async t => {
+  const h = await pair(t, { room: true, roomEntry: 'open', roomMatching: true });
+  const { a, b, person, callId } = h;
+  const model = await standardSetup({ decisions: { available: () => true, decide: async () => { throw new Error('unexpected'); } } });
+  t.after(() => model.db.close());
+  const { accounts, catalog, engines, router, decisions } = model.services;
+  Object.assign(a.s, { accounts, catalog, engines, router, decisions });
+  assert.equal((await h.read())?.canMatch, undefined, 'not in it yet');
+  const joined = [{ pc: remote, personId: person, participant: 'device:pc', name: 'Ben' }];
+  writeCallRow(a.s, callRowId(a.s, room, callId)!, row => ({ ...row, joined }));
+  writeCallRow(b.s, h.row.id, row => ({ ...row, joined }));
+  assert.equal((await h.read())?.canMatch, true);
+  h.wire.after = result => { const r = result as { topic: object }; return { ...r, topic: { ...r.topic, canMatch: 'yes' } }; };
+  assert.equal((await h.read())?.canMatch, undefined, 'only a plain true counts');
+  h.wire.after = result => result;
+  decisions.available = () => false;
+  assert.equal((await h.read())?.canMatch, undefined, 'its plan cannot, whatever this PC has');
 });

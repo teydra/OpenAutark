@@ -1,6 +1,6 @@
 // Owns: the one way in to phone control, one step on the screen at a time (UseGuide has the order and the words): the prominent disclosure
 // with "Agree and continue", then the control add-on (HandFetch gets it, Android asks), then its switch in Android's Accessibility settings
-// and, where Android refuses it, how to allow it. Each time the person is back it looks again and goes on where they are; what is done is
+// and, where Android refuses it, how to allow it, then its second switch for calls, which can be skipped. Each time the person is back it looks again and goes on where they are; what is done is
 // never asked again, and with everything on it closes. "Not now" changes nothing; not agreed and the switch already on by hand, it goes off again.
 // Opened by a tapped moon (MOON; 29.12.2026) the first step says why Moonwalk needs it, also when it gives agents the phone back
 // that the person had taken (AgentsHere).
@@ -30,6 +30,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.teydralab.autark.android.AgentsHere;
+import com.teydralab.autark.android.CallWatch;
 import com.teydralab.autark.android.HandFetch;
 import com.teydralab.autark.android.InstallHint;
 import com.teydralab.autark.hand.HandCode;
@@ -38,8 +39,9 @@ public final class UseDisclosure extends Activity {
     /** A tapped moon opened it, and starts once everything is on (BubblePull.askMoon). */
     static final String MOON = "moon";
     private static final int HEAR = 1;
-    /** `agreedNow`: the tap on the first step came; the others: the person was sent there from here. */
-    private boolean moon, agreedNow, atAllow, atSwitch, atInfo, askedToHear, done;
+    /** `agreedNow`: the tap on the first step came; `setsUp`: control is being set up here, so the calls are asked for too; `skipped`: not them;
+     *  the others: the person was sent there from here. */
+    private boolean moon, agreedNow, setsUp, atAllow, atSwitch, atInfo, skipped, askedToHear, done;
     private UseGuide.Step shown;
     private TextView title, words, state;
     private ProgressBar bar;
@@ -51,6 +53,7 @@ public final class UseDisclosure extends Activity {
         moon = getIntent().getBooleanExtra(MOON, false);
         if (kept != null) {
             agreedNow = kept.getBoolean("agreedNow"); atAllow = kept.getBoolean("atAllow"); atSwitch = kept.getBoolean("atSwitch");
+            setsUp = kept.getBoolean("setsUp"); skipped = kept.getBoolean("skipped");
             atInfo = kept.getBoolean("atInfo"); askedToHear = kept.getBoolean("askedToHear");
         }
         build();
@@ -59,6 +62,7 @@ public final class UseDisclosure extends Activity {
     @Override protected void onSaveInstanceState(Bundle kept) {
         super.onSaveInstanceState(kept);
         kept.putBoolean("agreedNow", agreedNow); kept.putBoolean("atAllow", atAllow); kept.putBoolean("atSwitch", atSwitch);
+        kept.putBoolean("setsUp", setsUp); kept.putBoolean("skipped", skipped);
         kept.putBoolean("atInfo", atInfo); kept.putBoolean("askedToHear", askedToHear);
     }
 
@@ -66,12 +70,14 @@ public final class UseDisclosure extends Activity {
         boolean agreed = UseConsent.agreed(this) && (!moon || agreedNow || AgentsHere.screen(this));
         boolean there = HandKit.installed(this);
         return UseGuide.step(agreed, there, there || HandFetch.allowed(this), HandKit.handsOn(this), atSwitch && Build.VERSION.SDK_INT >= 33,
+                !setsUp || skipped || HandKit.earsOn(this),
                 moon || askedToHear || HandKit.hears(this) || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED);
     }
 
     /** Shows the step the phone stands at now. */
     private void look() {
         UseGuide.Step step = step();
+        if (step == UseGuide.Step.ALLOW || step == UseGuide.Step.GET || step == UseGuide.Step.SWITCH) setsUp = true;
         if (step == UseGuide.Step.SWITCH && HandKit.switchOn(this)) step = step();
         if (step == UseGuide.Step.DONE || !HandFetch.BUILT && !HandKit.installed(this) && step != UseGuide.Step.AGREE) { done = true; UseService.notifyChanged(); finish(); return; }
         String section = DisclosureText.section(Build.MANUFACTURER, Build.VERSION.SDK_INT);
@@ -89,8 +95,9 @@ public final class UseDisclosure extends Activity {
         boolean unlocked = step == UseGuide.Step.UNLOCK && atInfo;
         go.setEnabled(!running);
         go.setText(first && UseConsent.agreed(this) ? DisclosureText.moonOn() : unlocked ? UseGuide.switchAgain() : UseGuide.button(step, get && HandFetch.trouble() != null));
-        second.setVisibility(step == UseGuide.Step.UNLOCK ? View.VISIBLE : View.GONE);
-        second.setText(unlocked ? UseGuide.button(step, false) : UseGuide.switchAgain());
+        boolean calls = step == UseGuide.Step.NOTICE;
+        second.setVisibility(step == UseGuide.Step.UNLOCK || calls ? View.VISIBLE : View.GONE);
+        second.setText(calls ? UseGuide.skip() : unlocked ? UseGuide.button(step, false) : UseGuide.switchAgain());
         if (fresh) scroll.scrollTo(0, 0);
         HandFetch.ask(this);
     }
@@ -110,6 +117,7 @@ public final class UseDisclosure extends Activity {
             case ALLOW: atAllow = true; HandFetch.openAllow(this); return;
             case GET: HandFetch.start(this); return;
             case UNLOCK: if (atInfo) openSettings(); else openInfo(); return;
+            case NOTICE: CallWatch.openAccess(this); return;
             case HEAR: askToHear(); return;
             default: openSettings();
         }
@@ -146,7 +154,11 @@ public final class UseDisclosure extends Activity {
         buttons.setOrientation(LinearLayout.VERTICAL);
         buttons.setPadding(pad, pad / 2, pad, pad / 2);
         go = button(buttons, true, this::go);
-        second = button(buttons, false, () -> { if (atInfo) openInfo(); else openSettings(); });
+        second = button(buttons, false, () -> {
+            if (shown == UseGuide.Step.NOTICE) { skipped = true; look(); }
+            else if (atInfo) openInfo();
+            else openSettings();
+        });
         button(buttons, false, () -> { if (!UseConsent.agreed(this)) UseService.turnOff(); finish(); }).setText(DisclosureText.decline());
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);

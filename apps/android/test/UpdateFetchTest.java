@@ -34,6 +34,8 @@ public final class UpdateFetchTest {
         waitsOutABusyServer();
         endsAtOnceWhereATryChangesNothing();
         aPersonBackInTheAppEndsTheWait();
+        stopEndsIt();
+        goesOnBehindAnEarlierRun();
         selfUpdateIsWired();
         System.out.println("UpdateFetchTest: " + checks + " checks passed");
     }
@@ -79,6 +81,25 @@ public final class UpdateFetchTest {
         check(Arrays.equals(run.bytes(), FILE) && System.nanoTime() - started < 20_000_000_000L);
     }
 
+    private static void stopEndsIt() throws Exception {
+        long started = System.nanoTime();
+        refused("the download was stopped", new Run(Again.WORK, cut(206, 100_000), cut(206, FILE.length)) { // in the middle of a wait
+            @Override void waiting(UpdateFetch fetch) { fetch.stop(); }
+        }, 1);
+        check(System.nanoTime() - started < 20_000_000_000L);
+    }
+
+    /** The app was closed in the middle: the first bytes are in the file and in the digest, and are never asked for again. */
+    private static void goesOnBehindAnEarlierRun() throws Exception {
+        byte[] whole = FILE.clone();
+        for (int from : new int[] { 120_000, FILE.length }) {
+            Run run = new Run(Again.PAGE, null, from, cut(206, 100_000), cut(206, FILE.length));
+            check(Arrays.equals(run.bytes(), Arrays.copyOfRange(whole, from, whole.length)));
+            check(run.sha256.equals(UpdateRelease.hex(MessageDigest.getInstance("SHA-256").digest(whole))));
+            check(run.asked.equals(from == FILE.length ? Collections.emptyList() : Arrays.asList("120000", "220000")));
+        }
+    }
+
     private static void selfUpdateIsWired() throws IOException {
         String site = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"),
                 "app/src/site/java/com/teydralab/autark/android/SelfUpdate.java")), StandardCharsets.UTF_8);
@@ -103,7 +124,9 @@ public final class UpdateFetchTest {
 
         Run(Again.Pace pace, Answer... answers) throws Exception { this(pace, null, answers); }
 
-        Run(Again.Pace pace, OutputStream target, Answer... answers) throws Exception {
+        Run(Again.Pace pace, OutputStream target, Answer... answers) throws Exception { this(pace, target, 0, answers); }
+
+        Run(Again.Pace pace, OutputStream target, int begun, Answer... answers) throws Exception {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/", exchange -> {
                 String range = exchange.getRequestHeaders().getFirst("Range");
@@ -118,7 +141,9 @@ public final class UpdateFetchTest {
                     waits.add(read);
                     waiting(fetch);
                 });
-                sha256 = fetch.into(target == null ? file : target);
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                digest.update(FILE, 0, begun);
+                sha256 = begun == 0 ? fetch.into(target == null ? file : target) : fetch.into(file, begun, digest);
             } catch (IOException failure) {
                 error = failure;
             } finally {

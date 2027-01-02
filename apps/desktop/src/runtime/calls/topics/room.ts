@@ -11,6 +11,7 @@ import { quiet } from '../call-row.ts';
 import { forgetRoom, granted, grantRoom } from './admission.ts';
 import { currentRoom, type Current } from './current.ts';
 import { clearKnocks, entryState, finish, key, pending, type Kind } from './knocks.ts';
+import { canMatch } from './match.ts';
 import { dismiss, stopOffers, suggestion } from './offers.ts';
 import { replyQuestion, roomQuestion } from './question.ts';
 
@@ -65,7 +66,7 @@ export function topicFor(s: RuntimeServices, chat: string, call: string, person:
     return !who || denied ? [] : [{ kind, requestId, name: who.name }];
   });
   return { conversationId: chat, callId: call, state, entry: room.entry, requests,
-    ...(offer ? { offer } : {}), ...(question ? { question } : {}) };
+    ...(offer ? { offer } : {}), ...(question ? { question } : {}), ...(inside && room.matching && canMatch(s) ? { canMatch: true as const } : {}) };
 }
 
 export function replyFor(s: RuntimeServices, chat: string, call: string, person: string, reply: RoomReply, pc?: string): RoomAnswer {

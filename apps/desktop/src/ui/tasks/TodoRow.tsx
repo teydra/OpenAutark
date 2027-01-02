@@ -13,7 +13,7 @@ import { AskBlock } from '../blocks/AskBlock.tsx';
 import { answersInPlace, isAskTask, shownBlock, youAnswered } from '../blocks/ask.ts';
 import { hasThreadNews } from '../chat/threads.ts';
 import { dayZone } from '../lib/day-store.ts';
-import { agentName } from '../lib/store.ts';
+import { agentName, roomOf } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { openAskedIn, openTask } from './jump.ts';
@@ -38,7 +38,7 @@ export function TodoRow(props: { task: Task; now: number; open?: boolean }) {
     <li class={`todo-row${finished ? ' done' : ''}${ask ? ' ask' : ''}${props.open ? ' on' : ''}`} data-task-id={task.id} aria-current={props.open || undefined}>
       <button type="button" class="todo-open" onClick={open}>
         <span class="todo-title">
-          {hasThreadNews(task.parentId ?? task.id) && <span class="todo-news" title="New messages" />}
+          {hasThreadNews(roomOf(task)) && <span class="todo-news" title="New messages" />}
           {title}
         </span>
         {overview && <span class="todo-overview">{overview}</span>}

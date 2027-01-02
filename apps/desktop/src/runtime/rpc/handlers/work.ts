@@ -13,7 +13,7 @@ import { actorOf } from '../actor.ts';
 import { callerDeviceName } from '../device-name.ts';
 import type { HandlerTable } from '../table.ts';
 
-const person = { agent: 'person', secure: true } as const;
+const person = { agent: 'person-secure', secure: true } as const;
 const key = { type: 'string', maxLength: 128 };
 const single = { ...person, params: {
   type: 'object', additionalProperties: false, required: ['kind', 'id', 'agentId', 'startedAt'],
@@ -26,7 +26,7 @@ function jobRef(params: unknown): JobRef {
 }
 
 export function register(table: HandlerTable): void {
-  // Unlike work.stop, these rows can include private details. No plain links, agents or other members.
+  // Unlike work.stop, these rows can include private details. No plain links or other members, agents only in Trust AI mode.
   table.add('jobs.list', { ...person, params: { type: 'object', properties: {}, additionalProperties: false } },
     (_, ctx) => {
       const { others } = actorOf(ctx);

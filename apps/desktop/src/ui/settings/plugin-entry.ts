@@ -1,6 +1,7 @@
 // The address #/settings/plugins/<id> opens the Plugins page at one plugin: an installed one, named by its folder or by its id in
 // the store, or else an entry of the store, which the search then looks up. An agent gives such a link.
-// Owns: which plugin the address means, and that the page goes to it once on each tab. Never: installs, asks or changes anything.
+// #/settings/plugins/discover, an older address, is the same page.
+// Owns: which plugin the address means, and that the page goes to it once. Never: installs, asks or changes anything.
 
 import { useMemo } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';

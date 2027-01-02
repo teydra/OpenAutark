@@ -15,9 +15,10 @@ import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 export { canFailover } from './turn-failover.ts';
 import { routeRequest } from './turn-prepare.ts';
-import { accountWatch } from './account-watch.ts';
+import { accountSwitchedOff, accountWatch } from './account-watch.ts';
+import { heardAnswer } from './call-mark.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
-import { StallWatch, TOOL_CALL_FUSE } from './stall-watch.ts';
+import { StallWatch } from './stall-watch.ts';
 import { FailedStreak } from '../tools/failed-calls.ts';
 import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
@@ -133,7 +134,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const countOurs = (callId: string, name?: string): ToolUse | undefined => {
     if (callId && ourCalls.has(callId)) return ourUses.get(callId);
     if (callId) ourCalls.add(callId);
-    if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls); // the turn's iteration fuse (stall-watch.ts)
+    toolCalls++; // counted, never a limit: a turn may take as many calls as its work needs (02.01.2027)
     const use: ToolUse = { name: name ?? 'tool', category: name ? services.tools.get(name)?.category : undefined, native: false };
     used.push(use);
     if (callId) ourUses.set(callId, use);
@@ -169,15 +170,17 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           thoughts.end(event.id, event.text);
           break;
         case 'narration': out?.unseen(); break; // words before a tool call that arrived only as a summary
-        case 'commentary':
+        case 'commentary': {
           thoughts.close();
-          if (event.text.trim()) {
-            streamed = ''; // pre-tool text is an update, never the fallback final answer
-            const update = services.runs.item(request.runId, { kind: 'note', name: 'Update', data: { text: hideLinks(services.secrets.redact(event.text)).slice(0, 4000), commentary: true }, effectStatus: 'none' });
-            out?.segment(event.text, false, update?.id); // the note names the messages its blocks became (the ledger keeps them through a fold)
-            status(hideLinks(services.secrets.redact(event.text)).replace(/\s+/g, ' ').slice(0, 140));
+          if (event.text.trim()) streamed = ''; // pre-tool text is an update, never the fallback final answer
+          const said = heardAnswer(services, request.runId, event.text); // 3.1.157: its answer to a call goes to the call
+          if (said.trim()) {
+            const update = services.runs.item(request.runId, { kind: 'note', name: 'Update', data: { text: hideLinks(services.secrets.redact(said)).slice(0, 4000), commentary: true }, effectStatus: 'none' });
+            out?.segment(said, false, update?.id); // the note names the messages its blocks became (the ledger keeps them through a fold)
+            status(hideLinks(services.secrets.redact(said)).replace(/\s+/g, ' ').slice(0, 140));
           }
           break;
+        }
         case 'plan':
           thoughts.close();
           services.runs.item(request.runId, { kind: 'plan', data: { steps: event.steps }, effectStatus: 'none' });
@@ -194,7 +197,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             if (event.callId && ownCalls.has(event.callId)) break; // an engine may repeat 'running' updates of one call
             ownCalls.add(event.callId);
             if (event.managed) managedCalls.add(event.callId); // 0.3.19: the row mark (a script call on a thread without native shell)
-            if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls);
+            toolCalls++;
             const use: ToolUse = { name: event.name, native: true };
             nativeArgs.set(event.callId, event.args); // the failed-call streak's key, until its tool_end
             used.push(use);
@@ -435,12 +438,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   if (result.contextTokens !== undefined) usage.contextTokens = result.contextTokens;
   const own = kept.counts && usage.costUsd !== undefined ? ownCost(services, plan, turn, result, usage.costUsd, kept.usd) : undefined;
   if (own) usage.costUsd = own.usd;
-  return { result, streamed, reasoning: thoughts.text, toolCalls, tools: used, usage, ...(modelCalls !== undefined ? { modelCalls } : {}), ...(own?.total ? { costTotal: own.total } : {}), ms: services.clock.now() - started };
-}
-
-/** The account was switched off by the person (read live; an account that cannot be read counts as on). */
-function accountSwitchedOff(services: RuntimeServices, accountId: string): boolean {
-  try { return services.accounts.get(accountId)?.enabled === false; } catch { return false; }
+  const heard = (text: string) => heardAnswer(services, request.runId, text);
+  return { result: { ...result, text: heard(result.text) }, streamed: heard(streamed), reasoning: thoughts.text, toolCalls, tools: used, usage, ...(modelCalls !== undefined ? { modelCalls } : {}), ...(own?.total ? { costTotal: own.total } : {}), ms: services.clock.now() - started };
 }
 
 /** The full length of a call's arguments as the journal would show them uncut (B-049 F9). */

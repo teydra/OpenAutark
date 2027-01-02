@@ -36,6 +36,9 @@ export function linesOf(on: Seen, shown: string): string {
   return [...new Set(whole.length ? whole : pieces(shown).flatMap(around))].map((l) => l.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[')).join(' | ');
 }
 
+/** The page looks as it did before the presses. */
+export const UNMOVED = 'nothing changed on the page, it does not show yet that this is done';
+
 export interface AfterPress {
   page: MoonPage;
   /** The page the model decided on, and the page now with its new lines. */
@@ -65,7 +68,7 @@ export function notYet({ page, before, now, fresh, changed, dirty, entered, clos
   const bad = [...fresh.filter(isTrouble), ...now.lines.filter((l) => woes.has(l))];
   if (bad.length) return `the page says "${bad[0].slice(0, 120)}"`;
   const same = before.head === now.head && (dirty ? changes(quiet(before), quiet(now)) : changes(before, now)) === null;
-  if (!changed || same) return 'nothing changed on the page, it does not show yet that this is done';
+  if (!changed || same) return UNMOVED;
   if (shown && !stands) return 'the words you give do not stand on the page';
   if (closed) return 'that went and only closed something: read first what lies behind it, then = again if this was all'; // its words may stand there since before
   return entered && !shown ? 'read first what Enter brought' : null;

@@ -1,5 +1,5 @@
 // Voice conversation and dictation – one path on the desktop window and the phone.
-//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
+//   voice:     the page conversation (voice-page.ts holds it; pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
 //              microphone; the chat started, focused or on screen last listens.
 //   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
 //              caret was at the mic press (take-targets.ts), its marks hidden beside it (draft-marks.ts) and its sound
@@ -18,14 +18,16 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
-import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
-import { liveVoice, showVoiceState } from './voice-state.ts';
+import { voiceSessions } from '../../lib/shell-state.ts';
 import { chatTarget, checkChatTarget, resolveChat } from '../../lib/chat-target.ts';
-import { conversations, loaded, shownConversationId } from '../../lib/store.ts';
-import { can, negotiated } from '../../lib/session.ts';
+import { conversations, loaded } from '../../lib/store.ts';
+import { conversationMap } from '../../lib/chat-map.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
+import { liveStates } from '../../calls/call-live-store.ts';
+import { negotiated } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
-import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
+import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote } from '../../lib/dictation.ts';
 import { heldKey } from '../../lib/take-store.ts';
 import { claudeLive } from '../../settings/claude-ear.ts';
 import { dropHearLookup, hearFirst } from '../../settings/hear-choice.ts';
@@ -42,37 +44,28 @@ import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, record
 import { awaited, dictating, dictationStarting, setTranscribing, settleIn, stay, takes, track, transcribing, waitFor } from './take-wait.ts';
 import { notStarted } from '../call/lost-pc.ts';
 import { cannotSpeak } from './device-speech.ts';
-import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
+import { ConversationCancelled } from './pwa-conversation.ts';
+import { conversation, stopTalking } from './voice-page.ts';
 
 export { offerRetry, retryField, uploadedChip } from './held-takes.ts';
 export { dictating, dictationStarting, transcribing } from './take-wait.ts';
+export { addToCall, canHandOverVoice, conversationAvailable, focusVoice, handOverVoice, stopVoice } from './voice-page.ts';
 
-/** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
-export function conversationAvailable(): boolean {
-  return can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get') && !recordingProblem();
-}
+/** Whether an agent is in the chat's running call. */
+const agentIn = (conversationId: string): boolean => liveStates.peek().some((call) => call.conversationId === conversationId && call.state === 'running' && call.agents.some((agent) => agent.role === 'in' || agent.role === 'listening'));
 
-let page: PageConversation | null = null;
-
-/** The page conversation, made on first use; from then on opening a talking chat makes it the listening one. */
-function conversation(): PageConversation {
-  if (page) return page;
-  const made = createBrowserConversation(showVoiceState);
-  page = made;
-  effect(() => {
-    const open = shownConversationId.value;
-    if (open) focusVoice(open);
-  });
-  return made;
-}
-
-/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build: this voice sends recordings, which stay off there, so a call needs a live voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
+/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast). The iPhone Store build
+ *  sends no recordings, so an agent hears the person only through a live voice there: without one it starts in a meeting alone, for
+ *  the people in it (conversation-audio.ts peopleCapture), and says so when an agent is in. Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
  *  `goesOn`: the chat's call goes on in it after its live voice ended. */
 export async function startVoice(conversationId: string, callId?: string, goesOn = false, chatRef?: string, roomPublished?: string): Promise<boolean> {
   if (iosStoreTextOnly()) {
-    toastError(new Error('In this app a call needs a live voice. You choose one in Settings › Models › Calling.'), 'No live voice for this call');
-    return false;
+    const chat = conversationMap.peek().get(conversationId);
+    const meeting = chat !== undefined && isMeeting(chat.settings);
+    if (!meeting || agentIn(conversationId)) toastError(new Error(meeting
+      ? 'The people here hear you, the agents do not: in this app they need a live voice. You choose one in Settings › Models › Calling.'
+      : 'In this app a call needs a live voice. You choose one in Settings › Models › Calling.'), 'No live voice for this call');
+    if (!meeting) return false;
   }
   const target = chatTarget(conversationId), author = localAuthor();
   if (!target || (chatRef !== undefined && target.chatRef !== chatRef)) return false;
@@ -89,24 +82,6 @@ export async function startVoice(conversationId: string, callId?: string, goesOn
     if (!(error instanceof ConversationCancelled)) { const why = notStarted(error, goesOn); toastError(why.error, why.title, why.stays); }
     return false;
   }
-}
-
-/** Makes the conversation running in `conversationId` the listening one (the status line's Talk; opening the chat does it too). */
-export function focusVoice(conversationId: string, chatRef?: string): void {
-  const chat = liveVoice(conversationId, chatRef);
-  if (page && chat?.chatRef && !chat.listening) void page.start(conversationId, undefined, chat.chatRef, chat.roomPublished).catch((error: unknown) => toastError(error));
-}
-
-/** B-081: a pin from the browser as a line of the voice conversation in `conversationId`; false when that chat does not talk here. */
-export function addToCall(conversationId: string, text: string, chatRef?: string): boolean {
-  const chat = liveVoice(conversationId, chatRef);
-  return !!chat?.chatRef && !!page?.add(conversationId, text, chat.chatRef);
-}
-
-/** Ends the conversation in `conversationId` – by default the open chat's, else the listening one. */
-export async function stopVoice(conversationId = voiceSession.peek()?.conversationId): Promise<void> {
-  const entry = voiceSessions.peek().find((chat) => chat.conversationId === conversationId);
-  page?.stop(conversationId, entry?.chatRef);
 }
 
 // ------------------------------------------------------------------ dictation
@@ -162,7 +137,7 @@ function leaveTakes(now: string): void {
     dictationStarting.value = null;
     dictationCaret.value = null;
     transcribing.value = new Set();
-    page?.stopAll();
+    stopTalking();
     swapOffers(before, now);
   });
   void dictation.leave().then(() => backAgain(before));
@@ -194,7 +169,7 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   startTicket = mine;
   dictationStarting.value = conversationId;
   try {
-    page?.stopAll(); // one microphone at a time
+    stopTalking(); // one microphone at a time
     // Ended by another dictation (the feedback panel's hold-to-talk) – also one that ends while it still starts.
     let started = false;
     let overEarly = false;

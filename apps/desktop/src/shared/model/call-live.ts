@@ -39,6 +39,8 @@ export interface CallAgentState {
   working?: boolean;
   /** The voice speaks as this agent right now. */
   speaking?: boolean;
+  /** A person called it in the middle of its work, and it has not answered yet (runtime/calls/live/agent-call.ts). */
+  asked?: boolean;
 }
 
 export interface CallPersonState {

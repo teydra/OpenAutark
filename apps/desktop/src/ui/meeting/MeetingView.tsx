@@ -22,7 +22,7 @@ import { demo, liveInChat } from '../calls/call-live-store.ts';
 import { VoiceSwitch } from '../calls/EngineLine.tsx';
 import { fakePictures } from '../calls/fake-live.ts';
 import { FloorQueue } from '../calls/FloorQueue.tsx';
-import { captionView, knockingAgents, titleLine } from '../calls/in-call-model.ts';
+import { captionView, hungUpLines, knockingAgents, titleLine } from '../calls/in-call-model.ts';
 import { useNow } from '../calls/InCall.tsx';
 import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
@@ -53,7 +53,7 @@ import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, meetingName, runningMeeting } from './open-meeting.ts';
 import { RoomEnd } from './RoomEnd.tsx';
 import { RoomJoin, RoomResponses } from './RoomResponses.tsx';
-import { RoomSpeechControl } from './RoomSpeechControl.tsx';
+import { RoomInviteQuestion } from './RoomInviteQuestion.tsx';
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, guestsAsking, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
@@ -197,9 +197,10 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
           {quiet && <p class="meeting-notice" role="status">You are in with another device too. Sound and microphone are off here.</p>}
           <RecordingSign conversationId={conversationId} />
-          {joined && !quiet && callId && roomMatching(chat) && <RoomSpeechControl key={`speech:${callId}`} conversationId={conversationId} callId={callId} />}
+          {joined && !quiet && callId && roomMatching(chat) && <RoomInviteQuestion conversationId={conversationId} callId={callId} />}
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
+          {joined && state && hungUpLines(state, now).map((line) => <p key={line} class="meeting-notice hung-up" role="status">{line}</p>)}
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
           {outside?.open && chat && callId && (
             <div class="meeting-outside-row">

@@ -32,6 +32,7 @@ export const ORIGINS = {
   faceAndVoice: { source: 'system', label: 'Face and voice' },
   pictures: { source: 'system', label: 'Photo and logo' }, // the Manager's task for the person's photo and the company's logo (org/picture-task.ts)
   checkIn: { source: 'check-in', label: 'Check-in' }, // lines an older build wrote (the check-in, gone 14.12.2026)
+  meeting: { source: 'meeting', label: 'Meeting invitation' }, // a room's topic fits an idle agent (runtime/calls/topics/agent-offer.ts)
   quiet: { source: 'quiet', label: 'Quiet lines' }, // a quiet pickup (runtime/chat/quiet-pickup.ts) – known by this, never by its note
 } as const satisfies Record<string, Origin>;
 

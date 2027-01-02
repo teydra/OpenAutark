@@ -264,15 +264,16 @@ function runtime(t: { after(fn: () => void): void }, room: boolean) {
   return { ...f, chat, owner, roles, members, hub };
 }
 
-test('a room: every member agent listens from the first join and is listed; a later join seats nobody again', async (t) => {
+test('a room opens with no agent in it; one brought in is listed, and a later join changes no seat', async (t) => {
   const r = runtime(t, true);
   const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
-  assert.deepEqual(r.roles(callId), [['Cleo', 'listening'], ['Dax', 'listening']]);
-  assert.deepEqual(await r.members(), ['Cleo', 'Dax']);
+  assert.deepEqual(r.roles(callId), [['Cleo', 'out'], ['Dax', 'out']]);
+  assert.deepEqual([await r.members(), r.hub().state(callId)!.lead], [[], '']);
   r.hub().setRole(callId, 'ag_dax', 'in', 'person');
+  assert.equal(r.hub().state(callId)!.lead, 'ag_dax', 'the first one in leads');
   callLogOf(r.services)!.attach(r.chat.id, callId, { key: 'phone', name: 'phone' });
-  assert.deepEqual(r.roles(callId), [['Cleo', 'listening'], ['Dax', 'in']], 'who is in stays in');
-  assert.deepEqual(await r.members(), ['Cleo', 'Dax']);
+  assert.deepEqual(r.roles(callId), [['Cleo', 'out'], ['Dax', 'in']], 'who is in stays in');
+  assert.deepEqual(await r.members(), ['Dax']);
 });
 
 test('outside a room nothing changes: the lead is in, the others listen and are not listed', async (t) => {

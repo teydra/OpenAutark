@@ -67,7 +67,7 @@ function destination(toast: Toast): Route | undefined {
   catch { return undefined; } // a malformed address must not take away the other notices
 }
 
-/** A task opens a chat too. A part opens its parent's room, never its old thread. If the task
+/** A task opens a chat too. A personal part opens its own room, an agent's its parent's, never its old thread. If the task
  * hasn't arrived we can't tell which room that is: offer the list, not a guess at a thread. */
 function taskDestination(id: string): Route | undefined {
   const task = taskViews.value.get(id);
