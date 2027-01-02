@@ -127,11 +127,12 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   const mine = run.part?.splitId === ctx.split?.splitId;
   if (mine) run.reading.now++;
   const over = sayTurn(ctx, run, queued(run));
-  const { end, words } = await (mine ? run.news.wait(run.done, seconds * 1000, ctx.signal) : within(run.done, seconds * 1000, ctx.signal).then((came) => ({ end: came, words: [] })))
+  const until = ctx.letGo ? AbortSignal.any([ctx.signal, ctx.letGo]) : ctx.signal; // somebody calls: how it stands, now
+  const { end, words } = await (mine ? run.news.wait(run.done, seconds * 1000, until) : within(run.done, seconds * 1000, until).then((came) => ({ end: came, words: [] })))
     .finally(() => { over(); if (mine) run.reading.now--; });
-  if (end === 'aborted') return textResult(`Stopped waiting for ${id}; it runs on.`, true);
+  if (end === 'aborted' && ctx.signal.aborted) return textResult(`Stopped waiting for ${id}; it runs on.`, true);
   const ran = Math.round((Date.now() - (run.begun?.() ?? run.started)) / 1000); // from its start; while it waits, from when it was given
-  if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
+  if (end && end !== 'aborted') return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
   const sofar = await lastSaid(run, 2000);
   const heard = words.map((word) => `It ${wordText(word)} `).join('');
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself.${aheadText(run.ahead)}` : `still runs after ${ran} s; it has not ended.`} ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);

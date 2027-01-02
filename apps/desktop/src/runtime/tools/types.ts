@@ -98,6 +98,8 @@ export interface ToolContext {
   deviceId?: string;
   services: RuntimeServices;
   signal: AbortSignal;
+  /** Somebody calls this agent (McpHub.letGo): a call that waits on a command answers now, and the command runs on. */
+  letGo?: AbortSignal;
   /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
   requestedMoonwalk?(): boolean;
   /** The turn holds a line this PC's person wrote or said themselves (context/moon-order.ts ownerLine). */

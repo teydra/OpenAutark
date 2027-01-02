@@ -70,7 +70,7 @@ export async function callAgent(s: RuntimeServices, callId: string, agentId: str
 
   const text = callText(hub.person(), { conversationId, callId }, leaveChat(s, conversationId).room);
   const told = await Promise.resolve(s.dispatcher.relay?.(agentId, conversationId, text, 'now', { pick: false })).catch(() => false);
-  if (told) quiet(() => s.mcp.cutWaits?.(turn.runId), 0);
+  if (told) quiet(() => s.mcp.letGo?.(turn.runId), undefined); // it reads the call now, not after a long command
   // An engine that takes no words in the middle of a turn hands it over with its next tool result.
   else if (!addFreshNote(turn.runId, `Call ${randomUUID()}`, () => (here() && seat(entry, agentId)?.asked ? text : ''))) {
     off();

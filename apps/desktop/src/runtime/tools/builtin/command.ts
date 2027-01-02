@@ -153,8 +153,8 @@ export function stopHolds(which: (one: Pick<Held, 'agentId' | 'taskId' | 'drop' 
 export const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 
 /** The answer at a soft wait: how long it ran, the ways on – first the one that keeps its agent free –, and its output so far; `structured.held` is its id
- *  (a list reads it: command-batch.ts). `words`: what there is to say of it; that it is quiet ended the wait. */
-function question(id: string, one: Held, words: Word[] = one.limit.news.take()): ToolOutput {
+ *  (a list reads it: command-batch.ts). `words`: what there is to say of it; that it is quiet ended the wait; `called`: that somebody calls its agent did. */
+function question(id: string, one: Held, words: Word[] = one.limit.news.take(), called = false): ToolOutput {
   const now = Date.now();
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
@@ -165,7 +165,8 @@ function question(id: string, one: Held, words: Word[] = one.limit.news.take()):
   const left = Math.max(0, Math.round((started + one.limit.seconds * 1000 - now) / 1000));
   const still = `the command still runs after ${Math.round((now - started) / 1000)} s`;
   return { structured: { held: id }, ...textResult([
-    words.some((word) => 'quiet' in word) ? `No sign of work: ${still}. Do you want to keep waiting?`
+    called ? `Somebody calls me, so this wait ended early: ${still}, and nothing was stopped. I answer the call first.`
+      : words.some((word) => 'quiet' in word) ? `No sign of work: ${still}. Do you want to keep waiting?`
       : `Timeout reached: ${still} – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
     ...words.map((word) => `It ${wordText(word)}`),
     ...(one.from ? [] : [`If other work of mine can go on, or this takes long: shell.exec {wait: "${id}", background: true} lets it run on without me – I do that work or end my turn, and its end brings me back with the result.`]),
@@ -185,9 +186,9 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
   if (elsewhere) return elsewhere;
   const over = sayTurn(ctx, one, one.started() === undefined);
   one.reading.now++; // it may move to the background meanwhile: the end read here comes a second time to nobody
-  const { end, words } = await one.limit.news.wait(one.done, Math.max(1, Math.min(seconds ?? one.soft, MAX_COMMAND_SECONDS)) * 1000, ctx.signal).finally(() => { over(); one.reading.now--; });
-  if (end === 'aborted') return textResult(`Stopped waiting for ${id}.`, true);
-  if (!end) return held.get(id) === one ? question(id, one, words) : textResult([`${id} has not ended; it went to the background while I waited: I need not wait for it, its end comes to me by itself.`, ...words.map((word) => `It ${wordText(word)}`)].join('\n'));
+  const { end, words } = await one.limit.news.wait(one.done, Math.max(1, Math.min(seconds ?? one.soft, MAX_COMMAND_SECONDS)) * 1000, ctx.letGo ? AbortSignal.any([ctx.signal, ctx.letGo]) : ctx.signal).finally(() => { over(); one.reading.now--; });
+  if (end === 'aborted' && ctx.signal.aborted) return textResult(`Stopped waiting for ${id}.`, true);
+  if (!end || end === 'aborted') return held.get(id) === one ? question(id, one, words, end === 'aborted') : textResult([`${id} has not ended; it went to the background while I waited: I need not wait for it, its end comes to me by itself.`, ...words.map((word) => `It ${wordText(word)}`)].join('\n'));
   held.delete(id);
   const text = end.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
   const started = one.started();
@@ -222,9 +223,10 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   }
   // One that waits for memory answers after a build's soft wait too, also when its own limit is shorter.
   const soft = input.soft ? softSeconds(input.command, seconds) ?? (run.started() === undefined ? SOFT_SECONDS.build : undefined) : undefined;
-  const early = await (soft === undefined ? run.done : within(run.done, soft * 1000));
+  const go = input.soft ? call.letGo : undefined; // somebody calls its agent: the same question, now
+  const early = await (soft === undefined && !go ? run.done : within(run.done, soft === undefined ? NEVER_MS : soft * 1000, go));
   answered = true;
-  if (early) { turn?.free(); return early as ToolOutput; }
+  if (early && early !== 'aborted') { turn?.free(); return early as ToolOutput; }
   const over = ended(); // no list held it until here, so the drop itself did not reach it
   if (over) {
     const [spawned, sofar] = [run.spawned(), run.sofar()]; // its place alone is no start: its secret may still be read
@@ -232,7 +234,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
     return !spawned ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
-  const one: Held = { conversationId: ctx.conversationId ?? ctx.split?.parentConversationId, agentId: ownerKey(ctx), db: ctx.services.db, ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, ...(ctx.fromPc ? { from: 'pc' as const } : ctx.fromCompany !== undefined ? { from: 'company' as const } : {}), free: turn!.free, ...run };
+  const one: Held = { conversationId: ctx.conversationId ?? ctx.split?.parentConversationId, agentId: ownerKey(ctx), db: ctx.services.db, ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft ?? seconds, limit, ...(ctx.fromPc ? { from: 'pc' as const } : ctx.fromCompany !== undefined ? { from: 'company' as const } : {}), free: turn!.free, ...run };
   held.set(id, one);
   const allWork = one.from === 'company' ? workStopSignal(ctx.services) : undefined;
   if (one.from === 'company') { one.free(); allWork?.addEventListener('abort', one.stop, { once: true }); }
@@ -243,9 +245,11 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
     const timer = setTimeout(() => { if (held.get(id) === one) held.delete(id); }, HELD_KEEP_MS);
     timer.unref?.();
   });
-  return question(id, one);
+  return question(id, one, undefined, early === 'aborted');
 }
 
+/** No soft wait: its hard limit ends it first (setTimeout's longest). */
+const NEVER_MS = 2 ** 31 - 1;
 const NOT_STARTED = 'Stopped before the command started.';
 const goesOn = (over: 'dropped' | 'stopped') => (over === 'dropped' ? ' What I start from now on goes on.' : '');
 /** How many wait before one that waits for memory; nothing for the next one. */
