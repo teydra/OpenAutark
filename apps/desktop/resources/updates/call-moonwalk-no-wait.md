@@ -1,1 +1,0 @@
-- **Moonwalk no longer hangs in a call.** When you order something by voice and leave a detail open, Moonwalk now chooses it itself. If it can't go on without you, it stops at once and the voice says what it needs. Until now it waited up to five minutes without telling you. "Moonwalk, set …" now starts a job too.

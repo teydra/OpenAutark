@@ -1,1 +1,0 @@
-- **Settings › Plugins is one simple page.** The search comes first, then what you have installed, then "Build with AI". Everything else about a plugin, such as taking it out of the bar, Pause and Remove, is in the ⋯ of its row. Your other devices and "Add a folder…" are in the ⋯ beside the search.
