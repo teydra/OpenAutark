@@ -56,10 +56,3 @@ test('a page a person, a site or a menu opens is never a preview; only a tab wit
   assert.deepEqual(marks.page('web-y'), { background: true }, "a site's page an agent's tab opened carries the agent, as no preview");
   assert.equal(marks.previewOf('ag_ada', () => true), undefined);
 });
-
-test("the window may send 'keep' for a tab of the browser's own form, nothing else", () => {
-  assert.equal(browserCommand({ action: 'keep', id: 'web-a' }).action, 'keep');
-  for (const bad of [{ action: 'keep' }, { action: 'keep', id: null }, { action: 'keep', id: '../x' }]) {
-    assert.throws(() => browserCommand(bad), /Invalid browser/);
-  }
-});

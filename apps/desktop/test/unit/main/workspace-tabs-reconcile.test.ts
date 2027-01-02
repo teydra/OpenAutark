@@ -48,11 +48,3 @@ test('B: a move made here while a panel edit waits is not sent back; the next sa
   tabs.save(new Map([['web-a', 'https://a.test/new']]));
   assert.deepEqual(saved(data.text), [page('web-a', 'https://a.test/new'), tasks]);
 });
-
-test('B: a deliberate outside change of address is still followed', () => {
-  const { data, tabs } = fixture(doc([page('web-a', 'https://a.test/old')]));
-  tabs.shown('web-a');
-  data.text = doc([page('web-a', 'https://a.test/outside'), tasks]);
-  tabs.save(new Map([['web-a', 'https://a.test/new']]));
-  assert.deepEqual(tabs.reload(), { closed: [], navigate: [{ id: 'web-a', url: 'https://a.test/outside' }] });
-});

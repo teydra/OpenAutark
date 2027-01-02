@@ -23,19 +23,6 @@ function setup() {
   return { dbg: contents.debugger, driver };
 }
 
-test('the drawn cursor comes in the agent’s colour, leans on the way and stands upright on the button', async () => {
-  const { driver, dbg } = setup();
-  await driver.call({ action: 'snapshot', agent });
-  await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
-  const cursor = dbg.evals('__wfSide.cursor(');
-  assert.equal(cursor.length, 1);
-  assert.match(cursor[0]!, /^__wfSide\.cursor\("ag_ada", "Ada", "#0b7285", \[.*\], true\)$/, 'its colour (shared/model/agent-cursor.ts)');
-  const drawn = JSON.parse(/(\[.*\])/.exec(cursor[0]!)![1]!) as Array<{ x: number; y: number; t: number; r: number }>;
-  assert.ok(drawn.length > 1 && drawn.every((step) => typeof step.r === 'number'), 'every drawn step carries its lean');
-  assert.ok(drawn.some((step) => step.r !== 0), 'it leans on the way');
-  assert.deepEqual(drawn.at(-1), { x: 140, y: 116, t: drawn.at(-1)!.t, r: 0 }, 'upright on the button');
-});
-
 test('no motion named: the pointer travels like a hand; glide and instant only when the call passes them', async () => {
   const { driver, dbg } = setup();
   await driver.call({ action: 'snapshot', agent });

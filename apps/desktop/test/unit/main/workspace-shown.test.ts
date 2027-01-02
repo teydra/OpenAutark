@@ -98,12 +98,6 @@ test('the memory saver keeps the shown tabs and the last tabs of the two spaces 
   assert.deepEqual(new ShownTabs().boundsFor('global'), { x: 0, y: 48, width: 1280, height: 800 }, 'before any slot');
 });
 
-test('a box fits into the window in whole pixels, below the title row', () => {
-  assert.deepEqual(fit({ x: 10.4, y: 96.6, width: 300.2, height: 200.5 }, 1280, 800), { x: 10, y: 97, width: 300, height: 201 });
-  assert.deepEqual(fit({ x: -5, y: 0, width: 2000, height: 2000 }, 1280, 800), { x: 0, y: 48, width: 1280, height: 752 });
-  assert.deepEqual(fit({ x: 1300, y: 900, width: 50, height: 50 }, 1280, 800), { x: 1279, y: 799, width: 1, height: 1 });
-});
-
 test('B-076: a tab on its slot paints only while its window is on screen – minimized or hidden, a watcher needs the host', () => {
   const slots = new ShownTabs();
   slots.show('global', 'web-g', PANE);

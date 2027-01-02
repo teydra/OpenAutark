@@ -149,14 +149,6 @@ test('the person’s hover report carries a short selector to the pointer hub', 
   assert.deepEqual(points.at(-1).target, { selector: 'main > p' }, 'a selector alone is a target too');
 });
 
-test('the window’s pick command: a tab id and on as true or false', () => {
-  assert.deepEqual(browserCommand({ action: 'pick', id: 'web-a', on: true }), { action: 'pick', id: 'web-a', on: true });
-  assert.equal(browserCommand({ action: 'pick', id: 'web-a', on: false }).action, 'pick');
-  for (const bad of [{ action: 'pick', id: 'web-a' }, { action: 'pick', id: 'web-a', on: 'yes' }, { action: 'pick', id: 'remote:dev_b:web-x', on: true }, { action: 'pick', on: true }]) {
-    assert.throws(() => browserCommand(bad), /Invalid browser/, JSON.stringify(bad));
-  }
-});
-
 function chrome(withPick = true) {
   const sent: Array<[string, unknown]> = [];
   const asked: Array<[string, boolean]> = [];

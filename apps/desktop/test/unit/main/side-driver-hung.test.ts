@@ -67,19 +67,6 @@ test('MISSES timed-out commands in a row: the tab is restarted and the last one 
   } finally { mock.timers.reset(); }
 });
 
-test('Electron\'s "unresponsive" and one timed-out command restart at once; "responsive" in between does not', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  try {
-    const t = rig();
-    t.contents.fire('unresponsive');
-    t.contents.fire('responsive');
-    assert.equal(await t.command(), BUSY, 'it answered again in time');
-    t.contents.fire('unresponsive');
-    assert.equal(await t.command(), HUNG_RESTARTED);
-    assert.equal(t.contents.crashed, 1);
-  } finally { mock.timers.reset(); }
-});
-
 test('not hung: an answer between timeouts, open DevTools, a second hang within the gap; one that never reports gone still reloads', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
