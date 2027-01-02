@@ -328,7 +328,7 @@ test('a renewal asks for the outside port it already has first; once taken back,
   const map = peerPortMap(upnpRouter(taken, calls));
   const ports = () => calls.splice(0).map((call) => call.split(' ')).map(([action, , outside, inner]) => (action === 'AddPortMapping' ? [outside, inner].join(' > ') : 'removed ' + outside));
   const first = await map.map(47812);
-  assert.equal(first?.url, 'http://198.51.100.7:47832', 'clear of 47814 and up, which the meeting relay asks for');
+  assert.equal(first?.url, 'http://198.51.100.7:47832', 'clear of 47815 and up, which the meeting relay asks for');
   assert.deepEqual(ports(), ['47812 > 47812', '47832 > 47812']);
   taken.length = 0; // the PC that held it is off
   assert.equal((await map.map(47812))?.url, first!.url, 'whoever knows the address keeps it');
