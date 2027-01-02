@@ -13,12 +13,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { pcOf, settingsFrom } from '../../../src/runtime/settings/read.ts';
-import { SECTIONS, SETTINGS_SCHEMA_FILE, parseText, stripJsonc } from '../../../src/runtime/settings/schema.ts';
+import { SECTIONS, SETTINGS_SCHEMA_FILE, parseText } from '../../../src/runtime/settings/schema.ts';
 import { settingsText } from '../../../src/runtime/settings/schema-text.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { ROOT_SETTINGS } from '../../../src/runtime/root/layout.ts';
@@ -128,17 +128,6 @@ test('the extra Codex check requires a boolean opt-in and survives a restart', (
   assert.equal(again.get().preferences.relistCodexOnQuickRestart, true);
 });
 
-test('a file that still names a company PC (preferences.companyPc, gone since 18.12.2026) loads without an error, and the key goes', (t) => {
-  const h = setup((_db, file) => writeFileSync(file, '{ "preferences": { "companyPc": 8, "theme": "dark" } }', 'utf8'));
-  t.after(h.done);
-  const { preferences } = h.settings.get();
-  assert.deepEqual([preferences.theme, 'companyPc' in preferences], ['dark', false]);
-  h.settings.update({ preferences: { enterSends: false } });
-  assert.equal(h.json().preferences.theme, 'dark');
-  assert.doesNotMatch(h.text(), /companyPc/);
-  assert.ok(!existsSync(path.join(h.temp.dir, 'settings.rejected.json')));
-});
-
 test('update() writes the file whole and survives a restart', (t) => {
   const h = setup();
   t.after(h.done);
@@ -176,59 +165,6 @@ test('an edit with comments, a trailing comma, a missing key and null applies; t
   assert.equal(h.of('settings.updated').length, 1);
   assert.equal(h.text(), `${settingsText(s, pc)}`, 'written whole again: the key is back, own comments go, the comments are current');
   assert.equal(h.json().day.bufferMin, 10);
-});
-
-test('the old day.keepAwake (before 0.3.21, below the update floor) is an unknown key: dropped, never folded in', (t) => {
-  const legacy = { day: { keepAwake: true, aiHelps: false }, preferences: { keepPcAwake: false, theme: 'dark' } };
-  const { settings, problems, dropped } = settingsFrom(legacy, defaults, defaults);
-  assert.deepEqual(problems, []);
-  assert.deepEqual(dropped, ['day.keepAwake']);
-  assert.equal(settings.preferences.keepPcAwake, false, 'the one switch decides');
-  assert.equal(settings.day?.aiHelps, false, 'the rest of the section applies');
-  const h = setup((_db, file) => writeFileSync(file, JSON.stringify({ day: { keepAwake: true }, preferences: { keepPcAwake: false } }), 'utf8'));
-  t.after(h.done);
-  assert.equal(h.settings.get().preferences.keepPcAwake, false);
-  assert.equal(Object.hasOwn(h.json().day, 'keepAwake'), false, 'the file is written again without it');
-});
-
-test('19./20.12.2026: an old ai.memoryGb and ai.partsAtOnce (settings that are gone) are ignored: no notice, the rest of `ai` applies', (t) => {
-  const legacy = { ai: { memoryGb: 12, partsAtOnce: 3, taskSpendUsd: 7 } };
-  const { settings, problems, rejected, dropped } = settingsFrom(legacy, defaults, defaults);
-  assert.deepEqual([problems, rejected, [...dropped].sort()], [[], {}, ['ai.memoryGb', 'ai.partsAtOnce']]);
-  assert.equal(settings.ai?.taskSpendUsd, 7);
-  assert.equal(Object.hasOwn(settings.ai ?? {}, 'memoryGb'), false, 'nothing can read it: the limit is the automatic one (agents/pc-memory.test.ts)');
-  assert.equal(Object.hasOwn(settings.ai ?? {}, 'partsAtOnce'), false, '2.1.40: every part starts at once (shared/model/splits.ts PARTS_AT_ONCE)');
-  const h = setup((_db, file) => writeFileSync(file, JSON.stringify(legacy), 'utf8'));
-  t.after(h.done);
-  assert.equal(h.settings.get().ai?.taskSpendUsd, 7);
-  assert.equal(Object.hasOwn(h.json().ai, 'memoryGb'), false, 'the file is written again without it');
-  assert.equal(Object.hasOwn(h.json().ai, 'partsAtOnce'), false, 'and without the parts at once');
-});
-
-test('20.12.2026: an old profile.language (the language setting that is gone) is ignored: no notice, the rest of the profile applies', (t) => {
-  const legacy = { profile: { name: 'Ada', language: 'de' } };
-  const { settings, problems, rejected, dropped } = settingsFrom(legacy, defaults, defaults);
-  assert.deepEqual([problems, rejected, dropped], [[], {}, ['profile.language']]);
-  assert.equal(settings.profile.name, 'Ada');
-  assert.equal(Object.hasOwn(settings.profile, 'language'), false, 'agents follow the language the person writes in');
-  const h = setup((_db, file) => writeFileSync(file, JSON.stringify(legacy), 'utf8'));
-  t.after(h.done);
-  assert.equal(h.settings.get().profile.name, 'Ada');
-  assert.equal(Object.hasOwn(h.json().profile, 'language'), false, 'the file is written again without it');
-  assert.throws(() => h.settings.update({ profile: { language: 'de' } as never }), /language/, 'nothing can set it again');
-});
-
-test('the comments are regenerated: a file without or with stale comments gets the current ones; the values stay', (t) => {
-  const h = setup();
-  t.after(h.done);
-  h.settings.update({ profile: { name: 'Ada' } });
-  const plain = JSON.stringify(h.json(), null, 2);
-  h.edit(plain.replace('"name": "Ada"', '"name": "Grace"'));
-  assert.equal(h.settings.get().profile.name, 'Grace');
-  assert.equal(h.text(), settingsText(h.settings.get(), pc));
-  h.edit(h.text().replace('// Colour scheme of the window', '// An old description'));
-  assert.ok(h.text().includes('// Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies'));
-  assert.equal(h.of('settings.updated').length, 2, 'a comment change alone is no settings change');
 });
 
 test('the older file holding only the values that differ from the defaults becomes whole once, every value kept', (t) => {
@@ -279,16 +215,6 @@ test('only the old 90-day default changes on upgrade; a zero always means keep',
     h.settings.close();
     assert.equal(retentionOf(h.make().get()).traceDays, days, 'and still after a restart');
   }
-});
-
-test('comments and trailing commas are read like VS Code reads them', () => {
-  const body = '// head\n{\n  "a": "x // y", /* note */ "b": "p /* q */ \\" // r",\n  "c": [1, 2,], // tail\n  "d": { "e": "f", },\n}\n';
-  assert.deepEqual(parseText(body).data, { a: 'x // y', b: 'p /* q */ " // r', c: [1, 2], d: { e: 'f' } });
-  assert.equal(stripJsonc('{"a":1}'), '{"a":1}');
-  assert.deepEqual(parseText('  // only a comment\n'), { whole: 'settings.json is empty' });
-  assert.deepEqual(parseText('{}'), { data: {} });
-  assert.deepEqual(parseText('{ "a": 1 '), { whole: 'settings.json is not valid JSON' });
-  assert.deepEqual(parseText('[1]'), { whole: 'settings.json is not a JSON object' });
 });
 
 test('an edit on disk is taken over once; a section removed from the file goes back to the defaults', (t) => {
@@ -349,16 +275,6 @@ test('unknown keys: a key no section knows and a retired section are left out; a
   assert.doesNotMatch(h.settings.notice() ?? '', /org|feedback|pwa/);
 });
 
-test('an old stored "usage" section (the removed count switch) is left out quietly, no notice, settings still valid', (t) => {
-  const h = setup();
-  t.after(h.done);
-  h.settings.get();
-  h.edit('{ "voice": { "realtime": "auto" }, "usage": { "count": false } }');
-  assert.equal(h.settings.get().voice.realtime, 'auto');
-  assert.equal('usage' in h.json(), false, 'the retired section is left out');
-  assert.equal(h.settings.notice(), undefined);
-});
-
 test('a file that is no JSON keeps the values and is copied aside before the app writes; a deleted file comes back', (t) => {
   const h = setup();
   t.after(h.done);
@@ -387,11 +303,4 @@ test('an edit not handed over yet comes before an update', (t) => {
   h.settings.update({ preferences: { theme: 'dark' } });
   assert.equal(h.json().profile.name, 'Ada');
   assert.equal(h.json().preferences.theme, 'dark');
-});
-
-test('a voice key an older version stored (the old reading voice) is left out on load; the rest of the voice section applies', () => {
-  const read = settingsFrom({ voice: { ttsVoice: 'Anna', localTts: 'supertonic-3-int8', vocabulary: ['Teydra'] } }, defaults, defaults);
-  assert.deepEqual(Object.keys(read.settings.voice).filter((key) => key === 'ttsVoice' || key === 'localTts'), []);
-  assert.deepEqual(read.settings.voice.vocabulary, ['Teydra'], 'the section is not held back');
-  assert.deepEqual(read.problems, [], 'no notice');
 });

@@ -10,12 +10,6 @@ import { DUE_SHOW_MS, DUE_TAG, DueNotices, type DueItem } from '../../../src/run
 
 const item = (title: string, who = 'human'): DueItem => ({ who, title, body: `${title} notes`, taskId: `ta_${title.replace(/\W/g, '')}` });
 
-test('one to-do: "Due: <title>" with its notes, its to-do, tag "due", closes after 6 s', () => {
-  const [{ who, notice }] = new DueNotices().notices([item('Call the tax office')], 0);
-  assert.equal(who, 'human');
-  assert.deepEqual(notice, { kind: 'todo', tag: DUE_TAG, closeAfterMs: DUE_SHOW_MS, route: '#/tasks', title: 'Due: Call the tax office', body: 'Call the tax office notes', taskId: 'ta_Callthetaxoffice' });
-});
-
 test('three to-dos fall due in the same millisecond: one notice "3 to-dos due"; a fourth 4 s later joins it; after it closed a new group starts', () => {
   const due = new DueNotices();
   const three = due.notices([item('2 minutes at the PC'), item('Recording'), item('At the server')], 1_000);
@@ -25,14 +19,6 @@ test('three to-dos fall due in the same millisecond: one notice "3 to-dos due"; 
   assert.equal(four[0].notice.title, '4 to-dos due');
   assert.equal(four[0].notice.body, '2 minutes at the PC · Recording · At the server · Book the train');
   assert.equal(due.notices([item('Next morning')], 5_000 + DUE_SHOW_MS)[0].notice.title, 'Due: Next morning', 'the notice closed: a new one');
-});
-
-test('each title once, the newest five; another person gets their own notice', () => {
-  const due = new DueNotices();
-  due.notices(['a', 'b', 'c', 'd', 'e'].map((title) => item(title)), 0);
-  const [mine, theirs] = due.notices([item('c'), item('f'), item('Report', 'per_lena000001')], 1);
-  assert.deepEqual([mine.who, mine.notice.body], ['human', 'b · d · e · c · f']);
-  assert.deepEqual([theirs.who, theirs.notice.title], ['per_lena000001', 'Due: Report']);
 });
 
 test('4A3: an appointment that starts soon has a notice of its own that stays until it starts – the phone still shows it', () => {

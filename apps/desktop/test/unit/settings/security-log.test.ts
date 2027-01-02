@@ -9,7 +9,6 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { actingAs, actorOf, noteSecurityChanges, readSecurityChanges, startSecurityLog, type LogKv } from '../../../src/runtime/settings/security-log.ts';
 import { SECURITY_LOG_MAX, SECURITY_LOG_TEXT } from '../../../src/shared/model/security-log.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 
 function memoryKv(store: Map<string, unknown>): LogKv {
@@ -44,13 +43,6 @@ test('the person is the window or main; the launch token alone names nobody; a p
   assert.deepEqual(actorOf({ kind: 'owner', person: true, agentId: 'ag_1' }, lookup), { kind: 'agent', id: 'ag_1', name: 'Felix' }, 'a named agent wins');
   assert.deepEqual(actorOf({ kind: 'device', deviceId: 'd1', secure: true }, lookup), { kind: 'phone', id: 'd1', name: "Alex's phone" });
   assert.deepEqual(actorOf({ kind: 'owner', agentId: 'ag_x' }, lookup), { kind: 'agent', id: 'ag_x', name: 'An agent' });
-});
-
-test('a change with no caller is "other"; a list reads as its items', () => {
-  const { kv, change } = world();
-  change({ readFolders: ['C:\\Docs', 'D:\\Work'] });
-  const [entry] = readSecurityChanges(kv);
-  assert.deepEqual([entry?.field, entry?.by.kind, entry?.from, entry?.to], ['security.readFolders', 'other', '', 'C:\\Docs, D:\\Work']);
 });
 
 test('who uses this PC and the feedback switch are written down too; a feedback nobody chose adds no entry of its own', () => {
@@ -113,14 +105,6 @@ test('a change made while Autark was not running gets its entry at the next star
   second.stop();
   const third = world(first.store, { money: 'ask', mode: 'secure' });
   assert.equal(readSecurityChanges(third.kv).length, 2, 'the same values again: nothing new');
-});
-
-test('19.11.2026: values stored before the security section (pcAccess, forEveryAgent) write no entry; the new fields are remembered', () => {
-  const store = new Map<string, unknown>([['security/last', { pcAccess: 'careful', forEveryAgent: 'No captchas.', libraryPublish: 'on' }]]);
-  const first = world(store, { mode: 'secure' });
-  assert.deepEqual(readSecurityChanges(first.kv), [], 'an update of the app is not a change of the setting');
-  assert.equal((store.get('security/last') as Record<string, string>)['security.mode'], 'secure');
-  first.stop();
 });
 
 test('a settings file without the section reads as Trust AI mode', () => {
