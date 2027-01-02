@@ -152,6 +152,19 @@ test("in the PC's own browser the sign-in window comes by itself, once; closed w
   assert.deepEqual([f.opened().length, f.closed()], [1, 0], 'the same seat all along');
 });
 
+test("what nobody can do in a browser without a window ends the seat and names the way on", async (t) => {
+  for (const [phase, says] of [['robot', /checks whether a person is joining.*"Open in Microsoft Teams"/], ['passcode', /Put the whole link from the invitation/], ['joining', /got stuck on the way in.*"Open in Microsoft Teams"/]] as const) {
+    const f = setup(t, () => ({ phase }), 'https://teams.live.com/meet/123456789', { room: true }, { file: 'chrome', profile: 'outside-teams' });
+    f.log.start(f.chat.id, PC);
+    await f.until(() => f.closed() === 1, `${phase}: closed`);
+    await f.idle();
+    assert.equal(f.told().length, 1, phase);
+    assert.match(f.told()[0]!, says);
+    assert.doesNotMatch(f.told()[0]!, /Finish joining/);
+    assert.ok(!f.asked.some((one) => one.do === 'show'), phase);
+  }
+});
+
 test('a page that never gets anywhere is handed to a person instead of waiting in silence', async (t) => {
   const f = setup(t, () => ({ phase: 'joining' }));
   const callId = f.log.start(f.chat.id, PC);

@@ -64,8 +64,10 @@ export function bridgeText(service: string, phase: MeetingPhase, words?: string,
       return `${yet}: it lets only signed-in accounts in. ${finish} Or the host there allows guests.${said}`;
     case 'passcode': if (browser) return `${yet}: it asks for a passcode. Put the whole link from the invitation into this meeting, with its passcode in it.`;
       return `${yet}: it asks for a passcode. ${finish}${said}`;
-    case 'robot': return `${yet}: it checks whether a person is joining. ${finish}${said}`;
-    case 'person': return `${yet}: a person has to join there. Press "Finish joining", then join in the window that opens, with its audio and camera on: they carry ${who ?? 'this call'}.${said}`;
+    case 'robot': if (browser) return `${yet}: it checks whether a person is joining, and Autark does not answer that for anyone. Try again later, or press "Open in ${service}" to join in your own browser.`;
+      return `${yet}: it checks whether a person is joining. ${finish}${said}`;
+    case 'person': if (browser) return `${yet}: Autark got stuck on the way in. Try again, or press "Open in ${service}" to join in your own browser.`;
+      return `${yet}: a person has to join there. Press "Finish joining", then join in the window that opens, with its audio and camera on: they carry ${who ?? 'this call'}.${said}`;
     case 'refused': return why ? `${no}${said}` : `${no} It did not let Autark in.${said}`;
     case 'ended': return why ? `${no} The connection was lost.${said}` : `The ${service} meeting is over for ${who ?? 'this call'}.${said}`;
   }
@@ -271,11 +273,11 @@ export class Bridges {
 
   /** Each turn once, as a line of the call: at the door, over, or why not. */
   private tell(bridge: Bridge): void {
-    if (bridge.told === bridge.phase || (bridge.told && needsPerson(bridge.told) && needsPerson(bridge.phase))) return; // one step of theirs, however many pages it has
+    if (bridge.told === bridge.phase || (!bridge.over && bridge.told && needsPerson(bridge.told) && needsPerson(bridge.phase))) return; // one step of theirs, however many pages it has
     bridge.told = bridge.phase;
     const text = this.text(bridge), pc = this.own(bridge);
     try {
-      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase, service: bridge.meeting.service, ...(pc ? { pc } : {}) } } } });
+      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.over && needsPerson(bridge.phase) ? 'refused' : bridge.phase, service: bridge.meeting.service, ...(pc ? { pc } : {}) } } } });
     } catch (error) { this.deps.warn('outside bridge: not told', { callId: bridge.callId, error: reason(error) }); }
   }
 

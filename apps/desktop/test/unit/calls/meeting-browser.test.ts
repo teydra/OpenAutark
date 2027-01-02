@@ -41,7 +41,7 @@ function pc(t: { after(fn: () => void): void }, says: { phase: string; words?: s
   const signIn = () => { mkdirSync(path.join(profile, 'Default'), { recursive: true }); writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ account_info: [{}] })); };
   const seats = new MeetingWindows({ platform: 'win32', seatScript: () => 'seat', browserPage: (init: BrowserPageInit) => new BrowserPage({ ...init, spawn, memory: async () => mb, watchMs: 10 }) } as unknown as MeetingWindowDeps);
   t.after(() => seats.dispose());
-  const open = (seat: string, camera?: true) => seats.ask({ seat, do: 'open', link: MEET, name: 'Ava (AI)', browser: files, ...(camera ? { camera } : {}) });
+  const open = (seat: string, camera?: true, link = MEET) => seats.ask({ seat, do: 'open', link, name: 'Ava (AI)', browser: files, ...(camera ? { camera } : {}) });
   return { seats, open, made, ran, signIn };
 }
 
@@ -77,6 +77,18 @@ test('a guest Meet turns away is asked to sign in, in a browser nobody steers; s
   delete says.words;
   assert.deepEqual(await seats.ask({ seat: 'a', do: 'look' }), { phase: 'in' });
   assert.ok(made[2]!.args.includes('--headless=new'));
+});
+
+test('Microsoft Teams goes the same way; its no is a no, and its sign-in opens at Teams itself', async (t) => {
+  const says: { phase: string; words?: string } = { phase: 'refused', words: 'x' };
+  const { seats, open, made } = pc(t, says);
+  const link = 'https://teams.live.com/meet/9351?p=abc';
+  await open('a', true, link);
+  assert.ok(made[0]!.args.includes('--headless=new'));
+  assert.equal((await seats.ask({ seat: 'a', do: 'look' })).phase, 'refused');
+  await seats.ask({ seat: 'a', do: 'show' });
+  await until(() => made.length === 2);
+  assert.equal(made[1]!.args.at(-1), 'https://teams.live.com/v2/');
 });
 
 test('a no from somebody in the meeting is a no, not a sign-in', async (t) => {
