@@ -156,7 +156,7 @@ extension Find {
         let lines: Lines
         private(set) weak var app: FindApp?
         /// This device's own public key, and the number of this run.
-        let key: String, run = Words.doc()
+        let key: String, run: String
         private let clock: Clock
         let place: Bytes
         private let root: (Bytes) -> Bytes?
@@ -174,8 +174,9 @@ extension Find {
 
         /// `devicePub`: this device's Ed25519 key; `root`: the pair root with another's (Roots.pair), nil for a key that is none, so the
         /// seed stays where it is. `open`: it listens at its own door too, where a device it does not know may show its rows.
-        init(_ due: Due, _ clock: Clock, _ lines: Lines, devicePub: Bytes, root: @escaping (Bytes) -> Bytes?, app: FindApp, open: Bool = true) {
+        init(_ due: Due, _ clock: Clock, _ lines: Lines, devicePub: Bytes, root: @escaping (Bytes) -> Bytes?, app: FindApp, open: Bool = true, run: String = Words.doc()) {
             self.due = due
+            self.run = run
             self.clock = clock
             self.lines = lines
             self.app = app
