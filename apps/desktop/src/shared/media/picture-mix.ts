@@ -40,7 +40,7 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
     fillText(text: string, x: number, y: number, most?: number): void;
     measureText(text: string): { width: number };
   }
-  interface Canvas { width: number; height: number; getContext(kind: '2d'): Pen | null }
+  interface Canvas { width: number; height: number; getContext(kind: '2d', how: { willReadFrequently: boolean }): Pen | null }
   interface Page {
     MediaStreamTrackProcessor: new (init: { track: VideoTrack; maxBufferSize?: number }) => { readable: { getReader(): { read(): Promise<{ value?: Frame; done: boolean }>; cancel(): Promise<void> } } };
     MediaStreamTrackGenerator: new (init: { kind: 'video' }) => T & { writable: { getWriter(): { write(frame: Frame): Promise<void> } } };
@@ -57,13 +57,15 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
   const GAP = 8;
   const MOST = 16;
   const FONT = 'px system-ui, sans-serif';
+  // In plain memory: on a graphics chip the pictures taken from a canvas held over 1 GB within a minute (2 Jan 2027).
+  const PLAIN = { willReadFrequently: true };
 
   const make = (): PictureMix<T> => {
     const { MediaStreamTrackProcessor: Processor, MediaStreamTrackGenerator: Generator, OffscreenCanvas, VideoFrame, performance } = globalThis as unknown as Page;
     const out = new Generator({ kind: 'video' });
     const writer = out.writable.getWriter();
     const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
-    const pen = canvas.getContext('2d')!;
+    const pen = canvas.getContext('2d', PLAIN)!;
     const tiles = new Map<string, Tile>();
     let line = '';
     let fresh = true;
@@ -147,7 +149,7 @@ export function pictureMix<T extends VideoTrack>(): () => PictureMix<T> {
               const by = Math.min(1, WIDTH / frame.displayWidth, HEIGHT / frame.displayHeight);
               const [width, height] = [Math.max(2, Math.round(frame.displayWidth * by)), Math.max(2, Math.round(frame.displayHeight * by))];
               if (tile.canvas.width !== width || tile.canvas.height !== height) { tile.canvas.width = width; tile.canvas.height = height; }
-              tile.canvas.getContext('2d')!.drawImage(frame, 0, 0, width, height);
+              tile.canvas.getContext('2d', PLAIN)!.drawImage(frame, 0, 0, width, height);
               tile.at = now;
               fresh = true;
             }

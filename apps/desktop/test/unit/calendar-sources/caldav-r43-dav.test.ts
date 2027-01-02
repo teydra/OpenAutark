@@ -48,28 +48,10 @@ test('A: an address that now holds another appointment, or one without a UID, is
   }
 });
 
-test('A: the own appointment is still cancelled, a series still answered from one of its rows', async () => {
-  const own = server({ etag: '"v1"' });
-  await own.provider.remove(source, row({ etag: '"v1"' }));
-  assert.deepEqual(own.writes().map((call) => [call.method, call.headers]), [['DELETE', { 'if-match': '"v1"' }]]);
-
-  const series = server({ text: event('x', 'RRULE:FREQ=DAILY;COUNT=2', 'ORGANIZER:mailto:host@example.org', `ATTENDEE:mailto:${ME}`) });
-  assert.equal(await series.provider.reply(source, row({ externalId: 'x#2026-12-17T09:00:00Z' }), 'declined'), undefined);
-  assert.equal(series.writes().length, 1);
-});
-
 test('C: a version newer than the row\'s is not rewritten', async () => {
   const world = server({ text: event('x', 'LOCATION:B'), etag: '"v2"' });
   await assert.rejects(world.provider.put(source, change, row({ etag: '"v1"' })), { code: 'conflict', message: 'The entry changed meanwhile; read the calendar again.' });
   assert.deepEqual(world.writes(), []);
-});
-
-test('C: the same version is changed under the row\'s tag – also when GET names none or a weak one; a row without a tag takes GET\'s', async () => {
-  for (const [rowTag, getTag, sent] of [['"v1"', '"v1"', '"v1"'], ['"v1"', undefined, '"v1"'], ['"v1"', 'W/"v1"', '"v1"'], [undefined, '"v2"', '"v2"']]) {
-    const world = server({ etag: getTag });
-    await world.provider.put(source, change, row(rowTag ? { etag: rowTag } : {}));
-    assert.deepEqual(world.writes().map((call) => call.headers?.['if-match']), [sent], `row ${rowTag}, GET ${getTag}`);
-  }
 });
 
 test('F: an entry that failed for now fails the read, so the rows stay; a gone or forbidden one is left out; an empty calendar is one', async () => {

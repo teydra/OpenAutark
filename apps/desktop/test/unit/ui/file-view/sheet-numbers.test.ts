@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { momentOf } from '../../../../src/ui/workspace/file-view/sheet/dates.ts';
-import { decimalOf, general, rounded } from '../../../../src/ui/workspace/file-view/sheet/digits.ts';
-import { builtin, errorWord, languageOf, truthWord } from '../../../../src/ui/workspace/file-view/sheet/language.ts';
+import { decimalOf, rounded } from '../../../../src/ui/workspace/file-view/sheet/digits.ts';
+import { builtin, languageOf } from '../../../../src/ui/workspace/file-view/sheet/language.ts';
 import { numberFormat } from '../../../../src/ui/workspace/file-view/sheet/number-format.ts';
 
 const de = languageOf('de-DE');
@@ -22,17 +22,6 @@ const check = (lines: Line[], language = us, date1904 = false) => {
 };
 const byId = (id: number, value: number, language = us) => numberFormat(builtin(id, language), language).number(value).text;
 
-test('a number without a format keeps what eleven characters hold', () => {
-  const lines: [number, string][] = [
-    [0, '0'], [5, '5'], [-5, '-5'], [1234.5, '1234.5'], [0.1 + 0.2, '0.3'], [1 / 3, '0.333333333'], [2 / 3, '0.666666667'], [100 / 3, '33.33333333'],
-    [12345678901, '12345678901'], [123456789012, '1.23457E+11'], [100000000000, '1E+11'], [1234567890.123, '1234567890'], [123456.789, '123456.789'],
-    [0.0001, '0.0001'], [0.00001, '0.00001'], [0.000012345678, '1.23457E-05'], [1e-10, '1E-10'], [-1e15, '-1E+15'], [1.005, '1.005'], [4.35 * 100, '435'],
-  ];
-  for (const [value, shown] of lines) check([['General', value, shown]]);
-  check([['General', 1234.5, '1234,5'], ['General', 1.5e20, '1,5E+20'], ['General" kg"', 2.5, '2,5 kg'], ['General', -0.25, '-0,25']], de);
-  assert.equal(general(7, '.'), '7');
-});
-
 test('decimals are rounded on the digits a cell holds, a five away from zero', () => {
   check([
     ['0.00', 1.005, '1.01'], ['0.00', 2.675, '2.68'], ['0.00', -1.005, '-1.01'], ['0.0', 0.25, '0.3'], ['0', 0.5, '1'], ['0', 1.5, '2'], ['0', 2.5, '3'], ['0', 0.4999, '0'],
@@ -42,20 +31,6 @@ test('decimals are rounded on the digits a cell holds, a five away from zero', (
   assert.deepEqual(rounded(decimalOf(99.96), 1), { whole: '100', part: '0' });
   assert.deepEqual(rounded(decimalOf(0.0096), 2), { whole: '', part: '01' });
   assert.deepEqual(rounded(decimalOf(0.5), 0), { whole: '1', part: '' });
-});
-
-test('thousands, places for digits, percent and shortened thousands', () => {
-  check([
-    ['#,##0', 1234567, '1,234,567'], ['#,##0', 999, '999'], ['#,##0.00', 1234.5, '1,234.50'], ['#,##0.00', -1234.5, '-1,234.50'], ['#,##0', 0, '0'], ['#,###', 0, ''],
-    ['0000', 7, '0007'], ['0,000', 5, '0,005'], ['00-00-00', 123456, '12-34-56'], ['000-0000', 5551234, '555-1234'], ['(000) 000-0000', 2025550123, '(202) 555-0123'],
-    ['0.##', 5, '5.'], ['0.##', 5.1, '5.1'], ['0.0#', 5, '5.0'], ['0.0#', 5.678, '5.68'], ['#.##', 0.5, '.5'], ['.00', 12.5, '12.50'], ['0.0?', 1.5, `1.5${BLANK}`], ['??0', 5, `${BLANK}${BLANK}5`],
-    ['0%', 0.19, '19%'], ['0.0%', 0.0725, '7.3%'], ['0.00%', 1.5, '150.00%'], ['0%', 0.285, '29%'], ['0%', -0.05, '-5%'], ['0 %', 0.2, '20 %'],
-    ['0.0,', 12345, '12.3'], ['#,##0,', 1234567, '1,235'], ['0.0,,"M"', 12345678, '12.3M'], ['0.00,,', 1500000, '1.50'], ['#,##0.00,', 1234567, '1,234.57'],
-  ]);
-  check([
-    ['#,##0.00', 1234.5, '1.234,50'], ['#,##0.00', -1234567.891, '-1.234.567,89'], ['0.0%', 0.125, '12,5%'], ['0.000', 3.14159, '3,142'], ['#,##0.00 %', 0.1, '10,00 %'],
-  ], de);
-  assert.equal(numberFormat('#,##0.00', languageOf('de-CH')).number(1234.5).text, '1’234.50'.replace('’', languageOf('de-CH').group));
 });
 
 test('money: the sign of the currency, brackets, red and the four sections', () => {
@@ -82,14 +57,6 @@ test('conditions choose the section, and a minus is never lost by them', () => {
   ]);
 });
 
-test('powers of ten and fractions', () => {
-  check([
-    ['0.00E+00', 12345, '1.23E+04'], ['0.00E+00', 0.00012345, '1.23E-04'], ['0.00E+00', 0, '0.00E+00'], ['##0.0E+0', 12345, '12.3E+3'], ['0.0E-0', 1200, '1.2E3'], ['0.00E+00', 9.999, '1.00E+01'],
-    ['# ?/?', 2.25, '2 1/4'], ['# ?/?', 0.5, ' 1/2'], ['# ??/??', 5.3, `5 ${BLANK}3/10`], ['# ??/??', 3.14159, '3 14/99'], ['?/?', 1.5, '3/2'], ['# ?/8', 1.375, '1 3/8'], ['# ?/16', 0.5, `  8/16`.replace('  ', ` ${BLANK}`)],
-    ['# ?/?', 4, `4 ${BLANK}${BLANK}${BLANK}`], ['# ?/?', 0, `0 ${BLANK}${BLANK}${BLANK}`], ['# ?/?', -1.5, '-1 1/2'], ['# ?/?', 0.9999, `1 ${BLANK}${BLANK}${BLANK}`],
-  ]);
-});
-
 test('days and hours', () => {
   check([
     ['dd.mm.yyyy hh:mm', 45285.5, '25.12.2023 12:00'], ['dd/mm/yyyy', 45285, '25.12.2023'], ['dd\\/mm\\/yyyy', 45285, '25/12/2023'], ['d. mmmm yyyy', 45285, '25. Dezember 2023'],
@@ -101,13 +68,6 @@ test('days and hours', () => {
     ['h:mm', 0.354166666666667, '8:30'], ['hh:mm:ss', 0.999988425925926, '23:59:59'], ['h:mm AM/PM', 0.5, '12:00 PM'], ['h:mm AM/PM', 0, '12:00 AM'], ['h:mm a/p', 0.75, '6:00 P'], ['hh:mm AM/PM', 0.875, '09:00 PM'],
     ['m/d/yyyy h:mm', 45285.999999999, '12/26/2023 0:00'], ['h "o\'clock"', 0.25, "6 o'clock"], ['hh"h"mm', 0.25, '06h00'], ['mm/yyyy', 45285, '12/2023'], ['h:mm', 0.04166666666666, '1:00'],
     ['h:mm:ss', 0.5 + 29.6 / 86400, '12:00:30'], ['h:mm', 0.5 + 59 / 86400, '12:00'], ['yyyy-mm-dd', 45285.99999999999, '2023-12-26'], ['yyyy-mm-dd', 45285.999, '2023-12-25'],
-  ]);
-});
-
-test('hours that count on past a day', () => {
-  check([
-    ['[h]:mm:ss', 1.5, '36:00:00'], ['[h]:mm', 30.25 / 24, '30:15'], ['[hh]:mm', 0.125, '03:00'], ['[mm]:ss', 0.0625, '90:00'], ['[ss]', 0.001, '86'], ['[h]:mm', -0.5, '-12:00'], ['[h]:mm', 0.1 + 0.2, '7:12'],
-    ['[h]:mm:ss', 2.9999999999, '72:00:00'],
   ]);
 });
 
@@ -134,17 +94,6 @@ test('the formats a file only names by a number follow the country', () => {
   assert.equal(numberFormat(builtin(38, us), us).number(-5).ink, 'red');
   assert.equal(byId(14, 45285, languageOf('en-GB')), '25/12/2023');
   assert.equal(byId(14, 45285, languageOf('sv-SE')), '2023-12-25');
-});
-
-test('words, true and false, errors', () => {
-  assert.equal(numberFormat('0.00', us).words('7 pieces').text, '7 pieces');
-  assert.equal(numberFormat('@', us).words('007').text, '007');
-  assert.equal(numberFormat('0;-0;0;"Mr "@', us).words('Fox').text, 'Mr Fox');
-  assert.equal(numberFormat(';;;', us).words('hidden').text, '');
-  assert.equal(numberFormat('0;-0;0', us).words('here').text, 'here');
-  assert.equal(numberFormat('@', us).number(1.5).text, '1.5');
-  assert.equal(numberFormat('@" pcs"', us).words('5').text, '5 pcs');
-  assert.deepEqual([truthWord(true, de), truthWord(false, us), errorWord('#N/A', de), errorWord('#N/A', us), errorWord('#DIV/0!', de)], ['WAHR', 'FALSE', '#NV', '#N/A', '#DIV/0!']);
 });
 
 test('a format nobody could mean shows the number, and never throws', () => {

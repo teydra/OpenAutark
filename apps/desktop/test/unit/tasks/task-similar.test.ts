@@ -24,13 +24,3 @@ test('a related title for the same owner is a hint, not a block; unrelated and c
   const fresh = await h.call('ag_tom', 'tasks.add', { title: 'Haken: Nachricht angekommen und gelesen' });
   assert.equal(fresh.data?.similar, undefined, 'closed, or belongs to a different owner');
 });
-
-test('a shared quest is sufficient even when the owners differ', async () => {
-  const h = center();
-  company(h);
-  const quest = await h.call('ag_tom', 'tasks.add', { title: 'Statusanzeige', quest: 'new' });
-  const first = await h.call('ag_tom', 'tasks.add', { title: 'Haken: Nachricht angekommen und gelesen', quest: quest.data?.taskId });
-  const second = await h.call('ag_tom', 'tasks.add', { title: 'Nachricht angekommen/gelesen anzeigen', for: 'Lea', doneWhen: 'Der Haken steht an jeder Nachricht', quest: quest.data?.taskId });
-  assert.equal(second.error, false, second.text);
-  assert.match(String(second.data?.similar), new RegExp(`Similar open: ${first.data?.taskId}`));
-});

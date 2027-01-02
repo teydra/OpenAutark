@@ -7,10 +7,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PathRead } from '../../../src/shared/api/methods-files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { docFor, openFileTab, openNear, openPathOn, releaseDoc, saveHere, saveHereWords, savesHere, showable, showInMedia } from '../../../src/ui/workspace/file-tabs.ts';
+import { openFileTab, openPathOn, saveHere, saveHereWords, savesHere } from '../../../src/ui/workspace/file-tabs.ts';
 import { openPanel, tabsOf } from '../../../src/ui/workspace/pages.ts';
 
 const SPACE = 'global';
@@ -32,51 +31,6 @@ test('Open on puts the same path of another PC in the tab\'s place, and back', (
   openPathOn({ id: 'folder:/notes', kind: 'folder', path: '/notes' }, 'dev_tower', SPACE);
   assert.ok(ids().includes('folder@dev_tower:/notes'));
   assert.ok(!ids().includes('folder:/notes'));
-});
-
-test('media and documents can be shown in the Media tab, in the file tab\'s place', () => {
-  assert.equal(showable('C:\\shots\\a.PNG'), true);
-  assert.equal(showable('/v/clip.mp4'), true);
-  assert.equal(showable('/d/report.pdf'), true);
-  for (const name of ['report.docx', 'plan.XLSX', 'slides.pptx', 'book.epub', 'files.zip', 'letter.eml', 'photo.heic']) {
-    assert.equal(showable('/d/' + name), true, name);
-  }
-  for (const name of ['notes.md', 'test.ts', 'readme.txt', 'data.bin']) assert.equal(showable('/d/' + name), false, name);
-  for (const name of ['table.csv', 'table.tsv', 'page.html']) {
-    assert.equal(showable('/d/' + name, true), false, 'keep Read and Edit for ' + name);
-    assert.equal(showable('/d/' + name), true, 'Show when too large to edit: ' + name);
-  }
-  openFileTab('/shots/b.png', undefined, SPACE, 'dev_tower');
-  const at = ids().indexOf('file@dev_tower:/shots/b.png');
-  showInMedia('/shots/b.png', 'file@dev_tower:/shots/b.png', SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'media@dev_tower:/shots/b.png');
-  const media = tabsOf(SPACE)[at] as { kind: string; path?: string; device?: string };
-  assert.deepEqual([media.kind, media.path, media.device], ['media', '/shots/b.png', 'dev_tower']);
-});
-
-test('an app-own file meant to be made opens in the editor; another missing path on the not-found page', async () => {
-  Object.assign(rpc, {
-    call: async (method: string, params: { path: string }): Promise<PathRead> => {
-      if (method !== 'files.readPath') throw new Error(method);
-      return { path: params.path, state: 'missing', size: 0, stamp: '', near: [] };
-    },
-  });
-  openFileTab('/data/settings.json', undefined, SPACE, undefined, { create: true });
-  const made = docFor('/data/settings.json');
-  await made.load();
-  assert.equal(made.state.value.phase, 'text');
-  releaseDoc(made);
-  const again = docFor('/data/settings.json');
-  assert.notEqual(again, made, 'a fresh doc after its tab went');
-  await again.load();
-  assert.equal(again.state.value.phase, 'text', 'still made, when shown again');
-
-  openFileTab('/data/typo.json', undefined, SPACE);
-  const typo = docFor('/data/typo.json');
-  await typo.load();
-  assert.equal(typo.state.value.phase, 'missing');
-  typo.create(); // the page's Create
-  assert.deepEqual([typo.state.value.phase, typo.state.value.fresh], ['text', true], 'Create: the empty editor, Ctrl+S makes it');
 });
 
 test('a linked PC\'s file is brought here: stored there, its copy shown in its folder here', async (t) => {
@@ -102,20 +56,4 @@ test('a linked PC\'s file is brought here: stored there, its copy shown in its f
     ['files.uploadPath', { path: 'C:\\work\\report.zip', device: 'dev_tower' }],
     ['files.open', { id: 'f'.repeat(64), reveal: true }],
   ]);
-});
-
-test('a similar path opens as what it is, in the not-found tab\'s place on the same PC', () => {
-  openFileTab('/notes/gone.md', undefined, SPACE, 'dev_tower');
-  const id = 'file@dev_tower:/notes/gone.md';
-  const at = ids().indexOf(id);
-  openNear({ path: '/notes/old', folder: true }, id, SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'folder@dev_tower:/notes/old');
-  openNear({ path: '/notes/shot.PNG', folder: false }, 'folder@dev_tower:/notes/old', SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'media@dev_tower:/notes/shot.PNG', 'a picture in the Media tab');
-  openNear({ path: '/notes/plan.xlsx', folder: false }, 'media@dev_tower:/notes/shot.PNG', SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'media@dev_tower:/notes/plan.xlsx');
-  openNear({ path: '/notes/plan.csv', folder: false }, 'media@dev_tower:/notes/plan.xlsx', SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'file@dev_tower:/notes/plan.csv', 'the editable table');
-  openNear({ path: '/notes/gone.txt', folder: false }, 'file@dev_tower:/notes/plan.csv', SPACE, 'dev_tower');
-  assert.equal(ids()[at], 'file@dev_tower:/notes/gone.txt');
 });

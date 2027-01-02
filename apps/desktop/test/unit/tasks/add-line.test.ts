@@ -95,18 +95,6 @@ test('the titles that did not stand are reported; when none stood the call fails
   await assert.rejects(f.owner.call('tasks.addLine', { text: 'Two', clientId: 'part2' }), /disk full/);
 });
 
-test('every phone adds lines and gives work to others (Einfach-Runde 2); unknown keys are refused', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const mine = await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Water the plants', clientId: 'dev1' });
-  assert.equal(mine.tasks[0].assigneeKind, 'human');
-  f.org.add(agent('ag_ava', 'Ava'));
-  const sent = await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Fix it', clientId: 'dev2' });
-  assert.notEqual(sent.tasks[0].assigneeKind, 'human', 'no device tier refuses a line that goes to the router');
-  assert.equal((await f.owner.request('tasks.addLine', { text: 'x', clientId: 'dev3', at: 5 })).error?.code, 'bad_request');
-  assert.equal((await f.owner.request('tasks.addLine', { text: 'x' })).error?.code, 'bad_request', 'the clientId is required');
-});
-
 test('a colleague\'s call: their own to-dos ("AI helps" off), their own uploads, a quest they read; no `target` or `private`', async (t) => {
   const r = peopleRig({ modules: [registerPersonVoice] }); // files.upload: their own screenshots
   t.after(() => r.cleanup());

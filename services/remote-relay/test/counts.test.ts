@@ -1,15 +1,13 @@
-// The server's counts of its own use (counts.ts): real clients make each kind of use against both servers on one port, the
+// The server's counts of its own use (counts.ts): real clients, current and old, make each kind of use, the
 // database is Google's stand-in. Nothing that names a caller may reach the log or the database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createBoth, type Both } from '../src/both.ts';
 import { createCounts } from '../src/counts.ts';
-import { remoteIdOf } from '../src/relay.ts';
+import { createRelay, remoteIdOf } from '../src/relay.ts';
 import { firestoreNumbers } from '../src/number-store.ts';
 import { personNumberOf } from '../src/numbers.ts';
 import { settle, connect as connectNew, device, type Client } from './clients.ts';
-import { connect as connectOld } from './legacy/clients.ts';
 import { ask, memoryStore, person } from './people.ts';
 import { answer, offer } from './sdp.ts';
 
@@ -46,7 +44,7 @@ const clock = () => Date.parse('2026-12-29T10:00:00Z');
 test('each kind of use is counted by app version, old and new apps alike, and nothing names a caller', async () => {
   const db = database();
   const lines: Array<Record<string, unknown>> = [];
-  const both: Both = await createBoth({
+  const relay = await createRelay({
     port: 0, host: '127.0.0.1', trustProxy: true, numbers: { ...memoryStore(), add: db.store.add }, now: clock,
     log: (message, data) => lines.push({ message, ...data }), limits: { maxPerIp: 100, registrationsPerMinute: 1000 },
   });
@@ -55,21 +53,21 @@ test('each kind of use is counted by app version, old and new apps alike, and no
   async function from(connect: typeof connectNew, more: Parameters<typeof connectNew>[1] = {}): Promise<Client> {
     const address = `203.0.113.${addresses.length + 1}`;
     addresses.push(address);
-    const client = await connect(both.port, { ...more, headers: { 'x-forwarded-for': address, ...more?.headers } });
+    const client = await connect(relay.port, { ...more, headers: { 'x-forwarded-for': address, ...more?.headers } });
     await client.next('ready');
     clients.push(client);
     return client;
   }
-  const old = connectOld as typeof connectNew;
+  /** An app from before 0.3.77-beta.6: its hello does not say `directOnly`. */
+  const old: typeof connectNew = (port, options = {}) => connectNew(port, { ...options, extra: { ...options.extra, directOnly: undefined } });
   const page = { origin: 'https://page.example' };
   const sends = (app: string) => ({ app });
   try {
-    // link, old apps: a tunnel between linked devices
+    // old apps between linked devices: there is no tunnel, so no use
     const second = device();
     const oldA = await from(old, { peers: [second.fp] });
     const oldB = await from(old, { me: second, peers: [oldA.fp] });
-    oldA.send({ t: 'open', ref: 1, to: oldB.fp });
-    await oldA.next('opened');
+    assert.deepEqual(await ask(oldA, { t: 'open', ref: 1, to: oldB.fp }), { t: 'error', code: 'direct_only' });
 
     // link, new apps: an introduction. The answer to it is not a second use.
     const other = device();
@@ -88,19 +86,18 @@ test('each kind of use is counted by app version, old and new apps alike, and no
     const taken = await ask(newA, { t: 'find', id: number });
     assert.equal(taken.entries.length, 1);
     const host = await from(connectNew, { findable: true, extra: sends('0.3.80') });
-    assert.equal((await ask(oldA, { t: 'find', id: remoteIdOf(host.fp) })).entries.length, 0, 'an old and a new app do not see each other');
+    assert.equal((await ask(oldA, { t: 'find', id: remoteIdOf(host.fp) })).entries.length, 1, 'an old app finds a new one: its introduction then says to update');
     const visitor = device();
     const oldHost = await from(old, { findable: true, peers: [visitor.fp] }); // as after the pairing the old page asks for
     assert.equal((await ask(oldA, { t: 'find', id: remoteIdOf(oldHost.fp) })).entries.length, 1);
 
-    // guest: a page searches (not counted on its own) and reaches the host
+    // guest: a page searches (not counted on its own) and reaches the host; an old page reaches nobody
     const guest = await from(connectNew, { headers: page });
     assert.equal((await ask(guest, { t: 'find', id: remoteIdOf(host.fp) })).entries.length, 1);
     guest.send(offer(host.fp, 1));
     await host.next('intro');
     const oldGuest = await from(old, { me: visitor, headers: page, peers: [oldHost.fp] });
-    oldGuest.send({ t: 'open', ref: 1, to: oldHost.fp });
-    await oldGuest.next('opened');
+    assert.deepEqual(await ask(oldGuest, { t: 'open', ref: 1, to: oldHost.fp }), { t: 'error', code: 'direct_only' });
 
     // courier: a company device with no linked device and not to be found carries a removal to another
     const company = device();
@@ -119,11 +116,11 @@ test('each kind of use is counted by app version, old and new apps alike, and no
     await settle();
   } finally {
     for (const client of clients) client.ws.close();
-    await both.close();
+    await relay.close();
   }
 
   const uses = {
-    'before-0.3.77-beta.6 sign-in': 4, 'before-0.3.77-beta.6 link': 1, 'before-0.3.77-beta.6 typed-number': 2, 'before-0.3.77-beta.6 guest': 1,
+    'before-0.3.77-beta.6 sign-in': 4, 'before-0.3.77-beta.6 typed-number': 2,
     '0.3.80 sign-in': 3, '0.3.80 link': 1, '0.3.80-beta.1 sign-in': 3, '0.3.80-beta.1 courier': 1, '0.3.80-beta.1 link': 1,
     'unknown sign-in': 2, 'unknown guest': 1,
     '0.3.80 typed-number': 1,

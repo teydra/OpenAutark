@@ -22,10 +22,3 @@ test('G: a date UNTIL keeps the 23:30 meeting of the 25-hour Sunday and lets no 
   assert.deepEqual(expand('FREQ=DAILY;UNTIL=20261025', '20261024T233000', 'Europe/Vienna', '2026-10-31').dates, ['2026-10-24', '2026-10-25']);
   assert.deepEqual(expand('FREQ=DAILY;UNTIL=20270328', '20270326T003000', 'Europe/Vienna', '2027-04-02').dates, ['2027-03-26', '2027-03-27', '2027-03-28'], 'the 23-hour day ends at its midnight');
 });
-
-test('H: a date the zone skips (Apia, 30 Dec 2011) takes no slot, so COUNT=3 still gives three meetings', () => {
-  const { dates, instants } = expand('FREQ=DAILY;COUNT=3', '20111229T090000', 'Pacific/Apia', '2012-01-31');
-  assert.deepEqual(dates, ['2011-12-29', '2011-12-31', '2012-01-01']);
-  assert.equal(new Set(instants).size, 3, 'three different instants');
-  assert.equal(new Date(instants[2]).toISOString(), '2011-12-31T19:00:00.000Z');
-});

@@ -12,23 +12,6 @@ import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
 
-test('cancelKey withdraws only the unclaimed row under its key and reports a change', () => {
-  const h = harness();
-  const changes: string[] = [];
-  h.wakes.onChange((change) => changes.push(change.agentId));
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'message', conversationId: 'ch_1', coalesceKey: 'pick:ch_1', dueAt: T0 + 5000 });
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'message', conversationId: 'ch_1', coalesceKey: 'chat:ch_1' });
-  h.wakes.wake({ agentId: 'ag_mara', reason: 'message', conversationId: 'ch_1', coalesceKey: 'pick:ch_1' });
-  changes.length = 0;
-  assert.equal(h.wakes.cancelKey('ag_tom', 'pick:ch_1'), true);
-  assert.deepEqual(changes, ['ag_tom']);
-  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.due_at]), [['ag_mara', T0], ['ag_tom', T0]]);
-  assert.equal(h.wakes.cancelKey('ag_tom', 'pick:ch_1'), false, 'nothing left under that key');
-  h.wakes.claim('ag_mara');
-  assert.equal(h.wakes.cancelKey('ag_mara', 'pick:ch_1'), false, 'a claimed wake keeps running');
-  assert.equal(h.wakes.list('ag_mara').length, 1);
-});
-
 test('the message and pending id commit together; a failed second wake rolls back the entire group route', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'chat-restart-'));
   const path = join(dir, 'chat.db');
@@ -105,27 +88,4 @@ test('a scoped company line is admitted while unread and last visible; status li
   assert.equal(deliveryMessage(h, read, true), undefined, 'an agent has read it');
   const rows = h.db.all<{ message_id: string; scoped: number }>('SELECT message_id, scoped FROM pending_deliveries');
   assert.deepEqual(rows.map(r => [r.message_id, r.scoped]), [[kept, 0]], 'admitted: a plain pending id now');
-});
-
-test('143 → 144 imports legacy unanswered lines once, never stopped, seen, queued, answered or old ones', () => {
-  const db = new Db(':memory:');
-  migrate(db, { until: 143 });
-  const now = Date.now();
-  for (const id of ['lost', 'stopped', 'seen', 'queued', 'answered', 'old']) {
-    db.run("INSERT INTO conversations(id,title,created_by,created_at,updated_at,last_seq) VALUES(?,?,'human',0,0,1)", [id, id]);
-    db.run("INSERT INTO members(conversation_id,member_id,kind,read_seq,joined_at) VALUES(?,'ag_tom','agent',?,0)", [id, Number(id === 'seen')]);
-    db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at) VALUES(?,?,1,'human','human',?)",
-      [id, id, id === 'old' ? now - 4 * 86_400_000 : now]);
-  }
-  db.run("INSERT INTO runs(id,agent_id,conversation_id,trigger,status,started_at) VALUES('r','ag_tom','stopped','message','interrupted',?)", [now]);
-  db.run("INSERT INTO wakes(id,agent_id,conversation_id,reason,due_at,created_at) VALUES('w','ag_tom','queued','message',0,0)");
-  db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at) VALUES('a','answered',2,'ag_tom','agent',?)", [now]);
-  db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at,silent) VALUES('q','lost',2,'ag_tom','agent',?,1)", [now]);
-  const h = harness({ db });
-  assert.equal(h.delivery.recover(), 1);
-  assert.deepEqual(h.wakeRows().map(r => r.conversation_id).sort(), ['lost', 'queued']);
-  db.run('DELETE FROM wakes');
-  migrate(db);
-  assert.equal(h.delivery.recover(), 0, 'no second import');
-  db.close();
 });

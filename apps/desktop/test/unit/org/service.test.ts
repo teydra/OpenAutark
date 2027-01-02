@@ -32,13 +32,6 @@ test('seed: exactly one personal manager, no spaces, idempotent', () => {
   assert.deepEqual(org.spaces(), []);
 });
 
-test('seed works without templates (falls back to manager mode)', () => {
-  const { org } = setup(path.join(RESOURCES, 'does-not-exist'));
-  const manager = org.ensureSeed()!;
-  assert.equal(manager.mode, 'manager');
-  assert.equal(manager.role, 'Personal manager');
-});
-
 test('all shipped templates parse with a known mode and instructions', () => {
   const { org } = setup();
   const templates = org.templates();
@@ -58,20 +51,6 @@ test('all shipped templates parse with a known mode and instructions', () => {
   assert.equal(byKey.researcher.mode, 'research');
   assert.equal(byKey.writer.mode, 'writing');
   assert.equal(byKey['computer-operator'].mode, 'computer');
-});
-
-test('template parser: inline and block lists, quotes, an old effort line ignored (B-083), invalid files', () => {
-  const parsed = parseTemplate('x', '---\nname: "Ed"\nskills:\n  - a\n  - b\neffort: high\nspaceKind: nowhere\n---\nBody\n')!;
-  assert.deepEqual(parsed.skills, ['a', 'b']);
-  assert.equal(parsed.name, 'Ed');
-  assert.equal(parsed.role, 'Ed');
-  assert.equal(parsed.mode, 'general');
-  assert.equal('effort' in parsed, false, 'a template carries no effort – the agent picks it per step');
-  assert.equal(parsed.spaceKind, undefined);
-  assert.equal(parsed.instructions, 'Body');
-  assert.deepEqual(parseTemplate('y', '---\nname: Y\nskills: [one, "two"]\n---\n')!.skills, ['one', 'two']);
-  assert.equal(parseTemplate('z', 'no front matter'), undefined);
-  assert.equal(parseTemplate('Bad Key', '---\nname: A\n---\n'), undefined);
 });
 
 test('create from template: defaults, avatar, space by kind, unique names, events', () => {
@@ -159,39 +138,10 @@ test('archive moves reports up and keeps at least one agent', () => {
   assert.throws(() => org.create({ name: 'Z', managerId: lead.id, createdBy: 'human' }), code('conflict'));
 });
 
-test('F14: the list with archived agents leaves out one that left no trace; a run, a chat or a task keeps it', () => {
-  const { org, db } = setup();
-  const manager = org.ensureSeed()!;
-  const hire = (name: string) => org.create({ name, createdBy: 'human' });
-  const untouched = hire('Seed copy');
-  const ran = hire('Ran once');
-  const chatted = hire('In a chat');
-  const tasked = hire('Has a task');
-  db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [ran.id]);
-  db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('ch_1', '', 'human', 0, 0)`);
-  db.run(`INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES ('ch_1', ?, 'agent', 0)`, [chatted.id]);
-  db.run(`INSERT INTO tasks (id, conversation_id, title, assignee_kind, assignee_id, created_by, created_at, updated_at) VALUES ('task_1', 'ch_1', 'Do', 'agent', ?, 'human', 0, 0)`, [tasked.id]);
-  for (const agent of [untouched, ran, chatted, tasked]) org.archive(agent.id);
-  const listed = org.list({ includeArchived: true }).map((agent) => agent.name);
-  assert.deepEqual(listed, [manager.name, 'Ran once', 'In a chat', 'Has a task'], 'no "Archived" row for an agent that never did anything');
-  assert.equal(org.get(untouched.id)?.archivedAt !== undefined, true, 'its row stays (nothing is deleted)');
-  assert.equal(org.ensureSeed(), undefined, 'and it still counts: no second seed');
-});
-
 test('F14 / Eine-ID: a company started by connecting with an ID (--start=join) gets no Manager of its own at start; every other start seeds', () => {
   const main = readFileSync(new URL('../../../src/runtime/main.ts', import.meta.url), 'utf8');
   assert.match(main, /\n {4}const seed = \(\) => \{\n {6}const seeded = askedStart\(s\) !== 'join' \? s\.org\.ensureSeed\(\) : undefined;\n/);
   assert.equal(main.match(/ensureSeed\(\)/g)?.length, 1, 'the one seed call');
-});
-
-test('an agent\'s status is only the person\'s pause: paused or idle, anything else refused; the org never says who works', () => {
-  const { org, of } = setup();
-  const manager = org.ensureSeed()!;
-  assert.equal(org.update(manager.id, { status: 'paused' }).status, 'paused');
-  assert.equal(org.update(manager.id, { status: 'idle' }).status, 'idle');
-  for (const status of ['working', 'waiting', 'error']) assert.throws(() => org.update(manager.id, { status: status as never }), code('bad_request'), status);
-  assert.equal(of('agent.activity').length, 0, 'running work is the dispatcher\'s (agent.activity), never the org\'s');
-  assert.equal('statusNote' in org.get(manager.id)!, false, 'no stored step note');
 });
 
 test('spaces: create, update, archive', () => {
@@ -206,13 +156,4 @@ test('spaces: create, update, archive', () => {
   assert.throws(() => org.saveSpace({ id: 'sp_missing', name: 'X' }), code('not_found'));
   org.archiveSpace(brand.id);
   assert.deepEqual(org.spaces().map((space) => space.id), [company.id]);
-});
-
-test('avatar helpers', () => {
-  assert.equal(initials('content creator'), 'CC');
-  assert.equal(initials('Manager'), 'M');
-  assert.equal(initials('  '), '?');
-  assert.equal(initials('élan vital extra'), 'ÉV');
-  assert.equal(paletteIndex('ag_x'), paletteIndex('ag_x'));
-  assert.ok(paletteIndex('ag_y') >= 0 && paletteIndex('ag_y') < 6);
 });

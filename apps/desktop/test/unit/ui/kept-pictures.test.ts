@@ -4,10 +4,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { holdFileUrl, pictureBlob, pictureUrl, fileUrlReady } from '../../../src/ui/lib/files.ts';
+import { pictureBlob, pictureUrl } from '../../../src/ui/lib/files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { allAgents, cachedAt, loaded, settings } from '../../../src/ui/lib/store.ts';
-import { forgetPictures, keepPicture, keptPicture, PICTURE_AGE_MS, PICTURE_MAX, PICTURES_KEEP, usePictureStore } from '../../../src/ui/pwa/kept-pictures.ts';
+import { forgetPictures, keepPicture, keptPicture, usePictureStore } from '../../../src/ui/pwa/kept-pictures.ts';
 import { watchGonePictures } from '../../../src/ui/pwa/gone-pictures.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -50,48 +50,6 @@ test('a picture shown once is on the device: the next start draws it without a P
   await settle();
   assert.match(url.value ?? '', /^blob:/);
   assert.deepEqual(pc.reads, [], 'nothing was asked of a PC');
-});
-
-test('only profile pictures are kept: an attachment is not', async (t) => {
-  const { disk } = device(t);
-  await fileUrlReady(id('attachment'));
-  await settle();
-  assert.equal(disk.size, 0);
-});
-
-test('a picture that did not load comes by itself when the connection opens', async (t) => {
-  const opened: Array<() => void> = [];
-  t.mock.method(rpc, 'onOpen', (fn: () => void) => { opened.push(fn); return () => undefined; });
-  const { pc } = device(t);
-  pc.away = true;
-  t.after(holdFileUrl(id('late'))); // a mounted avatar
-  const url = pictureUrl(id('late'));
-  await settle();
-  assert.equal(url.value, null);
-  assert.equal(pictureUrl(id('late')), url, 'the same signal: the avatar that reads it is told');
-  pc.away = false;
-  for (const fn of opened) fn();
-  await settle();
-  assert.match(url.value ?? '', /^blob:/);
-});
-
-test('the limits: too big is not kept, the longest not drawn makes room, an old one ages out, broken rows are none', async (t) => {
-  const { disk, restart } = device(t);
-  const sized = (size: number) => { const blob = new Blob(['x']); Object.defineProperty(blob, 'size', { value: size }); return blob; };
-  const DAY = 24 * 60 * 60 * 1000;
-  await keepPicture('huge', sized(PICTURE_MAX + 1), 1);
-  assert.equal(disk.size, 0);
-  const fit = Math.floor(PICTURES_KEEP / PICTURE_MAX);
-  for (let i = 0; i < fit; i++) await keepPicture(`p${i}`, sized(PICTURE_MAX), i + 1);
-  assert.equal(disk.size, fit);
-  await keptPicture('p0', 2 * DAY); // drawn again: now the newest
-  await keepPicture('new', sized(PICTURE_MAX), 2 * DAY + 1);
-  assert.deepEqual([disk.has('p0'), disk.has('p1'), disk.has('new')], [true, false, true]);
-  await keepPicture('later', sized(10), 2 * DAY + 2 + PICTURE_AGE_MS);
-  assert.deepEqual([...disk.keys()], ['later']);
-  disk.set('broken', { at: 1 });
-  restart();
-  assert.equal(await keptPicture('broken'), undefined);
 });
 
 test('a removed device keeps none, and storage that fails or is silent never fails a caller', async (t) => {

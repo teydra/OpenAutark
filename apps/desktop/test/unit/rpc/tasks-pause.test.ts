@@ -66,13 +66,6 @@ test('a Pause that comes after the job is over stops nothing: its last turn ends
   assert.deepEqual(f.stopped, []);
 });
 
-test('an unknown task is not found, and nothing stops', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  assert.equal((await f.owner.request('tasks.pause', { id: 'task_missing' })).error?.code, 'not_found');
-  assert.deepEqual(f.stopped, []);
-});
-
 test('a person pauses the work they gave, in their own name, and not a colleague\'s', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());

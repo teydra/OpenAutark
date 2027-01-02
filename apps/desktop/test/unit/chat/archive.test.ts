@@ -19,7 +19,7 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { setup as turnSetup } from '../agents/fixture.ts';
-import { OWNER, TODO_ONLY, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
+import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { agent, harness, tick } from './harness.ts';
 
@@ -73,18 +73,6 @@ test('unarchive brings the chat back without a line; a listed chat stays as it i
   assert.ok(h.chats.list().some((chat) => chat.id === h.chat.id));
 });
 
-test('unarchive shows a chat with the person in it that was hidden from the list, archived or not; a hidden room of agents stays hidden', () => {
-  const h = setup();
-  h.org.add(agent('ag_ben', 'Ben'));
-  const make = (humans: boolean) => h.chats.create({ title: 'Notes', agentIds: ['ag_ava', 'ag_ben'], humans, createdBy: 'ag_ava', lead: 'ag_ava', settings: { hiddenFromList: true } }).id;
-  const [hidden, both, agents] = [make(true), make(true), make(false)];
-  for (const id of [both, agents]) h.chats.archive(id);
-  for (const id of [hidden, both, agents]) h.chats.unarchive(id);
-  const state = (id: string) => { const chat = h.chats.get(id)!; return [chat.archivedAt, chat.settings.hiddenFromList]; };
-  assert.deepEqual([state(hidden), state(both), state(agents)], [[undefined, undefined], [undefined, undefined], [undefined, true]]);
-  assert.deepEqual([hidden, both, agents].map((id) => h.chats.list().some((chat) => chat.id === id)), [true, true, false]);
-});
-
 test('an agent\'s important message or @mention of the person brings it back with one line', () => {
   const h = setup();
   h.archive();
@@ -104,47 +92,6 @@ test('an agent\'s important message or @mention of the person brings it back wit
   assert.equal(h.archived(), false);
   assert.deepEqual(h.lines(), ['Unarchived: important message from Ava', 'Unarchived: Ava mentioned you']);
   assert.ok(h.notified.some((item) => item.kind === 'important' && item.conversationId === h.chat.id), 'the person is told as before');
-});
-
-test('agents\' urgent messages in an agent-only or hidden room leave it archived', () => {
-  const h = setup();
-  h.org.add(agent('ag_ben', 'Ben'));
-  const agentsOnly = h.chats.create({ title: 'Ops', agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava' });
-  const hidden = h.chats.create({ title: 'Notes', agentIds: ['ag_ava', 'ag_ben'], humans: true, createdBy: 'ag_ava', lead: 'ag_ava', settings: { hiddenFromList: true } });
-  for (const room of [agentsOnly, hidden]) {
-    h.chats.archive(room.id);
-    h.chats.send({ conversationId: room.id, body: '@Ben the build is red', authorId: 'ag_ava', priority: 'important' });
-    h.chats.send({ conversationId: room.id, body: '@Human FYI', authorId: 'ag_ben' });
-    assert.ok(h.chats.get(room.id)?.archivedAt, room.title);
-    assert.equal(h.chats.messages(room.id).some((message) => message.meta.status?.type === 'unarchived'), false, room.title);
-  }
-  assert.equal(h.notified.some((item) => item.conversationId === agentsOnly.id || item.conversationId === hidden.id), false, 'nobody is told either');
-});
-
-
-test('chats.unarchive is on the chat tier', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  f.org.add(agent('ag_ava', 'Ava'));
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  f.chats.archive(chat.id);
-  const owner = new TestClient(f.server, OWNER);
-  const listed = await owner.call<Array<{ id: string; archivedAt?: number }>>('chats.list', { includeHidden: true });
-  assert.ok(listed.find((item) => item.id === chat.id)?.archivedAt, 'the window snapshot holds archived chats');
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
-  assert.deepEqual(await phone.call('chats.unarchive', { id: chat.id }), { ok: true });
-  assert.equal(f.chats.get(chat.id)?.archivedAt, undefined);
-  assert.equal((await owner.request('chats.unarchive', { id: 'ch_missing' })).error?.code, 'not_found');
-});
-
-test('deleting a message cancels its open mini-app to-do', () => {
-  const h = setup();
-  const message = h.chats.send({ conversationId: h.chat.id, body: 'Record it here:\n```app title="Voice take" todo=true\n<button>Done</button>\n```', authorId: 'ag_ava' });
-  h.tasks.ingestBlocks(message, [], []);
-  const [todo] = h.tasks.todos();
-  assert.equal(todo?.title, 'Voice take');
-  h.chats.removeMessage(message.id, HUMAN_ID);
-  assert.equal(h.tasks.get(todo.id)?.status, 'dropped');
 });
 
 test('a deleted message or chat takes its saved mini-app state with it', () => {

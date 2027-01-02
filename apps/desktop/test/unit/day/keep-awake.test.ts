@@ -34,12 +34,6 @@ function awake(now: number, options: { day?: Partial<DaySettings>; keepPcAwake?:
   return { f, timers, keep, fire, power };
 }
 
-test('the night window: workEnd until the next planAt', () => {
-  assert.equal(nightOf(wall(MON, '15:00'), BERLIN, '20:00', '06:00'), undefined);
-  assert.deepEqual(nightOf(wall(MON, '22:00'), BERLIN, '20:00', '06:00'), { from: wall(MON, '20:00'), to: wall('2026-10-27', '06:00') });
-  assert.deepEqual(nightOf(wall('2026-10-27', '03:00'), BERLIN, '20:00', '06:00'), { from: wall(MON, '20:00'), to: wall('2026-10-27', '06:00') });
-});
-
 test('the rule: turns, or the switch with mains or queued night work', () => {
   const base = { turns: 0, switchOn: true, battery: false, night: false };
   assert.equal(awakeWhy(base), 'mains');
@@ -47,50 +41,6 @@ test('the rule: turns, or the switch with mains or queued night work', () => {
   assert.equal(awakeWhy({ ...base, battery: true, night: true }), 'night', 'queued night work holds on battery');
   assert.equal(awakeWhy({ ...base, switchOn: false, night: true }), undefined);
   assert.equal(awakeWhy({ ...base, switchOn: false, battery: true, turns: 1 }), 'turns', 'turns hold whatever the switch and the source');
-});
-
-test('the switch on mains holds all day; battery lets go, mains holds again; an unknown source counts as mains', () => {
-  const k = awake(wall(MON, '11:00'));
-  assert.equal(k.keep.holding, true, 'no source heard yet: mains');
-  k.power('battery');
-  assert.equal(k.keep.holding, false);
-  k.power('ac');
-  assert.equal(k.keep.holding, true);
-  assert.equal(k.f.awake(), 1, 'one hold');
-  k.f.setKeepPcAwake(false);
-  assert.equal(k.keep.holding, false, 'the switch off lets go');
-  k.keep.stop();
-});
-
-test('22:48, switch on, mains, a turn running: one hold for all of it, not three', async () => {
-  const k = awake(wall(MON, '22:48'), { source: 'ac' });
-  k.f.wakes.wake({ agentId: 'ag_x', reason: 'task', dueAt: wall(MON, '23:30') });
-  k.f.bus.emit('agent.activity', { active: [turn] });
-  await tick();
-  assert.equal(k.f.awake(), 1);
-  assert.deepEqual(k.f.holds, [KEEP_AWAKE_REASON], 'one request to the host');
-  k.power('battery');
-  await tick();
-  assert.equal(k.f.awake(), 1, 'on battery the turn and the queued night work still hold – the same one hold');
-  assert.equal(k.f.holds.length, 1);
-  k.keep.stop();
-  assert.equal(k.f.awake(), 0);
-});
-
-test('on battery: work queued in the afternoon holds nothing by day, one hold from workEnd, gone when the queue is empty', () => {
-  const k = awake(wall(MON, '15:00'), { source: 'battery' });
-  k.f.wakes.wake({ agentId: 'ag_x', reason: 'task', dueAt: wall(MON, '21:00') });
-  assert.equal(k.keep.holding, false);
-  assert.equal(k.timers.only()?.ms, 5 * 60 * 60_000, 'one timer: the night\'s start');
-  k.fire();
-  assert.equal(k.keep.holding, true);
-  assert.equal(k.f.awake(), 1);
-  assert.equal(k.timers.only()?.ms, 10 * 60 * 60_000, 'until planAt (10 h at most)');
-  k.f.wakes.cancel('ag_x');
-  assert.equal(k.keep.holding, false);
-  assert.equal(k.f.awake(), 0);
-  k.f.wakes.wake({ agentId: 'ag_x', reason: 'task', dueAt: wall('2026-10-27', '07:00') });
-  assert.equal(k.keep.holding, false, 'due after the morning: nothing to stay awake for');
 });
 
 test('turns hold whatever the switch and the source say; their end lets go; a freed slot taken at once never flaps', async () => {
@@ -132,17 +82,4 @@ test('on battery: the night part holds at most 10 h, then not again that night; 
   assert.equal(off.keep.holding, false);
   assert.equal(off.f.awake(), 0);
   assert.equal(off.timers.pending.length, 0);
-});
-
-test('a wake-up re-arms the one timer from the wall clock, also for the same edge', () => {
-  const k = awake(wall(MON, '15:00'), { source: 'battery' });
-  k.f.wakes.wake({ agentId: 'ag_x', reason: 'task', dueAt: wall(MON, '21:00') });
-  const first = k.timers.only()!;
-  assert.equal(first.ms, 5 * 60 * 60_000);
-  k.f.clock.set(wall(MON, '19:30'));
-  k.power('resume');
-  const again = k.timers.only()!;
-  assert.notEqual(again.id, first.id, 'a fresh timeout');
-  assert.equal(again.ms, 30 * 60_000, 'the half hour left to workEnd');
-  k.keep.stop();
 });

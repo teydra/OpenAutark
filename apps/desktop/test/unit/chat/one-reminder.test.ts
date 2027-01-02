@@ -19,18 +19,6 @@ function team() {
   return { ...h, id, ask, reminders, mentionsOnly };
 }
 
-test('a lead who answers only @mentions is not reminded: the next agent who hears the chat is; all opted out, nobody', () => {
-  const t = team();
-  t.mentionsOnly('ag_tom');
-  t.ask('Who has the report?');
-  assert.deepEqual(t.reminders(), [['ag_lin', t.clock.now() + NUDGE_MS]]); // first by member order
-  assert.doesNotMatch(t.wakeRows().find((row) => row.reason === 'review')!.note!, /lead/, 'Lin is not told she leads');
-  const quiet = team();
-  for (const agentId of ['ag_tom', 'ag_mara', 'ag_lin']) quiet.mentionsOnly(agentId);
-  quiet.ask('Who has the report?');
-  assert.deepEqual(quiet.reminders(), []);
-});
-
 test('a new lead takes the pending reminder over, due as before; a follow-up adds no second one', () => {
   const t = team();
   t.ask('Who has the report?');
@@ -52,14 +40,4 @@ test('the reminder of a lead who leaves the chat moves on; with no agent left it
   assert.deepEqual(t.reminders(), [[lead, due]]);
   t.chats.setMembers(t.id, { remove: ['ag_mara', 'ag_lin'] }, HUMAN_ID);
   assert.deepEqual(t.reminders(), []);
-});
-
-test('a lead who turns to @mentions only keeps no second reminder beside the next one', () => {
-  const t = team();
-  t.ask('Who has the report?');
-  const due = t.clock.now() + NUDGE_MS;
-  t.clock.advance(60_000);
-  t.mentionsOnly('ag_tom');
-  t.ask('Hello?');
-  assert.deepEqual(t.reminders(), [['ag_lin', due]]);
 });

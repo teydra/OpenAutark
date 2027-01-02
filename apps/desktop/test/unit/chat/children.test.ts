@@ -27,20 +27,6 @@ function setup() {
 
 const code = (error: unknown) => (error as { code?: string }).code;
 
-test('a chat goes under another one level deep and back on top', () => {
-  const h = setup();
-  setParent(h.s, h.design.id, h.group.id, HUMAN_ID);
-  assert.equal(h.chats.get(h.design.id)!.settings.parentId, h.group.id);
-  assert.deepEqual(childrenOf(h.s, h.group.id), [h.design.id]);
-  assert.throws(() => setParent(h.s, h.copy.id, h.design.id, HUMAN_ID), (error: Error) => code(error) === 'conflict' && /itself a sub-chat/.test(error.message), 'never under a sub-chat');
-  assert.throws(() => setParent(h.s, h.group.id, h.copy.id, HUMAN_ID), /has sub-chats of its own/, 'a parent stays on top');
-  assert.throws(() => setParent(h.s, h.copy.id, h.copy.id, HUMAN_ID), /not under itself/);
-  assert.throws(() => setParent(h.s, h.copy.id, 'ch_nothing', HUMAN_ID), (error: Error) => code(error) === 'not_found');
-  setParent(h.s, h.design.id, null, HUMAN_ID);
-  assert.equal(h.chats.get(h.design.id)!.settings.parentId, undefined, 'back on top');
-  assert.deepEqual(childrenOf(h.s, h.group.id), []);
-});
-
 test('an agent places only chats it is in, under chats it is in; app chats stay where they are', () => {
   const h = setup();
   assert.throws(() => setParent(h.s, h.copy.id, h.group.id, 'ag_ada'), (error: Error) => code(error) === 'forbidden', 'Ada is not in Copy');

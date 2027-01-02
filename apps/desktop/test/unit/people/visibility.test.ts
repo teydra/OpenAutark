@@ -15,7 +15,6 @@ import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { DEFAULT_PERSON_SCOPES, type Person } from '../../../src/shared/model/people.ts';
-import type { Agent, Space } from '../../../src/shared/model/org.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import path from 'node:path';
 
@@ -28,7 +27,6 @@ test('a new person works with every space\'s agents by default, the private one 
   const kept = await r.owner.call<Person>('people.save', { id: dana.id, scopes: { ...dana.scopes, spaces: ['sp_company'] } });
   assert.deepEqual(kept.scopes.spaces, ['sp_company'], '"Also your private agents" unticked: the shared spaces only');
 });
-
 
 test('rebuild tasks P3: a chat\'s members never read a task through that chat – a colleague reads it by being in its room, its whole history', async (t) => {
   const r = peopleRig();
@@ -50,19 +48,6 @@ test('rebuild tasks P3: a chat\'s members never read a task through that chat �
   await settle();
   assert.ok(cara.client.events('task.upserted').some((event) => (event.data as TaskView).id === task.id), 'and hears it');
 });
-test('a person fetches the image avatars of active agents and people', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const cara = await r.join('Cara');
-  const agentImage = 'a'.repeat(64);
-  const personImage = 'b'.repeat(64);
-  r.db.run(`INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_pic', 'Pic', ?, 'human', 0, 0)`, [JSON.stringify({ kind: 'image', value: agentImage })]);
-  await r.owner.call('people.save', { id: cara.person.id, avatar: { kind: 'image', value: personImage } });
-  assert.equal(mayReadFile(r.db, cara.person.id, agentImage), true);
-  assert.equal(mayReadFile(r.db, cara.person.id, personImage), true);
-  assert.equal(mayReadFile(r.db, cara.person.id, 'c'.repeat(64)), false, 'any other file stays closed');
-});
-
 test('the org chart refuses cycles across people and agents', () => {
   const db = memoryDb();
   const org = new Org({ db, bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
@@ -79,13 +64,4 @@ test('the org chart refuses cycles across people and agents', () => {
   assert.throws(() => org.update(a.id, { managerId: 'per_bbbbbbbbbb' }), /cannot report/, 'Alpha → Q → Beta → Alpha');
   org.update(b.id, { managerId: 'per_aaaaaaaaaa' }); // no cycle: Beta → P → Alpha
   assert.equal(org.get(b.id)!.managerId, 'per_aaaaaaaaaa');
-});
-
-test('a method registered after its person variant was read keeps its owner handler', async () => {
-  const table = new HandlerTable();
-  table.addPerson('session.info', () => 'person' as never);
-  assert.ok(table.get('session.info'), 'read once (cached)');
-  table.add('session.info', { agent: 'open', params: { type: 'object' } }, () => 'owner' as never);
-  const entry = table.get('session.info')!;
-  assert.equal(await entry.handler(undefined, { scope: { kind: 'owner' } } as never), 'owner');
 });

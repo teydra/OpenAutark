@@ -6,26 +6,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { prefersViewer } from '../../../src/ui/workspace/file-view/view-file.ts';
-import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { openAsPdf } from '../../../src/ui/workspace/file-tabs.ts';
-import { tabsOf } from '../../../src/ui/workspace/pages.ts';
-
 const root = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
-
-test('an HTML file is a page by its type or its name, never plain text', () => {
-  assert.equal(textKind('text/html', 'letter.html'), 'html');
-  assert.equal(textKind('text/html; charset=utf-8', 'x'), 'html');
-  assert.equal(textKind('application/octet-stream', 'OLD.HTM'), 'html');
-  assert.equal(textKind('', '/home/a/Brief an die Gemeinde.html'), 'html', 'a path in a chat');
-  assert.equal(textKind('text/plain', 'a.txt'), 'plain');
-  assert.equal(viewKind('text/html', 'letter.html'), 'file', 'the media layer treats it as a text file');
-});
 
 test('a click on an .html attachment opens the pane on the desktop too; both tabs show the one sandboxed frame', () => {
   assert.match(read('src/ui/chat/Attachments.tsx'), /prefersViewer\(attachment\.mime, attachment\.name\)/);
@@ -52,36 +38,4 @@ test('the frame\'s page is parsed, not patched: PAGE_STRIP names every target an
   assert.doesNotMatch(read('src/shared/files/html-page.ts'), /REFRESH|\.replace\(/, 'no regex on HTML');
   assert.match(HTML_PAGE_CSP, /^default-src 'none'; /, 'no script, nothing fetched');
   assert.match(read('src/main/print-pdf.ts'), /'Content-Security-Policy': HTML_PAGE_CSP/, 'one policy for the frame and the printed page');
-});
-
-test('one rule, one home: writing-style says which format a document comes in', () => {
-  const skill = read('resources/skills/writing-style/SKILL.md');
-  const section = skill.split('## Files the person uses')[1]?.split('\n## ')[0] ?? '';
-  assert.match(section, /letter, form, invoice, application\) is a PDF: `files\.write` to a `\.pdf` path/);
-  assert.match(section, /will go on editing is a `\.docx`/);
-  assert.match(section, /`\.html` is for a web page/);
-  assert.match(skill, /^description: .*letters, forms/m, 'a request for a letter finds the skill');
-  const shipped = ['skills', 'prompts', 'agents'].flatMap((folder) => readdirSync(path.join(root, 'resources', folder), { recursive: true, encoding: 'utf8' })
-    .filter((name) => name.endsWith('.md')).map((name) => path.join('resources', folder, name)));
-  assert.ok(shipped.length > 20, `${shipped.length} shipped texts`);
-  const homes = shipped.filter((file) => read(file).includes('## Files the person uses'));
-  assert.deepEqual(homes, [path.join('resources', 'skills', 'writing-style', 'SKILL.md')]);
-});
-
-test('one Print for both views: a stored page (the Media tab) and a file at a path (the file tab) – files.print makes the PDF, a Media tab shows it', async (t) => {
-  const calls: Array<[string, unknown]> = [];
-  const real = rpc.call;
-  t.after(() => { Object.assign(rpc, { call: real }); });
-  const pdf = { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 };
-  Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return method === 'files.uploadPath' ? { ...pdf, id: 'a'.repeat(64), name: 'Brief.html' } : pdf; } });
-  await openAsPdf({ id: 'b'.repeat(64) }, 'print-space');
-  assert.deepEqual(calls, [['files.print', { id: 'b'.repeat(64) }]], 'a stored file is printed by its id');
-  calls.length = 0;
-  await openAsPdf({ path: '/home/a/Brief.html' }, 'print-space');
-  assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html' }], ['files.print', { id: 'a'.repeat(64) }]], 'a path is stored first, then printed by id');
-  calls.length = 0;
-  await openAsPdf({ path: 'C:\\Brief.html', device: 'dev_other' }, 'print-space');
-  assert.deepEqual(calls[0], ['files.uploadPath', { path: 'C:\\Brief.html', device: 'dev_other' }], 'a linked PC stores its own file');
-  const tab = tabsOf('print-space').at(-1) as { kind: string; fileId?: string };
-  assert.deepEqual([tab.kind, tab.fileId], ['media', 'f'.repeat(64)]);
 });

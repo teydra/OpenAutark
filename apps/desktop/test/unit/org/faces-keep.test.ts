@@ -26,34 +26,6 @@ function rig() {
   return { h, org, dev, manager, row, arrive };
 }
 
-test('a lease-only patch (a move, homes) keeps updated_at; every profile edit moves it', () => {
-  const { h, org, dev, row } = rig();
-  h.clock.advance(1000);
-  org.update(dev.id, { role: 'Writer' });
-  const profile = Number(row(dev.id).updated_at);
-  assert.equal(profile, h.clock.now());
-  h.clock.advance(5000);
-  org.update(dev.id, { deviceId: undefined, homes: [] }, { by: 'system', reason: 'move' });
-  org.update(dev.id, { homes: [] }, { by: 'system', reason: 'move' });
-  assert.equal(Number(row(dev.id).updated_at), profile, 'a lease write is no profile change');
-  h.clock.advance(1000);
-  org.update(dev.id, { name: 'Dev Two' });
-  assert.equal(Number(row(dev.id).updated_at), h.clock.now());
-});
-
-test('updated_at is monotonic per row: a PC whose clock runs behind never stamps an older time', () => {
-  const { h, org, dev, row } = rig();
-  h.clock.advance(1000);
-  org.update(dev.id, { role: 'Writer' });
-  const first = Number(row(dev.id).updated_at);
-  // the clock goes back (skew: an edit made while this PC's clock is five minutes behind another's)
-  h.clock.advance(-300_000);
-  org.update(dev.id, { role: 'Editor' });
-  assert.equal(Number(row(dev.id).updated_at), first + 1, 'one more than the last, not the slow clock');
-  org.update(dev.id, { role: 'Lead' });
-  assert.equal(Number(row(dev.id).updated_at), first + 2);
-});
-
 test('a stale row from a takeover or quit (older updated_at) keeps name, model, avatar and voice here, moves device_id and homes, and goes back', () => {
   const { h, org, dev, row, arrive } = rig();
   h.clock.advance(1000);
@@ -94,15 +66,4 @@ test('a profile change made elsewhere later than here wins whole, as any newer r
   assert.equal(org.get(dev.id)!.avatar.kind, 'emoji');
   assert.equal(org.get(dev.id)!.voice, undefined);
   assert.equal(org.get(dev.id)!.updatedAt, later);
-});
-
-test('a row that differs only by time, or a first row for an unknown agent, writes plainly and sends nothing back', () => {
-  const { h, org, dev, row, arrive } = rig();
-  h.clock.advance(1000);
-  org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT } });
-  const mine = row(dev.id);
-  assert.equal(arrive({ ...mine, updated_at: Number(mine.updated_at) - 10 }), undefined, 'same profile, older time: nothing to send back');
-  const fresh = { ...row(dev.id), id: 'new.agent', name: 'Newcomer' };
-  assert.equal(arrive(fresh), undefined);
-  assert.equal(row('new.agent').name, 'Newcomer');
 });

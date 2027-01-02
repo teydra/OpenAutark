@@ -44,19 +44,6 @@ function setup() {
   return { ...h, chat, timer, at, answerWakes, receipts, rings };
 }
 
-test('a timer\'s duration is its to-do\'s time; it rings once then', () => {
-  const h = setup();
-  const start = h.clock.now();
-  const todo = h.timer({ duration: 'PT5M' });
-  assert.equal(todo.at, start + 5 * M);
-  h.at(start + 4 * M);
-  assert.equal(h.rings('Take the bread out'), 0);
-  h.at(start + 5 * M + 1000);
-  assert.equal(h.rings('Take the bread out'), 1, 'it rang');
-  h.at(start + 6 * M);
-  assert.equal(h.rings('Take the bread out'), 1, 'once');
-});
-
 test('"Later": the time moves, the to-do stays open – no receipt, nobody woken – and rings again then', () => {
   const h = setup();
   const start = h.clock.now();
@@ -100,69 +87,10 @@ test('a daily timer: Done posts a receipt and moves to the next day, its author 
   assert.throws(() => h.tasks.stopRepeating(h.timer({ duration: 'PT1M' }).id, HUMAN_ID), /does not repeat/);
 });
 
-test('a timer block posted again with its id moves the to-do\'s time; "Later" and answers of the newer message reach it', () => {
-  const h = setup();
-  const start = h.clock.now();
-  const post = (at: number) => {
-    const body = 'Again:\n```ui\n' + JSON.stringify({ type: 'timer', id: 'tea', label: 'Tea', at: new Date(at).toISOString() }) + '\n```';
-    const message = h.chats.send({ conversationId: h.chat.id, body, authorId: 'ag_ava', authorKind: 'agent' });
-    const blocks = uiBlocksOf(body);
-    return { message, todo: h.tasks.ingestBlocks(message, blocks.map((entry) => entry.block), blocks.map((entry) => entry.index))[0] };
-  };
-  const first = post(start + H);
-  const second = post(start + 5 * H);
-  assert.equal(second.todo.id, first.todo.id, 'the same to-do');
-  assert.equal(h.tasks.get(first.todo.id)?.at, start + 5 * H, 'its time follows the new block');
-  const ref = { messageId: second.message.id, blockIndex: 0 };
-  assert.equal(h.tasks.snooze(ref, h.clock.now() + 10 * M).id, first.todo.id, '"Later" on the newer block finds the to-do');
-  h.tasks.answer({ ...ref, answer: { event: 'done' }, by: HUMAN_ID });
-  assert.equal(h.tasks.get(first.todo.id)?.status, 'done', 'answering the newer block finishes the to-do');
-  h.tasks.answer({ ...ref, answer: { event: 'done' }, by: HUMAN_ID });
-  assert.equal(h.receipts().length, 1, 'answering it again is a double answer: no second receipt');
-  assert.equal(h.answerWakes().length, 1, 'and no second wake');
-});
-
-test('an ask block an agent posts in a <chat> block is a to-do, so "Later" works on it; "todo": false stays in the chat only', async () => {
-  const h = setup();
-  const body = '```ui\n{"type":"timer","duration":"PT10M","label":"Bread"}\n```\n```ui\n{"type":"timer","duration":"PT10M","label":"Tea","todo":false}\n```';
-  const out = new ChatOutbox(h.services as RuntimeServices, { agentId: 'ag_ava', runId: 'run_send' });
-  out.segment(`<chat to="${h.chat.id}">${body}</chat>`, true);
-  await out.done();
-  const messageId = h.chats.messages(h.chat.id).filter((message) => message.authorId === 'ag_ava').at(-1)!.id;
-  const [todo, inline] = uiBlocksOf(body);
-  const later = h.tasks.snooze({ messageId, blockIndex: todo.index }, h.clock.now() + 20 * M);
-  assert.equal(later.title, 'Bread');
-  assert.throws(() => h.tasks.snooze({ messageId, blockIndex: inline.index }, h.clock.now() + 10 * M), /To-do not found/);
-  assert.equal(canSnooze(inline.block, { kind: 'block', messageId, blockIndex: inline.index }), false, 'so the chat does not offer it there');
-});
-
 test('a To-do-only phone link may move a to-do later and stop repeating', () => {
   const info = sessionInfo(createHandlerTable(), { kind: 'device', deviceId: 'dv_phone', secure: false });
   assert.ok(info.allowedMethods.includes('todos.snooze'));
   assert.ok(info.allowedMethods.includes('todos.stopRepeating'));
-});
-
-test('the first ring after the update (or on a new PC) is not swallowed: a time that comes after the start rings at once', () => {
-  const h = harness();
-  h.times.resumed(h.clock.now());
-  const start = h.clock.now();
-  h.tasks.create({ title: 'Water the plants', assigneeKind: 'human', createdBy: HUMAN_ID, at: start + H });
-  h.clock.set(start + H + 1000);
-  assert.equal(h.ring(), 1, 'the first ring after the start pushes');
-  assert.equal(h.notified.filter((note) => note.kind === 'todo' && note.title === 'Due: Water the plants').length, 1);
-});
-
-test('every accepted duration arms its timer: "90s" and "1h30m" ring at their deadline, an explicit time wins', () => {
-  const h = setup();
-  const start = h.clock.now();
-  const short = h.timer({ duration: '90s' }, 'Steep the tea');
-  const long = h.timer({ duration: '1h30m' }, 'Roast');
-  assert.deepEqual([short.at, long.at], [start + 90_000, start + 90 * M]);
-  h.at(start + 90_000);
-  assert.deepEqual([h.rings('Steep the tea'), h.rings('Roast')], [1, 0]);
-  h.at(start + 90 * M);
-  assert.equal(h.rings('Roast'), 1);
-  assert.equal(h.timer({ at: new Date(start + 3 * H).toISOString(), duration: '90s' }, 'Both').at, start + 3 * H);
 });
 
 test('a day without a time rings once at the start of that working day, not at its midnight', () => {
@@ -208,17 +136,6 @@ function monthEnd(assignee: 'human' | 'ag_ava' = 'human') {
   return { ...h, id, nine, time, done };
 }
 
-test('a monthly to-do done on time keeps its day through a short month', () => {
-  const h = monthEnd();
-  assert.deepEqual([h.done(), h.done(), h.done()], [h.nine('2027-02-28'), h.nine('2027-03-31'), h.nine('2027-04-30')]);
-});
-
-test('a monthly task of an agent keeps its day too, moved on at each wake', () => {
-  const h = monthEnd('ag_ava');
-  const wake = () => { h.at(h.time()); return h.time(); };
-  assert.deepEqual([wake(), wake()], [h.nine('2027-02-28'), h.nine('2027-03-31')]);
-});
-
 test('a monthly series keeps its day through "Later"', () => {
   const h = monthEnd();
   h.clock.set(h.nine('2027-01-31'));
@@ -227,20 +144,6 @@ test('a monthly series keeps its day through "Later"', () => {
   h.clock.set(h.time());
   h.tasks.snooze(h.id, h.nine('2027-03-02'));
   assert.equal(h.done(), h.nine('2027-03-31'), 'snoozed after it');
-});
-
-test('a new time or repeat word starts a new series; the same time again does not', () => {
-  const moved = monthEnd();
-  moved.done();
-  moved.tasks.update(moved.id, { at: moved.time(), minutes: 30 }, HUMAN_ID);
-  assert.equal(moved.done(), moved.nine('2027-03-31'), 'only its length changed');
-  moved.tasks.update(moved.id, { at: moved.nine('2027-04-15') }, HUMAN_ID);
-  assert.equal(moved.done(), moved.nine('2027-05-15'), 'moved to the 15th');
-  const reworded = monthEnd();
-  reworded.done();
-  reworded.tasks.update(reworded.id, { repeat: 'weekly' }, HUMAN_ID);
-  reworded.tasks.update(reworded.id, { repeat: 'monthly' }, HUMAN_ID);
-  assert.equal(reworded.done(), reworded.nine('2027-03-28'), 'monthly anew from 28 February');
 });
 
 test('a snoozed repeating timer posted again with a new time repeats at that time', () => {

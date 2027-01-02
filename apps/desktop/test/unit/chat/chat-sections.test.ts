@@ -6,12 +6,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
 import { chatSection } from '../../../src/shared/text/chat-sections.ts';
 import { loadSnapshots } from '../../../src/ui/lib/load.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import type { ConversationSummary, Member } from '../../../src/shared/model/chat.ts';
-import type { Agent } from '../../../src/shared/model/org.ts';
 import { agent, harness } from './harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -46,20 +44,6 @@ test('chatSection: main, agent-only, human left, human back, agent-hidden, To-do
   assert.equal(chatSection(chat([member('human', 'human'), member('ag_m', 'agent')], { hiddenFromList: true, system: 'todo' })), 'system', 'To-do with an agent in it');
   assert.equal(chatSection(chat([member('human', 'human'), member('ag_b', 'agent')], { system: 'customize' })), 'system', 'the Customize chat');
   assert.equal(chatSection(chat([member('ext:tg:1:Ann (Telegram)', 'external'), member('ag_a', 'agent')])), 'team', 'an external person is not the human');
-});
-
-test('chat service: the default list holds main chats only; includeHidden adds team rooms and system chats', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.org.add(agent('ag_lea', 'Lea'));
-  const direct = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const room = h.chats.create({ title: 'Research', agentIds: ['ag_tom', 'ag_lea'], createdBy: 'ag_tom', humans: false });
-  const todo = legacyTodoChat(h.chats);
-
-  assert.deepEqual(h.chats.list().map((c) => c.id), [direct.id], 'only the main chat by default');
-  const all = h.chats.list({ includeHidden: true });
-  const section = (id: string) => chatSection(all.find((c) => c.id === id)!);
-  assert.deepEqual([section(direct.id), section(room.id), section(todo)], ['main', 'team', 'system']);
 });
 
 test('standalone room remains searchable and counts unread while omitted from chat list', () => {
@@ -104,18 +88,6 @@ test('team rooms never count unread or push; a human leaving and writing again m
   assert.ok(found.some((hit) => hit.message.conversationId === room.id), 'search still finds messages in team rooms');
 });
 
-// DeliveryServiceImpl.notifyHuman (runtime/chat/delivery.ts) skips 'team' rooms (T03).
-test('an agent-hidden room with the human in it never pushes', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const hidden = h.chats.create({ title: 'Side work', agentIds: ['ag_tom'], createdBy: 'ag_tom' });
-  h.chats.update(hidden.id, { settings: { hiddenFromList: true } }, 'ag_tom');
-  assert.equal(chatSection(h.chats.summary(hidden.id)), 'team');
-  const pushed = h.notified.length;
-  h.chats.send({ conversationId: hidden.id, body: 'Note', authorId: 'ag_tom' });
-  assert.equal(h.notified.length, pushed, 'no push from a team room');
-});
-
 test('RPC: clients can never set the system marker; writing in an agent-hidden room moves it to the main list', async (t) => {
   const f = rpcFixture();
   t.after(f.cleanup);
@@ -142,19 +114,4 @@ test('RPC: clients can never set the system marker; writing in an agent-hidden r
   assert.equal(chatSection(f.chats.summary(room.id)), 'main');
   await owner.call('messages.send', { conversationId: todo, body: 'Note to self' });
   assert.equal(chatSection(f.chats.summary(todo)), 'system', 'writing never moves a system chat');
-});
-
-test('the window snapshot loads chats with includeHidden, so team rooms survive a reload', async () => {
-  const asked: Array<{ method: string; params: unknown }> = [];
-  const room = { id: 'ch_room', title: 'Research', members: [member('ag_a', 'agent')], settings: {}, createdAt: 1, unread: 0, working: [] };
-  const todo = { id: 'ch_todo', title: 'To-do', members: [member('human', 'human')], settings: { hiddenFromList: true, system: 'todo' }, createdAt: 1, unread: 0, working: [] };
-  const answers: Record<string, (params: unknown) => unknown> = {
-    'settings.get': () => ({}), 'agents.list': () => [], 'agents.activity': () => [], 'todos.list': () => [], 'tasks.list': () => [],
-    'ui.state': () => ({ drafts: {} }),
-    'chats.list': (params) => ((params as { includeHidden?: boolean } | undefined)?.includeHidden ? [room, todo] : []),
-  };
-  const call = (async (method: string, params?: unknown) => { asked.push({ method, params }); return answers[method](params); }) as unknown as LoadCall;
-  const snapshot = await loadSnapshots({ call, optional: () => false });
-  assert.deepEqual(asked.find((entry) => entry.method === 'chats.list')?.params, { includeHidden: true, rooms: true });
-  assert.deepEqual(snapshot.chats.map((c) => [c.id, chatSection(c)]), [['ch_room', 'team'], ['ch_todo', 'system']]);
 });

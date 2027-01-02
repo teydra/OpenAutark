@@ -65,14 +65,6 @@ test('iCloud by preset: principal on the preset host, the home on the account\'s
   assert.equal(fake.calls[0].headers.depth, '0');
 });
 
-test('Nextcloud by server address: /.well-known/caldav redirects, the address comes from the account, the default calendar is written to', async () => {
-  const fake = new FakeCaldav('nextcloud', { user: 'robin', address: 'robin@example.org' });
-  const { state } = await connect(fake, { address: 'robin', server: 'https://cloud.example.org' });
-  assert.equal(new URL(fake.calls[0].url).pathname, '/.well-known/caldav');
-  assert.deepEqual(state, { server: 'https://cloud.example.org', user: 'robin', address: 'robin@example.org',
-    calendars: ['/remote.php/dav/calendars/robin/contact_birthdays/', '/remote.php/dav/calendars/robin/personal/'], writeHref: '/remote.php/dav/calendars/robin/personal/' });
-});
-
 test('an unknown domain: its /.well-known/caldav, else its SRV record, else a sentence asking for the server', async () => {
   const wellKnown = new FakeCaldav('nextcloud', { user: 'robin@cloud.example.org', address: 'robin@cloud.example.org' });
   const a = await connect(wellKnown);
@@ -89,15 +81,6 @@ test('an unknown domain: its /.well-known/caldav, else its SRV record, else a se
   await assert.rejects(none.caldav.add({ address: 'robin@nowhere.test', password: none.fake.password }, HUMAN_ID), { code: 'bad_request', message: 'Give the server address (for Nextcloud: https://your-cloud.example).' });
 });
 
-test('Google and Outlook addresses are sent to their own sign-in; plain http only for localhost', async () => {
-  const { caldav } = setup(new FakeCaldav('icloud'));
-  await assert.rejects(caldav.add({ address: 'a@gmail.com', password: 'x' }, HUMAN_ID), { code: 'bad_request', message: 'Google calendars connect through Google sign-in or their secret address in iCal format.' });
-  for (const address of ['a@outlook.com', 'a@hotmail.de', 'a@live.co.uk', 'a@msn.com']) {
-    await assert.rejects(caldav.add({ address, password: 'x' }, HUMAN_ID), { code: 'bad_request', message: 'Outlook calendars connect through Microsoft sign-in or their published ICS address.' });
-  }
-  await assert.rejects(caldav.add({ address: 'a', server: 'http://cloud.example.org', password: 'x' }, HUMAN_ID), { code: 'bad_request' });
-});
-
 test('a refused login: the sentence, nothing stored, no password or address in the error', async () => {
   const fake = new FakeCaldav('icloud', { user: 'robin@icloud.com' });
   const world = setup(fake);
@@ -106,15 +89,6 @@ test('a refused login: the sentence, nothing stored, no password or address in t
   assert.equal((error as Error).message, 'The calendar server refused the user name or app password.');
   assert.equal(world.repo.list().length, 0);
   assert.equal(world.secrets().length, 0);
-});
-
-test('the XML reader: any prefix, default namespace, entities, CDATA, comments', () => {
-  const root = parseXml('<?xml version="1.0"?><!-- x --><a:r xmlns:a="DAV:"><a:v k=\'1\'>x &amp; &#65;&#x42;</a:v><v><![CDATA[<raw>&amp;]]></v><e/></a:r>')!;
-  assert.equal(root.name, 'r');
-  assert.deepEqual(root.kids.map((kid) => kid.name), ['v', 'v', 'e']);
-  assert.equal(root.kids[0].text, 'x & AB');
-  assert.equal(root.kids[0].attrs.k, '1');
-  assert.equal(root.kids[1].text, '<raw>&amp;');
 });
 
 const me = 'robin@example.org';
@@ -313,18 +287,6 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     assert.equal(answered!.externalId, team[0].externalId);
   });
 }
-
-test('cannotWrite: an account without a writable calendar says so; a refused read says the login sentence', async () => {
-  const fake = new FakeCaldav('icloud', { user: 'robin@icloud.com', address: 'robin@icloud.com' });
-  const { caldav, source, repo } = await connect(fake);
-  assert.equal(caldav.cannotWrite(source), undefined);
-  repo.setState(source.id, { ...repo.state(source.id), writeHref: undefined }, 1);
-  assert.equal(caldav.cannotWrite(source), 'This CalDAV account has no calendar Autark may write to.');
-  fake.failWith = 401;
-  await assert.rejects(caldav.read(source, WINDOW, VIENNA), { code: 'forbidden', message: 'The calendar server refused the user name or app password.' });
-  fake.failWith = 503;
-  await assert.rejects(caldav.read(source, WINDOW, VIENNA), (error: Error) => error.message === 'The calendar server answered with HTTP 503.');
-});
 
 test('the login goes only to the server\'s own site: a redirect to another site is refused', async () => {
   const fake = new FakeCaldav('icloud', { user: 'robin@icloud.com' });

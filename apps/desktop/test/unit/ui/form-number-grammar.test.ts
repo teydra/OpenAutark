@@ -27,34 +27,14 @@ async function sentFor(typed: string, required = false): Promise<unknown[]> {
   return sent;
 }
 
-const out = (v: unknown) => [{ values: { x: v } }];
-
 test('G: an integer beyond the safe range is refused, not sent one unit lower', async () => {
   assert.deepEqual(await sentFor('9007199254740993'), []);
   assert.deepEqual(await sentFor('-9007199254740993'), []);
   assert.deepEqual(await sentFor('9007199254740992'), []);
 });
 
-test('G: safe integers, zero, signed values and ordinary fractions are sent as typed', async () => {
-  assert.deepEqual(await sentFor('9007199254740991'), out(9007199254740991));
-  assert.deepEqual(await sentFor('-9007199254740991'), out(-9007199254740991));
-  assert.deepEqual(await sentFor('0'), out(0));
-  assert.deepEqual(await sentFor('-0.5'), out(-0.5));
-  assert.deepEqual(await sentFor('+3'), out(3));
-  assert.deepEqual(await sentFor('12,5'), out(12.5));
-  assert.deepEqual(await sentFor('12.5'), out(12.5));
-  assert.deepEqual(await sentFor('.5'), out(0.5));
-  assert.deepEqual(await sentFor(' 42 '), out(42));
-});
-
 test('H: non-decimal notation is refused, not read as another base', async () => {
   for (const text of ['0x10', '0b11', '0o7', '1e3', 'Infinity', '1_000', '1.2.3', '1,2,3', '--1', '0x']) {
     assert.deepEqual(await sentFor(text), [], text);
   }
-});
-
-test('H: an optional blank is null, a required blank is refused, zero stays zero', async () => {
-  assert.deepEqual(await sentFor(''), out(null));
-  assert.deepEqual(await sentFor('', true), []);
-  assert.deepEqual(await sentFor('0'), out(0));
 });

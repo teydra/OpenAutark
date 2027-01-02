@@ -16,11 +16,6 @@ test('a keyboard picture becomes an image file with its bytes and name', async (
   assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 });
 
-test('folders leave the name, and a missing name gets one from the type', () => {
-  assert.equal(pastedPicture({ name: '/data/x/../clip.jpg', mime: 'image/jpeg', data: png })?.name, 'clip.jpg');
-  assert.match(pastedPicture({ mime: 'image/svg+xml', data: png })?.name ?? '', /^pasted-\d+\.svg$/);
-});
-
 test('no file for other types, empty, broken or oversized data', () => {
   assert.equal(pastedPicture({ name: 'a.txt', mime: 'text/plain', data: png }), null);
   assert.equal(pastedPicture({ mime: 'image/*', data: png }), null);

@@ -76,7 +76,7 @@ test('both notices separate introductions, direct calendar sync, company PC medi
     assert.match(html, /does not carry join requests, chats, files, calendar entries or calls, even encrypted/);
     assert.match(html, /technical offers and answers/);
     assert.match(html, /PC linked to the company can then pass on what they send each other, encrypted: the data between two devices/);
-    assert.match(html, /Versions of Autark before 0\.3\.78, on computers and phones, still use our meeting server the older way/);
+    assert.match(html, /Since 2 January 2027 neither does this any more\. An older version can still sign in to the meeting server, but it cannot connect to another device through it/);
     assert.match(html, /calendar data travels between devices over an end-to-end encrypted direct connection, not through the meeting server/);
     assert.doesNotMatch(html, /passes through our meeting server|meeting server names a relay server|as a fallback and counts/);
   }

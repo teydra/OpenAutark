@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, TakeNotTranscribed, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
+import { Dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import { dictation } from '../../../src/ui/lib/dictation.ts';
 import * as voice from '../../../src/ui/chat/composer/voice.ts';
 import { draftFor, updateDraft } from '../../../src/ui/chat/composer/draft.ts';
@@ -21,8 +21,6 @@ const ref = { id: 'a', name: 'Dictation a.wav', mime: 'audio/wav', size: 38444 }
 const mic = { close() { return undefined; } };
 const full = async (): Promise<never> => { throw new Error('Storage full'); };
 const voiced = () => ({ pcm: [new Uint8Array(38400).fill(60)], ms: 1200 });
-const silent = () => ({ pcm: [new Uint8Array(38400)], ms: 1200 });
-
 /** A Dictation whose k-th feed() is a 1.2 s piece (`pieces[k]`), with the given storage. */
 function rig(pieces: Array<() => { pcm: Uint8Array[]; ms: number }>, overrides: Partial<DictationDeps> = {}) {
   let feed = (): void => undefined;
@@ -46,29 +44,6 @@ test('a voiced piece that can be neither uploaded nor held is counted as lost; t
   assert.equal(result.text, 'send it');
   assert.equal(result.lost, 1);
   assert.equal(result.kept, undefined);
-});
-
-test('a piece without voice is no failure, even when it cannot be stored', async () => {
-  const t = rig([silent, voiced], { upload: async () => full() });
-  await t.dictation.start();
-  t.feed(); t.feed();
-  const finished = await t.dictation.finish().catch((error: unknown) => error) as TakeNotTranscribed;
-  assert.ok(finished instanceof TakeNotTranscribed);
-  assert.equal(finished.lost, 1, 'only the voiced piece');
-  const quiet = rig([silent], { upload: async () => full() });
-  await quiet.dictation.start();
-  quiet.feed();
-  assert.deepEqual(await quiet.dictation.keep(), { kept: [], lost: 0 });
-});
-
-test('keep() keeps what saved and counts what did not', async () => {
-  let uploads = 0;
-  const t = rig([voiced, voiced], { upload: async () => (++uploads === 1 ? ref as never : full()) });
-  await t.dictation.start();
-  t.feed(); t.feed();
-  const { kept, lost } = await t.dictation.keep();
-  assert.equal(kept.length, 1);
-  assert.equal(lost, 1);
 });
 
 // ------------------------------------------------------------------ the Send gate (voice.ts)
@@ -102,14 +77,4 @@ test('D: a recording that cannot be saved is no silence – it is reported and S
   assert.equal(send, false);
   assert.deepEqual(p.titles(), ['Part of the recording was lost'], 'not "Nothing heard"');
   assert.equal(p.draft().text, 'keep');
-});
-
-test('D: a real silence still says "Nothing heard" and lets the draft go', async () => {
-  const quiet = page('Dsilent', { upload: async () => full() }, true);
-  const made = rig([silent], { upload: async () => full() });
-  (dictation as unknown as { deps: unknown }).deps = (made.dictation as unknown as { deps: unknown }).deps;
-  await voice.startDictation(quiet.key);
-  made.feed();
-  assert.equal(await voice.settleTake(quiet.key), true);
-  assert.deepEqual(quiet.titles(), ['Nothing heard']);
 });

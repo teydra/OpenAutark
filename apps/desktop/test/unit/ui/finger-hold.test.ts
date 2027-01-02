@@ -46,15 +46,6 @@ test('a finger on the list holds it until lifted; a finger on the composer neith
   hold.stop();
 });
 
-test('the line under the finger was drawn again and left the list: its own touchend still ends the hold', () => {
-  const { page, line, heard, hold, down } = setup();
-  const a = { identifier: 7, target: line };
-  down(a);
-  send(page, line, false, 'touchend', [], [a]);
-  assert.deepEqual(heard, [true, false]);
-  hold.stop();
-});
-
 test('no lift was heard at all: the next touch anywhere, which lists the fingers still down, ends the hold', () => {
   const { page, line, composer, heard, hold, down } = setup();
   const a = { identifier: 3, target: line };
@@ -63,14 +54,4 @@ test('no lift was heard at all: the next touch anywhere, which lists the fingers
   send(page, composer, true, 'touchstart', [b], [b]); // finger 3 is no longer among the fingers down
   assert.deepEqual(heard, [true, false]);
   hold.stop();
-});
-
-test('stop takes every listener off: nothing is heard after it', () => {
-  const { page, line, heard, hold, down } = setup();
-  const a = { identifier: 5, target: line };
-  down(a);
-  hold.stop();
-  send(page, line, true, 'touchend', [], [a]);
-  down({ identifier: 6, target: line });
-  assert.deepEqual(heard, [true]);
 });

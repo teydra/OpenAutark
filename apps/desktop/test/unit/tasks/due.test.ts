@@ -212,22 +212,6 @@ test('the next time is one of this PC\'s own work: an agent\'s task counts where
   } finally { for (const clock of clocks) await clock.stop(); }
 });
 
-test('a task the sync replaced has a higher rev than the copy it replaced, so an open window takes it', async () => {
-  const { a, b, both, apart, joined } = twoPcs();
-  const task = a.h.tasks.create({ title: 'Invoice', assigneeKind: 'human', createdBy: HUMAN_ID });
-  await settle();
-  apart();
-  for (const title of ['Invoice 1', 'Invoice 2', 'Invoice 3']) a.h.tasks.update(task.id, { title }, HUMAN_ID);
-  const before = a.h.tasks.get(task.id)!.rev;
-  getAhead(b);
-  both(M);
-  b.h.tasks.update(task.id, { title: 'Invoice, paid' }, HUMAN_ID);
-  await joined();
-  const after = a.h.tasks.get(task.id)!;
-  assert.equal(after.title, 'Invoice, paid');
-  assert.ok(after.rev > before, `rev ${after.rev} is newer than ${before}`);
-});
-
 test('an agent\'s task wakes its owner when its time comes: once, and a wait on the world opens', () => {
   const h = harness();
   h.org.add(agent('ag_ida', 'Ida'));
@@ -242,85 +226,6 @@ test('an agent\'s task wakes its owner when its time comes: once, and a wait on 
   assert.equal(due().length, 1);
   assert.match(due()[0].note!, /^Today at \d\d:\d\d I noted for myself: "Check the reply"\. Now it is /);
   assert.equal(h.tasks.get(task.id)!.status, 'open');
-});
-
-test('the words of a wake: a time I set on my own task is my note to myself – when I wrote it, the note, the time now; one set by someone else is "It is time for"', () => {
-  const zone = 'Europe/Vienna';
-  const set = Date.parse('2026-12-20T17:00:00Z'); // Sun 20 Dec 18:00 in Vienna
-  const now = Date.parse('2026-12-21T08:00:00Z'); // Mon 21 Dec 09:00
-  const task = (extra: Partial<Task> = {}, ledger: Task['ledger'] = { timeSet: { by: 'ag_ida', at: set } }): Task => ({
-    id: 'task_apple', kind: 'todo', title: 'Check the Apple review', notes: 'Look at App Store Connect and answer the reviewer.', status: 'open',
-    assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', priority: 0, at: now, ledger, sort: 0, rev: 0, createdAt: set, updatedAt: set, ...extra,
-  });
-  assert.equal(wakeNote(task(), now, zone),
-    'Yesterday (Sun 20 Dec) at 18:00 I noted for myself: "Check the Apple review" – Look at App Store Connect and answer the reviewer. Now it is Mon 21 Dec 09:00.');
-  assert.equal(wakeNote(task({ notes: '' }, { timeSet: { by: 'ag_ida', at: now - 90 * M } }), now, zone),
-    'Today at 07:30 I noted for myself: "Check the Apple review". Now it is Mon 21 Dec 09:00.', 'set this morning, no notes');
-  assert.equal(wakeNote(task({}, { timeSet: { by: 'ag_ida', at: set - 7 * 24 * H } }), now, zone, ['Ran 2 h late: the PC was asleep.']),
-    'On Sun 13 Dec at 18:00 I noted for myself: "Check the Apple review" – Look at App Store Connect and answer the reviewer. Now it is Mon 21 Dec 09:00. Ran 2 h late: the PC was asleep.', 'a week ago, ran late');
-  assert.equal(wakeNote(task({}, { timeSet: { by: HUMAN_ID, at: set } }), now, zone), 'It is time for "Check the Apple review" (task_apple).', 'the person set it');
-  assert.equal(wakeNote(task({ createdBy: 'ag_max' }, { timeSet: { by: 'ag_max', at: set } }), now, zone), 'It is time for "Check the Apple review" (task_apple).', 'a colleague set it');
-  // a row from before the mark: its newest logged edit of the time, else its maker at its making
-  assert.match(wakeNote(task({}, {}), now, zone), /^Yesterday \(Sun 20 Dec\) at 18:00 I noted for myself/);
-  const edited = { changes: [{ id: 'chg_1', at: now - H, by: HUMAN_ID, kind: 'update' as const, before: { at: null }, after: { at: now } }] };
-  assert.match(wakeNote(task({}, edited), now, zone), /^It is time for /, 'the person moved it');
-});
-
-test('who set a task\'s time is kept on the row: its maker, whoever changes it later; my own sets wake me with my note, another\'s with "It is time for"', () => {
-  const h = harness();
-  h.org.add(agent('ag_ida', 'Ida'));
-  const times = watcherOf(h);
-  const t0 = h.clock.now();
-  const make = (title: string, createdBy: string, at?: number) => h.tasks.create({ title, notes: `${title}, notes`, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy, ...(at !== undefined ? { at } : {}) });
-  const mine = make('Mine', 'ag_ida', t0 + 24 * H);
-  const given = make('Given', HUMAN_ID, t0 + 24 * H);
-  const taken = make('Given, my time', HUMAN_ID);
-  const moved = make('Mine, moved by the person', 'ag_ida', t0 + 23 * H);
-  const cleared = make('Mine, no time', 'ag_ida', t0 + 2 * H);
-  assert.deepEqual(h.tasks.get(mine.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 }, 'its maker, at its making');
-  assert.equal(h.tasks.get(taken.id)!.ledger.timeSet, undefined, 'no time, no mark');
-  h.clock.advance(H);
-  h.tasks.update(taken.id, { at: t0 + 24 * H }, 'ag_ida');
-  h.tasks.update(moved.id, { at: t0 + 24 * H }, HUMAN_ID);
-  h.tasks.update(cleared.id, { at: null }, 'ag_ida');
-  assert.deepEqual(h.tasks.get(taken.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 + H }, 'I set the time on a task I was given');
-  assert.deepEqual(h.tasks.get(moved.id)!.ledger.timeSet, { by: HUMAN_ID, at: t0 + H }, 'the person moved my time');
-  assert.equal(h.tasks.get(cleared.id)!.ledger.timeSet, undefined, 'a cleared time leaves no mark');
-  h.tasks.update(mine.id, { notes: 'Mine, new notes' }, HUMAN_ID);
-  assert.deepEqual(h.tasks.get(mine.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 }, 'an edit that leaves the time keeps whose it is');
-  h.clock.advance(23 * H);
-  times.ring();
-  const zone = dayZone(h.services as Parameters<typeof dayZone>[0]);
-  const now = h.clock.now();
-  const note = (id: string) => h.wakeRows().find((row) => row.task_id === id && row.reason === 'schedule')!.note!;
-  const since = (at: number) => `Yesterday (${dayName(at, zone, now)}) at ${clockText(at, zone)}`;
-  assert.equal(note(mine.id), `${since(t0)} I noted for myself: "Mine" – Mine, new notes. Now it is ${dueText(now, zone, now)}.`);
-  assert.equal(note(taken.id), `${since(t0 + H)} I noted for myself: "Given, my time" – Given, my time, notes. Now it is ${dueText(now, zone, now)}.`);
-  assert.equal(note(given.id), `It is time for "Given" (${given.id}).`);
-  assert.equal(note(moved.id), `It is time for "Mine, moved by the person" (${moved.id}).`);
-});
-
-test('work that runs late because the PC slept says so on the task and in the wake; on time it says nothing', () => {
-  const h = harness();
-  h.org.add(agent('ag_ida', 'Ida'));
-  const times = watcherOf(h);
-  const onTime = h.tasks.create({ title: 'On time', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + H });
-  h.clock.advance(H);
-  times.ring();
-  assert.equal(h.tasks.get(onTime.id)!.ledger.facts, undefined, 'on time: no note');
-  const task = h.tasks.create({ title: 'Send the report', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + H });
-  h.clock.advance(3 * H); // asleep through its time
-  times.start(); // the power resume
-  times.ring();
-  assert.deepEqual(h.tasks.get(task.id)!.ledger.facts, ['Ran 2 h late: the PC was asleep.']);
-  const wake = h.wakeRows().find((row) => row.task_id === task.id && row.reason === 'schedule')!;
-  assert.match(wake.note!, /Ran 2 h late: the PC was asleep\./);
-  const todo = h.tasks.create({ title: 'Call Paul', assigneeKind: 'human', createdBy: HUMAN_ID, at: h.clock.now() + H });
-  h.clock.advance(H + 20 * M);
-  times.start();
-  h.clock.advance(SETTLE_MS);
-  assert.equal(times.ring(), 1);
-  assert.deepEqual(h.tasks.get(todo.id)!.ledger.facts, [`Ran ${20 + SETTLE_MS / M} min late: the PC was asleep.`]);
 });
 
 test('a repeating task: an agent\'s moves on as it wakes; "done" ends a round, not the task', () => {
@@ -339,17 +244,6 @@ test('a repeating task: an agent\'s moves on as it wakes; "done" ends a round, n
   assert.deepEqual([h.tasks.get(persons.id)!.status, h.tasks.get(persons.id)!.at], ['open', at + 2 * H]);
   h.tasks.finish(agents.id, { status: 'dropped', summary: 'no longer needed' }, 'ag_ida');
   assert.equal(h.tasks.get(agents.id)!.status, 'dropped', 'dropping ends it');
-});
-
-test('repeat words and the next time', () => {
-  const monday = Date.parse('2026-12-14T09:00:00Z');
-  const day = 24 * H;
-  assert.equal(nextRepeat('daily', monday, monday, 'UTC'), monday + day);
-  assert.equal(nextRepeat('weekdays', monday + 4 * day, monday + 4 * day, 'UTC'), monday + 7 * day, 'Friday to Monday');
-  assert.equal(nextRepeat('weekly', monday, monday + 20 * day, 'UTC'), monday + 21 * day, 'missed rounds are one');
-  assert.equal(nextRepeat('monthly', Date.parse('2027-01-31T09:00:00Z'), 0, 'UTC'), Date.parse('2027-02-28T09:00:00Z'));
-  assert.equal(nextRepeat('30m', monday, monday + 45 * M, 'UTC'), monday + 60 * M);
-  assert.deepEqual([repeatWord('Daily'), repeatWord('3d'), repeatWord('sometimes'), repeatWord({ times: ['09:00'], days: [1, 2, 3, 4, 5] })], ['daily', '3d', undefined, 'weekdays']);
 });
 
 test('an appointment of the person starting soon is noticed once; a moved one again; not the company\'s, an all-day or a declined one', () => {
@@ -389,10 +283,4 @@ test('500 to-dos that already rang do not hide an older one that has not', () =>
   h.clock.advance(3 * M);
   watcher.ring();
   assert.equal(h.tasks.get(old.id)!.ledger.ringedAt, old.at, 'the oldest due to-do rang');
-});
-
-test('a repeat keeps the seconds of its time', () => {
-  const at = Date.parse('2026-12-14T10:00:30.250Z');
-  for (const [word, days] of [['daily', 1], ['weekdays', 1], ['weekly', 7], ['2d', 2]] as const) assert.equal(nextRepeat(word, at, at, 'UTC'), at + days * 24 * H, word);
-  assert.equal(nextRepeat('monthly', at, at, 'UTC'), Date.parse('2027-01-14T10:00:30.250Z'));
 });

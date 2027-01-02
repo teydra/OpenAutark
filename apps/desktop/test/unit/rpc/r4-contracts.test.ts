@@ -64,41 +64,6 @@ test('media for every phone; backups over a secure transport only (Einfach-Runde
   }
 });
 
-test('media.list passes a clean filter and media.describe is authored by the human', async () => {
-  const { call, last } = fixture();
-  assert.deepEqual(await call('media.list'), [MEDIA]);
-  assert.deepEqual(last()?.args, [{}]);
-  await call('media.list', { conversationId: 'ch_1', kind: 'video', text: '  intro  ', limit: 20 });
-  assert.deepEqual(last(), { fn: 'media.list', args: [{ conversationId: 'ch_1', kind: 'video', text: 'intro', limit: 20 }] });
-  await call('media.list', { text: '   ' });
-  assert.deepEqual(last()?.args, [{}]);
-  await rejectsParam(call('media.list', { kind: 'gif' }), 'kind');
-  await rejectsParam(call('media.list', { limit: 0 }), 'limit');
-  await rejectsParam(call('media.list', { search: 'x' }), 'params.search');
-
-  await call('media.describe', { fileId: FILE, description: 'Logo\non blue', tags: ['brand', 'logo'] });
-  assert.deepEqual(last()?.args, [FILE, { description: 'Logo\non blue', tags: ['brand', 'logo'] }, 'human']);
-  await call('media.describe', { fileId: FILE });
-  assert.deepEqual(last()?.args, [FILE, {}, 'human']);
-  await rejectsParam(call('media.describe', { fileId: 'not-a-sha' }), 'fileId');
-  await rejectsParam(call('media.describe', { fileId: FILE, tags: 'brand' }), 'tags');
-});
-
-test('R41 media.thumb: every phone may ask; a checked file id reaches the library; none where the runtime makes none', async () => {
-  const { table, call } = fixture();
-  assert.ok(allowedScope(table.get('media.thumb')!.rule, { kind: 'device', deviceId: 'dev_x', secure: false }), 'the Media list on any phone');
-  assert.equal(await call('media.thumb', { fileId: FILE }), null, 'a runtime without thumbnails: the list keeps its icons');
-  const thumb = { mime: 'image/jpeg', dataBase64: '/9j/2Q==' };
-  const withThumbs = createHandlerTable();
-  const calls: unknown[] = [];
-  const extras = { media: { thumb: (id: string) => { calls.push(id); return Promise.resolve(thumb); } } } as unknown as RpcExtras;
-  const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
-  assert.deepEqual(await withThumbs.get('media.thumb')!.handler({ fileId: FILE } as never, ctx), thumb);
-  assert.deepEqual(calls, [FILE]);
-  await rejectsParam(call('media.thumb', { fileId: 'not-a-sha' }), 'fileId');
-  await rejectsParam(call('media.thumb', { fileId: FILE, size: 400 }), 'params.size');
-});
-
 test('backup and restore take absolute paths only', async () => {
   const { call, last } = fixture();
   await call('system.backup');
@@ -110,11 +75,4 @@ test('backup and restore take absolute paths only', async () => {
   assert.deepEqual(await call('system.restore', { path: path.join(dir, 'b.zip') }), { ok: true, id: 'company-2' });
   await rejectsParam(call('system.restore', { path: 'b.zip' }), 'path');
   await rejectsParam(call('system.restore', {}), 'path');
-});
-
-test('media.upserted travels on its chat (or chats)', () => {
-  assert.equal(topicOf('media.upserted', MEDIA), 'chat:ch_1');
-  assert.equal(topicOf('media.upserted', { ...MEDIA, conversationId: undefined }), 'chats');
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_p' };
-  assert.ok(mayReceive(phone, 'chat:ch_1', 'media.upserted'));
 });

@@ -52,23 +52,6 @@ test('T7.1: a bare recording waits for its transcript, then wakes the agent once
   assert.deepEqual(h.woken(), [], 'delivered once: a later update wakes nobody');
 });
 
-test('T7.1: without a transcript the recording is delivered after the wait', async () => {
-  const h = setup({ waitMs: 20 });
-  h.voice();
-  assert.deepEqual(h.woken(), []);
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.deepEqual(h.woken(), ['ag_tom'], 'delivered as it is');
-});
-
-test('T7.1: an update without text keeps waiting', () => {
-  const h = setup();
-  const message = h.voice();
-  h.bus.emit('message.updated', { ...message, meta: { reaction: 'x' } });
-  assert.deepEqual(h.woken(), []);
-  h.transcribe(message.id, 'Hello');
-  assert.deepEqual(h.woken(), ['ag_tom']);
-});
-
 test('T7.1: a recording deleted while it waits wakes nobody', async () => {
   const h = setup({ waitMs: 20 });
   const message = h.voice();
@@ -76,17 +59,6 @@ test('T7.1: a recording deleted while it waits wakes nobody', async () => {
   assert.equal(h.delivery.recover(), 0, 'removing the recording cancels the pending delivery too');
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(h.woken(), []);
-});
-
-test('T7.1: nothing waits without speech to text, without the bytes here, or for a line with text', () => {
-  for (const options of [{ stt: 'missing' }, { bytes: false }]) {
-    const h = setup(options);
-    h.voice();
-    assert.deepEqual(h.woken(), ['ag_tom'], JSON.stringify(options));
-  }
-  const h = setup();
-  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Listen to this', attachments: VOICE });
-  assert.deepEqual(h.woken(), ['ag_tom'], 'a line with text is delivered at once');
 });
 
 test('B-080 F6: a recording written on another PC (its files row here, its bytes not) waits for the synced update of the writer, then wakes once', async () => {

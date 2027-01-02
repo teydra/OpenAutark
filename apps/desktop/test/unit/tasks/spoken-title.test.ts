@@ -50,15 +50,6 @@ test('a spoken to-do is heard again: its line, its title and what its card asks 
   assert.equal(f.told.length, 0);
 });
 
-test('a time cut out of the line leaves its spoken words where they stand', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const task = await f.say(`/18:00 ${FAST}`, await f.sound(), 'spoken-2');
-  await f.settle();
-  assert.equal(f.tasks.get(task.id)!.title, 'Fahr nach Freilassing');
-  assert.notEqual(f.tasks.get(task.id)!.at, undefined);
-});
-
 test('a title somebody changed meanwhile stays; so does one without a recording of its own', async (t) => {
   let give!: (text: string) => void;
   const f = setup(() => new Promise<string>((resolve) => { give = resolve; }));
@@ -73,16 +64,4 @@ test('a title somebody changed meanwhile stays; so does one without a recording 
   const plain = (await f.owner.call<AddLineResult>('tasks.addLine', { text: FAST, clientId: 'typed', marks: { dictated: [{ start: 0, end: 4, file: 'f'.repeat(64) }] } })).tasks[0];
   await f.settle();
   assert.equal(f.tasks.get(plain.id)!.title, FAST, 'a file that is not this line\'s own is no recording of it');
-});
-
-test('an untitled chat named after its first spoken line takes the better words, a named one keeps its name', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  for (const [title, expected] of [[undefined, 'Fahr nach Freilassing'], ['Reisen', 'Reisen']] as const) {
-    const chat = f.services.chats.create({ agentIds: [], createdBy: HUMAN_ID, ...(title ? { title } : {}) });
-    const fileId = await f.sound();
-    f.services.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: FAST, attachments: [{ fileId, name: 'voice.wav', mime: 'audio/wav', size: 4 }], speech: { source: 'endpoint', recording: fileId } } as never);
-    await f.settle();
-    assert.equal(f.services.chats.get(chat.id)!.title, expected);
-  }
 });

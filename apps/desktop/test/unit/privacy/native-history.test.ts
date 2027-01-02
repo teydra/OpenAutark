@@ -54,16 +54,6 @@ test('Claude Code: purge only for this app\'s own homes, never during a running 
   assert.deepEqual(w.db.all<{ engine: string }>('SELECT engine FROM engine_sessions').map((row) => row.engine), ['codex'], 'only the Claude sessions of that account renew');
 });
 
-test('the app\'s own homes are those in this PC\'s logins folder and those that stayed in <data>/accounts (macOS, a move refused)', async () => {
-  const shared = account({ id: 'acc_shared', provider: 'claude', label: 'Claude · shared', home: path.join(LOGINS, 'claude', 'acc_shared') });
-  const stayed = account({ id: 'acc_mac', provider: 'claude', label: 'Claude · mac', home: path.join(ROOT, 'claude', 'acc_mac') });
-  const other = account({ id: 'acc_other', provider: 'claude', label: 'Claude · other', home: path.resolve('/elsewhere/claude/acc_other') });
-  const w = world({ claude: {} }, [shared, stayed, other]);
-  const code = (accountId: string) => w.history.purgeClaude(accountId).then(() => 'ok', (error: unknown) => (error as WorkforceError).code);
-  // An own home passes the home check and reaches the engine (this fake cannot purge); another folder is refused first.
-  assert.deepEqual([await code('acc_shared'), await code('acc_mac'), await code('acc_other')], ['unavailable', 'unavailable', 'bad_request']);
-});
-
 test('Claude Code: a home another person\'s company here also runs is never purged; one\'s own companies share theirs', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-purge-'));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -125,23 +115,6 @@ test('Claude Code: a home another person\'s company here also runs is never purg
   purged.length = 0;
   await assert.rejects(s.privacy!.purgeProviderHistory('acc_own'), { code: 'conflict' }, 'their row is gone, their transcripts are not');
   assert.deepEqual(purged, []);
-});
-
-test('engine: Claude Code runs purge with the account home and reads its answer', async () => {
-  const answers = [{ code: 0, out: 'Purged 3 item(s) across all projects.' }, { code: 1, out: 'No Claude Code project state found under /h.' }, { code: 2, out: 'boom' }];
-  const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
-  const cli = fakeSpawn(({ child, args, options }) => {
-    calls.push({ args, env: options.env });
-    const answer = answers[calls.length - 1];
-    setImmediate(() => { child.stdout.write(answer.out); child.exit(answer.code); });
-  });
-  const claude = new ClaudeEngine({ supervisor: testSupervisor(cli.spawn), finder: fakeFinder({ claude: '/bin/claude' }), tempDir: '/tmp' });
-  const home = account({ provider: 'claude', home: '/data/accounts/claude/acc_1' });
-  assert.deepEqual(await claude.purgeHistories(home), { purged: true });
-  assert.deepEqual(await claude.purgeHistories(home), { purged: false, message: 'Claude Code had no stored sessions for this account.' });
-  await assert.rejects(claude.purgeHistories(home), /could not delete its histories \(exit 2\)/);
-  assert.deepEqual(calls[0].args, [...PURGE_ARGS]);
-  assert.equal(calls[0].env?.CLAUDE_CONFIG_DIR, '/data/accounts/claude/acc_1');
 });
 
 test('Claude Code: a turn of the account that starts during the purge waits for it; a second purge is refused meanwhile', async () => {

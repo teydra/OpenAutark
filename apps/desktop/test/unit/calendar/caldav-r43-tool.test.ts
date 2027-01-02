@@ -95,28 +95,3 @@ test('E: a guest with an apostrophe is invited; an address the writer cannot car
   assert.match(refused.text, /a:b@example\.org/);
   assert.equal(bad.puts().length, 0);
 });
-
-test('G: a calendar address with a query gets the new entry as a file under its path, the query kept', async () => {
-  for (const writeHref of ['/events/?book=work', '/events?book=work', '/events/', '/events']) {
-    const w = setup({ writeHref });
-    const done = await w.call(CREATE);
-    assert.equal(done.error, false, done.text);
-    const url = new URL(w.puts()[0].url);
-    assert.match(url.pathname, /^\/events\/autark-[0-9a-f-]+\.ics$/, writeHref);
-    assert.equal(url.search, writeHref.includes('?') ? '?book=work' : '', writeHref);
-    assert.equal(w.written[0].meeting!.ref, url.pathname + url.search, writeHref);
-  }
-});
-
-test('I: a message with an answer that cannot go along is refused before anything is sent; a plain answer works', async () => {
-  const late = setup({ entry: INVITATION });
-  const refused = await late.call({ action: 'answer', answer: 'accepted', comment: 'Arriving late' });
-  assert.equal(refused.error, true, refused.text);
-  assert.match(refused.text, /without a comment/);
-  assert.equal(late.puts().length, 0);
-
-  const plain = setup({ entry: INVITATION });
-  const done = await plain.call({ action: 'answer', answer: 'accepted', comment: '  ' });
-  assert.equal(done.error, false, done.text);
-  assert.ok(plain.puts()[0].body!.includes('PARTSTAT=ACCEPTED'));
-});

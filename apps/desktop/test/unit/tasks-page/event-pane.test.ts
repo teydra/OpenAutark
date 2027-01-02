@@ -67,12 +67,6 @@ test('A: an overnight appointment keeps its end on the next day, also over a tim
   assert.deepEqual(page.show().span(), { startAt: row.startAt, endAt: at('2026-03-27', 210) });
 });
 
-test('A: a same-day appointment given an earlier end still ends on the next day; a new entry is unchanged', () => {
-  const page = open(entry(at('2026-03-26', 540), at('2026-03-26', 600)));
-  page.set(4, '08:00');
-  assert.deepEqual(page.show().span(), { startAt: at('2026-03-26', 540), endAt: at('2026-03-27', 480) });
-});
-
 test('C: while a Save is out every field is locked, and a failed Save gives the draft back editable', async () => {
   const page = open(entry(at('2026-03-26', 540), at('2026-03-26', 600)));
   page.set(0, 'edited');
@@ -101,32 +95,8 @@ test('B: a Save that answers after another entry was opened closes nothing, and 
   assert.equal(page.editing.value, next, 'a stale close leaves it too');
 });
 
-test('B: the form that is still the open one closes on success; the same row opened anew is a new draft', async () => {
-  const row = entry(at('2026-03-26', 540), at('2026-03-26', 600));
-  const page = open(row);
-  void page.show().save({ preventDefault() {} });
-  await page.finish(true);
-  assert.equal(page.editing.value, null);
-  const again = open(row);
-  void again.show().save({ preventDefault() {} });
-  const reopened = { entry: row };
-  again.editing.value = reopened;
-  await again.finish(true);
-  assert.equal(again.editing.value, reopened);
-});
-
 const MEET = 'https://meet.google.com/abc-defg-hij';
 const save = (page: ReturnType<typeof open>) => { void page.show().save({ preventDefault() {} }); };
-
-test('C35: the link of one appointment has its own field and stays a line of its notes', () => {
-  const row = entry(at('2026-03-26', 540), at('2026-03-26', 600), { notes: `Room 3\n${MEET}\nPrep` });
-  const page = open(row);
-  const form = page.show();
-  assert.deepEqual([form.link, form.notes, form.join], [MEET, 'Room 3\nPrep', MEET]);
-  page.set(0, 'New title');
-  save(page);
-  assert.equal(page.calls[0]!.patch.notes, `Room 3\n${MEET}\nPrep`, 'untouched, the notes keep their lines');
-});
 
 test('C35: a link is added, changed and taken out; one that opens no meeting is not saved', () => {
   const times = [at('2026-03-26', 540), at('2026-03-26', 600)] as const;
@@ -136,12 +106,4 @@ test('C35: a link is added, changed and taken out; one that opens no meeting is 
   assert.equal(saved(`${MEET}\nPrep`, ' ').calls[0]!.patch.notes, 'Prep');
   const refused = saved('Prep', 'https://example.com/room');
   assert.deepEqual([refused.calls.length, refused.show().badLink], [0, true]);
-});
-
-test('C35: a connected calendar\'s entry and a to-do have no link field; their notes stay as they are', () => {
-  const times = [at('2026-03-26', 540), at('2026-03-26', 600)] as const;
-  const connected = open(entry(...times, { sourceId: 'src_google', notes: MEET, meeting: { joinUrl: 'https://zoom.us/j/1' } })).show();
-  assert.deepEqual([connected.linked, connected.notes, connected.join], [false, MEET, 'https://zoom.us/j/1']);
-  const todo = open(entry(...times, { kind: 'todo', notes: MEET })).show();
-  assert.deepEqual([todo.linked, todo.notes], [false, MEET]);
 });

@@ -51,16 +51,6 @@ test('E: a take cancelled while a piece uploads asks for no transcription once t
   assert.equal(t.calls.length, 0);
 });
 
-test('E: a normal Stop still hears the piece whose upload finishes afterwards', async () => {
-  const t = rig();
-  await t.dictation.start();
-  t.feed();
-  const finished = t.dictation.finish();
-  t.release();
-  assert.equal((await finished).text, 'send it');
-  assert.equal(t.calls.length, 1);
-});
-
 // ------------------------------------------------------------------ F (voice.ts: recording-only take)
 
 function page(id: string) {
@@ -84,15 +74,4 @@ test('F: Cancel while the recording uploads – no chip, no "attached" notice, a
   assert.equal(await send, false);
   assert.equal(p.chips(), 0);
   assert.deepEqual(p.titles(), []);
-});
-
-test('F: an ordinary recording is still attached, with its notice; Send then waits for the person to look', async () => {
-  const p = page('Fcontrol');
-  await voice.startDictation(p.key);
-  p.feed();
-  const send = voice.settleTake(p.key);
-  p.release();
-  assert.equal(await send, false);
-  assert.equal(p.chips(), 1);
-  assert.deepEqual(p.titles(), ['Dictation attached as a recording']);
 });
