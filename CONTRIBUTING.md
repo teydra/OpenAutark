@@ -43,6 +43,7 @@ described in [README.md](README.md#building-from-source).
 - Layers `shared`, `runtime`, `main`, `preload` and `ui` with checked import rules (`npm run boundaries`).
 - Every source file starts with a comment saying what it owns (`Owns:`) and what it must never do (`Never:`). Files stay
   under 300 lines where possible and never exceed 450.
+- A fix mostly sharpens a test that is already there; when a new one is worth it stands in [AGENTS.md](AGENTS.md).
 - Event-driven, no polling loops; keep memory and CPU low (reference: an 8 GB laptop).
 - Line endings are LF.
 - Code, identifiers and UI text in English. Check visible changes in a real window: light, dark, 640×480 and phone width.
