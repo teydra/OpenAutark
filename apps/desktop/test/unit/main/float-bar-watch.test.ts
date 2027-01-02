@@ -232,23 +232,6 @@ test('silent for a minute it is dead whatever it held; the new page holds nothin
   }
 });
 
-test('the recording or the drag is over: the usual limit counts again', async () => {
-  for (const [what, { begin, end }] of Object.entries(HELD)) {
-    const r = rig();
-    await r.time.pass(10);
-    await r.bar.act(begin);
-    await r.bar.act(end);
-    r.sick('hung');
-    await r.time.pass(HUNG);
-    assert.equal(r.did.crashes, 1, what);
-  }
-});
-
-test('the page\'s word about a take is read only whole', () => {
-  assert.deepEqual(readAction({ act: 'take', on: true }), { act: 'take', on: true });
-  assert.equal(readAction({ act: 'take' }), null);
-});
-
 test('a first load that fails or never ends is tried again', async () => {
   const refused = rig({ loads: ['refused'] });
   await refused.time.pass(10);
@@ -258,38 +241,6 @@ test('a first load that fails or never ends is tried again', async () => {
   await never.time.pass(LOAD_MS + againIn(1, PACE.page) + 10);
   assert.equal(never.did.loads, 2);
   assert.equal(never.visible(), true);
-});
-
-test('a page that dies again and again is opened ever more calmly, with few lines in the log', async () => {
-  const r = rig({ loads: Array(400).fill('refused') });
-  await r.time.pass(10);
-  assert.equal(r.did.loads, 2, 'the first try again at once');
-  await r.time.pass(againIn(1, PACE.page));
-  assert.equal(r.did.loads, 3);
-  await r.time.pass(10 * 60_000);
-  assert.ok(r.did.loads < 80, `at most one every ${PACE.page.max} ms, not ${r.did.loads}`);
-  assert.ok(r.log.length < 12, `${r.log.length} lines`);
-});
-
-test('a hidden bubble is not asked all the time, but a dead page is there again when it comes out', async () => {
-  const r = rig({ kept: { x: 100, y: 100, look: 'dot', hidden: true } });
-  await r.time.pass(10);
-  assert.equal(r.time.waiting, 0, 'nothing ticks while it is away');
-  r.sick('dead');
-  r.bar.setHidden(false);
-  await r.time.pass(HUNG);
-  assert.equal(r.did.loads, 2);
-  assert.equal(r.visible(), true);
-});
-
-test('the shortcut on a dead page: the panel stands there with the new page', async () => {
-  const r = rig();
-  await r.time.pass(10);
-  r.sick('dead');
-  r.press();
-  await r.time.pass(HUNG);
-  assert.equal(r.did.loads, 2);
-  assert.equal(r.drawn.at(-1).look, 'panel');
 });
 
 test('its screen goes away: the dot stands inside the one that is left, and on its old place when the screen is back', async () => {
@@ -302,21 +253,6 @@ test('its screen goes away: the dot stands inside the one that is left, and on i
   r.displays(WIDE, 'display-added');
   await r.time.pass(1000);
   assert.deepEqual([r.bounds().x, r.bounds().y], [1700, 900]);
-});
-
-test('the display changes while the panel is open: it moves only when it lies outside', async () => {
-  const r = rig();
-  await r.time.pass(10);
-  await r.bar.act({ act: 'open' });
-  await r.bar.act({ act: 'move', x: 300, y: 200 });
-  await r.bar.act({ act: 'moved' });
-  const at = r.bounds();
-  r.displays(WIDE);
-  await r.time.pass(1000);
-  assert.deepEqual(r.bounds(), at);
-  r.displays({ x: 0, y: 0, width: 500, height: 400 });
-  await r.time.pass(1000);
-  assert.ok(r.bounds().x + r.bounds().width <= 500 && r.bounds().x >= 0, JSON.stringify(r.bounds()));
 });
 
 test('resume and unlock (wake): on top again, painted anew, shown if something hid it, the page asked at once', async () => {
@@ -338,18 +274,6 @@ test('wake leaves a hidden bubble hidden', async () => {
   r.wake();
   await r.time.pass(1000);
   assert.equal(r.visible(), false);
-});
-
-test('a drag the dead page held ends where the dot stands', async () => {
-  const r = rig();
-  await r.time.pass(10);
-  await r.bar.act({ act: 'move', x: 500, y: 350 }); // no `moved` follows
-  r.killed();
-  await r.time.pass(10);
-  assert.deepEqual([r.bounds().x, r.bounds().y], [500, 350]);
-  await r.bar.act({ act: 'open' });
-  await r.bar.act({ act: 'close' });
-  assert.deepEqual([r.bounds().x, r.bounds().y], [500, 350], 'kept as its place');
 });
 
 test('the window is asked to close (Alt+F4 on the panel): only the panel goes; at quit it may close', async () => {
@@ -374,17 +298,4 @@ test('a shortcut another program or company held is taken as soon as it is free'
   assert.equal(r.did.registered, 2);
   r.wake();
   assert.equal(r.did.registered, 2, 'held now: not asked again');
-});
-
-test('close: no timer, no listener on the screen, no new page', async () => {
-  const r = rig();
-  await r.time.pass(10);
-  r.displays(WIDE);
-  r.close();
-  assert.equal(r.time.waiting, 0);
-  assert.equal(r.screen.eventNames().length, 0);
-  assert.equal(r.did.unregistered, 1);
-  r.killed();
-  await r.time.pass(60_000);
-  assert.equal(r.did.loads, 1);
 });

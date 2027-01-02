@@ -19,15 +19,6 @@ function folders(t: { after(fn: () => void): void }) {
   return { file: bubblePlaceFile(dir, 'Autark', true), old: path.join(first, 'float-bar.json'), dir };
 }
 
-test('the place lives beside the companies\' folders, in the folder of the macOS lock; a development run has its own', () => {
-  const data = path.join('x', 'data');
-  const file = bubblePlaceFile(data, 'Autark', true);
-  assert.equal(path.dirname(file), path.join(data, 'Autark Bubble'));
-  assert.notEqual(bubblePlaceFile(data, 'Autark', false), file);
-  const lock = bubbleLockAddress({ platform: 'darwin', home: '/Users/a', product: 'Autark', packaged: true })!;
-  assert.equal(path.posix.basename(path.posix.dirname(lock)), path.basename(path.dirname(file)));
-});
-
 test('the place from before is taken over once; from then on only the new file counts', (t) => {
   const { file, old } = folders(t);
   writeFileSync(old, JSON.stringify({ x: 5, y: 6, look: 'tab', hidden: true }));

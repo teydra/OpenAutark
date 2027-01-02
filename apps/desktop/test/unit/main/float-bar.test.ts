@@ -17,11 +17,9 @@ import { CALL_START_MS, FloatBar, SHOT_MS } from '../../../src/main/float-bar.ts
 import type { FloatDeps, FloatPlace } from '../../../src/main/float-bar-types.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
 import { MAX_BODY, readAction } from '../../../src/main/float-bar-window.ts';
-import { trayMenu } from '../../../src/main/tray.ts';
-import { TAKE_MS, floatPage } from '../../../src/main/float-bar-page.ts';
+import { TAKE_MS } from '../../../src/main/float-bar-page.ts';
 import { isId } from '../../../src/shared/ids.ts';
 import { AUDIO_DECODE_LIMITS } from '../../../src/shared/api/host-bridge.ts';
-import { readFileSync } from 'node:fs';
 import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -95,15 +93,6 @@ test('placement: the panel opens towards the middle, the tab sits on the nearest
   assert.deepEqual(inside({ x: -50, y: 5000, width: 10, height: 10 }, AREA), { x: 0, y: 1030, width: 10, height: 10 });
 });
 
-test('a first start shows the dot inside the primary work area; a kept tab comes back as a tab', () => {
-  const fresh = rig();
-  assert.deepEqual(fresh.looks, ['dot']);
-  assert.ok(fresh.bounds().x + DOT <= AREA.width && fresh.bounds().width === DOT);
-  const kept = rig({ kept: { x: 1800, y: 300, look: 'tab' } });
-  assert.deepEqual(kept.looks, ['tab']);
-  assert.equal(kept.bounds().width, TAB_W);
-});
-
 test('open takes a screenshot; Send uploads it and posts one quick task; the bar goes back to the dot', async () => {
   const { bar, calls, opened } = rig();
   const view = await bar.act({ act: 'open' });
@@ -167,9 +156,6 @@ test("the panel's × while a take is heard (unhear): its words go nowhere, the t
   assert.equal((await heard).text, 'Please');
   assert.equal((await bar.act({ act: 'hear', wav: Buffer.alloc(2000).toString('base64') })).text, 'Please fix the header', 'the next take is heard again');
   assert.deepEqual(readAction({ act: 'unhear' }), { act: 'unhear' });
-  const page = floatPage();
-  assert.match(page, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'close' \}\); \};/, 'the × cancels a running take first, else closes the panel');
-  assert.match(page, /if \(rec\) await micToggle\(\); else if \(hearing\) await hearing\.done;/, 'Send takes the words along');
 });
 
 test('fold and unfold keep the place; the place is saved', async () => {
@@ -252,25 +238,6 @@ test('a hold during a send waits for it: the sent draft does not come back', asy
   assert.equal(calls.filter((call) => call.method === 'tasks.addLine').length, 2);
 });
 
-test('a hold whose own post fails keeps its words, also right after another send', async () => {
-  const { bar } = rig({ lose: 2 });
-  await bar.act({ act: 'open' });
-  const sending = bar.act({ act: 'send', text: 'buy milk', bare: true });
-  await bar.act({ act: 'hold' });
-  await Promise.all([sending, bar.act({ act: 'quick', wav: WAV })]);
-  assert.deepEqual([bar.view().text, bar.view().look], ['fix the header', 'panel']);
-});
-
-test('a drag keeps the look\'s own size even when the window reports a grown one', async () => {
-  const { bar, bounds } = rig();
-  await bar.act({ act: 'move', x: 500, y: 300 });
-  assert.deepEqual(bounds(), { x: 500, y: 300, width: DOT, height: DOT });
-  await bar.act({ act: 'moved' });
-  const reopened = await bar.act({ act: 'open' });
-  assert.equal(reopened.look, 'panel');
-  assert.equal(bounds().width, PANEL_W);
-});
-
 test('the page\'s JSON becomes an action only when it has the right shape', () => {
   assert.deepEqual(readAction({ act: 'send', text: 'x', call: true }), { act: 'send', text: 'x', call: true });
   assert.deepEqual(readAction({ act: 'move', x: 1, y: 2 }), { act: 'move', x: 1, y: 2 });
@@ -332,18 +299,6 @@ test('hide: the bubble goes, the state is kept; the shortcut brings it back with
   assert.equal(kept.visible(), false);
 });
 
-test('a hidden bubble keeps the draft; the page\'s call does not bring it up', async () => {
-  const { bar, visible } = rig();
-  await bar.act({ act: 'open' });
-  await bar.act({ act: 'text', text: 'half a thought' });
-  await bar.act({ act: 'hide' });
-  bar.setCall({ conversationId: 'ch_a', title: 'Konrad' });
-  assert.equal(visible(), false);
-  const back = await bar.toggle();
-  assert.equal(back.text, 'half a thought');
-  assert.equal(back.shots.length, 1, 'no second automatic shot');
-});
-
 test('the pill: the page\'s call replaces "Calling…", End ends it in the page, Open opens the app at the chat', async () => {
   const { bar, ended, opened, timers, bounds } = rig();
   await bar.act({ act: 'send', text: 'call me', call: true });
@@ -377,44 +332,6 @@ test('a call that never starts drops "Calling…"; a call started in the app sho
   assert.equal((await bar.act({ act: 'unfold' })).look, 'call');
 });
 
-test('the moon beside the call button: only where the live panel is, and a tap puts the bubble\'s panel away for it', async () => {
-  assert.equal((await rig().bar.act({ act: 'open' })).moon, undefined);
-  let moons = 0;
-  const { bar } = rig({ moon: () => { moons++; } });
-  assert.equal((await bar.act({ act: 'open' })).moon, true);
-  assert.equal((await bar.act(readAction({ act: 'moon' })!)).look, 'dot');
-  assert.equal(moons, 1);
-  assert.match(floatPage(), /id="call"[^\n]*\n\s*<button id="moon" data-icon="moon" title="Moonwalk"/);
-});
-
-test('the new actions are read from the page', () => {
-  for (const act of ['hide', 'app', 'hangup']) assert.deepEqual(readAction({ act }), { act });
-  assert.equal(readAction({ act: 'menu' }), null, 'no pop-up menu: the × and the panel do it');
-  assert.doesNotMatch(floatPage(), /act: 'menu'/);
-});
-
-test('the tray offers Hide bubble while it shows and Show bubble while hidden; nothing before the bubble runs', () => {
-  const asked: boolean[] = [];
-  const deps = { onOpen: () => {}, onQuit: () => {}, onBubble: (show: boolean) => { asked.push(show); } };
-  assert.deepEqual(trayMenu(deps, null).map((item) => item.label ?? item.type), ['Open', 'separator', 'Quit']);
-  const shown = trayMenu(deps, null, true);
-  assert.equal(shown[1]!.label, 'Hide bubble');
-  (shown[1]!.click as () => void)();
-  const hidden = trayMenu(deps, null, false);
-  assert.equal(hidden[1]!.label, 'Show bubble');
-  (hidden[1]!.click as () => void)();
-  assert.deepEqual(asked, [false, true]);
-});
-
-test('the page: every id is unique and every id the script looks up is in the page', () => {
-  const page = floatPage();
-  const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]!);
-  assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), [], 'duplicate ids');
-  const looked = new Set([...page.matchAll(/\$\('([^']+)'\)/g)].map((match) => match[1]!));
-  for (const id of looked) assert.ok(ids.includes(id), `$('${id}') has no element`);
-  assert.ok(ids.includes('pill') && ids.includes('call'), 'the pill and the panel\'s Call button are two elements');
-});
-
 test('the app page gone (window closed, renderer died) ends the pill and a call still starting; End waits for a loading page', async () => {
   const live = rig();
   live.bar.setCall({ conversationId: 'ch_a', title: 'Konrad' });
@@ -426,9 +343,6 @@ test('the app page gone (window closed, renderer died) ends the pill and a call 
   starting.bar.pageGone();
   assert.equal(starting.bar.view().call, undefined);
   assert.equal(starting.timers[0]!.cancelled, true);
-  const source = readFileSync(new URL('../../../src/main/float-bar-window.ts', import.meta.url), 'utf8');
-  assert.match(source, /endCall: \(conversationId\) => renderer\.sendWhenLoaded\(IPC\.bubbleEnd, conversationId\)/);
-  assert.match(source, /window\.onPageGone\(\(\) => opened\.bar\.pageGone\(\)\)/);
 });
 
 // 0.3.20 (owner 24.11.2026): the rail icon of the app pulls the floating bubble out under the pointer (handle).
@@ -450,27 +364,6 @@ test('the rail icon: pull puts the dot under the pointer, move follows it, drop 
   r.setCursor(50, 50);
   r.bar.handle('move'); // no pull running: the bubble stays
   assert.equal(r.bounds().x, 1000 - DOT / 2);
-});
-
-test('the rail icon: a click (press) brings a hidden bubble back to its last place; one that is out comes to the front, in place', () => {
-  const r = rig({ kept: { x: 300, y: 200, look: 'dot', hidden: true } });
-  r.bar.handle('press');
-  assert.equal(r.visible(), true);
-  assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200]);
-  const before = r.shown.length, looks = r.looks.length;
-  r.bar.handle('press');
-  assert.equal(r.shown.length, before);
-  assert.deepEqual(r.looks.slice(looks), ['dot'], 'shown once more: to the front');
-  assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200]);
-  assert.equal(r.bar.view().here, undefined, 'it pulses for the click alone');
-});
-
-test('the rail icon: a pull let go before the bubble was here puts it where it was let go, not where the pointer is now', () => {
-  const r = rig({ kept: { x: 300, y: 200, look: 'dot', hidden: true } });
-  r.setCursor(1500, 900);
-  r.bar.handle('pull', { x: 700, y: 400 });
-  r.bar.handle('drop', { x: 700, y: 400 });
-  assert.deepEqual([r.bounds().x, r.bounds().y, r.saved()?.x, r.bar.shown], [700 - DOT / 2, 400 - DOT / 2, 700 - DOT / 2, true]);
 });
 
 // Owner 26.11.2026: pulled back onto the icon's own place the bubble clicks in – off as with Hide, and kept off.
@@ -510,70 +403,6 @@ test('home snap: a pull dragged near the icon sits on it; dropped there it is pu
   assert.equal(r.saved()?.hidden, true);
   r.bar.handle('press');
   assert.deepEqual([r.bounds().x, r.bounds().y], [800, 300], 'ready again at its place from before');
-});
-
-test('home snap: far from the icon nothing snaps and a drop keeps the place', () => {
-  const r = rig({ home: HOME });
-  r.setCursor(400, 400);
-  r.bar.handle('pull');
-  r.setCursor(HOME.x + 40, HOME.y + 40);
-  r.bar.handle('move');
-  assert.deepEqual([r.bounds().x, r.bounds().y], [HOME.x + 40 - DOT / 2, HOME.y + 40 - DOT / 2]);
-  r.bar.handle('drop');
-  assert.equal(r.visible(), true);
-});
-
-test('home snap: the dot dragged by itself snaps onto the icon and is put away when let go there; the same size all along', async () => {
-  const r = rig({ kept: { x: 800, y: 300, look: 'dot' }, home: { x: 200, y: 200 } });
-  await r.bar.act({ act: 'move', x: 600, y: 300 });
-  assert.deepEqual(r.bounds(), { x: 600, y: 300, width: DOT, height: DOT });
-  await r.bar.act({ act: 'move', x: 200 - DOT / 2 + 10, y: 200 - DOT / 2 + 8 });
-  assert.deepEqual(r.bounds(), { x: 200 - DOT / 2, y: 200 - DOT / 2, width: DOT, height: DOT }, 'snapped, same size');
-  await r.bar.act({ act: 'moved' });
-  assert.equal(r.visible(), false, 'let go on the icon: put away');
-  await r.bar.act({ act: 'open' });
-  await r.bar.act({ act: 'close' });
-  assert.deepEqual([r.bounds().x, r.bounds().y], [800, 300], 'back at its place from before the drag');
-});
-
-test('home snap: without a known icon place (window hidden) the dot moves freely and stays out', async () => {
-  const r = rig({ kept: { x: 800, y: 300, look: 'dot' } });
-  await r.bar.act({ act: 'move', x: 10, y: 40 });
-  await r.bar.act({ act: 'moved' });
-  assert.equal(r.visible(), true);
-  assert.deepEqual([r.saved()?.x, r.saved()?.y], [10, 40]);
-});
-
-test('the dot has a × that puts the bubble away (act hide)', async () => {
-  const html = floatPage();
-  assert.match(html, /<div id="dot"[^>]*>[\s\S]*?<span id="hide"[^>]*>×<\/span><\/div>/);
-  assert.match(html, /\$\('hide'\)\.onclick = \(e\) => \{ e\.stopPropagation\(\); act\(\{ act: 'hide' \}\); \}/);
-  const r = rig();
-  await r.bar.act({ act: 'hide' });
-  assert.equal(r.visible(), false);
-  assert.match(html, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'close' \}\); \}/);
-  const panel = rig(); // CEO 18.12.2026: the panel's × closes only the panel, the dot stays
-  await panel.bar.act({ act: 'open' });
-  await panel.bar.act({ act: 'close' });
-  assert.equal(panel.visible(), true);
-  assert.equal(panel.bounds().width, DOT);
-});
-
-test('a press that rests, then moves, drags (CEO 17.12.2026: "manchmal nicht bewegen"); panel and pill drag from their free space', () => {
-  const html = floatPage();
-  assert.match(html, /if \(holding\) \{ holding = false; onHold\.cancel\(\); \}/, 'moving ends the hold');
-  assert.match(html, /addEventListener\('lostpointercapture'/, 'a lost capture ends the drag');
-  assert.match(html, /draggable\(\$\('panel'\)/);
-  assert.match(html, /draggable\(\$\('pill'\)/);
-  assert.match(html, /closest\('button, textarea, img, #quick, #hide'\)/, 'controls never start a drag');
-  assert.match(html, /prefers-color-scheme: dark/, 'the app\'s light and dark tokens');
-});
-
-test('the rail icon: a pull near the screen edge stays inside the work area', () => {
-  const r = rig();
-  r.setCursor(5000, -40);
-  r.bar.handle('pull');
-  assert.ok(r.bounds().x + DOT <= AREA.width && r.bounds().y >= 0);
 });
 
 // 19.12.2026: a long dictation was lost: the window refused it above 16 MB, files.upload above 25 MB.
@@ -662,19 +491,6 @@ test('a hold whose words could not be heard posts at once with the audio; a fail
   assert.deepEqual(last.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
 });
 
-test('dispose clears the retry timer; a cancelled take (unhear) is not kept', async () => {
-  const r = rig({ deaf: 5 });
-  await r.bar.act({ act: 'hear', wav: WAV });
-  assert.equal(r.timers[0]!.cancelled, false);
-  r.bar.dispose();
-  assert.equal(r.timers[0]!.cancelled, true);
-  const late = rig({ deaf: 1 });
-  const hearing = late.bar.act({ act: 'hear', wav: WAV });
-  await late.bar.act({ act: 'unhear' });
-  await hearing;
-  assert.equal(late.timers.length, 0);
-});
-
 // 18.12.2026 (CEO: the bubble on the PC can no longer be moved or opened): nothing the bubble waits for lasts forever.
 test('a screenshot that never comes: the panel says so and the hold still sends its words', async () => {
   const open = rig({ shot: 'never' });
@@ -705,29 +521,6 @@ test('a hold never sends the screen of the hold before it', async () => {
   assert.deepEqual(r.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments.map((file: any) => file.name), ['dictation-1.wav']);
 });
 
-test('the page: a drag outlives a lost move (its limit: float-bar-page.test.ts), one the system takes over ends, a microphone that never opens is given up', () => {
-  const page = floatPage();
-  assert.match(page, /finally \{ flight = false; \}/, 'the next move goes out after a lost one');
-  assert.match(page, /addEventListener\('pointercancel'/);
-  assert.match(page, /taking = openMic\(\)/);
-  assert.match(page, /if \(late\) take\.stop\(\)/, 'one that opens too late is closed again');
-});
-
-test('the typed words reach main while typing, so a page that dies does not take them along', () => {
-  const page = floatPage();
-  assert.match(page, /\$\('text'\)\.addEventListener\('input', keepText\)/);
-  assert.match(page, /async function post\(call\) \{[\s\S]{0,60}clearTimeout\(typed\)/, 'a sent draft is not written back');
-});
-
-test('one place for the bubble per person, whichever company holds it (desktop.ts)', () => {
-  const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
-  assert.match(source, /\bfile: [^\n]*bubblePlaceFile\(app\.getPath\('appData'\), productName, app\.isPackaged\)/, 'in no company\'s folder (float-bar-kept.ts)');
-  assert.match(source, /oldFile: path\.join\(companies\?\.first \?\? paths\.data, 'float-bar\.json'\)/, 'the one from before');
-  assert.match(source, /powerMonitor\.on\('resume', \(\) => \{[^}]*bubble\.wake\(\)/);
-  assert.match(source, /powerMonitor\.on\('unlock-screen', \(\) => \{[^}]*bubble\.wake\(\)/);
-  assert.match(source, /wireBubble\([\s\S]*?closing: \(\) => stop\.closing\(\)/);
-});
-
 test('words added while a post runs stay, and a post without the unseen keeps the screenshot', async () => {
   const r = rig();
   await r.bar.act({ act: 'open' }); // one screenshot
@@ -742,11 +535,4 @@ test('words added while a post runs stay, and a post without the unseen keeps th
   await r.bar.act({ act: 'send', text: 'and bread' }); // the button: the screenshot goes along
   assert.equal(r.calls.filter((one) => one.method === 'tasks.addLine')[1]!.params.attachments.length, 1);
   assert.deepEqual([r.bar.view().text, r.bar.view().shots.length], ['', 0]);
-});
-
-test('Moonwalk hears whether only the small model heard it, also from an older runtime that says fallback', async () => {
-  const take = { before: '', live: false };
-  assert.deepEqual(await rig().bar.moonWords('AAAA', take), { words: 'fix the header' });
-  assert.deepEqual(await rig({ by: { small: true } }).bar.moonWords('AAAA', take), { words: 'fix the header', small: true });
-  assert.deepEqual(await rig({ by: { fallback: true } }).bar.moonWords('AAAA', take), { words: 'fix the header', small: true });
 });

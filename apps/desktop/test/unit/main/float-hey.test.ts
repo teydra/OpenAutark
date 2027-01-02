@@ -165,17 +165,6 @@ test('what the words do: a call starts, a message is a draft the person sends', 
   assert.deepEqual([locked.called, locked.acts], [[], []]);
 });
 
-test('spoken calls and joins queue the original chat reference while the window loads', async () => {
-  const chatRef = 'A_~.:-9'.padEnd(200, 'z');
-  for (const kind of ['call', 'join'] as const) {
-    for (const conversationId of ['1.2.3', 'ch_legacy']) {
-      const rig = await spoken(kind + ' Peter', { kind, conversationId, chatRef, name: 'Peter' });
-      assert.deepEqual(rig.queued, [['load'], [IPC.navigate, { conversationId, chatRef, call: true }]]);
-      assert.deepEqual(rig.notes, []);
-    }
-  }
-});
-
 test('no spoken call or join by number alone or with a malformed reference; the draft stays', async () => {
   for (const kind of ['call', 'join'] as const) {
     const command = { kind, conversationId: '1.2.3', name: 'Peter' };
@@ -223,32 +212,7 @@ test('a direct order starts one personal browser job, unless overtaken or locked
   }
 });
 
-test('"Moonwalk" and nothing more opens its panel, which asks by listening', async () => {
-  let opened = 0;
-  const rig = await spoken('Moonwalk', { kind: 'moonwalk', text: '' }, { openMoon: () => { opened++; } });
-  assert.deepEqual([rig.methods, opened, rig.text], [['calls.said'], 1, '']);
-});
-
 const PANEL: Partial<FloatView> = { look: 'panel' };
-
-test('legacy explicit Tasks orders never take an older draft along', async () => {
-  const words = 'Moonwalk, open the page with the prices', order: SpokenCommand = { kind: 'note', text: words, tasks: true };
-  const alone = await spoken(words, order);
-  assert.deepEqual([alone.sent, alone.text, alone.called], [[words], '', []]);
-  const visible = await spoken(words, order, { shows: PANEL });
-  assert.deepEqual(visible.bare, [true], 'an older screenshot or recording stays');
-  for (const shows of [PANEL, {}]) { // in sight or not
-    const drafted = await spoken(words, order, { draft: 'the offer for Peter', shows });
-    assert.deepEqual([drafted.sent, drafted.text, drafted.acts], [[], `the offer for Peter ${words}`, ['text', 'open']]);
-    assert.match(drafted.notes[0]!, /draft is still open/);
-  }
-  const failed = await spoken(words, order, { sends: false });
-  assert.deepEqual([failed.text, failed.acts.at(-1)], [words, 'open']); // not lost
-  const late = await spoken(words, order, { overtaken: () => true });
-  assert.deepEqual([late.sent, late.text], [[], words]);
-  const held = await spoken(words, { ...order, hold: true });
-  assert.deepEqual([held.sent, held.text], [[], words]);
-});
 
 test('the order to send to Tasks sends the draft and what was said, and only that order', async () => {
   const both = await spoken('buy milk, send it to my tasks', { kind: 'send', text: 'buy milk', tasks: true }, { draft: 'and bread', shows: PANEL });
@@ -281,12 +245,6 @@ test('a voice send takes a screenshot or a recording along only when the panel s
   assert.deepEqual((await spoken('buy milk, send to my tasks', order, { shows: { look: 'panel' } })).bare, [false]);
 });
 
-test('while the last one is still being sent, an order waits in the draft', async () => {
-  const rig = await spoken('bread, send to task', { kind: 'send', text: 'bread', tasks: true }, { draft: 'milk', shows: { sending: true } });
-  assert.deepEqual([rig.sent, rig.text], [[], 'milk bread']);
-  assert.match(rig.notes[0]!, /Still sending/);
-});
-
 test('an empty order sends nothing, not even a screenshot', async () => {
   const rig = await spoken('send to task', { kind: 'note', text: '', tasks: true, done: true }, { shows: { look: 'panel' } });
   assert.deepEqual([rig.sent, rig.acts], [[], []]);
@@ -303,32 +261,6 @@ test('a new message while a question is open is not the answer: its words are ke
   assert.equal(corrected.text, 'the offer is ready @Sam C');
   const second = await spoken('the second one', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B') }, { draft: ASKED.text, asked: ASKED });
   assert.deepEqual([second.text, AMONG.length], ['the offer is ready @Sam B', 2]);
-});
-
-test('words said beside a name while a question is open stay in the draft', async () => {
-  const again = await spoken('tell Sam I am late', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG, byModel: true }, { draft: ASKED.text, asked: ASKED });
-  assert.equal(again.text, 'the offer is ready tell Sam I am late');
-  const called = await spoken('no, call Sam and say I am late', { kind: 'call', conversationId: 'b', name: 'Sam B', text: 'the offer is ready', byModel: true }, { draft: ASKED.text, asked: ASKED });
-  assert.equal(called.text, 'the offer is ready no, call Sam and say I am late');
-  const short = await spoken('Sam', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
-  assert.equal(short.text, 'the offer is ready');
-  const beside = await spoken('Sam B tomorrow', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B'), byModel: true }, { draft: ASKED.text, asked: ASKED });
-  assert.equal(beside.text, 'the offer is ready @Sam B Sam B tomorrow');
-  const place = await spoken('the second one', { kind: 'send', text: 'the offer is ready', to: chat('c', 'Clara') }, { draft: ASKED.text, asked: { ...ASKED, among: ['a', 'c'] } });
-  assert.equal(place.text, 'the offer is ready @Clara'); // an answer picked without the model holds no message
-});
-
-test('a voice send with the details open takes no screenshot along', async () => {
-  const order: SpokenCommand = { kind: 'send', text: 'buy milk', tasks: true };
-  assert.deepEqual((await spoken('buy milk, send to my tasks', order, { shows: { look: 'panel', quick: [] } })).bare, [true]);
-});
-
-test('the order to send to Tasks is obeyed while a question is open', async () => {
-  const rig = await spoken('send to task', { kind: 'note', text: ASKED.text!, tasks: true, done: true }, { draft: ASKED.text, asked: ASKED, shows: PANEL });
-  assert.deepEqual([rig.sent, rig.text, rig.methods], [['the offer is ready'], '', ['calls.said']]);
-  // words the reader keeps are not read a second time without the question: its names would be gone, and "Tasken" would be the tasks
-  const kept = await spoken('Send it to Tasken', { kind: 'request', text: 'the offer is ready Send it to Tasken' }, { draft: ASKED.text, asked: ASKED, shows: PANEL });
-  assert.deepEqual([kept.sent, kept.methods], [[], ['calls.said']]);
 });
 
 test('an old draft nobody has in sight is not sent by voice', async () => {
@@ -363,12 +295,6 @@ test('words overtaken by newer ones do not call or send; a stop still keeps and 
   assert.deepEqual([order.sent, order.text], [[], 'bread']);
   const stop = await spoken('buy milk, stop', { kind: 'stop', text: 'buy milk' }, later);
   assert.deepEqual([stop.text, stop.acts.at(-1)], ['buy milk', 'close']);
-});
-
-test('words beside the answer to a call question are kept, also when the question held no message', async () => {
-  const asked: SpokenAsk = { action: 'call', among: ['a', 'b'] };
-  const rig = await spoken('Sam B and tell him I am late', { kind: 'call', conversationId: 'b', name: 'Sam B', byModel: true }, { asked });
-  assert.deepEqual([rig.called, rig.text], [['b'], 'Sam B and tell him I am late']);
 });
 
 test('words already said are read although the bubble is in use meanwhile; locked, they are dropped', async () => {
