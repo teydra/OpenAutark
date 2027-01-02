@@ -171,7 +171,8 @@ const finish = async (why) => {
 };
 process.on('SIGTERM', () => void finish('SIGTERM'));
 process.on('SIGINT', () => void finish('SIGINT'));
-const deadline = Date.now() + 25 * 60_000;
+const minutes = Number(process.env.AUTARK_E2E_MINUTES) || 25; // the whole life of this PC; longer where several phones join in turn
+const deadline = Date.now() + minutes * 60_000;
 
 /** The digits the phone shows, once the test has written them; in no log line. */
 const typedCode = async () => {
@@ -191,7 +192,7 @@ let restarted = false;
 let serverOff = false;
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
-  if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
+  if (Date.now() > deadline) { await finish(`${minutes} minutes are over`); break; }
   if (runtime.phoneId && !restarted && existsSync(path.join(out, 'restart'))) {
     try {
       await runtime.away();

@@ -242,21 +242,25 @@ final class AutarkE2EUITests: XCTestCase {
 
         app = XCUIApplication()
         app.launchArguments = ["-AutarkConnect", code, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let began = Date()
+        func mark(_ step: String) { print("AUTARK-E2E no-server \(step) [\(Int(Date().timeIntervalSince(began))) s]") }
         app.launch()
+        mark("the app is started")
         let agree = app.buttons["ai-consent-agree"]
         guard require(agree.waitForExistence(timeout: 30), "the AI data question is not shown at the first start") else { return }
         agree.tap()
+        mark("Agree is tapped")
         if !agree.waitForNonExistence(timeout: 10) { // the very first start on a fresh Simulator is slow: a tap may come too early
-            print("AUTARK-E2E no-server Agree was still there after the first tap")
+            mark("Agree was still there after the first tap")
             agree.tap()
         }
 
         // 1. Who joins: the company's owner, on a phone of their own.
         let name = app.textFields["who-name"]
         let asks = name.waitForExistence(timeout: 60)
-        if !asks { print("AUTARK-E2E no-server instead of who joins: \(standsThere())") }
+        if !asks { mark("instead of who joins: \(standsThere())") }
         guard require(asks, "the phone never asked who joins") else { return }
-        print("AUTARK-E2E no-server the phone asked who joins")
+        mark("the phone asked who joins")
         name.tap()
         name.typeText(owner)
         app.buttons["who-already"].tap()
@@ -265,7 +269,7 @@ final class AutarkE2EUITests: XCTestCase {
         if byNumber {
             let pairCode = app.staticTexts["pair-code"]
             guard require(wait(90) { pairCode.exists && self.digits(pairCode.label).count == 4 }, "the phone never showed four digits") else { return }
-            print("AUTARK-E2E no-server the phone shows four digits")
+            mark("the phone shows four digits")
             let shown = digits(pairCode.label)
             guard require(wait(60) { self.logEvents("request").count > asked }, "no request over the public relays reached the PC") else { return }
             try Data(shown.utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
@@ -273,14 +277,14 @@ final class AutarkE2EUITests: XCTestCase {
             guard require(wait(120) { self.logEvents("request").count > asked }, "no request over the public relays reached the PC") else { return }
         }
         guard require(wait(90) { self.logEvents("accepted").count > before }, "the PC never accepted over the public relays") else { return }
-        if !byNumber { print("AUTARK-E2E no-server joined by QR code") }
-        print("AUTARK-E2E no-server the PC accepted")
+        if !byNumber { mark("joined by QR code") }
+        mark("the PC accepted")
 
         // 3. The chat opens, and a message goes both ways.
         guard require(wait(120) { self.status()?["atChat"] as? Bool == true && self.status()?["composer"] as? Bool == true },
                       "the chat did not open after joining over the public relays: \(statusText())") else { return }
         guard require(try sendAndSee(byNumber ? "Nummer" : "Scan", statusFile), "no message both ways in the open app over the public relays: \(statusText())") else { return }
-        print("AUTARK-E2E no-server a message both ways in the open app")
+        mark("a message both ways in the open app")
 
         // 4. The app is ended and started cold: it finds the PC again over the relays.
         let pid = try XCTUnwrap(status()?["pid"] as? Int)
@@ -293,9 +297,9 @@ final class AutarkE2EUITests: XCTestCase {
             return fresh != pid && state["atChat"] as? Bool == true && state["composer"] as? Bool == true
         }, "the chat did not open after a cold start over the public relays: \(statusText())") else { return }
         guard require(try sendAndSee(byNumber ? "NummerKalt" : "ScanKalt", statusFile), "no message both ways after a cold start over the public relays: \(statusText())") else { return }
-        print("AUTARK-E2E no-server a message both ways after a cold start")
+        mark("a message both ways after a cold start")
         XCTAssertFalse(logEvents("phone-way").contains { $0["relay"] as? Bool == true }, "bytes went over a meeting server")
-        if logEvents("phone-way").contains(where: { $0["direct"] as? Bool == true }) { print("AUTARK-E2E no-server the PC counts the way as direct") }
+        if logEvents("phone-way").contains(where: { $0["direct"] as? Bool == true }) { mark("the PC counts the way as direct") }
     }
 
     // MARK: helpers

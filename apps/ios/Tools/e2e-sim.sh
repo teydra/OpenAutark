@@ -184,6 +184,8 @@ failed at cold start (native Try-again button)|a native Try-again button covers 
 failed at cold start (no 'not reachable' on the page)|the page does not say 'not reachable' after a cold start
 failed at reading pc.json|pc.json has no
 TABLE
+# When each step without our server was reached: the test's own fixed words, letters only, and whole seconds since it started the app.
+grep -oE 'AUTARK-E2E no-server [A-Za-z ,:()]+ \[[0-9]{1,4} s\]' "$SHOTS/xcodebuild-test.log" 2>/dev/null | sed 's/^AUTARK-E2E no-server/AUTARK-E2E-STATUS time:/'
 # How far the PC came with this phone, and how often XCTest gave up waiting for the app to rest: event names and a number, no contents.
 for event in request digits-typed accepted phone-listed; do
   grep -q "\"event\":\"$event\"" "$OUT/pc.log" 2>/dev/null && echo "AUTARK-E2E-STATUS pc saw $event"

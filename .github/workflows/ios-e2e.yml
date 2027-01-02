@@ -19,8 +19,8 @@
 # starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
 # must find it again by itself (the meeting server introduces them, the bytes go straight) and get a second answer.
 # no_server (by hand): there is no meeting server at all, and the address of ours leads nowhere on the runner. The app joins the PC by the
-# company's number and then, as a new phone, by its QR code: the real public relays introduce them, the bytes go over WebRTC. The PC's own
-# port is closed too, so no address on the runner's loopback can stand in for that way.
+# company's number and then, as a new phone, by its QR code, five times in turn: the real public relays introduce them, the bytes go over WebRTC.
+# The PC's own port is closed too, so no address on the runner's loopback can stand in for that way.
 name: iOS e2e (real PC, Simulator)
 
 on:
@@ -133,7 +133,7 @@ jobs:
     needs: [pc, syntax]
     if: ${{ !cancelled() && needs.syntax.result == 'success' && (needs.pc.result == 'success' || inputs.no_server) && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[e2e-macos]')) }}
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -236,6 +236,7 @@ jobs:
         env:
           AUTARK_E2E_ACCEPT_AFTER_MS: '9000'
           AUTARK_E2E_LISTS_TRACE: '1'
+          AUTARK_E2E_MINUTES: ${{ inputs.no_server && '55' || '25' }}
           AUTARK_POISON_UI: '1'
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
 
@@ -250,14 +251,12 @@ jobs:
             xcrun simctl keychain "${{ steps.sim.outputs.udid }}" reset
           }
           STATUS=0
-          AUTARK_E2E_JOIN=number run || STATUS=$?
-          fresh
-          AUTARK_E2E_JOIN=qr run || STATUS=$?
-          if [ "$STATUS" != 0 ]; then # stays red; once more by number tells the Simulator's very first start from the way by number
+          # More than once: one join that works says little about a way over public relays. All of them run, and one that fails is red.
+          for JOIN in number qr number qr number; do
+            echo "AUTARK-E2E-STATUS join by $JOIN"
+            AUTARK_E2E_JOIN=$JOIN run || STATUS=$?
             fresh
-            echo "AUTARK-E2E-STATUS once more by number, only to tell why"
-            AUTARK_E2E_JOIN=number run || true
-          fi
+          done
           exit "$STATUS"
 
       - name: Stop the PC
