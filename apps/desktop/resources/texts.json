@@ -1187,9 +1187,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 21,
-   "sha256": "d35a291396ca2268a4f45acd793f3eb1e1de24e4820c688d73662c395389c3e6",
-   "minApp": "0.3.78-beta.2",
+   "v": 23,
+   "sha256": "07a28bc13d867d3a78f0a097b2d7b32c4aa9fef8ba8f695b0c8b9cbadbb56f9a",
+   "minApp": "0.3.79-beta.4",
    "uses": [
     "call.invite",
     "call.leave",

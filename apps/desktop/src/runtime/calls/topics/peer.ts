@@ -86,6 +86,7 @@ function view(room: Scope, topic?: RoomTopic): RoomTopic | undefined {
     }
   }
   if (room.matching && bounded(topic.offer, 2000)) out.offer = topic.offer;
+  if (room.matching && room.inside && topic.canMatch === true) out.canMatch = true;
   const q = topic.question;
   if (room.inside && topic.state === 'inside' && q && bounded(q.id) && bounded(q.name) && bounded(q.text, 600)) {
     out.question = { id: q.id, name: q.name, text: q.text };

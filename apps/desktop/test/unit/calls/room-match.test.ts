@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { matchRoom } from '../../../src/runtime/calls/topics/match.ts';
+import { canMatch, matchRoom } from '../../../src/runtime/calls/topics/match.ts';
 import type { EngineModel, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RoomCandidate } from '../../../src/shared/model/room-topics.ts';
 import { standardSetup, T0 } from '../models/harness.ts';
@@ -33,7 +33,8 @@ async function fixture(t: TestContext) {
   };
   const full = (text = words, candidates = team, signal = new AbortController().signal, allowed?: () => boolean) => matchRoom(s, text, candidates, signal, allowed);
   const ask = async (...args: Parameters<typeof full>) => (await full(...args)).ids;
-  return { ...h, ask, full, fake, runs };
+  const can = () => canMatch(s);
+  return { ...h, ask, can, full, fake, runs };
 }
 
 test('one tool-free, low effort helper sees bounded data, no IDs, private context or instructions in the system prompt', async (t) => {
@@ -160,10 +161,12 @@ test('the topic comes back as one short plain line for the invitation, or not at
 });
 
 test('no work for silence, empty shortlist, secrets or cancellation; ignore a late answer too', async (t) => {
-  const { ask, fake, runs, services } = await fixture(t);
+  const { ask, can, fake, runs, services } = await fixture(t);
   services.decisions.available = () => false;
   assert.deepEqual(await ask(), []);
+  assert.equal(can(), false);
   services.decisions.available = () => true;
+  assert.equal(can(), true);
   assert.deepEqual(await ask('  '), []);
   assert.deepEqual(await ask(words, []), []);
   assert.deepEqual(await ask('private-token'), []);
@@ -175,10 +178,12 @@ test('no work for silence, empty shortlist, secrets or cancellation; ignore a la
   assert.equal(runs.length, 1);
 });
 
-test('no metered key, credits, unknown or reserved quota, or large model even when paid fallback is on', async (t) => {
-  const { ask, runs, accounts, settings } = await fixture(t);
+test('no metered key, credits, unknown or reserved quota, or large model even when paid fallback is on: then nobody is asked either', async (t) => {
+  const { ask, can, runs, accounts, settings } = await fixture(t);
+  assert.equal(can(), true);
   settings.update({ routing: { allowPaidFallback: true, decision: 'claude:claude-opus-5-5' } });
   assert.deepEqual(await ask(), []);
+  assert.equal(can(), false);
   settings.update({ routing: { decision: 'auto' } });
   accounts.remove('acc_claude');
   const plan = accounts.get('acc_codex')!;
@@ -189,8 +194,14 @@ test('no metered key, credits, unknown or reserved quota, or large model even wh
   ]) {
     accounts.upsert({ ...plan, ...change }, false);
     assert.deepEqual(await ask(), []);
+    assert.equal(can(), false);
   }
   assert.equal(runs.length, 0);
+  accounts.upsert(plan, false);
+  assert.equal(can(), true, 'the plan is back');
+  accounts.remove(plan.id);
+  assert.equal(can(), false, 'no plan at all');
+  assert.equal(runs.length, 0, 'asking whether it could starts nothing');
 });
 
 test('quota is checked again after engine setup, and a failed account never sends speech to a second one', async (t) => {
@@ -222,4 +233,19 @@ test('words taken back while the engine starts never leave: whether they may go 
   assert.equal(runs.length, 2, 'and no second account is tried');
   assert.deepEqual(await may(), []);
   assert.equal(runs.length, 2, 'taken back earlier: no engine starts');
+});
+
+test('another maker’s plan beside Claude’s does not take the call: its small model would be picked first and then refused', async (t) => {
+  const { ask, can, runs, accounts, engine, catalog } = await fixture(t);
+  accounts.remove('acc_codex');
+  accounts.upsert({ ...accounts.get('acc_claude')!, id: 'acc_other', provider: 'antigravity', label: 'acc_other' }, false);
+  engine('acp').lists.set('antigravity', [{ model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: ['low', 'medium'] }]);
+  await catalog.refresh({ force: true });
+  assert.ok(catalog.list().some(({ provider, available }) => provider === 'antigravity' && available));
+  assert.deepEqual(await ask(), ['hidden-b']);
+  assert.deepEqual(runs.map(({ model, account }) => [model, account.id]), [['claude-haiku-5-5', 'acc_claude']]);
+  assert.equal(can(), true);
+  accounts.remove('acc_claude');
+  assert.deepEqual(await ask(), []);
+  assert.equal(can(), false, 'the other maker’s plan alone cannot');
 });

@@ -156,6 +156,12 @@ for (const roomEntry of ['open', 'ask'] as const) {
     const [note] = takeAppNotes(runId);
     assert.ok(note.includes(callId) && note.includes(conversationId) && !note.includes(words));
     assert.ok((await h.view(ben)).offer);
+    assert.equal((await h.view(ada)).canMatch, true, 'in the meeting, and a plan can');
+    assert.equal((await h.view(ben)).canMatch, undefined, 'not in the meeting');
+    const ready = decisions.available;
+    decisions.available = () => false;
+    assert.equal((await h.view(ada)).canMatch, undefined, 'no plan can');
+    decisions.available = ready;
     assert.equal((await h.view(eve)).offer, undefined);
     assert.deepEqual((await h.view(ada)).requests, []);
     assert.deepEqual(h.members(), before);
