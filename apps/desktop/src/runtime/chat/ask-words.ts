@@ -11,7 +11,7 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { oneLine } from '../../shared/text/step-label.ts';
 import { helperOf, type HelperDeps } from '../day/helper.ts';
 import { lookAt, type GlanceServices } from './glance.ts';
-import { NOT_PLAIN } from './glance-answer.ts';
+import { inLettersOf, NOT_PLAIN } from './glance-answer.ts';
 
 export type AskWordsServices = HelperDeps & Pick<RuntimeServices, 'bus' | 'tasks' | 'log'>;
 
@@ -48,10 +48,10 @@ function deskOf(bus: object): Desk {
 
 const fits = (words: string): boolean => words.length <= CHARS && words.split(' ').length <= WORDS;
 
-/** The helper's words where they can stand for the title: short, plain, and no number the title does not hold. */
+/** The helper's words where they can stand for the title: short, plain, in the title's letters, and no number it does not hold. */
 export function askWordsFrom(value: unknown, title: string): string | undefined {
   const words = typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim() : '';
-  if (!words || !fits(words) || NOT_PLAIN.test(words)) return undefined;
+  if (!words || !fits(words) || NOT_PLAIN.test(words) || !inLettersOf(words, title)) return undefined;
   const numbers = new Set(title.match(/\p{N}+/gu));
   return (words.match(/\p{N}+/gu) ?? []).every((number) => numbers.has(number)) ? words : undefined;
 }
