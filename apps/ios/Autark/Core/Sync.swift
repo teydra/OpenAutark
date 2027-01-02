@@ -37,6 +37,15 @@ public final class Future<T> {
         guard let result = result else { throw AutarkError("timeout") }
         return try result.get()
     }
+
+    /// The value, however long it takes (a person answers); throws the failure. No far date instead: Foundation on Linux crashes on one.
+    public func get() throws -> T {
+        condition.lock(); defer { condition.unlock() }
+        while true {
+            if let result = result { return try result.get() }
+            condition.wait()
+        }
+    }
 }
 
 /// A FIFO with blocking take/poll (LinkedBlockingQueue).

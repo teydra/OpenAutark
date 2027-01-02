@@ -173,7 +173,7 @@ public final class Pairing {
         lock.lock(); let ask = cancelledFlag ? nil : whoJoins; joiner = answer; lock.unlock()
         guard let ask = ask else { throw AutarkError("Cancelled.") }
         ask(note)
-        return try answer.get(timeout: Date.distantFuture.timeIntervalSinceNow)
+        return try answer.get()
     }
 
     /// The company stands in this phone's list now, or it could not be put there: only then the device that let it in is done. Once.

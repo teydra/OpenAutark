@@ -147,7 +147,7 @@ final class PairLanes: FindAsks {
             naming = waiting
             return (waiting, true)
         }
-        if !first { return try waiting.get(timeout: Date.distantFuture.timeIntervalSinceNow) }
+        if !first { return try waiting.get() }
         do {
             let person = Membership.label(ask.person)
             let who: Joiner? = !person.isEmpty ? Joiner(name: person, fresh: false) : pairing.whoJoins == nil ? nil : try pairing.who(nil)
