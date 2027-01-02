@@ -13,7 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { SurfaceWatch, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
-import { surfaceAnswer, type WaitSurface } from '../../../src/runtime/waits/short.ts';
+import { surfaceAnswer } from '../../../src/runtime/waits/says.ts';
+import type { WaitSurface } from '../../../src/runtime/waits/short.ts';
 import { ctxFor, setup, tool } from '../tools/helpers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -222,7 +223,7 @@ test('a linked PC from before waitFor: said in plain words, and only for that re
 
 
 // Needs a folder the OS really refuses to read: chmod 000 does that on POSIX only (Windows ignores directory modes), found by trying it.
-test('waitFor.file: a folder that cannot be read ends the wait with its error (EACCES), it is not taken for absent', BOUNDED, async (t) => {
+test('waitFor.file: a folder that cannot be read ends the wait and says it has no permission, it is not taken for absent', BOUNDED, async (t) => {
   if (process.getuid?.() === 0) return t.skip('root ignores file modes');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-wait-'));
   t.after(() => { chmodSync(path.join(dir, 'locked'), 0o700); rmSync(dir, { recursive: true, force: true }); });
@@ -233,7 +234,7 @@ test('waitFor.file: a folder that cannot be read ends the wait with its error (E
   if (!refused) return t.skip('this OS does not enforce directory modes (Windows): a folder cannot be made unreadable with chmod here');
   const r = rig();
   const out = await r.call('line.send', { waitFor: { file: path.join(dir, 'locked', 'x'), timeoutMs: 5_000 } });
-  assert.match(out.text, /^Done\.\nThe step is done; waiting after it failed: EACCES/);
+  assert.match(out.text, /^Done\.\nThe step is done; waiting after it failed: No permission for /);
   assert.ok(out.ms < 3_000, `${out.ms}`);
 });
 

@@ -9,7 +9,7 @@ import { statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { takeOver } from '../../../src/runtime/waits/go-on.ts';
-import { surfaceAnswer } from '../../../src/runtime/waits/short.ts';
+import { surfaceAnswer } from '../../../src/runtime/waits/says.ts';
 import { runWithWaits, readSteps } from '../../../src/runtime/waits/steps.ts';
 import { outputText } from '../../../src/runtime/tools/outputs.ts';
 import { tool } from '../tools/helpers.ts';

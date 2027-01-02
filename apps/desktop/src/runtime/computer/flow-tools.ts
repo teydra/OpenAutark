@@ -18,7 +18,7 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { coerce, validate } from '../tools/validate.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { seconds, waitLine, waitUntil, type Probe } from '../waits/engine.ts';
-import { surfaceAnswer } from '../waits/short.ts';
+import { surfaceAnswer } from '../waits/says.ts';
 import { createHash } from 'node:crypto';
 import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, onThisPc, type RefLabels, type WindowApps } from './seen.ts';

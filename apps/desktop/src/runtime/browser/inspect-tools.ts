@@ -13,7 +13,7 @@ import type { BrowserService } from './service.ts';
 import { consoleOf, evaluate, networkOf, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
 import { pageProbe, pageSign, waitOnPage } from './page-wait.ts';
 import { waitUntil } from '../waits/engine.ts';
-import { surfaceAnswer } from '../waits/short.ts';
+import { surfaceAnswer } from '../waits/says.ts';
 import { sideCall } from './side.ts';
 import { PLACE_NAMES, sideOn, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
 

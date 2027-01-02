@@ -231,7 +231,7 @@ export interface WorksWhen {
 }
 
 /** How one surface is looked at for a `waitFor`, said once by the tool of that surface which does it (phone.wait, and the hidden
- *  computer.wait and browser.wait): that tool is the source, called with `args`; its answer is waits/short.ts surfaceAnswer. */
+ *  computer.wait and browser.wait): that tool is the source, called with `args`; its answer is waits/says.ts surfaceAnswer. */
 export interface SurfaceWatch {
   surface: WaitSurface;
   /** One look itself waits this long, at least and at most. */

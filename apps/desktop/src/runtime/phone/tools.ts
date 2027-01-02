@@ -34,7 +34,7 @@ import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, phoneSign, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine, waitUntil } from '../waits/engine.ts';
-import { surfaceAnswer } from '../waits/short.ts';
+import { surfaceAnswer } from '../waits/says.ts';
 import { actTool } from './act-tool.ts';
 import { drawing } from '../tools/draw.ts';
 import { moonTool } from './moon-tool.ts';

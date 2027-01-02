@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { readSteps, runWithWaits, type WithWait } from '../../../src/runtime/waits/steps.ts';
-import { surfaceAnswer } from '../../../src/runtime/waits/short.ts';
+import { surfaceAnswer } from '../../../src/runtime/waits/says.ts';
 import { ctxFor, setup, tool } from '../tools/helpers.ts';
 
 const BOUNDED = { timeout: 15_000 };

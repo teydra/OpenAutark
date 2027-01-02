@@ -29,7 +29,7 @@ import { readLines } from './chat-lines.ts';
 import { SEARCH_LIMIT, SEARCH_MAX, searchChats, searches } from './chat-search.ts';
 import { whole } from '../outputs.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { NO_MESSAGES } from '../../waits/short.ts';
+import { NO_MESSAGES } from '../../waits/says.ts';
 import { CHAT_DAYS } from '../../context/delta.ts';
 import { profileZone } from '../../context/time.ts';
 

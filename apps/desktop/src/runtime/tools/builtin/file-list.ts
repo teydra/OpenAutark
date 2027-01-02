@@ -5,7 +5,7 @@
 
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { NOT_THERE } from '../../waits/short.ts';
+import { NOT_THERE } from '../../waits/says.ts';
 
 /** How many entries of a folder files.list shows; the rest is counted (B-089). */
 export const LIST_ENTRIES = 500;

@@ -9,6 +9,7 @@ import type { JsonSchema, ToolContext, ToolDef, ToolOutput } from '../tools/type
 import { WorkforceError } from '../../shared/errors.ts';
 import { lineTarget } from '../agents/chat-line.ts';
 import type { WaitSource } from './record.ts';
+import { CAME_WHEN, NO_MESSAGES, NOT_THERE, seenIn } from './says.ts';
 import { sourceOf, type SourceInput } from './source.ts';
 import { whenError, WHEN_MAX } from './when.ts';
 import { sourceLabel } from './words.ts';
@@ -66,19 +67,6 @@ export function conditionOf(wanted: Record<string, unknown>, on: WaitsOn, tool: 
   if (kind === 'url' && on !== 'page') throw bad(`${WAIT_ARG}.url reads a browser page's address: it works on browser.* steps.`);
   return { kind, value, timeoutMs };
 }
-
-// ---- what a surface's tool says to a look ---------------------------------------------------------------------------
-
-/** What chat.answers, files.list and computer.runs answer a look (each imports its own from here). */
-export const NO_MESSAGES = 'No messages.';
-export const NOT_THERE = '(not there)';
-
-const CAME = 'it came';
-export const CAME_WHEN = `value.startsWith(${JSON.stringify(CAME)})`;
-/** What the tool of a surface answers a look: that it is there and what it saw, or that it is not (`seen` undefined). */
-export const surfaceAnswer = (seen: string | undefined, more = ''): string => (seen === undefined ? `not yet${more}` : `${CAME}${!seen ? '' : seen.startsWith('\n') ? seen : ` – ${seen}`}`);
-/** What it saw, without that it came. */
-export const seenIn = (value: string): string => value.slice(CAME.length).replace(/^ – /, '');
 
 // ---- a waitFor as a source and a condition --------------------------------------------------------------------------
 

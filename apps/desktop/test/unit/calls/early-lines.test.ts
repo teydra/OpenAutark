@@ -18,7 +18,7 @@ import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/v
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import { NO_MESSAGES } from '../../../src/runtime/waits/short.ts';
+import { NO_MESSAGES } from '../../../src/runtime/waits/says.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
