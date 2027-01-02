@@ -55,6 +55,10 @@ async function world(options: { room?: boolean } = {}) {
   const control: Array<Record<string, unknown>> = [];
   s.services.bus.on('calls.voiceControl', ({ event }) => { control.push(event as Record<string, unknown>); });
   s.startCall('call_1');
+  if (options.room) { // a room opens without agents: both were brought in
+    s.hub.setRole('call_1', 'ag_ava', 'in', 'person');
+    s.hub.setRole('call_1', 'ag_ben', 'listening', 'person');
+  }
   await voice.connect('call_1', LEG, 'v=0 offer');
   const socket = sockets.at(-1)!;
   return {
@@ -251,6 +255,28 @@ for (const [name, options, by] of [
     assert.equal(w.roles().ag_ben, 'in');
   });
 }
+
+test('a room opened without agents: talk asks no model and wakes nobody, a name said brings that member in, once', async (t) => {
+  const s = liveSetup();
+  s.db.run(`UPDATE conversations SET settings = json_set(settings, '$.room', json('true')) WHERE id = ?`, [s.call]);
+  const now = s.clock.now();
+  s.log.records.set('call_1', { id: 'call_1', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc' } as never); // opened by the person, no agent rang
+  s.log.start(s.call, 'call_1');
+  const roles = () => Object.fromEntries(s.hub.state('call_1')!.agents.map((one) => [one.agentId, one.role]));
+  assert.deepEqual([roles(), s.hub.state('call_1')!.lead], [{ ag_ava: 'out', ag_ben: 'out' }, '']);
+  const asked = gated(t, s as never);
+  const line = async (body: string) => {
+    s.chats.send({ conversationId: s.call, body, authorId: 'human', mentions: [], meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+    for (let i = 0; i < 10; i += 1) { s.timers.advance(200); await s.flush(); }
+  };
+  await line('Wir machen am Montag weiter.');
+  await line('Und was sagt ihr alle dazu?');
+  assert.deepEqual([asked.length, s.executor.calls.length], [0, 0]);
+  assert.deepEqual(roles(), { ag_ava: 'out', ag_ben: 'out' });
+  await line('Ben, was war das Datum?');
+  assert.deepEqual([roles(), s.hub.state('call_1')!.lead], [{ ag_ava: 'out', ag_ben: 'in' }, 'ag_ben']);
+  assert.deepEqual(s.executor.calls.map((one) => one.request.agentId), ['ag_ben'], 'woken once');
+});
 
 test('an agent the person took out of the call does not come back when its name is said', async (t) => {
   const w = await world({ room: true });

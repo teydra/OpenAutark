@@ -2,7 +2,7 @@
 // whether the voice speaks. The call has one voice; the other agents listen at no cost, and per moment at most one small model
 // call for all.
 //   1. Hard rule first (code): a name said (names.ts: "Karla" = Carla) brings that agent in and marks it addressed;
-//      "alle / everyone" brings nobody new and keeps the voice live.
+//      "alle / everyone" brings nobody new and keeps the voice live. In a meeting that opened without agents this is a member's way in.
 //   2. Otherwise, while listening agents exist, the listener pass: a small model reads a roster card per listening agent
 //      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts) within GATE_TIMEOUT_MS.
 //      live false sets the voice quiet. Without a call floor each bid brings its agent in. With a floor every agent but the
@@ -215,8 +215,10 @@ export class Gate {
     const state = hub.state(callId);
     if (!state) return undefined;
     const candidates = this.toBringIn(callId, state);
-    // one that left by itself (call.leave, its voice hung up) comes back when it is called by its name; one the person took out does not
-    const present = state.agents.filter((agent) => agent.role !== 'out' || agent.by.startsWith('agent:'));
+    // called by its name comes in: one that left by itself (call.leave, its voice hung up) and a member a meeting opened without.
+    // One the person took out does not, nor one outside a pick
+    const callable = (agent: CallAgentState) => agent.by.startsWith('agent:') || (agent.by === 'start' && state.scope !== 'pick' && !this.deps.mayJoin(state, agent.agentId));
+    const present = state.agents.filter((agent) => agent.role !== 'out' || callable(agent));
     if (candidates.length === 0 && present.length < 2 && present.every((agent) => agent.role === 'in')) return this.unasked(callId, number, 'not asked'); // a 1:1: no Gate
     // 1. a name said
     const named = namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name })));

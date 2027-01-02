@@ -39,6 +39,7 @@ async function meeting(t: TestContext, settings: ConversationSettings = { room: 
   const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
   const holder = onPhone ? phone : owner;
   const { callId } = await holder.call<{ callId: string }>('calls.start', { conversationId, stay: 'first' });
+  for (const id of ['ag_cleo', 'ag_dax']) callHub(s)!.setRole(callId, id, 'listening', 'person'); // a room opens without them
   const target = { conversationId, callId };
   const ask = (id = 'ag_cleo') => requestRoomEnd(s, conversationId, callId, id);
   const read = (client = holder) => client.call<RoomEndResult>('calls.roomEnd', { ...target, action: 'read' });
