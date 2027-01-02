@@ -147,6 +147,11 @@ test('participants: who shows a video and which agent sees it; the voice hands e
   assert.match(text, /\nShow a video: Valentin \(screen, seen by Ava\), Mia \(camera\), Kim \(guest\) \(camera\)\. My voice sees none of it/);
   assert.match(text, /"Stop looking" is not the "Stop" that ends my talking/, 'or the voice says "Stopped." and the agent sees on (22.12.2026)');
   assert.doesNotMatch(callParticipants({ people, agents: [], shares: [] } as never, 'Valentin'), /Show a video/);
+  for (const sight of [undefined, 'sent', 'seen'] as const) { // "Do you see my screen now?" – "Sure.", before anyone had looked (02.01.2027, real call)
+    const brief = participantsText(['Valentin'], ['Ava'], ['Valentin (screen)'], sight);
+    assert.match(brief, /"Let me look\."/);
+    assert.doesNotMatch(brief, /"Sure\."/, 'no yes before the look');
+  }
   const names = callNames({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Valentin');
   assert.match(names, /Agents: Ava\./);
   assert.doesNotMatch(names, /Show a video|I hand over/, 'the model that tells the voices apart gets the names only');

@@ -175,15 +175,16 @@ final class UpdateCheck {
     }
 
     /** A newer release on screen: it downloads and installs by itself when it may (UpdateRelease.automatic; the try is
-     * remembered per version), else the update line offers it. */
+     * remembered per version) or waits loaded from an earlier run of the app, else the update line offers it. */
     private static void present(Activity activity, UpdateBar bar, Map<String, Object> release) {
         SharedPreferences preferences = preferences(activity);
         long now = System.currentTimeMillis();
-        if (!UpdateRelease.automatic(release, canInstall(activity), preferences.getLong("autoCode", -1), preferences.getLong("autoAt", 0), now)) {
+        boolean loaded = canInstall(activity) && SelfUpdate.kept(activity, release); // nothing to load again, so no wait between two tries
+        if (!loaded && !UpdateRelease.automatic(release, canInstall(activity), preferences.getLong("autoCode", -1), preferences.getLong("autoAt", 0), now)) {
             offer(activity, bar, release);
             return;
         }
-        preferences.edit().putLong("autoCode", Json.num(release, "versionCode", -1)).putLong("autoAt", now).apply();
+        if (!loaded) preferences.edit().putLong("autoCode", Json.num(release, "versionCode", -1)).putLong("autoAt", now).apply();
         SelfUpdate.startAutomatically(activity, release, bar::step, UpdateCheck::again);
     }
 

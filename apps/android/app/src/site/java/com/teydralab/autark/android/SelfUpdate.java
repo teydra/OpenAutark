@@ -358,7 +358,8 @@ final class SelfUpdate {
                 .remove("partId").remove("partSha").remove("partRead").apply();
     }
 
-    private static boolean kept(Context context, Map<String, Object> release) {
+    /** True when this release waits loaded and checked in Android's session. An install handed over no longer counts. */
+    static boolean kept(Context context, Map<String, Object> release) {
         SharedPreferences memory = memory(context);
         String sha256 = memory.getString("heldSha", null);
         try { return sha256 != null && sha256.equals(UpdateRelease.sha256(release)) && context.getPackageManager().getPackageInstaller().getSessionInfo(memory.getInt("heldId", -1)) != null; }
