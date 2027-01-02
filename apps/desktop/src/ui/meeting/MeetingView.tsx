@@ -197,7 +197,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
           {quiet && <p class="meeting-notice" role="status">You are in with another device too. Sound and microphone are off here.</p>}
           <RecordingSign conversationId={conversationId} />
-          {joined && !quiet && callId && roomMatching(chat) && <RoomInviteQuestion callId={callId} />}
+          {joined && !quiet && callId && roomMatching(chat) && <RoomInviteQuestion conversationId={conversationId} callId={callId} />}
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}

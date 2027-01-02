@@ -63,9 +63,16 @@ export function runtimeAgent(now: number): Agent {
   };
 }
 
+type HelperExtra = Pick<RouteRequest, 'needs' | 'exclude' | 'alsoUse'>;
+
+/** What the router is asked for one helper call; who only wants to know whether one could run asks choose() with the same. */
+export function helperRequest(now: number, extra: HelperExtra, effort?: Effort): RouteRequest {
+  return { agent: runtimeAgent(now), mode: { ...GENERAL_MODE, category: 'cheap-chat' }, ...(effort ? { effort } : {}), ...extra };
+}
+
 /** The route of one helper call. */
-export function routeHelper(deps: Pick<EngineRunnerDeps, 'router' | 'clock'>, extra: Pick<RouteRequest, 'needs' | 'exclude' | 'alsoUse'>, effort?: Effort): Promise<RouteDecision> {
-  return deps.router.route({ agent: runtimeAgent(deps.clock.now()), mode: { ...GENERAL_MODE, category: 'cheap-chat' }, ...(effort ? { effort } : {}), ...extra });
+export function routeHelper(deps: Pick<EngineRunnerDeps, 'router' | 'clock'>, extra: HelperExtra, effort?: Effort): Promise<RouteDecision> {
+  return deps.router.route(helperRequest(deps.clock.now(), extra, effort));
 }
 export interface EngineRunnerDeps {
   engines: EngineRegistry;

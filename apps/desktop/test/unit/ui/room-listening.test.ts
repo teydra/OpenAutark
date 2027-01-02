@@ -22,6 +22,8 @@ const stubs: Record<string, string> = {
     export const isMobile = signal(false), shownConversationId = signal(null), conversationMap = signal(new Map([['ch_room', { id: 'ch_room', chatRef: 'ref_1', settings: { room: true, access: 'company'} }]]));
     export const settings = signal({ preferences: { meetingInvites: 'ask' } });
     export const updatePreferences = async (patch) => { if (pc.saveFails) throw new Error('no link'); pc.saved.push(patch.meetingInvites); settings.value = { preferences: patch }; };`,
+  'meeting/room-topics.ts': `import { signal } from '@preact/signals'; export const topics = signal([{ conversationId: 'ch_room', callId: 'call_1', canMatch: true }, { conversationId: 'ch_room', callId: 'call_2', canMatch: true }]);
+    export const useRoomTopics = () => topics.value; export const roomTopic = (list, id, callId) => list.find((one) => one.conversationId === id && one.callId === callId);`,
   'lib/microphone.ts': 'export const openMicrophone = (listen, opts) => pc.open(listen, opts);',
   'chat/composer/device-speech.ts': 'export const deviceSpeech = { speaking: () => pc.speaking };',
   'lib/toasts.ts': 'export const toastError = () => { pc.errors++; };',
@@ -40,10 +42,10 @@ const bundle = await build({
     export { rememberAudio } from './chat/call/audio-devices.ts';
     import { session } from './lib/session.ts'; session.value = { kind: 'owner', allowedMethods: [] };
     export { onlyThisNow } from './meeting/room-listening.ts';
-    export { settings, conversationMap } from './lib/store.ts';
+    export { settings, conversationMap } from './lib/store.ts'; export { topics } from './meeting/room-topics.ts';
     export const here = signal({ conversationId: 'ch_room', callId: 'call_1' });
     export const show = (root) => { askPhoneRoutes(); const off = watchRoomWords(() => here.value);
-      act(() => render(h(() => here.value ? h(RoomInviteQuestion, { callId: here.value.callId }) : null, null), root)); return () => { off(); act(() => render(null, root)); }; };` },
+      act(() => render(h(() => here.value ? h(RoomInviteQuestion, here.value) : null, null), root)); return () => { off(); act(() => render(null, root)); }; };` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -74,6 +76,7 @@ interface Page {
   settings: { value: { preferences: { meetingInvites?: string } } };
   conversationMap: { value: Map<string, object> };
   onlyThisNow: { value: boolean };
+  topics: { value: { conversationId: string; callId: string; canMatch?: true }[] };
   here: { value: { conversationId: string; callId: string } | undefined };
   show(root: Node): () => void;
 }
@@ -204,6 +207,28 @@ test('"No" shares nothing and is not asked again; "Only this meeting" ends with 
     assert.equal(s.root.all('button').length, 0);
     assert.deepEqual(s.said(), []);
   });
+});
+
+test('without a plan that can find who fits nobody is asked; once there is one they are, and a yes stays a yes', async (t) => {
+  const { root, page, tap, beat, said } = await screen(t);
+  const topic = { conversationId: 'ch_room', callId: 'call_1' };
+  const buttons = () => root.all('button').length;
+  for (const list of [[], [topic], [{ ...topic, callId: 'call_2', canMatch: true as const }]]) {
+    page.topics.value = list;
+    await beat();
+    assert.equal(buttons(), 0, JSON.stringify(list));
+  }
+  page.topics.value = [{ ...topic, canMatch: true }];
+  await beat();
+  assert.equal(buttons(), 3, 'a plan was connected: now the question makes sense');
+  assert.deepEqual(said(), []);
+  await tap('Yes, always');
+  page.topics.value = [topic];
+  await beat();
+  page.topics.value = [{ ...topic, canMatch: true }];
+  await beat();
+  assert.equal(buttons(), 0, 'answered: not asked again when the plan comes back');
+  assert.ok(!said().includes('stop'));
 });
 
 test('audible tab sound withdraws the dictation ticket at once; when it is over, sharing starts again under a new one', async (t) => {

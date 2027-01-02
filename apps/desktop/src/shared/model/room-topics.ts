@@ -30,6 +30,8 @@ export interface RoomTopic {
   state: 'ready' | RoomAnswer | 'inside';
   offer?: string;
   question?: { id: string; name: string; text: string };
+  /** A plan on the PC that runs this meeting can find who fits now. Missing: it cannot, or that PC is older and does not say. */
+  canMatch?: true;
   requests: RoomRequest[];
 }
 

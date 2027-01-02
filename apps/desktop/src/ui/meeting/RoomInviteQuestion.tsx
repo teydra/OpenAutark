@@ -1,4 +1,4 @@
-// Asked once per person, in the first company meeting that looks for people and agents who fit its topic.
+// Asked once per person, in the first company meeting that looks for people and agents who fit its topic and has a plan that can.
 // The answer is a setting of theirs (Settings › Preferences), so no later meeting and no other device asks again.
 // Owns: the question and its three answers. Never: listens (room-listening.ts) or answers for anyone else.
 
@@ -8,12 +8,14 @@ import { can } from '../lib/session.ts';
 import { settings, updatePreferences } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { invitesFrom, onlyThisCall } from './room-listening.ts';
+import { roomTopic, useRoomTopics } from './room-topics.ts';
 
-export function RoomInviteQuestion({ callId }: { callId: string }) {
+export function RoomInviteQuestion({ conversationId, callId }: { conversationId: string; callId: string }) {
   const [saving, setSaving] = useState(false);
+  const topic = roomTopic(useRoomTopics(), conversationId, callId);
   // An older PC does not know this setting: there it is undefined, and nothing could keep the answer.
   if (settings.value?.preferences.meetingInvites !== 'ask' || invitesFrom(callId)
-    || !can('settings.update') || !can('calls.roomSpeech')) return null;
+    || !can('settings.update') || !can('calls.roomSpeech') || !topic?.canMatch) return null;
   const answer = async (meetingInvites: NonNullable<Preferences['meetingInvites']>, here = false) => {
     setSaving(true);
     if (here) onlyThisCall.value = callId;

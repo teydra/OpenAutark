@@ -24,7 +24,7 @@ a written record afterwards. They live on the Meetings page.
   meeting does not join. Needs: a PC with a screen.
 - **Who could help with this topic?** A company meeting invites by itself who fits what is being said: a
   colleague gets a private invitation with the topic, an agent is woken and decides whether to join. The first
-  such meeting asks each person once, "Invite people and agents who fit the topic?"; nothing they say is used
+  such meeting asks each person once, "Invite people and agents who fit the topic?" (only when a connected Claude or ChatGPT plan can do it now: without one, no question and no invitations); nothing they say is used
   before their yes. With no Live agent, short microphone clips may go to ChatGPT for transcription, and a plan
   model compares recent words with names and roles. It never switches on a microphone or skips admission. Try a
   concrete question from a colleague’s field and give it a minute or two. Muting stops it at once; the answer
