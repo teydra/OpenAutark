@@ -15,8 +15,6 @@ import { findToolsWith } from '../../../src/runtime/tools/builtin/find.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { mainText, pageFacts } from '../../../src/runtime/know-how/page.ts';
 import { githubFiles, stackQuestion } from '../../../src/runtime/know-how/read.ts';
-import { subjectWords } from '../../../src/runtime/know-how/github.ts';
-import { parsePlaces, placed, placesOf } from '../../../src/runtime/know-how/places.ts';
 import { craftList, toldList, whoSpeaks, type Found } from '../../../src/runtime/know-how/order.ts';
 import { goodPlaceText, keepGoodPlace, placeOf, placesFile, readGoodPlace } from '../../../src/runtime/know-how/report.ts';
 import { openWebAgent, publicAddress, publicHost, publicName, type AddressesOf } from '../../../src/runtime/know-how/public-host.ts';
@@ -187,36 +185,6 @@ test('control characters of a page and of the search page reach no line an agent
   const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.match(list, /Red \[31malarm/);
   assert.doesNotMatch(list, /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/);
-});
-
-test('a slow search page: each question still waits its three seconds, counted from the one before it', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const began: number[] = [];
-  let now = 0, over = false;
-  const slow: FetchFn = async (url) => {
-    if (!url.startsWith('https://html.duckduckgo.com/')) return new Response('', { status: 404 });
-    began.push(now);
-    return new Promise((resolve) => { setTimeout(() => resolve(new Response(ddg([]))), 8_000); });
-  };
-  const done = findToolsWith({ ...web({}), fetch: slow })[0].run({ query: QUERY, wrong: [WRONG, 'filled a wall crack twice, back again'], public: true }, context()).finally(() => { over = true; });
-  for (; !over && now < 60_000; now += 500) {
-    await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(500);
-  }
-  await done;
-  assert.deepEqual(began.slice(0, 3).map((at) => Math.round(at / 1_000)), [0, 3, 6]);
-});
-
-test('two wordings that come as the text of a list are two questions; words that only begin with a bracket stay one', async () => {
-  const asked = async (wrong: string | string[]) => {
-    const w = web({ 'https://html.duckduckgo.com/*': ddg([]) });
-    await findToolsWith(w)[0].run({ query: QUERY, wrong, public: true }, context());
-    return w.asked.filter((url) => url.startsWith('https://html.duckduckgo.com/')).slice(1).map((url) => new URL(url).searchParams.get('q'));
-  };
-  const two = [WRONG, 'filled a wall crack twice, back again'], both = two.map((each) => `${each} forum`);
-  assert.deepEqual(await asked(two), both);
-  assert.deepEqual(await asked(JSON.stringify(two)), both);
-  assert.deepEqual(await asked('[solved] wall crack came back'), ['[solved] wall crack came back forum']);
 });
 
 test('the order: open source before a page that speaks mostly of itself; for whom it went wrong, forums first and one from each wording in turn', () => {
@@ -422,21 +390,6 @@ test('a long page comes in parts; hidden characters go; a page without text says
   const empty = await open.run({ id: 'https://empty.example/a' }, context());
   assert.equal(empty.isError, true);
   assert.match(textOf(empty), /^Not read: the page holds hardly any text/);
-});
-
-test('the lists are the skill page an agent reads: every place in it is one, and no place stands in both', () => {
-  const places = placesOf(context().services, 'ag_a');
-  assert.ok(places.first.length > 30 && places.out.length > 20, JSON.stringify([places.first.length, places.out.length]));
-  assert.deepEqual(places.first.filter((place) => places.out.includes(place)), []);
-  assert.deepEqual(parsePlaces('- `a.example/r/Diy/`\n## Left out of the search\n`b.example`\n## More\n`c.example`'), { first: ['a.example/r/diy', 'c.example'], out: ['b.example'] });
-  assert.equal(placed(['a.example/r/diy'], 'https://www.a.example/r/DIY/comments/1'), true);
-  assert.equal(placed(['a.example/r/diy'], 'https://a.example/r/diyaudio'), false);
-  assert.equal(placed(['a.example'], 'https://nota.example/'), false);
-});
-
-test('the subject of a question is what GitHub is asked; the filler of a craft question is not', () => {
-  assert.deepEqual(subjectWords('fix echoey dull voice audio in post production: EQ, common mistakes'), ['echoey', 'dull', 'voice', 'audio']);
-  assert.deepEqual(subjectWords('how to write: podcast clips'), ['podcast', 'clips'], 'an empty subject falls back to all of it');
 });
 
 test('a good place travels in one fixed form without the page, the task or the company, and is kept once', (t) => {

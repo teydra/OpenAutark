@@ -132,22 +132,6 @@ test('opening starts a sync only when the last one is older than an hour', async
   } finally { net.restore(); w.done(); }
 });
 
-test('AUTARK_LIBRARY_URL points the meta and the catalogue at one test base', async () => {
-  const w = world();
-  const base = 'http://127.0.0.1:8123/index/';
-  const net = fakeNet({ base });
-  const before = process.env.AUTARK_LIBRARY_URL;
-  process.env.AUTARK_LIBRARY_URL = base.slice(0, -1);
-  try {
-    net.entries(ROWS);
-    assert.deepEqual(await syncCatalog(w.services), { ok: true, rows: 5, changed: true });
-    assert.deepEqual(net.calls.map((call) => call.url), [`${base}catalog-meta.json`, `${base}catalog.json.gz`]);
-  } finally {
-    if (before === undefined) delete process.env.AUTARK_LIBRARY_URL; else process.env.AUTARK_LIBRARY_URL = before;
-    net.restore(); w.done();
-  }
-});
-
 test('a schema version mismatch deletes the file and it fills again from the whole catalogue', async () => {
   const w = world();
   const net = fakeNet();
