@@ -33,6 +33,10 @@ test('words: exactly one time phrase is that time', () => {
   assert.equal(parseWhen('in 2 Stunden', NOW, TZ), NOW + 2 * 3_600_000);
 });
 
+test('seconds from now, as an agent writes a short nap', () => {
+  for (const value of ['in 40 seconds', '+40s', '40 sec', 'in 40s', 'PT40S']) assert.equal(parseWhen(value, NOW, TZ), NOW + 40_000, value);
+});
+
 test('no time: two phrases, words left over, and the lenient guesses Date.parse used to make', () => {
   for (const value of ['morgen oder Freitag', 'tomorrow morning-ish', 'tomorrow-ish', 'soon', 'call Paul tomorrow', '1', '12', '2026', 'foo 2026', 'Version 0.3.15']) {
     assert.equal(parseWhen(value, NOW, TZ), undefined, value);
