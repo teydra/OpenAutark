@@ -59,7 +59,7 @@ test('a command past its time: answered at once with its output so far, it goes 
   const id = idIn(text);
   assert.notEqual(out.isError, true, 'nothing failed: it runs on');
   assert.match(text, new RegExp(`^Still running after ${CALL_SECONDS} s, as ${id}; nothing was stopped, it goes on by itself\\. Its output comes to me by itself when it ends, on task_1: while I work, or it wakes me\\.`));
-  assert.match(text, /\nOutput so far:\nsrc\/a\.ts:1:needle\n/);
+  assert.match(text, /\nOutput so far:\nsrc\/a\.ts:1:needle\n\.+\n… \[still running: its last 512 characters not shown yet\]$/, 'a secret could be cut in half there');
   assert.doesNotMatch(text, /\?/, 'information, no question');
   f.turn.abort(); await flush();
   assert.equal(f.children[0].signal()?.aborted, false, 'the end of the turn does not reach it');
@@ -121,13 +121,24 @@ test('a look at it with wait: how it stands, or its result when it ends meanwhil
   await flush();
   f.comesIn();
   assert.match(textOf(await called), /still runs after 5 s/, 'what comes in ends this stay too');
+  let back = false;
+  const alone = f.run({ wait: id });
+  void alone.then(() => { back = true; });
+  await flush();
+  t.mock.timers.tick(CALL_SECONDS * 1000 - 1); await flush();
+  assert.equal(back, false, 'without `seconds` it stays as long as with any call');
+  t.mock.timers.tick(1);
+  assert.match(textOf(await alone), /it has not ended/);
   const last = f.run({ wait: id });
   await flush();
   f.children[0].stdout.emit('data', 'ok\n');
   f.children[0].close(0);
-  assert.equal(textOf(await last), `${id} ended after 5 s.\nexit 0\nok\n`);
+  assert.equal(textOf(await last), `${id} ended after ${5 + CALL_SECONDS} s.\nexit 0\nok\n`);
   await flush();
   assert.equal(f.wakes.length, 0);
+  const again = await f.run({ wait: id });
+  assert.equal(again.isError, true, 'read once: then it is gone');
+  assert.match(textOf(again), new RegExp(`^Nothing of mine runs here as ${id}`));
 });
 
 test('stop ends it and wakes nobody; another agent can neither look at it nor stop it', LIMIT, async (t) => {
@@ -141,11 +152,23 @@ test('stop ends it and wakes nobody; another agent can neither look at it nor st
   assert.equal((await f.run({ stop: id }, 'ag_other')).isError, true);
   assert.equal(f.children[0].signal()?.aborted, false, 'still running');
   const stopped = await f.run({ stop: id });
-  assert.notEqual(stopped.isError, true);
+  assert.deepEqual([stopped.isError, textOf(stopped)], [undefined, `Stopped ${id}.`]);
   assert.equal(f.children[0].signal()?.aborted, true, 'the abort reaches the shell spawn, which ends the process tree');
   await flush();
   assert.equal(f.wakes.length, 0);
   assert.equal((await f.run({ wait: id })).isError, true, 'nothing left to look at');
+});
+
+test('a turn that ends before the call is answered ends its command too', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture(t);
+  const pending = f.run({ command: 'npm test' });
+  await flush();
+  t.mock.timers.tick(3000); await flush();
+  f.turn.abort();
+  assert.match(textOf(await pending), /^exit killed\n/);
+  assert.equal(f.children[0].signal()?.aborted, true);
+  assert.equal(f.wakes.length, 0);
 });
 
 test('its time limit still ends it, and that end comes like any other', LIMIT, async (t) => {
