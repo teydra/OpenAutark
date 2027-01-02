@@ -204,6 +204,19 @@ test('a list goes on as one call: what ran shows at once, the next ones start, a
   assert.match(f.wakes[0].note!, /3 commands one after another: 3 ok, 0 failed, 0 not run[\s\S]*\[3\/3\] echo c[\s\S]*exit 0\nc\n/);
 });
 
+test('a list with background is answered at once and comes as one message', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture(t);
+  const text = textOf(await f.run({ background: true, commands: [{ command: 'echo a' }, { command: 'echo b' }] }));
+  assert.match(text, /^Started as bg_\w+; it runs by itself\./);
+  await flush();
+  f.children[0].close(0); await flush();
+  f.children[1].stdout.emit('data', 'b\n');
+  f.children[1].close(0); await flush();
+  assert.equal(f.wakes.length, 1);
+  assert.match(f.wakes[0].note!, /2 commands one after another: 2 ok, 0 failed, 0 not run[\s\S]*\[2\/2\] echo b[\s\S]*exit 0\nb\n/);
+});
+
 test('a parallel list stopped by its id ends every command of it, and no other one starts', LIMIT, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const f = fixture(t);
