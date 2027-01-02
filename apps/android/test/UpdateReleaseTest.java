@@ -197,8 +197,29 @@ public final class UpdateReleaseTest {
         // A failed download forgets the remembered release; "Try again" reads the feed anew instead of the stale SHA-256.
         String download = body(site, "private static void download(");
         check(download.indexOf("UpdateCheck.forget(context)") > 0 && download.indexOf("UpdateCheck.forget(context)") < download.lastIndexOf("failed("));
-        check(download.indexOf("UpdateRelease.verified(") < download.indexOf("stage(update)"));
-        check(download.contains("USER_ACTION_REQUIRED") && download.contains("else commit(update, false)"));
+        check(download.indexOf("UpdateRelease.verified(") < download.indexOf("ready(update)"));
+        // Owner 2.1.2027: a press never asks Android for its dialog; the install follows the press, through the same one way.
+        check(!site.contains("USER_ACTION_REQUIRED"));
+        String ready = body(site, "private static void ready(");
+        check(ready.indexOf("stage(update)") > ready.indexOf("keep(update)") && ready.contains("if (pressed) install(update)"));
+        // Owner 31.12.2026: loading ahead is silent. Only who pressed sees a percent; the line of the others stands still.
+        String loading = body(site, "private static void loading(");
+        check(loading.contains("if (pressed) step(value, now, null, null)") && loading.contains("else if (first) offer(release)"));
+        check(body(site, "private static void offer(").contains("\" is available\", -1, \"Update\", SelfUpdate::press"));
+        // A cut-off download goes on behind its last remembered byte, of this same release only, and a stop keeps it.
+        String begun = body(site, "private static Part begun(");
+        check(begun.contains("UpdateRelease.sha256(release).equals(memory.getString(\"partSha\", null))") && begun.contains("digest(in, read, digest)"));
+        String stopped = body(download, "if (session != null && ended != null && ended.stopped())");
+        check(!stopped.contains("discard(") && !stopped.contains("forgetPart(") && stopped.contains("unseen(release)"));
+        check(download.contains("openWrite(FILE, from, total)") && download.contains("fetch.into(out, from, digest)"));
+        check(body(site, "static void failed(").contains("pressed = false") && body(site, "static void later(").contains("pressed = false"));
+        // Loaded ahead without a screen: never installed there, never on mobile data.
+        check(!body(site, "static void ahead(").contains("install") && body(site, "static void ahead(").contains("finally { done.run(); }"));
+        String job = read(root, "app/src/site/java/com/teydralab/autark/android/UpdateJob.java");
+        check(job.contains("NETWORK_TYPE_UNMETERED") && read(root, "app/src/site/AndroidManifest.xml").contains("android:name=\".UpdateJob\""));
+        // Autark comes back only when it was in front, and the word is on the disk before Android ends the process.
+        String over = body(site, "private static void handOver(");
+        check(over.contains("activity.inFront()) memory.putLong(\"reopenAt\"") && over.indexOf("memory.commit()") < over.indexOf("commit(update)"));
         String silent = body(site, "static void pageIdle(");
         check(silent.indexOf("idle.allow(") < silent.indexOf("beginInstall()"));
         check(silent.lastIndexOf("idleNow(") > silent.indexOf("beginInstall()"));
@@ -207,9 +228,9 @@ public final class UpdateReleaseTest {
         // app started anew takes that session up before it would open another.
         String install = body(site, "private static void install(");
         check(install.indexOf("beginInstall()") > 0 && install.indexOf("beginInstall()") < install.indexOf("handOver(update)"));
-        check(!install.contains("discard(") && !install.contains("start(") && body(site, "private static void handOver(").contains("commit(update, true)"));
+        check(!install.contains("discard(") && !install.contains("start(") && body(site, "private static void handOver(").contains("commit(update)"));
         check(body(site, "private static void stage(").contains("() -> install(update)"));
-        check(download.indexOf("held(context") > 0 && download.indexOf("held(context") < download.indexOf("createSession("));
+        check(download.indexOf("held(context") > 0 && download.indexOf("held(context") < download.indexOf("begun(context") && download.indexOf("begun(context") < download.indexOf("begin(context"));
         check(body(site, "private static Staged held(").contains(".equals(UpdateRelease.sha256(release))"));
         check(!site.contains("Map<String, Object> current") && body(site, "static void failed(").contains("again"));
         // Owner 10.11.2026: a newer release goes through present(), which downloads by itself when automatic() allows it,
@@ -217,6 +238,10 @@ public final class UpdateReleaseTest {
         String present = body(updateCheck, "private static void present(");
         check(present.contains("UpdateRelease.automatic(") && present.contains("canInstall(activity)") && present.contains("offer(activity, bar, release)"));
         check(present.indexOf("putLong(\"autoCode\"") > 0 && present.indexOf("putLong(\"autoCode\"") < present.indexOf("SelfUpdate.startAutomatically("));
+        // 2.1.2027: an app started anew takes up what it had loaded at once; a failed install cannot repeat, handOver forgets it first.
+        check(present.contains("canInstall(activity) && SelfUpdate.kept(activity, release)") && present.contains("if (!loaded && !UpdateRelease.automatic("));
+        String handOver = body(site, "private static void handOver(");
+        check(handOver.indexOf("remove(\"heldId\")") > 0 && handOver.indexOf("memory.commit()") < handOver.indexOf("commit(update)"));
         check(start.contains("present(activity, bar, known)") && deliver.contains("present(shown, shown.updates(), release)"));
         check(!playBranch.contains("present("));
         check(body(updateCheck, "static boolean canInstall(").contains("canRequestPackageInstalls()"));
@@ -236,6 +261,10 @@ public final class UpdateReleaseTest {
         check(body(site, "static void failed(").contains("CONFIRM.clear()"));
         String receiver = read(root, "app/src/site/java/com/teydralab/autark/android/UpdateReceiver.java");
         check(body(receiver, "void onReceive(").contains("Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())"));
+        String reopens = body(receiver, "private static boolean reopens(");
+        check(reopens.contains("Settings.canDrawOverlays(context)") && reopens.contains("isInteractive()") && reopens.contains("remove(\"reopenAt\")"));
+        check(body(receiver, "void onReceive(").contains("if (MainActivity.shown() == null) installed(context)"));
+        check(body(receiver, "void onReceive(").contains("if (MainActivity.shown() == null && !stands(context)) installed(context)"));
         String installed = body(receiver, "private static void installed(");
         check(installed.contains("checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)"));
         // The banner channel replaces the quiet one of installs up to 0.3.28, never one the person turned down or off.
@@ -256,7 +285,7 @@ public final class UpdateReleaseTest {
         // Android 12+ honours SelfUpdate's USER_ACTION_NOT_REQUIRED only with this permission declared: the website build
         // has it, the main manifest and so the Play build do not.
         String own = "<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" />";
-        check(download.contains("setRequireUserAction(silent") && download.contains("PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED"));
+        check(body(site, "private static Part begin(").contains("setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)"));
         check(read(root, "app/src/site/AndroidManifest.xml").contains(own));
         check(!read(root, "app/src/main/AndroidManifest.xml").contains("UPDATE_PACKAGES_WITHOUT_USER_ACTION"));
         check(!Files.exists(Paths.get(root, "app/src/play/AndroidManifest.xml")));

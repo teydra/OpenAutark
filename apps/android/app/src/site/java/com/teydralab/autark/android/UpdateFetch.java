@@ -1,7 +1,8 @@
 // Owns: the way of the website APK's bytes from the release's address into the one open install session, hashed as they
 // pass. A connection that breaks is opened again by itself (phoneuse/Again, the caller's pace; every byte that came
 // starts the pace over) and goes on behind the last byte with an HTTP Range; now() ends a wait at once, for a person who
-// is back in the app. A server that ignores the Range sends the known bytes again, and they are skipped.
+// is back in the app, and stop() ends the download. What an earlier run of the app loaded counts too: `from` bytes and
+// their digest. A server that ignores the Range sends the known bytes again, and they are skipped.
 // Never: begins the session's file anew, tries again what another try cannot change (Refused: a missing or larger file,
 // a full phone), or judges the bytes – SelfUpdate compares size and SHA-256 with the release.
 package com.teydralab.autark.android;
@@ -33,24 +34,30 @@ final class UpdateFetch {
     private final Steps steps;
     private final Object wait = new Object();
     private boolean hurry;
+    private volatile boolean stopped;
+    private volatile HttpURLConnection current;
 
     UpdateFetch(String url, long total, Again.Pace pace, Steps steps) {
         this.url = url; this.total = total; this.pace = pace; this.steps = steps;
     }
 
     /** Writes exactly `total` bytes to `out`, however often the connection breaks, and returns their SHA-256 in hex. */
-    String into(OutputStream out) throws IOException, NoSuchAlgorithmException {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    String into(OutputStream out) throws IOException, NoSuchAlgorithmException { return into(out, 0, MessageDigest.getInstance("SHA-256")); }
+
+    /** The same behind the first `from` bytes, which are in the file already and in `digest`. */
+    String into(OutputStream out, long from, MessageDigest digest) throws IOException {
         byte[] buffer = new byte[64 * 1024];
-        long read = 0;
+        long read = from;
         int broken = 0;
         while (read < total) {
             long before = read;
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) new URL(url).openConnection();
+                if (stopped) throw new Refused("the download was stopped");
+                current = connection = (HttpURLConnection) new URL(url).openConnection();
                 try (InputStream in = open(connection, read)) {
                     while (read < total) {
+                        if (stopped) throw new Refused("the download was stopped");
                         int n = in.read(buffer);
                         if (n <= 0) throw new EOFException("the connection ended early");
                         if (read + n > total) throw new Refused("the file is larger than the release says");
@@ -78,6 +85,16 @@ final class UpdateFetch {
     void now() {
         synchronized (wait) { hurry = true; wait.notifyAll(); }
     }
+
+    /** Ends the download, also one that waits: into() ends with Refused. */
+    void stop() {
+        stopped = true;
+        HttpURLConnection open = current;
+        if (open != null) open.disconnect();
+        now();
+    }
+
+    boolean stopped() { return stopped; }
 
     /** The answer's bytes from `from` on. */
     private InputStream open(HttpURLConnection connection, long from) throws IOException {

@@ -5,6 +5,7 @@
 package com.teydralab.autark.android;
 
 import android.app.Activity;
+import android.content.Context;
 import java.util.Map;
 
 final class SelfUpdate {
@@ -13,6 +14,14 @@ final class SelfUpdate {
     private SelfUpdate() {}
 
     static boolean busy() { return false; }
+
+    static boolean covers() { return false; }
+
+    static boolean kept(Context context, Map<String, Object> release) { return false; }
+
+    static void later() {}
+
+    static void left(Context context) {}
 
     static void attach(Activity activity, UpdateBar.Progress progress) {}
 

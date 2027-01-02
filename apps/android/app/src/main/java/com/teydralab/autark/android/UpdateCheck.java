@@ -6,7 +6,8 @@
 // updates, a newer release downloads and installs by itself (UpdateRelease.automatic – SelfUpdate; Android installs at once
 // where it lets an app update itself, else its one confirm dialog); otherwise the line's "Update" does it. The
 // found release is remembered, so the line is there at once on the next start, even offline; after a failed download it
-// is forgotten, and "Try again" reads the feed anew before it downloads – by itself until the feed answers.
+// is forgotten, and "Try again" reads the feed anew before it downloads – by itself until the feed answers. While the app
+// is closed the website build looks too (find, UpdateJob), so the update is loaded before anyone waits for it.
 // The person's "Beta versions" switch (Settings › About, settings.preferences.betaVersions; the page says it as
 // {t:'beta', on}) is kept here for the looks without a page: on, the feed is the newest beta's while one is newer than the
 // official version; off, a beta is neither looked for nor offered nor installed, and the app on the phone stays.
@@ -121,6 +122,19 @@ final class UpdateCheck {
         preferences(context).edit().remove("release").remove("checkedAt").apply();
     }
 
+    /** For UpdateJob, off the main thread and without a screen: the newer release this person's app may load by itself, or
+     * null. It is remembered as a look's is. */
+    static Map<String, Object> find(Context context) throws IOException {
+        if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || !canInstall(context)
+                || UpdateRelease.source(installer(context), SelfUpdate.BUILT) == UpdateRelease.Source.PLAY) return null;
+        String json = feed(context);
+        Map<String, Object> release = UpdateRelease.newer(json, installedCode(context));
+        SharedPreferences.Editor memory = preferences(context).edit().putLong("checkedAt", System.currentTimeMillis());
+        if (release != null) memory.putString("release", json);
+        memory.apply();
+        return wanted(context, release);
+    }
+
     private static void look(Context context, long installed) {
         if (!SelfUpdate.BUILT) return; // the Play build has no feed, whoever asks
         SharedPreferences preferences = preferences(context);
@@ -161,21 +175,22 @@ final class UpdateCheck {
     }
 
     /** A newer release on screen: it downloads and installs by itself when it may (UpdateRelease.automatic; the try is
-     * remembered per version), else the update line offers it. */
+     * remembered per version) or waits loaded from an earlier run of the app, else the update line offers it. */
     private static void present(Activity activity, UpdateBar bar, Map<String, Object> release) {
         SharedPreferences preferences = preferences(activity);
         long now = System.currentTimeMillis();
-        if (!UpdateRelease.automatic(release, canInstall(activity), preferences.getLong("autoCode", -1), preferences.getLong("autoAt", 0), now)) {
+        boolean loaded = canInstall(activity) && SelfUpdate.kept(activity, release); // nothing to load again, so no wait between two tries
+        if (!loaded && !UpdateRelease.automatic(release, canInstall(activity), preferences.getLong("autoCode", -1), preferences.getLong("autoAt", 0), now)) {
             offer(activity, bar, release);
             return;
         }
-        preferences.edit().putLong("autoCode", Json.num(release, "versionCode", -1)).putLong("autoAt", now).apply();
+        if (!loaded) preferences.edit().putLong("autoCode", Json.num(release, "versionCode", -1)).putLong("autoAt", now).apply();
         SelfUpdate.startAutomatically(activity, release, bar::step, UpdateCheck::again);
     }
 
     /** True when Android already lets Autark install packages ("Install unknown apps" for Autark, allowed once). */
-    static boolean canInstall(Activity activity) {
-        try { return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls(); }
+    static boolean canInstall(Context context) {
+        try { return Build.VERSION.SDK_INT < 26 || context.getPackageManager().canRequestPackageInstalls(); }
         catch (RuntimeException error) { return false; }
     }
 
@@ -196,21 +211,21 @@ final class UpdateCheck {
     }
 
     /** The package that installed this app (com.android.vending for Google Play), or null when unknown (adb, a file manager). */
-    static String installer(Activity activity) {
+    static String installer(Context context) {
         try {
-            if (Build.VERSION.SDK_INT >= 30) return activity.getPackageManager().getInstallSourceInfo(activity.getPackageName()).getInstallingPackageName();
-            return legacyInstaller(activity);
+            if (Build.VERSION.SDK_INT >= 30) return context.getPackageManager().getInstallSourceInfo(context.getPackageName()).getInstallingPackageName();
+            return legacyInstaller(context);
         } catch (PackageManager.NameNotFoundException | RuntimeException error) {
             return null;
         }
     }
 
     @SuppressWarnings("deprecation")
-    private static String legacyInstaller(Activity activity) { return activity.getPackageManager().getInstallerPackageName(activity.getPackageName()); }
+    private static String legacyInstaller(Context context) { return context.getPackageManager().getInstallerPackageName(context.getPackageName()); }
 
-    static long installedCode(Activity activity) {
+    static long installedCode(Context context) {
         try {
-            PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
             return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : legacyCode(info);
         } catch (PackageManager.NameNotFoundException error) {
             return Long.MAX_VALUE;
