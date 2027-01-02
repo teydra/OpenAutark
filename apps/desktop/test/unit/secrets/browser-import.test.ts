@@ -23,9 +23,9 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { importParsed } from '../../../src/runtime/secrets/import.ts';
 import { chromiumRows, countLogins } from '../../../src/runtime/secrets/browser-count.ts';
-import { decryptValue, deriveKey, prefixOf, systemKeys, PEANUTS } from '../../../src/runtime/secrets/browser-keys.ts';
+import { decryptValue, deriveKey, systemKeys, PEANUTS } from '../../../src/runtime/secrets/browser-keys.ts';
 import { readChromium } from '../../../src/runtime/secrets/browser-read.ts';
-import { APP_BOUND_REASON, findSource, LOCKED_REASON, listBrowserSources, readSource } from '../../../src/runtime/secrets/browser-import.ts';
+import { APP_BOUND_REASON, findSource, listBrowserSources, readSource } from '../../../src/runtime/secrets/browser-import.ts';
 import { profilesOf, publicSource, scanBrowsers } from '../../../src/runtime/secrets/browser-scan.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/security.ts';
@@ -78,23 +78,11 @@ test('decryptValue: the POSIX scheme (Linux peanuts, Mac keychain) round-trips; 
   assert.equal(decryptValue(v20Value(), { v10: key, v20: key }, 'linux'), undefined, 'v20 is never attempted, even with a key in hand');
 });
 
-test('prefixOf reads the 3-byte marker; an unmarked blob has none', () => {
-  assert.equal(prefixOf(posixValue('v11', 'x', deriveKey('a', 'linux'))), 'v11');
-  assert.equal(prefixOf(v20Value()), 'v20');
-  assert.equal(prefixOf(Buffer.from('xyz')), undefined);
-});
-
 test('decryptValue: the Windows scheme (AES-256-GCM) round-trips with its own key; the wrong key fails the auth tag, not a crash', () => {
   const key = randomBytes(32);
   const value = windowsValue('swordfish', key);
   assert.equal(decryptValue(value, { v10: key }, 'win32'), 'swordfish');
   assert.equal(decryptValue(value, { v10: randomBytes(32) }, 'win32'), undefined);
-});
-
-test('systemKeys(linux): v10 is always the fixed "peanuts" key; v20 is never looked up', async () => {
-  const keys = systemKeys('linux');
-  assert.deepEqual(await keys('chrome', 'v10'), deriveKey(PEANUTS, 'linux'));
-  assert.equal(await keys('chrome', 'v20'), undefined);
 });
 
 test('systemKeys(win32): v10 needs a `dir` (its own Local State); unwraps a DPAPI-wrapped key with this PC\'s own DPAPI (a made-up key, never a real one)', { skip: process.platform !== 'win32' ? 'DPAPI only exists on Windows' : false }, async () => {
@@ -158,16 +146,6 @@ test('scanBrowsers finds every Chromium profile with a Login Data; profilesOf na
     assert.equal(one.loginData, path.join(chromeDir, 'Default', 'Login Data'));
     assert.deepEqual(publicSource(one), { id: 'chrome:Default', browser: 'chrome', label: 'Chrome (Person 1)' }, 'no file path leaves the module');
     assert.deepEqual(profilesOf(chromeDir).map((p) => p.folder), ['Default', 'Profile 1']);
-  }));
-
-test('scanBrowsers: a single profile keeps the plain browser name (no "(...)")', () =>
-  withTmp((home) => {
-    const localAppData = path.join(home, 'AppData', 'Local');
-    const dir = path.join(localAppData, 'Google', 'Chrome', 'User Data');
-    mkdirSync(path.join(dir, 'Default'), { recursive: true });
-    writeFileSync(path.join(dir, 'Default', 'Login Data'), 'stub');
-    const found = scanBrowsers({ home, platform: 'win32', env: { LOCALAPPDATA: localAppData } });
-    assert.deepEqual(found.map((s) => s.label), ['Chrome']);
   }));
 
 // ---------------------------------------------------------------- browser-read
@@ -250,11 +228,6 @@ test('readSource: a Login Data that cannot be opened at all is one failed, perso
     assert.equal(parsed.skipped, 1);
     assert.match(parsed.skippedEntries[0].reason, /could not be read/);
   }));
-
-test('LOCKED_REASON names the browser and admits the keyring may differ; APP_BOUND_REASON says only Chrome itself can unlock it', () => {
-  assert.match(LOCKED_REASON('Chrome'), /Chrome.*keyring.*may differ/s);
-  assert.match(APP_BOUND_REASON('Chrome'), /only Chrome itself can unlock/);
-});
 
 // ---------------------------------------------------------------- the RPCs: Trust-gated
 

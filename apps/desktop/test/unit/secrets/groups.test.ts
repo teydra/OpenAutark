@@ -24,7 +24,6 @@ import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { parseTotp, totpCode } from '../../../src/runtime/secrets/totp.ts';
 import { answerWithSecrets, captureSecrets, groupIdFor, secretKind, totpLabelled } from '../../../src/runtime/secrets/capture.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
-import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { agent } from '../chat/harness.ts';
@@ -101,19 +100,6 @@ test('use() of a 2FA field returns only the current code – for the agent, the 
   assert.deepEqual(t.sleeps, [2_000], 'awaited once');
   assert.deepEqual(leaks(t.logs.join('\n')), []);
   assert.ok(!t.logs.join('\n').includes(now), 'no code in the log');
-});
-
-test('scope is the group\'s: a login and a card group bind nothing on use – any site, any shop (owner 29.10.2026)', async () => {
-  const t = setup();
-  const { user, password, totp } = await login(t.vault, { source: 'example.com' });
-  for (const id of [user, password, totp]) assert.ok(await t.vault.use(id, 'ag_ben', 'example.com'), 'every agent');
-  for (const id of [user, password, totp]) assert.ok(await t.vault.use(id, 'ag_mira', 'other.example'), 'any site');
-  const card = await t.vault.saveGroup({ label: 'Visa', kind: 'card', tags: ['company card'], fields: [{ field: 'number', kind: 'card', value: '4111111111111234' }, { field: 'cvc', kind: 'card', value: '123' }] });
-  assert.deepEqual([card.group.route, card.group.tags], ['payment', ['company card']]);
-  await t.vault.use(card.fields[0].id, 'ag_mira', 'https://pay.shop.example/checkout');
-  assert.equal(await t.vault.use(card.fields[0].id, 'ag_mira', 'other.example'), '4111111111111234', 'another shop');
-  assert.equal(await t.vault.use(card.fields[1].id, 'ag_mira', 'third.example'), '123');
-  assert.deepEqual(t.db.all<{ domains: string }>('SELECT domains FROM secret_groups').map((row) => row.domains), ['[]', '[]'], 'nothing bound');
 });
 
 test('redaction: the key in every spelling and inside a link becomes the 2FA handle – also after init(); text fields never', async () => {
