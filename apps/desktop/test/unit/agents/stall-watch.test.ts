@@ -1,5 +1,5 @@
 // B-044 engine stall watchdog (agents/stall-watch.ts, agents/turn-attempt.ts): an engine quiet for
-// 10 min (65 min while a tool call runs – the command cap and five minutes, 04.12.2026) is cut and the attempt ends 'unavailable' ("The engine stopped
+// 10 min (65 min while a tool call runs; longer than any call of ours stays open – a command goes on by itself, 2.1.2027) is cut and the attempt ends 'unavailable' ("The engine stopped
 // responding.") – an account failure, so failover applies; events and call ends restart the quiet time;
 // the turn's own abort wins (no stall). B-080: the cut names how long the engine was silent (quietMs); a stall is our own
 // engine process, so the account does not cool (accounts/failure.ts). 6.1.23: the account's limits pushes are no sign of a turn's life.
@@ -9,7 +9,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
 import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, sameFailure, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
-import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/builtin/command.ts';
+import { MAX_STAY_SECONDS } from '../../../src/runtime/waits/late.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { accountFailure, recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
@@ -49,7 +49,7 @@ test('quiet for 10 minutes: the attempt is cut as unavailable', () => {
   assert.ok(reason instanceof WorkforceError && reason.code === 'unavailable' && reason.message === STALL_MESSAGE);
 });
 
-test('events restart the quiet time; a running tool call allows the longest command and five minutes', () => {
+test('events restart the quiet time; a running tool call allows more than the longest stay with a call', () => {
   const { watch, run } = rig();
   watch.start();
   run(9 * MINUTE);
@@ -57,11 +57,11 @@ test('events restart the quiet time; a running tool call allows the longest comm
   run(9 * MINUTE);
   assert.equal(watch.stalled, false, 'an event 9 minutes in moves the limit');
   watch.call('call_1', true);
-  run(MAX_COMMAND_SECONDS * 1000);
-  assert.equal(watch.stalled, false, 'a command may run its whole cap');
-  run(STALL_TOOL_MS - MAX_COMMAND_SECONDS * 1000);
+  run(MAX_STAY_SECONDS * 1000);
+  assert.equal(watch.stalled, false, 'a call may be stayed with as long as an agent can choose');
+  run(STALL_TOOL_MS - MAX_STAY_SECONDS * 1000);
   assert.equal(watch.stalled, true);
-  assert.ok(STALL_TOOL_MS > MAX_COMMAND_SECONDS * 1000);
+  assert.ok(STALL_TOOL_MS > MAX_STAY_SECONDS * 1000);
   assert.equal(STALL_TOOL_MS, 65 * MINUTE);
 });
 
