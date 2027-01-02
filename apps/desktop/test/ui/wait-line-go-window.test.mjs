@@ -1,6 +1,7 @@
 // 2.1.189: a long wait lets its agent go – and what it waits for stays readable, in the real window, over the scripted
 // fake engine:
-//  3. a command that ran in the turn moves to the background: the turn ends, the command runs on, its end wakes the agent;
+//  3. a command that takes longer than its call stays goes on by itself: the turn ends, the command runs on, its end wakes
+//     the agent;
 //  4. a part whose turn is over waits for its command: its row (closed and opened), its column on the Activity page and its
 //     page say for what and since when.
 // The two waits of a whole agent are in wait-line-window.test.mjs; both share lib/wait-line.mjs (how a look works).
@@ -18,24 +19,22 @@ const splitCall = (goal, parts) => `[[tool:agents.split ${JSON.stringify({ goal,
 
 test('a long wait lets its agent go', { timeout: 900_000, skip }, async (t) => {
   const {
-    shots, page, rpc, manager, errors, problems, expect, looks, go, openChat, openActivity, newChat, send, results, wakesOf,
+    shots, page, rpc, manager, errors, problems, expect, looks, go, openChat, openActivity, newChat, send, wakesOf,
     commandId, quiet, woken, waitingLine, checkLine, barGone,
   } = await openWaitWindow(t, 'wait-99-go-at-the-end.png');
 
-  // ---- 3. A command that runs in the turn moves to the background. As a reading command it is held after 15 s
-  // (command-kinds.ts); the pause after it keeps the turn alive until the line that moves it is there.
-  const move = await newChat('Long read');
-  await openChat(move);
-  await send(move, `Read it. ${exec({ command: 'echo "$(sleep 80)done"' })} ${exec({ command: 'sleep 25' })}`);
-  const held = await commandId(move, /\{wait: "(run_[0-9a-f]{8})"/, 'the reading command goes on past its first 15 s and gets an id', 45_000);
-  await send(move, `Go on without it. ${exec({ wait: held.id, background: true })}`);
+  // ---- 3. A command that takes longer than its call stays goes on by itself: the turn has its answer after `seconds`
+  // and goes on to the pause, which keeps it alive for the look.
+  const long = await newChat('Long read');
+  await openChat(long);
+  await send(long, `Read it. ${exec({ command: 'echo "$(sleep 100)done"', seconds: 20 })} ${exec({ command: 'sleep 25' })}`);
+  await commandId(long, /Still running after 20 s, as (bg_[0-9a-f]{8})/, 'the command goes on past its call and gets an id', 45_000);
   await waitingLine('a pause of the turn itself');
   await looks('wait-05-pause', [WIDE], checkLine('Waiting for a pause of 25 s', 'Waiting for a pause'));
-  await until(() => results(held.run), (texts) => texts.some((text) => text.includes(`runs on in the background as ${held.id}`)), 'the same turn moves the command to the background', 60_000);
-  await barGone('the command moved to the background', 15_000);
-  await quiet(move, 'the turn ends right after the move');
-  assert.equal((await wakesOf(move)).length, 0, 'the turn is over while the command still runs');
-  await woken(move, 'the end of the moved command wakes the agent', 120_000);
+  await quiet(long, 'the turn ends with the command still running', 60_000);
+  await barGone('the turn is over', 15_000);
+  assert.equal((await wakesOf(long)).length, 0, 'the turn is over while the command still runs');
+  await woken(long, 'the end of the command wakes the agent', 120_000);
 
   // ---- 4. A part whose turn is over waits for its command. A second part works on, so the chat keeps its line and list.
   const parted = await newChat('App update');
