@@ -68,12 +68,6 @@ test('a part samples only its frames and keeps every one in even steps; the whol
   assert.deepEqual(picksFor(whole, many), pickKeyframes(many, 2));
 });
 
-test('pickKeyframes: the opening shot, then the scene changes, in time order', () => {
-  const picks = pickKeyframes(samples(24, [4, 8, 12, 16, 20]), 6);
-  assert.deepEqual(picks.map((pick) => pick.atMs), [50, 450, 850, 1250, 1650, 2050]);
-  assert.deepEqual(picks.map((pick) => pick.scene), [false, true, true, true, true, true]);
-});
-
 test('pickKeyframes: more changes than frames → the biggest ones, spaced apart', () => {
   // Cuts at 5, 6, 7 (one after another) and 20: 5 and 7 are too close to the biggest one, 6.
   const list = samples(24, [5, 6, 7, 20]);

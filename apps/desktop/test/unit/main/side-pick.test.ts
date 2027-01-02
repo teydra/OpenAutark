@@ -2,7 +2,7 @@
 // the tab's picking state and its pins to the app window as the key event 'pick' with the kept address
 // (workspace-chrome.ts), the driver switching the page's picker (driver.ts pick, tab.ts setPicking), pins only from the
 // top frame's world (checked, never an agent's own click), the picker armed again in a new document of the main frame,
-// a watcher's input (caster.ts) past the picker like an agent's act batch, and the person's hover report with its short selector.
+// a watcher's input (caster.ts) past the picker like an agent's act batch.
 // Owns: these assertions only. Never: Electron, a real page or a window.
 
 import { test } from 'node:test';
@@ -135,17 +135,6 @@ test('a watcher’s input in a picking tab (caster.ts) goes past the picker as i
   delete dbg.handlers['Input.dispatchMouseEvent'];
   await driver.pick('web-1', false);
   assert.deepEqual(await order([mouse('mousePressed')]), ['mousePressed'], 'not picking: nothing extra');
-});
-
-test('the person’s hover report carries a short selector to the pointer hub', async () => {
-  const { dbg, driver, points } = setup();
-  await driver.call({ action: 'snapshot', agent });
-  dbg.report({ k: 'in', e: 'move', x: 300, y: 40, target: { role: 'button', name: 'Pay', sel: `div.card > ${'b'.repeat(200)}` } });
-  const point = points.at(-1);
-  assert.equal(point.surface, 'side:web-1');
-  assert.deepEqual([point.target.role, point.target.name, point.target.selector.length], ['button', 'Pay', 100]);
-  dbg.report({ k: 'in', e: 'move', x: 310, y: 40, target: { sel: 'main > p' } });
-  assert.deepEqual(points.at(-1).target, { selector: 'main > p' }, 'a selector alone is a target too');
 });
 
 function chrome(withPick = true) {

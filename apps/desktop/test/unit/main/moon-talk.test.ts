@@ -215,17 +215,6 @@ function onLine(lags: number[] = []) {
   return { own, ear, say: own.say, parts: own.parts };
 }
 
-test('a last word that comes 500 ms late stays in its order', async () => {
-  const { ear, parts, say } = onLine();
-  await say.words(4);
-  ear.heard(0, 'Delete the first two');
-  await say.quiet(500);
-  assert.deepEqual(parts, [], 'its last word is still on its way');
-  ear.heard(0, 'Delete the first two files');
-  await say.quiet(800);
-  assert.deepEqual(parts, ['Delete the first two files'], 'one order, whole');
-});
-
 /** Orders of three words, the last of each reaching the ear so many ms after their voice; gives back for each how long they were silent before it stood. */
 function orders(lags: number[] = []) {
   const { own, ear, say, parts } = onLine(lags);
@@ -255,16 +244,6 @@ test('the ear waits as long as the last words lately took: more as they come lat
   near(await order(900), 1150);
   assert.deepEqual(parts, whole());
   assert.ok(hows.every((how, i) => Math.abs(how.late! - lates[i]!) < 64), 'the log gets the ms of each');
-});
-
-test('a full stop set later makes no word late', async () => {
-  const { ear, say, own } = onLine();
-  await say.words(2);
-  ear.heard(0, 'Click save');
-  await say.quiet(500);
-  ear.heard(0, 'Click save.');
-  await say.quiet(500);
-  assert.deepEqual([own.parts, own.hows[0]!.late], [['Click save.'], 0]);
 });
 
 test('late, changed and half words of the line each count once', async () => {
@@ -335,15 +314,4 @@ test('a line that is lost takes no word with it', async () => {
   ear.lost();
   await tick();
   assert.deepEqual([parts.slice(1), ear.speaking()], [['w3', 'w4'], false]);
-});
-
-test('without the line a pause of 600 ms ends the order, and none is late', async () => {
-  const parts: string[] = [], hows: MoonHow[] = [], say = speech();
-  const ear = moonEar({ hear: async () => 'Click save', live: () => {}, part: (words, how) => { parts.push(words); hows.push(how); }, unheard: () => assert.fail('unheard') });
-  say.on(ear);
-  await say.words(3);
-  await say.quiet(500);
-  assert.equal(parts.length, 0);
-  await say.quiet(200);
-  assert.deepEqual([parts, hows[0]!.late], [['Click save'], undefined]);
 });

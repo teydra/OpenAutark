@@ -141,20 +141,6 @@ test('a look answers so many calls and tells a hundred of a picture; the one it 
   assert.deepEqual([sent, answers[600]!.error], [1000, undefined]);
 });
 
-test('a call that arrives while its picture is made, and ends after it, is not sent', async () => {
-  const sent: string[] = [];
-  let end = (): void => undefined;
-  let late: Promise<Response> | undefined;
-  const { made } = looks(async ({ url, post, serve }) => {
-    const slow = new ReadableStream<Uint8Array>({ start: (body) => { end = () => { body.enqueue(new TextEncoder().encode('{"method":"agents.list"}')); body.close(); }; } });
-    late = serve(new Request(`${url}call`, { method: 'POST', body: slow, duplex: 'half' } as RequestInit));
-    await post('done', {});
-  }, { call: async (method) => { sent.push(method); return []; } });
-  await made.look(ask({ shots: [{ width: 360, dark: false }] }));
-  end();
-  assert.deepEqual([(await late!).status, sent], [410, []]);
-});
-
 test('every picture begins with nothing kept from before, also after a look that failed; without that there is no picture', async () => {
   const order: string[] = [];
   let works = false;

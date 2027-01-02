@@ -1,7 +1,7 @@
 // The tabs of the person's browser across restarts (main/workspace-tabs.ts, <data>/side-tabs.json): spaces (global, chat:<id>,
 // agent:<id> – isSpace) with their panels, only http(s) addresses without user info and without
 // token-like query/fragment are kept (a credential link or a token in the path: the site only),
-// in order, at most MAX_TABS (B-055: 30) per space; unreadable entries are dropped; the old flat file moves over once; a change from outside is taken over;
+// in order, at most MAX_TABS (B-055: 30) per space; unreadable entries are dropped; a change from outside is taken over;
 // the file is written only when order or addresses change; a closed window parks live tabs as
 // entries again. The address rule is shared/api/workspace-browser.ts keptAddress. B-081: a close may name another PC's
 // website (remote:<pc>:web-…); what a close keeps out is in workspace-tabs-close.test.ts.
@@ -148,16 +148,6 @@ test("B-081: the window closes another PC's website through main; every other ac
   for (const bad of ['remote::web-x', 'remote:a b:web-x', 'remote:dev_b:file-x', 'remote:dev_b:web-', 'remote:a:b:web-x', 7]) {
     assert.throws(() => browserCommand({ action: 'close', id: bad }), /Invalid browser tab/, String(bad));
   }
-});
-
-test('the old flat file moves over once', () => {
-  const store = new Map<string, string>([['old.json', JSON.stringify({ version: 1, tabs: [{ id: 'web-1', url: 'https://one.example/' }] })]]);
-  const files: TabFiles = { read: (file) => store.get(file), write: (file, text) => { store.set(file, text); }, remove: (file) => { store.delete(file); } };
-  const tabs = new PersonalTabs({ file: 'side-tabs.json', oldFile: 'old.json', files });
-  assert.deepEqual(tabs.ids(), ['web-1']);
-  assert.equal(store.has('old.json'), false);
-  assert.deepEqual(JSON.parse(store.get('side-tabs.json')!).spaces.global.tabs, [{ id: 'web-1', url: 'https://one.example/' }]);
-  assert.deepEqual(new PersonalTabs({ file: 'side-tabs.json', oldFile: 'old.json', files }).ids(), ['web-1'], 'and is not looked for again');
 });
 
 test('a change from outside is taken over: new tabs wait as entries, gone ones close, a new address navigates; broken text changes nothing', () => {

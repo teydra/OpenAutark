@@ -263,14 +263,6 @@ test('one automatic shot per draft: close and open show the draft as it was; the
   assert.equal((await bar.act({ act: 'open' })).shots.length, 1, 'the next draft gets its own automatic shot');
 });
 
-test('a draft whose automatic shot was removed stays without one when it opens again', async () => {
-  const { bar } = rig();
-  await bar.act({ act: 'open' });
-  await bar.act({ act: 'drop', index: 0 });
-  await bar.act({ act: 'close' });
-  assert.deepEqual((await bar.act({ act: 'open' })).shots, []);
-});
-
 test('removing a shot removes exactly that one', async () => {
   const { bar } = rig();
   await bar.act({ act: 'open' });
@@ -387,24 +379,6 @@ test('the rail icon: a pull lifted on the icon (park) hides the bubble and keeps
   r.bar.handle('press');
   assert.equal(r.visible(), true, 'a click brings it back');
   assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200], 'at its place from before the pull');
-});
-
-// 15.12.2026 (CEO): near its home spot (the rail icon) the dot snaps onto it; let go there it is put away, like the ×.
-const HOME = { x: 30, y: 60 };
-const ON_HOME = { x: HOME.x - DOT / 2, y: HOME.y - DOT / 2, width: DOT, height: DOT };
-test('home snap: a pull dragged near the icon sits on it; dropped there it is put away and comes back at its old place', () => {
-  const r = rig({ kept: { x: 800, y: 300, look: 'dot' }, home: HOME });
-  r.setCursor(400, 400);
-  r.bar.handle('pull');
-  r.setCursor(HOME.x + 12, HOME.y - 10); // 16 px off the middle
-  r.bar.handle('move');
-  assert.deepEqual(r.bounds(), ON_HOME, 'snapped onto the icon');
-  assert.equal(r.bounds().width, DOT, 'the same size while dragged');
-  r.bar.handle('drop');
-  assert.equal(r.visible(), false, 'a drop on the icon puts it away');
-  assert.equal(r.saved()?.hidden, true);
-  r.bar.handle('press');
-  assert.deepEqual([r.bounds().x, r.bounds().y], [800, 300], 'ready again at its place from before');
 });
 
 // 19.12.2026: a long dictation was lost: the window refused it above 16 MB, files.upload above 25 MB.

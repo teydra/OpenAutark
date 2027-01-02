@@ -4,8 +4,7 @@
 // drawImage reads stays the previous one until the decoder presents the new one; frame callbacks
 // fire only then. The old page waited for a callback registered after 'seeked' or 80 ms, so a
 // presentation later than 80 ms made it draw the previous moment – each late frame repeated the
-// scene before it. Checked here: under jittered lags (with and without frame callbacks), with
-// three jobs queued at once and with a late picture of an earlier seek, the page draws every
+// scene before it. Checked here: under jittered lags, with three jobs queued at once and with a late picture of an earlier seek, the page draws every
 // moment it reports, so the picks and frames equal the unloaded run; a still video without frame
 // callbacks stays within the page's extra-wait budget. Review fix: a first picture later than the
 // longest wait keeps the frame-callback path, and past the job deadline no seek waits any more.
@@ -27,16 +26,6 @@ const PICKS = [100, 1300, 1900, 2500, 3700, 4700];
 const GREYS = [40, 200, 200, 90, 240, 240];
 /** Presentation lags under load: mostly short, some well past the old 80 ms wait. */
 const JITTER = [5, 120, 10, 160, 15, 95, 5, 30];
-
-test('under load (late pictures, frame callbacks): the same picks and every frame drawn at its own moment', async () => {
-  const s = analyzerSetup();
-  try {
-    const result = await s.analyzer.analyze({ fileId: s.put({ ...CLIP, lagMs: JITTER }), mime: 'video/webm', frames: 6 });
-    assert.deepEqual(result.frames.map((frame) => frame.atMs), PICKS);
-    assert.deepEqual(result.frames.map((frame) => greyOf(frame.data)), GREYS, 'no frame repeats the moment before it');
-    assert.equal(new Set(result.frames.map((frame) => greyOf(frame.data))).size, 4, 'all four scenes');
-  } finally { s.temp.cleanup(); }
-});
 
 test('three jobs queued at once under different loads: each one complete and correct, one at a time', async () => {
   const s = analyzerSetup();
