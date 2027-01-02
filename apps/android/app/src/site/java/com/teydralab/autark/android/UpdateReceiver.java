@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 
 public final class UpdateReceiver extends BroadcastReceiver {
@@ -29,14 +30,24 @@ public final class UpdateReceiver extends BroadcastReceiver {
     /** Longer ago than this the person is elsewhere (Google's check of an app can take a minute). */
     private static final long REOPEN_MS = 3 * 60_000L;
     private static final long OPENED_MS = 4_000L;
+    /** Android clears up after the old version at the same moment and can take the new one's notice along (measured 2.1.2027
+     * on a slow phone: neither app nor notice was left), so it is looked at once more. */
+    private static final long STANDS_MS = 2_000L;
+    private static final int INSTALLED_ID = 7;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
-            if (!reopens(context)) { installed(context); return; }
+            boolean opens = reopens(context);
             PendingResult result = goAsync();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try { if (MainActivity.shown() == null) installed(context); } finally { result.finish(); }
-            }, OPENED_MS);
+            Handler main = new Handler(Looper.getMainLooper());
+            main.postDelayed(() -> {
+                try { if (MainActivity.shown() == null) installed(context); }
+                finally {
+                    main.postDelayed(() -> {
+                        try { if (MainActivity.shown() == null && !stands(context)) installed(context); } finally { result.finish(); }
+                    }, STANDS_MS);
+                }
+            }, opens ? OPENED_MS : 0);
             return;
         }
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
@@ -74,6 +85,13 @@ public final class UpdateReceiver extends BroadcastReceiver {
         catch (RuntimeException refused) { return false; }
     }
 
+    private static boolean stands(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return true;
+        for (StatusBarNotification shown : manager.getActiveNotifications()) if (shown.getId() == INSTALLED_ID) return true;
+        return false;
+    }
+
     private static void installed(Context context) {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -97,7 +115,7 @@ public final class UpdateReceiver extends BroadcastReceiver {
         }
         Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        manager.notify(7, AppNotices.branded(builder)
+        manager.notify(INSTALLED_ID, AppNotices.branded(builder)
                 .setContentTitle("Autark" + (version == null ? "" : " " + version) + " is installed")
                 .setContentText(UseConsent.agreed(context) && !UseConsent.available(context) ? "One step is left for phone use. Tap to open." : "Tap to open.").setContentIntent(tap).setAutoCancel(true).build());
     }
