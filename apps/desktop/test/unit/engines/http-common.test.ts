@@ -3,7 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HttpEngineError, endpointFor, postJson, readSse, redact } from '../../../src/runtime/engines/http/common.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { HttpEngineError, endpointFor, postJson, readJson, readSse, redact } from '../../../src/runtime/engines/http/common.ts';
 
 const enc = new TextEncoder();
 
@@ -65,6 +67,20 @@ test('postJson: a refusal before generation or a connection never made (DNS, ref
   assert.deepEqual([quoted?.keyRefused, quoted?.sent], [true, false], 'a connection test too');
 });
 
+test('postJson: a server that redirects never gets the API key sent on to another server', async () => {
+  const reached: unknown[] = [];
+  const other = createServer((req, res) => { reached.push(req.headers['x-api-key']); res.end('{}'); });
+  const first = createServer((_req, res) => { res.writeHead(307, { Location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1` }); res.end(); });
+  try {
+    for (const server of [other, first]) await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await assert.rejects(postJson(fetch, `http://127.0.0.1:${(first.address() as AddressInfo).port}/v1`, { 'x-api-key': 'sk-12345678' }, {}, new AbortController().signal), HttpEngineError);
+    assert.deepEqual(reached, []);
+  } finally { for (const server of [other, first]) { server.closeAllConnections(); server.close(); } }
+});
+
+test('readJson: a connection lost in the middle of an answer is "unavailable", not a fault of the model', async () => {
+  await assert.rejects(readJson(streamOf(['{"a":', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable');
+});
 test('redact: removes keys of 8+ chars only', () => {
   assert.equal(redact('echo sk-12345678 and sk-12345678', 'sk-12345678'), 'echo [redacted] and [redacted]');
   assert.equal(redact('short key abc', 'abc'), 'short key abc');
