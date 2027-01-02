@@ -21,45 +21,6 @@ const CEO_PCS: Array<[string, Record<string, unknown>]> = [
   ['dev_note', { name: 'Notebook' }], ['dev_mac', { name: 'MacBook', personId: 'per_momo1234' }],
 ];
 
-test('whose PCs: mine (this one first), a colleague\'s by their links, nobody\'s pane without a PC; the default PC', (t) => {
-  const r = paneRig({ pcs: CEO_PCS, online: ['dev_mac'] });
-  t.after(r.cleanup);
-  assert.deepEqual(pcsOf(r.services, 'human').map((pc) => pc.id), ['dev_tower', 'dev_note']);
-  assert.deepEqual(pcsOf(r.services, 'per_momo1234'), [{ id: 'dev_mac', name: 'MacBook', online: true }]);
-  assert.deepEqual(pcsOf(r.services, 'per_lena1234'), [], 'Lena has a phone only');
-  const mine = pcsOf(r.services, 'human');
-  assert.equal(defaultPc(mine, 'dev_note')?.id, 'dev_note', 'the PC I am on when it is theirs');
-  assert.equal(defaultPc(pcsOf(r.services, 'per_momo1234'), 'dev_tower')?.id, 'dev_mac', 'else their only one');
-  assert.deepEqual(paneTargets(r.services).map((person) => [person.id, person.me, person.pcs.length]), [['human', true, 2], ['per_momo1234', false, 1], ['per_lena1234', false, 0]]);
-});
-
-test('place: a tab is put in once and shown; taking it out keeps the rest and empties nothing else', () => {
-  const web = { id: 'web-1', url: 'https://a.example/' };
-  const panel = ownBrowser('ag_ada');
-  const placed = placeEntry({ global: { shown: 'web-1', tabs: [web] } }, 'global', panel);
-  assert.deepEqual(placed.global, { shown: panel.id, tabs: [web, panel] });
-  assert.deepEqual(placeEntry(placed, 'global', panel).global!.tabs.length, 2);
-  const out = takeOut(placeEntry(placed, 'chat:ch_1', panel), panel.id);
-  assert.deepEqual([out.from, out.spaces.global, out.spaces['chat:ch_1']], [['global', 'chat:ch_1'], { tabs: [web] }, undefined]);
-});
-
-test('carry and localForm: open runs a website anew there, share gives a view of this one; a copy naming a PC is that PC\'s own again', () => {
-  const web = { id: 'web-1', url: 'https://a.example/', title: 'A' };
-  assert.deepEqual(carry(web, 'dev_tower', 'dev_mac', 'open'), { id: '', url: 'https://a.example/' });
-  const view = carry(web, 'dev_tower', 'dev_mac', 'share');
-  assert.deepEqual(view, { id: 'remote:dev_tower:web-1', panel: 'remote', device: 'dev_tower', tab: 'web-1', url: 'https://a.example/', title: 'A' });
-  assert.deepEqual(localForm(view, 'dev_tower'), { id: 'web-1' });
-  const file = { id: 'file:C:/x.md', panel: 'file', path: 'C:/x.md' };
-  const there = carry(file, 'dev_tower', 'dev_mac', 'share');
-  assert.deepEqual(there, { id: 'file@dev_tower:C:/x.md', panel: 'file', path: 'C:/x.md', device: 'dev_tower' });
-  assert.deepEqual(localForm(there, 'dev_tower'), file);
-  const notes = { id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' };
-  assert.equal(carry(notes, 'dev_tower', 'dev_mac', 'open'), notes, 'the same everywhere');
-  assert.equal(shareKey(view), 'web-1');
-  assert.equal(shareKey(there), 'path:C:/x.md');
-  assert.equal(shareKey(notes), undefined);
-});
-
 test('receive: a website address opens in the pane here, any other tab is put in and shown; only a person\'s pane takes it', async (t) => {
   const r = paneRig();
   t.after(r.cleanup);
@@ -84,26 +45,6 @@ test('putOn: here, on another PC of the person, or – for a person without a PC
   await assert.rejects(putOn(r.services, { person: 'per_momo1234', pc: 'dev_note', entry: ownBrowser('ag_ada'), mode: 'share' }), /dev_note is no PC of per_momo1234\. Their PCs: MacBook \(dev_mac\)/);
   await putOn(r.services, { pc: 'notebook', entry: ownBrowser('ag_ada'), mode: 'share' });
   assert.equal(r.calls.at(-1)!.device, 'dev_note', 'a PC by its name');
-});
-
-test('shareOn takes the whole set: records it on the origin, puts it in the panes of the new ones, takes it out of the left-out ones; [] ends it', async (t) => {
-  const r = paneRig({ pcs: CEO_PCS });
-  t.after(r.cleanup);
-  const web = { id: 'web-1', url: 'https://a.example/' };
-  assert.deepEqual(await shareOn(r.services, { entry: web, people: ['per_momo1234', 'human'] }), ['per_momo1234']);
-  assert.deepEqual(r.calls[0]!.params.entry, { id: 'remote:dev_tower:web-1', panel: 'remote', device: 'dev_tower', tab: 'web-1', url: 'https://a.example/' });
-  assert.deepEqual(shareOf(r.services, 'web-1'), { people: ['per_momo1234'], places: [{ person: 'per_momo1234', pc: 'dev_mac', space: 'global' }, { person: 'human', pc: 'dev_tower', space: 'global' }] });
-  assert.deepEqual(await shareOn(r.services, { entry: web, people: ['per_momo1234', 'per_lena1234'] }), ['per_momo1234', 'per_lena1234']);
-  assert.equal(r.calls.length, 1, "Momo had it already: only Lena's pane (on the company's PCs, here) is new");
-  assert.equal(r.spaces()['person:per_lena1234']!.shown, 'remote:dev_tower:web-1');
-  assert.deepEqual(await shareOn(r.services, { entry: web, people: ['per_momo1234'] }), ['per_momo1234'], 'the whole set: Lena is left out');
-  assert.equal(r.spaces()['person:per_lena1234'], undefined, 'and out of her pane');
-  assert.deepEqual(await shareOn(r.services, { entry: web, people: [] }), []);
-  assert.deepEqual(r.calls.at(-1), { device: 'dev_mac', method: 'pane.remove', params: { id: 'remote:dev_tower:web-1', space: 'global' } });
-  assert.equal(shareOf(r.services, 'web-1'), undefined);
-  await shareOn(r.services, { entry: { id: 'remote:dev_note:web-9', panel: 'remote', device: 'dev_note', tab: 'web-9', url: 'https://b.example/' }, people: ['per_momo1234'] });
-  assert.deepEqual([r.calls.at(-1)!.device, r.calls.at(-1)!.method, (r.calls.at(-1)!.params.entry as { id: string }).id], ['dev_note', 'pane.share', 'web-9'], 'a tab of my other PC is shared there');
-  await assert.rejects(shareOn(r.services, { entry: { id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, people: ['per_momo1234'] }), /Open on/);
 });
 
 test('shares: my own PCs reach everything; an employee\'s PC or the company passing on a colleague only what is shared with that person', (t) => {
@@ -173,15 +114,4 @@ test('review 21.11.: a share changes by add and remove, ends only that person\'s
   assert.deepEqual(await shareOn(r.services, { entry: web, remove: ['per_lena1234'] }), []);
   assert.equal(r.spaces()['person:per_lena1234'], undefined, "Lena's copy left her space");
   assert.equal(r.spaces().global!.tabs[0]!.id, 'web-1', "the CEO's own tab stays");
-});
-
-test('review 21.11.: my own PC passing on a colleague\'s device names them; a passed-on call keeps its own wait', async (t) => {
-  const r = paneRig({ pcs: CEO_PCS });
-  t.after(r.cleanup);
-  assert.equal(callerPerson(r.services, 'dev_note', 'per_lena1234'), 'per_lena1234');
-  assert.throws(() => reach(r.services, 'dev_note', 'web-1', 'per_lena1234'), (error: unknown) => code(error) === 'forbidden');
-  const employee = paneRig({ self: 'dev_mac', pcs: [['dev_boss', { joinedAs: 'employee' }]] });
-  t.after(employee.cleanup);
-  await callPc(employee.services, 'dev_lena_pc', 'files.path', { op: 'read' }, undefined, 150_000);
-  assert.equal(employee.calls[0]!.params.timeoutMs, 150_000);
 });

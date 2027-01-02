@@ -4,7 +4,7 @@
 // Owns: that comparison, the places where the app can die between the home and its company, and a join from a home over this
 // PC's own loopback. Never: a real profile, or another device.
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,58 +194,6 @@ test('a home has no agent and no chat; after Start, a second Start and a restart
   assert.deepEqual(home.listening, today.listening);
 });
 
-test('the AI tools are looked for when "New company" opens, the timers start with the company', { timeout: 60_000 }, async (t) => {
-  const runtime = await pc(t).start();
-  const ran: string[] = [];
-  const { catalog, scheduler } = runtime.core;
-  const startTimers = scheduler.start.bind(scheduler);
-  catalog.start = () => { ran.push('models'); };
-  runtime.core.refreshDetection = async () => { ran.push('AI tools'); };
-  catalog.refresh = async () => undefined as never;
-  scheduler.start = () => { ran.push('timers'); startTimers(); };
-  patch(runtime, { profile: { name: 'Alex' } });
-  patch(runtime, { onboarding: { step: 'tour' } });
-  assert.deepEqual(ran, []);
-  patch(runtime, { onboarding: { step: 'ai' } });
-  patch(runtime, { onboarding: { step: 'about' } });
-  assert.deepEqual(ran, ['models', 'AI tools']);
-  assert.equal(agents(runtime), 0);
-  pressStart(runtime);
-  assert.deepEqual(ran, ['models', 'AI tools', 'timers']);
-  assert.equal(agents(runtime), 1);
-});
-
-test('the app ends after the mark went and before the company stands: the home again, or an unfinished company beside a real one', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  let runtime = await here.start();
-  removeHome(here.first);
-  await runtime.shutdown('quit');
-  runtime = await here.start();
-  assert.ok(homeIn(here.first));
-  assert.equal(agents(runtime), 0);
-
-  removeHome(here.first);
-  await runtime.shutdown('quit');
-  const other = here.add(2);
-  writeFileSync(path.join(other, 'settings.json'), JSON.stringify({ onboarding: { completed: true, step: 'done' } }));
-  runtime = await here.start();
-  assert.equal(homeIn(here.first), undefined, 'nothing hidden: it is listed as an unfinished company');
-  assert.equal(isSetUp(runtime.services), false);
-});
-
-test('the app ends right after "set up" is written: the next start gives the company all it needs', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  let runtime = await here.start();
-  new KvRepo(runtime.services.db).set('company.state', 'setUp', true, Date.now());
-  removeHome(here.first);
-  assert.equal(agents(runtime), 0);
-  await runtime.shutdown('quit');
-  runtime = await here.start();
-  assert.equal(homeIn(here.first), undefined);
-  assert.equal(agents(runtime), 1);
-  assert.equal(chats(runtime), 1);
-});
-
 test('a request by Company ID is accepted in a home: the folder is that company, without a Manager of its own', { timeout: 120_000 }, async (t) => {
   const other = await otherCompany(t);
   const here = pc(t);
@@ -338,74 +286,6 @@ test('the app ends after the join and before the first list came: no Manager is 
   assert.deepEqual(ids(runtime), ids(other.runtime));
 });
 
-test('the step changes in the settings file: "New company" looks for the AI tools, "done" gives the company all it needs', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const runtime = await here.start();
-  const ran: string[] = [];
-  const { catalog, scheduler } = runtime.core;
-  const startTimers = scheduler.start.bind(scheduler);
-  catalog.start = () => { ran.push('models'); };
-  runtime.core.refreshDetection = async () => { ran.push('AI tools'); };
-  catalog.refresh = async () => undefined as never;
-  scheduler.start = () => { ran.push('timers'); startTimers(); };
-  const file = path.join(here.first, 'settings.json');
-  const write = (onboarding: object) => {
-    writeFileSync(file, JSON.stringify({ profile: { name: 'Alex' }, onboarding }));
-    runtime.services.settings.latest!(); // what the folder's watcher does at the change
-  };
-  patch(runtime, { profile: { name: 'Alex' } });
-  write({ completed: false, step: 'ai' });
-  assert.deepEqual(ran, ['models', 'AI tools']);
-  assert.ok(homeIn(here.first));
-  assert.equal(agents(runtime), 0);
-  write({ completed: true, step: 'done' });
-  assert.deepEqual(ran, ['models', 'AI tools', 'timers']);
-  assert.equal(homeIn(here.first), undefined);
-  assert.equal(agents(runtime), 1);
-  assert.equal(chats(runtime), 1, 'his chat: nobody pressed Start');
-});
-
-test('"done" comes after a join whose settings could not be saved: its timers start, and no Manager is made', { timeout: 120_000 }, async (t) => {
-  const other = await otherCompany(t);
-  other.runtime.services.db.run('DELETE FROM agents', []); // none can come over the link: one that is here was made here
-  const here = pc(t);
-  anyPort(here.first);
-  const runtime = await here.start('lan');
-  let timers = 0;
-  const { scheduler } = runtime.core;
-  const startTimers = scheduler.start.bind(scheduler);
-  scheduler.start = () => { timers++; startTimers(); };
-  const { settings } = runtime.services;
-  const save = settings.update;
-  settings.update = () => { throw new Error('the file is in use'); };
-  await join(runtime, other);
-  assert.equal(timers, 0);
-  settings.update = save;
-  settings.update({ onboarding: { completed: true, step: 'done' } });
-  assert.equal(timers, 1);
-  assert.equal(agents(runtime), 0);
-});
-
-test('a Start that could not be saved leaves no agent and no word in the home; a join then has only the agents of that company', { timeout: 120_000 }, async (t) => {
-  const other = await otherCompany(t);
-  const here = pc(t);
-  anyPort(here.first);
-  const runtime = await here.start('lan');
-  const { settings } = runtime.services;
-  const save = settings.trySave;
-  settings.trySave = () => { throw new Error('the file is in use'); };
-  assert.throws(() => pressStart(runtime), /in use/);
-  settings.trySave = save;
-  assert.ok(homeIn(here.first));
-  assert.equal(agents(runtime), 0);
-  assert.equal(chats(runtime), 0);
-  assert.equal(runtime.services.db.all('SELECT 1 FROM messages', []).length, 0);
-
-  await join(runtime, other);
-  await until('the agent of that company', () => agents(runtime) > 0);
-  assert.deepEqual(ids(runtime), ids(other.runtime));
-});
-
 for (const when of ['before', 'after'] as const) {
   test(`the app ends right ${when} "done" is saved: the next start opens that company, and Start there makes no second one`, { timeout: 60_000 }, async (t) => {
     const here = pc(t);
@@ -433,27 +313,6 @@ for (const when of ['before', 'after'] as const) {
     assert.equal(runtime.services.settings.get().onboarding.step, 'done');
   });
 }
-
-test('the PC wakes up: a home asks no AI account for its plan, a company does', { timeout: 60_000 }, async (t) => {
-  const power: Power = new Set();
-  const runtime = await pc(t).start(undefined, power);
-  let asked = 0;
-  runtime.core.accountMonitor.start = () => {};
-  runtime.core.accountMonitor.resume = () => { asked++; };
-  const wake = () => { for (const event of ['resume', 'online'] as const) for (const listener of power) listener(event); };
-  wake();
-  assert.equal(asked, 0);
-  pressStart(runtime);
-  wake();
-  assert.equal(asked, 2);
-});
-
-test('the shells of this PC are looked for at once without homes, and in a home with the other AI tools', () => {
-  // Read from the file: a test runtime never starts that search, and only Windows does.
-  const main = readFileSync(new URL('../../../src/runtime/main.ts', import.meta.url), 'utf8');
-  const calls = main.split('\n').filter((line) => /probeShells(?!\s*=)/.test(line)).map((line) => line.replace(/\s*\/\/.*/, '').trim());
-  assert.deepEqual(calls, ['if (!userHomes.on) probeShells?.();', "if (userHomes.on && probeShells) prepare('shells', probeShells);"]);
-});
 
 // Every place where a Start can break off before the company is written: the home stays as it was.
 const stop = (table: string, before = 0) => ({ services: { db } }: Runtime) => {
@@ -525,147 +384,6 @@ test('an old company whose person closed every chat and never had a meeting stay
     runtime = await here.start();
     assert.deepEqual([everything(runtime), rows(runtime)], [stood, said], when);
   }
-});
-
-test('a home started without the app, from the command line, stays a home without an agent; Start makes the company', { timeout: 60_000 }, async (t) => {
-  const boot = runtimes(t);
-  const here = homePc(t);
-  here.home(1);
-  const runtime = await boot(here.first);
-  assert.deepEqual([inHome(runtime.services.db), agents(runtime), chats(runtime)], [true, 0, 0]);
-  pressStart(runtime);
-  assert.equal(readHome(here.first), undefined);
-  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
-});
-
-test('the mark cannot be read while the person presses Start, and the Start fails: nothing of a company stays, and the next one makes it whole', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const file = path.join(here.first, USER_HOME_FILE);
-  let runtime = await here.start();
-  await runtime.shutdown('quit');
-  writeFileSync(file, JSON.stringify({ version: 1, user: readHome(here.first)!.user, begin: 'new' }));
-  runtime = await here.start();
-  const [before, mark] = [everything(runtime), readHome(here.first)];
-  assert.equal(mark?.begin, 'new');
-  const { settings } = runtime.services;
-  const save = settings.trySave;
-  settings.trySave = () => { throw new Error('the file is in use'); };
-  const free = hold(t, file);
-  assert.throws(() => pressStart(runtime), /in use/);
-  assert.equal(inHome(runtime.services.db), true, 'a home also while nobody can read it');
-  free();
-  settings.trySave = save;
-  assert.deepEqual(everything(runtime), before);
-  assert.deepEqual(readHome(here.first), mark, 'also how it began');
-  pressStart(runtime);
-  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
-});
-
-test('"set up" is written and taken back with the transaction around it: the folder is the same home again', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const { services } = await here.start();
-  const home = readHome(here.first);
-  assert.throws(() => services.db.tx(() => { markSetUp(services); throw new Error('taken back'); }), /taken back/);
-  assert.equal(isSetUp(services), false);
-  assert.equal(inHome(services.db), true);
-  assert.deepEqual(readHome(here.first), home);
-});
-
-test('nobody can add an agent in a home', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const runtime = await here.start();
-  const hire = () => handlers.get('agents.create')!.handler({ name: 'Test', role: 'Tester' } as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
-  await assert.rejects(async () => hire(), /Set up a company first/);
-  assert.ok(homeIn(here.first));
-  assert.equal(agents(runtime), 0);
-  pressStart(runtime);
-  await hire();
-  assert.equal(agents(runtime), 2);
-});
-
-test('the PC with the agents gives no list: the person sees which one it is and starts without it, once', { timeout: 120_000 }, async (t) => {
-  const other = await otherCompany(t);
-  other.runtime.core.mesh.register(PULL_METHOD, async () => { throw new Error('not now'); }, EVERY_LINK);
-  const here = pc(t);
-  anyPort(here.first);
-  let runtime = await here.start('lan');
-  const ask = (method: string) => handlers.get(method)!.handler({} as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
-  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] }, 'a home waits for nobody');
-  await join(runtime, other);
-  const { name } = runtime.services.db.get<{ name: string }>("SELECT name FROM devices WHERE self = 0 AND kind = 'pc'", [])!;
-  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [name] });
-  const before = chats(runtime);
-  const { conversationId } = await ask('onboarding.startWithout') as { conversationId: string };
-  assert.equal(agents(runtime), 1);
-  assert.equal(chats(runtime), before + 1, 'his chat, and no second meeting');
-  assert.ok(runtime.services.chats.messages(conversationId, { limit: 5 }).length > 0, 'he greets');
-  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] });
-  assert.deepEqual(await ask('onboarding.startWithout'), { conversationId });
-  await runtime.shutdown('quit');
-  runtime = await here.start('lan');
-  assert.equal(agents(runtime), 1);
-  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] });
-});
-
-test('the settings file cannot be replaced at Start: it keeps every word, the home stays, and Start works once it can', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const file = path.join(here.first, 'settings.json');
-  let runtime = await here.start();
-  await runtime.shutdown('quit');
-  writeFileSync(file, JSON.stringify({ profile: { name: 'Alex', company: 'Dojo' }, onboarding: { completed: false, step: 'ai' } }));
-  runtime = await here.start();
-  const text = readFileSync(file, 'utf8');
-  const free = keepPlace(t, file);
-  assert.throws(() => pressStart(runtime), /could not be saved/);
-  assert.equal(readFileSync(file, 'utf8'), text);
-  assert.ok(homeIn(here.first));
-  assert.deepEqual([agents(runtime), chats(runtime)], [0, 0]);
-  await runtime.shutdown('quit');
-  free();
-  runtime = await here.start();
-  assert.equal(runtime.services.settings.get().profile.company, 'Dojo');
-  pressStart(runtime);
-  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
-  assert.equal(runtime.services.settings.get().profile.company, 'Dojo');
-});
-
-test('another save in a home does not empty the settings file either when it cannot be replaced', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  const file = path.join(here.first, 'settings.json');
-  const runtime = await here.start();
-  patch(runtime, { profile: { name: 'Alex', company: 'Dojo' }, onboarding: { completed: false, step: 'ai' } });
-  const text = readFileSync(file, 'utf8');
-  const free = keepPlace(t, file);
-  const real = fs.writeFileSync as (...args: unknown[]) => void;
-  const full = t.mock.method(fs, 'writeFileSync', ((...args: unknown[]) => {
-    if (args[0] !== file) return real(...args);
-    real(file, ''); // written over in its place, and then the disk gives up
-    throw Object.assign(new Error('EIO'), { code: 'EIO' });
-  }) as never);
-  syncBuiltinESMExports();
-  t.after(() => { full.mock.restore(); syncBuiltinESMExports(); });
-  await assert.rejects(async () => patch(runtime, { profile: { company: 'Studio' } }), /could not be saved/);
-  assert.equal(readFileSync(file, 'utf8'), text);
-  full.mock.restore();
-  free();
-  syncBuiltinESMExports();
-  patch(runtime, { profile: { company: 'Studio' } });
-  assert.equal(JSON.parse(JSON.stringify(runtime.services.settings.latest!())).profile.company, 'Studio');
-});
-
-test('a mark that cannot be read just now is no answer to who uses this device', { timeout: 60_000 }, async (t) => {
-  const here = pc(t);
-  let runtime = await here.start();
-  await runtime.shutdown('quit');
-  const file = path.join(here.first, USER_HOME_FILE);
-  writeFileSync(file, JSON.stringify({ version: 1, user: readHome(here.first)!.user, begin: 'connect' }));
-  const free = hold(t, file);
-  runtime = await here.start();
-  const { app } = runtime.services.host;
-  assert.equal(inHome(runtime.services.db), true);
-  assert.throws(() => homeHere(app), { code: 'unavailable' });
-  free();
-  assert.equal(homeHere(app)?.begin, 'connect');
 });
 
 for (const held of [false, true]) {

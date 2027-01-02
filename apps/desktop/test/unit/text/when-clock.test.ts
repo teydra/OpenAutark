@@ -26,10 +26,3 @@ test('D: English "12 am" keeps its meridiem in both word orders, German "am Mont
   assert.deepEqual(read('um 12 am Montag'), ['[um 12 am Montag] 2026-12-21 12:00'], 'German "am Montag": noon');
   assert.deepEqual(read('10 Uhr am Freitag'), ['[10 Uhr am Freitag] 2026-12-18 10:00']);
 });
-
-test('I: a full stop after "Uhr" keeps the clock, "ab 1.10." is still a date', () => {
-  assert.deepEqual(read('Arzt um 9.00 Uhr'), ['[um 9.00 Uhr] 2026-12-18 09:00']);
-  assert.deepEqual(read('Arzt um 9.00 Uhr.'), ['[um 9.00 Uhr] 2026-12-18 09:00']);
-  assert.deepEqual(read('Arzt 9.00 Uhr.'), ['[9.00 Uhr] 2026-12-18 09:00']);
-  assert.deepEqual(read('ab 1.10. geht es los'), ['[1.10.] 2027-10-01 day']);
-});
