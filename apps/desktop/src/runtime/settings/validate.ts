@@ -142,6 +142,7 @@ export function validateSettings(s: Settings): void {
 
   const ui = s.preferences;
   oneOf(ui.theme, 'preferences.theme');
+  if (ui.meetingInvites !== undefined) oneOf(ui.meetingInvites, 'preferences.meetingInvites');
   intIn(ui.sidebarWidth, 'preferences.sidebarWidth');
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
   if (ui.relistCodexOnQuickRestart !== undefined) boolean(ui.relistCodexOnQuickRestart, 'preferences.relistCodexOnQuickRestart');

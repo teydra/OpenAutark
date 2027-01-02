@@ -346,16 +346,12 @@ test('approval belongs to one running meeting, not the next call or an automatic
   assert.equal(seated(next.callId), false);
 });
 
-test('an ordinary room processes only speech from an attendee while matching is enabled', async (t) => {
+test('an ordinary room matches from the start, only speech from an attendee, until its owner turns it off', async (t) => {
   const h = await meeting(t, { room: true });
   const { ada, eve, s, speech, target } = h;
   const seen: string[] = [];
   const match = async (_s: typeof s, text: string) => { seen.push(text); return []; };
-  roomSpeech(s, speech, match);
-  await flushRoomSpeech(s, target.callId);
-  assert.equal(seen.length, 0);
   const set = (roomMatching: boolean) => h.as(ada).call('chats.update', { id: target.conversationId, settings: { roomMatching } });
-  await set(true);
   roomSpeech(s, { ...speech, personId: 'user:' + eve.user }, match);
   await flushRoomSpeech(s, target.callId);
   assert.equal(seen.length, 0);

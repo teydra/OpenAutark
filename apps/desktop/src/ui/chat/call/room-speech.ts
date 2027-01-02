@@ -1,5 +1,5 @@
-// The page's currently opted-in microphone. No persisted preference: a new
-// connection or a return to the meeting screen starts without permission.
+// The page's currently opted-in microphone. The PC's permission is never kept: a new
+// connection starts without one and asks again (meeting/room-listening.ts).
 // Owns: tagging a take, and the word to the PC that this page still shares. Never: granting the room access.
 
 import type { SpeechReply } from '../../../shared/model/room-speech.ts';

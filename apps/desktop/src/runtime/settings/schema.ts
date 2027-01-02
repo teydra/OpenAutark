@@ -141,6 +141,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('workspaceOpen', 'The side pane on the right (the browser) is open', false),
     int('workspaceWidth', 'Width of the side pane in pixels', 280, 1200, 420),
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
+    choice('meetingInvites', 'Your words in company meetings may find people and agents who fit the topic, who then get a private invitation. Your AI provider hears them for this. ask: the next such meeting asks you once', ['ask', 'always', 'never'], 'ask'),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),

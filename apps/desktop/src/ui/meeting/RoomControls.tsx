@@ -46,8 +46,8 @@ export function RoomControls({ chat }: { chat: ConversationSummary }) {
         <Segmented label="Entry" again={automatic && !chat.lastSeq} options={ENTRY} value={roomEntry(chat)} disabled={saving} onChange={(roomEntry) => void save({ roomEntry })} />
       </Row>
       {canMatchRoom(chat.settings) && (
-        <Row label="Topic matching" hint="AI can suggest this meeting privately to relevant people and agents. Each speaker chooses whether to share their words.">
-          <Toggle label="Topic matching" checked={roomMatching(chat)} disabled={saving} onChange={(roomMatching) => void save({ roomMatching })} />
+        <Row label="Invite people and agents who fit" hint="Who fits the topic gets a private invitation. Everyone decides for their own words.">
+          <Toggle label="Invite people and agents who fit" checked={roomMatching(chat)} disabled={saving} onChange={(roomMatching) => void save({ roomMatching })} />
         </Row>
       )}
     </Group>

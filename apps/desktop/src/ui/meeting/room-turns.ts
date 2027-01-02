@@ -68,7 +68,7 @@ function speakerGuard() {
 
 type Send = (turn: { epoch: number; wav: string }) => Promise<SpeechReply>;
 
-export function roomTurns(send: Send, stop: (reason: 'changed' | 'unavailable') => void) {
+export function roomTurns(send: Send, stop: (reason: 'changed' | 'unavailable' | 'refused') => void) {
   const source = signal<number | undefined>(undefined);
   let expires = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +109,7 @@ export function roomTurns(send: Send, stop: (reason: 'changed' | 'unavailable') 
       const track = mic.stream.getAudioTracks()[0];
       if (!track || track.readyState === 'ended') { changed(); return; }
       track.addEventListener('ended', changed);
-    }, () => { if (!gone) stop('unavailable'); });
+    }, () => { if (!gone) stop('refused'); });
     return () => {
       gone = true;
       turn = undefined;

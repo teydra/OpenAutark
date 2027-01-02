@@ -25,11 +25,13 @@ import { focusVoice } from '../chat/composer/voice.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, hangUp } from '../chat/call/CallHeader.tsx';
 import { inCall, watchQuietHere } from '../chat/call/quiet-here.ts';
+import { quietHere } from '../chat/call/quiet-state.ts';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
 import { liveStates } from '../calls/call-live-store.ts';
 import { roomNotice } from '../meeting/RoomOffers.tsx';
+import { watchRoomWords } from '../meeting/room-listening.ts';
 import { watchRoomTopics } from '../meeting/room-topics.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
@@ -110,6 +112,7 @@ export function registerShellNotices(): () => void {
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
     watchRoomTopics(() => [...liveCalls.value, ...liveStates.value]),
+    watchRoomWords(() => [...liveCalls.value, ...liveStates.value].find((call) => call.state === 'running' && inCall(call.conversationId) && !quietHere(call.conversationId))),
     registerCallNotices({ answer: answerCall, talking: inCall, leave: hangUp, room: roomNotice }), // B-081: rings and calls on another device
     watchQuietHere(),
     watchGuests(liveCalls, inCall),
