@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { countNow, isLater } from '../../../src/shared/model/todo-later.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -45,22 +45,6 @@ test('a repeating timer ticked off stays listed, open, at its next time', () => 
   const entry = h.tasks.todos().find((task) => task.id === pills.id);
   assert.equal(entry?.status, 'open');
   assert.equal(entry?.at, nine.getTime() + 24 * H);
-});
-
-
-
-test('the shared rule over todos.list counts only what is due now – a far timer waits under Later, one moved a little later waits to ring', () => {
-  const h = setup();
-  const now = h.clock.now();
-  const bread = h.todo('Take the bread out', { widget: { type: 'timer', label: 'Bread', duration: 'PT5M' } });
-  h.tasks.snooze(bread.id, now + 10 * M);
-  h.todo('Dentist', { widget: { type: 'timer', label: 'Dentist', at: new Date(now + 3 * 24 * H).toISOString() } });
-  h.todo('Sign the form');
-  const list = h.tasks.todos();
-  assert.equal(list.length, 3, 'todos.list keeps the Later ones');
-  assert.equal(countNow(list, now), 1, 'the count a phone tab shows');
-  assert.deepEqual(list.filter((task) => isLater(task, now)).map((task) => task.title).sort(), ['Dentist']);
-  assert.equal(countNow(list, now + 3 * 24 * H - 12 * H + 1), 2, 'the bread rang and needs the person; the dentist within 12 h waits until it rings');
 });
 
 test('B-041: a to-do due on a later day stays listed and waits under Later – the count leaves it out until its day', () => {

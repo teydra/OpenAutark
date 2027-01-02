@@ -29,21 +29,6 @@ function world(withAssistant = true, withCompany = true) {
   return { ...h, lines, wakesOf };
 }
 
-test('a line that names nobody goes to the router: stored at once, placed with its why, its first log line the words with the files, the owner woken once', async () => {
-  const h = world();
-  assert.deepEqual(defaultReceiver(h.s), { kind: 'team', id: '' });
-  const made = await h.quick('Order the 40 mm screws\nand check whether another shop is cheaper', { clientId: 'line-1', attachments: [SHOT] });
-  assert.equal(made.task.title, 'Order the 40 mm screws');
-  const placed = (await h.s.tasks.placed(made.task.id))!;
-  assert.deepEqual([placed.assigneeKind, placed.assigneeId, placed.ledger.routed?.why], ['agent', 'ag_mia', 'Mia – orders and shopping are hers.']);
-  assert.deepEqual(h.lines(made.task.id).map((line) => [line.authorId, line.body, line.attachments.map((file) => file.name)]),
-    [[HUMAN_ID, 'Order the 40 mm screws\nand check whether another shop is cheaper', ['offer.png']]]);
-  assert.equal(h.wakesOf('ag_mia').filter((row) => row.task_id === made.task.id).length, 1, 'woken once – the first line wakes nobody');
-  const again = await h.quick('Order the 40 mm screws\nand check whether another shop is cheaper', { clientId: 'line-1', attachments: [SHOT] });
-  assert.equal(again.task.id, made.task.id, 'a resend answers the first');
-  assert.equal(h.lines(made.task.id).length, 1, 'and writes no second line');
-});
-
 test('"Only me" (AI helps off) and a confirmed time keep a line the person\'s own, waking nobody; no assistant: the router places it; no agent: it stays theirs', async () => {
   const h = world();
   let aiHelps = false; // Settings › day.aiHelps

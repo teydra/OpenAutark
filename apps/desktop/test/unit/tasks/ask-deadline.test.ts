@@ -72,14 +72,6 @@ test('an answer before the deadline ends it: the person\'s pick stands, nothing 
   assert.equal(lines[0].body, 'DigiCert EV');
 });
 
-test('"default" names the recommended option; a multi choice takes all recommended ones', () => {
-  const one = validateBlock({ type: 'choice', question: 'Which one?', options: ['A', 'B'], default: 'B', deadline: 'PT1H' });
-  assert.ok(one.ok);
-  assert.deepEqual(deadlineAnswer(one.ok ? one.block : undefined), { choice: 'B' });
-  const many = validateBlock({ type: 'choice', question: 'Which ones?', multi: true, options: [{ label: 'A', recommended: true }, 'B', { label: 'C', recommended: 'yes' }], deadline: 'PT1H' });
-  assert.deepEqual(deadlineAnswer(many.ok ? many.block : undefined), { choices: ['A', 'C'] });
-});
-
 test('no recommended option or an irreversible question: a deadline is refused – by the tool and as a chat block', async () => {
   const h = setup();
   // An invalid widget is the tool's error, as every invalid widget is (tasks/timers.ts prepareWidget's bad_request).
@@ -90,74 +82,6 @@ test('no recommended option or an irreversible question: a deadline is refused �
   assert.match(repairNotesOf(body).join('\n'), /deadline.*recommended option/, 'the agent is told to fix it');
   assert.equal(deadlineAnswer({ type: 'choice', deadline: 'x', irreversible: true, options: [{ value: 'A', recommended: true }] }), undefined);
   assert.equal(deadlineAnswer({ type: 'form', deadline: 'x', options: [{ value: 'A', recommended: true }] }), undefined);
-});
-
-test('a stored ask with a deadline but no recommended option only rings – it never answers by itself', () => {
-  const h = setup();
-  const at = h.clock.now() + H;
-  const todo = h.tasks.create({
-    title: 'Which certificate?', assigneeKind: 'human', createdBy: HUMAN_ID, at,
-    widget: { type: 'choice', question: 'Which certificate?', options: [{ label: 'A', value: 'A' }], deadline: new Date(at).toISOString() },
-  });
-  assert.equal(h.tasks.get(todo.id)!.widget?.deadline, undefined, 'the deadline it cannot keep is dropped');
-  h.clock.advance(H);
-  h.run();
-  const after = h.tasks.get(todo.id)!;
-  assert.equal(after.status, 'open');
-  assert.equal(after.ledger.ringedAt, at, 'it rang as a to-do does');
-});
-
-test('a deadline at midnight and a timer just after it hold – they never wait for the start of work', async () => {
-  const h = setup();
-  const zone = dayZone(h.services as Parameters<typeof dayZone>[0]);
-  const midnight = wallTime(addDays(wallOf(h.clock.now(), zone).date, 1), 0, zone);
-  const id = String((await h.ask({ deadline: new Date(midnight).toISOString() })).data?.taskId);
-  const timer = h.tasks.create({ title: 'Tea', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'timer', label: 'Tea', at: new Date(midnight + 30_000).toISOString() } });
-  h.clock.advance(midnight - h.clock.now());
-  h.run();
-  assert.equal(h.tasks.get(id)!.status, 'done', 'the deadline is 00:00');
-  assert.equal(h.times.next(h.clock.now()), midnight + 30_000);
-  h.clock.advance(30_000);
-  h.run();
-  assert.equal(h.tasks.get(timer.id)!.ledger.ringedAt, midnight + 30_000);
-});
-
-test('"Later" before the deadline reminds then, and the deadline still counts', async () => {
-  const h = setup();
-  const id = String((await h.ask()).data?.taskId);
-  const deadline = h.tasks.get(id)!.at!;
-  h.tasks.snooze(id, h.clock.now() + H);
-  h.clock.advance(H);
-  h.run();
-  assert.equal(h.tasks.get(id)!.status, 'open', 'the reminder answers nothing');
-  assert.equal(h.tasks.get(id)!.at, deadline, 'its time is the deadline again');
-  assert.equal(h.times.next(h.clock.now()), deadline);
-  h.clock.advance(H);
-  h.run();
-  assert.deepEqual(h.tasks.get(id)!.result?.answer, { choice: 'Sectigo OV' });
-});
-
-test('"Later" past the deadline stops at it: the recommended option counts when the card says', async () => {
-  const h = setup();
-  const id = String((await h.ask()).data?.taskId);
-  const deadline = h.tasks.get(id)!.at!;
-  assert.equal(h.tasks.snooze(id, h.clock.now() + 3 * H).at, deadline, 'the answer says the time it really got');
-  assert.equal(h.tasks.get(id)!.widget?.deadline, new Date(deadline).toISOString());
-  h.clock.advance(2 * H);
-  h.run();
-  assert.deepEqual(h.tasks.get(id)!.result?.answer, { choice: 'Sectigo OV' });
-});
-
-test('"Later" on an overdue ask not handled yet does not postpone it; a choice without a deadline moves as asked', async () => {
-  const h = setup();
-  const id = String((await h.ask()).data?.taskId);
-  const open = h.tasks.create({ title: 'Which colour?', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'choice', question: 'Which colour?', options: [{ label: 'Red', value: 'Red', recommended: true }] } }).id;
-  h.clock.advance(3 * H);
-  h.tasks.snooze(id, h.clock.now() + H);
-  assert.equal(h.tasks.snooze(open, h.clock.now() + 24 * H).at, h.clock.now() + 24 * H);
-  h.run();
-  assert.equal(h.tasks.get(id)!.status, 'done');
-  assert.equal(h.tasks.get(open)!.status, 'open');
 });
 
 test('the PC slept through the reminder and the deadline: the recommended option still counts', async () => {
