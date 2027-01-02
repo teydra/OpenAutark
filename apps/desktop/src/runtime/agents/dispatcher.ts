@@ -22,6 +22,7 @@ import { abortTurn, RunningTurns, setModelInTurn, type RunEntry, type TurnDeps }
 import type { Effort } from '../../shared/model/providers.ts';
 import { SplitLanes, switchLane, tellRun, type LaneStart } from './dispatch-lanes.ts'; // B-057
 import { stopPendingSplits } from './split-stop.ts'; // B-057 S13
+import { offerWaiting } from '../waits/deliver.ts';
 import { addAppNote } from './app-notes.ts'; // CEO 19.12.2026
 import { recordShutdownRuns } from '../runs/journal.ts';
 import { pickUpQuiet, QUIET_DELAY_MS } from '../chat/quiet-pickup.ts';
@@ -342,6 +343,7 @@ export class DispatcherImpl implements Dispatcher {
     if (rest.length) services.wakes.release(wakeIds(rest), undefined, true, undefined, { localDeferral: true });
     if (automaticGroup(group)) countRestart(services, this.restarts, agentId, group.conversationId); // AF-001
     this.runs.start(services, agent, group);
+    if (rest.length) offerWaiting(services, agentId);
     return true;
   }
 

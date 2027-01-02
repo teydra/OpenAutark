@@ -104,6 +104,38 @@ test('work on another task hears it too, with the task it belongs to', async () 
   await w.settle();
 });
 
+/** A person pauses the agent, or lets it go on. */
+function setStatus(w: World, status: 'paused' | 'active'): void {
+  const ava = Object.assign(w.org.get('ag_ava')!, { status });
+  w.bus.emit('agent.upserted', ava);
+}
+
+test('an alarm that came between two turns is read by the turn that starts first, whatever that is about', async () => {
+  let go = () => {};
+  const working = new Promise<void>((resolve) => { go = resolve; });
+  const w = app(async (turn) => {
+    if (w.turns.length === 1) await turn.call('wake.me', { at: 'in 20 min', note: 'look at the upload', sleep: true });
+    else if (w.turns.length === 2) await working;
+    return { text: 'ok' };
+  });
+  ask(w, 'Watch the upload');
+  await w.settle();
+  setStatus(w, 'paused');
+  await pass(w, 30 * M);
+  ask(w, 'Tidy up');
+  for (let i = 0; i < 20; i++) await tick();
+  assert.equal(w.turns.length, 1, 'a pause holds over an alarm');
+  setStatus(w, 'active');
+  await until(() => w.turns.length > 1 && w.steered.length > 0);
+  assert.match(w.turns[1].input, /Tidy up/);
+  assert.match(w.steered.join('\n'), WORDS);
+  go();
+  await w.settle();
+  await pass(w, 60 * M);
+  await w.settle();
+  assert.equal(w.turns.length, 2, 'what the turn read does not come again');
+});
+
 test('Autark restarts while the agent sleeps: the alarm rings at its time, and at once when that is over', async () => {
   for (const [off, later] of [[5 * M, 15 * M], [60 * M, 0]]) {
     const before = app(async (turn) => { await turn.call('wake.me', { at: 'in 20 min', note: 'look at the upload', sleep: true }); return { text: 'ok' }; });
