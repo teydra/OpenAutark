@@ -4,7 +4,7 @@
 // Asked: does each stand there once, under their own name, with their own voice and camera; does each hear the others exactly once
 // and never themselves; does no window open; what happens as one leaves. Writes report.json, log.txt and pictures.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -54,12 +54,13 @@ const camera = (file, colour) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-
 /** One person's loudspeaker: a sound server of its own, whose output can be recorded. */
 async function speaker(name) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'ear-'));
-  const { DBUS_SESSION_BUS_ADDRESS: _, ...base } = process.env;
-  const env = { ...base, HOME: home, XDG_RUNTIME_DIR: home, PULSE_RUNTIME_PATH: home, PULSE_STATE_PATH: home };
+  const { DISPLAY: _, ...base } = process.env; // no screen and no bus: a second sound server then meets nothing of the first
+  const env = { ...base, HOME: home, XDG_RUNTIME_DIR: home, PULSE_RUNTIME_PATH: home, PULSE_STATE_PATH: home, DBUS_SESSION_BUS_ADDRESS: `unix:path=${home}/no-bus` };
   const server = spawn('pulseaudio', ['-n', '--daemonize=no', '--exit-idle-time=-1', '--use-pid-file=no', '--disable-shm=yes', '--log-target=stderr',
-    '-L', `module-native-protocol-unix socket=${home}/native auth-anonymous=1`, '-L', 'module-null-sink sink_name=ear rate=48000 channels=2'], { env, stdio: 'ignore' });
+    '-L', `module-native-protocol-unix socket=${home}/native auth-anonymous=1`, '-L', 'module-null-sink sink_name=ear rate=48000 channels=2'], { env, stdio: ['ignore', 'ignore', openSync(path.join(out, `ear-${name.split(' ')[0]}.txt`), 'w')] });
+  server.on('exit', (code, signal) => say(`the sound server of ${name} ended: ${code} ${signal}`));
   env.PULSE_SERVER = `unix:${home}/native`;
-  await until(`${name}'s loudspeaker`, async () => spawnSync('pactl', ['info'], { env }).status, (status) => status === 0, 10_000);
+  await until(`${name}'s loudspeaker`, async () => { const asked = spawnSync('pactl', ['info'], { env, encoding: 'utf8', timeout: 5_000 }); return asked.status === 0 ? '' : `${asked.status} ${asked.stderr}`; }, (wrong) => wrong === '', 40_000);
   return {
     address: env.PULSE_SERVER,
     streams: () => (spawnSync('pactl', ['list', 'sink-inputs'], { env, encoding: 'utf8' }).stdout.match(/application\.process\.binary = "[^"]+"/g) ?? []),
@@ -103,11 +104,10 @@ const relays = await localRelays();
 const people = [];
 let outside, failed;
 
-async function start(name, at, colour) {
+async function start(name, at, colour, ear) {
   const data = mkdtempSync(path.join(os.tmpdir(), `person-${at}-`));
   voice(path.join(out, `voice-${at}.wav`), TONES[name]);
   camera(path.join(data, 'camera.y4m'), colour);
-  const ear = await speaker(name);
   const app = await _electron.launch({
     executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, timeout: 90_000,
     args: [root, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path.join(data, 'camera.y4m')}`, `--use-file-for-fake-audio-capture=${path.join(out, `voice-${at}.wav`)}`],
@@ -138,8 +138,9 @@ async function join(person) {
 const names = () => room.inside().filter((name) => name !== 'Person outside').sort();
 
 try {
-  const kim = await start('Kim Test', 0, 'blue');
-  const momo = await start('Momo Test', 1, 'red');
+  const ears = [await speaker('Kim Test'), await speaker('Momo Test')]; // both before an app takes the processor
+  const kim = await start('Kim Test', 0, 'blue', ears[0]);
+  const momo = await start('Momo Test', 1, 'red', ears[1]);
   await until('Kim can be reached', () => kim.rpc.call('remote.state').then(() => kim.rpc.call('system.info')).then((info) => info.peer), (peer) => peer?.status === 'open');
   const { companyId } = (await kim.rpc.call('remote.state')).self;
   const { deviceId } = (await momo.rpc.call('remote.state')).self;
