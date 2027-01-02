@@ -17,6 +17,8 @@ final class SelfUpdate {
 
     static boolean covers() { return false; }
 
+    static boolean kept(Context context, Map<String, Object> release) { return false; }
+
     static void later() {}
 
     static void left(Context context) {}

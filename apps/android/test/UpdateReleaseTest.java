@@ -238,6 +238,10 @@ public final class UpdateReleaseTest {
         String present = body(updateCheck, "private static void present(");
         check(present.contains("UpdateRelease.automatic(") && present.contains("canInstall(activity)") && present.contains("offer(activity, bar, release)"));
         check(present.indexOf("putLong(\"autoCode\"") > 0 && present.indexOf("putLong(\"autoCode\"") < present.indexOf("SelfUpdate.startAutomatically("));
+        // 2.1.2027: an app started anew takes up what it had loaded at once; a failed install cannot repeat, handOver forgets it first.
+        check(present.contains("canInstall(activity) && SelfUpdate.kept(activity, release)") && present.contains("if (!loaded && !UpdateRelease.automatic("));
+        String handOver = body(site, "private static void handOver(");
+        check(handOver.indexOf("remove(\"heldId\")") > 0 && handOver.indexOf("memory.commit()") < handOver.indexOf("commit(update)"));
         check(start.contains("present(activity, bar, known)") && deliver.contains("present(shown, shown.updates(), release)"));
         check(!playBranch.contains("present("));
         check(body(updateCheck, "static boolean canInstall(").contains("canRequestPackageInstalls()"));
