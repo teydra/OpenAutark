@@ -156,7 +156,7 @@ try {
   const chat = await kim.rpc.call('chats.create', { title: 'Design sync', agentIds: [], room: true, people: [guest] });
   await kim.rpc.call('chats.update', { id: chat.id, settings: { outsideLink: LINK } });
   for (const person of people) {
-    await until(`${person.name} has the meeting`, () => person.rpc.call('chats.list').then((list) => JSON.stringify(list)), (list) => list.includes(chat.id));
+    await until(`${person.name} has the meeting`, () => person.rpc.call('chats.get', { id: chat.id }).then((one) => JSON.stringify(one), (error) => error.message), (one) => one.includes(LINK)); // rooms are not in the chat list
     await person.page.reload();
     await person.page.waitForSelector('.shell', { timeout: 60_000 });
     await person.page.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
