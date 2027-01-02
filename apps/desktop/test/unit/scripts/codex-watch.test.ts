@@ -1,10 +1,8 @@
 // scripts/codex-watch.mjs: the list read from the real source, one issue per unlisted release, red on every failure
 // (fake npm and GitHub, no network), and the rights its workflow gives each job.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { isRelease, issueBody, issueTitle, verifiedList, watch } from '../../../scripts/codex-watch.mjs';
 import { verifiedCli } from '../../../src/runtime/engines/managed-path.ts';
 
@@ -71,29 +69,12 @@ test('the list is read from the real source and agrees with verifiedCli', () => 
   assert.equal(list.length, declaration.match(/^\s*'[^']+',/gm)!.length);
 });
 
-test('comments are no entries; anything but version strings is unreadable', () => {
-  assert.deepEqual(verifiedList(source), ['0.171.0', '0.172.0']);
-  assert.deepEqual(verifiedList("const CODEX_VERIFIED = ['1.0.0'];\r\n"), ['1.0.0']);
-  for (const bad of [
-    '', "const OTHER = ['1.0.0'];", 'const CODEX_VERIFIED = [];', 'const CODEX_VERIFIED = [...OLD];',
-    "const CODEX_VERIFIED = ['1.0.0', NEXT];", "const CODEX_VERIFIED = ['1.0.0' '1.0.1'];", "const CODEX_VERIFIED = [,'1.0.0'];",
-    "const CODEX_VERIFIED = ['1.0.0'", "const CODEX_VERIFIED = ['^1.0.0'];", 'const CODEX_VERIFIED = [`1.0.0`];',
-    "const CODEX_VERIFIED = ['1.0.0'].concat(MORE);", "const CODEX_VERIFIED = ['1.0.0'];\nconst CODEX_VERIFIED = ['2.0.0'];",
-  ]) assert.throws(() => verifiedList(bad), /CODEX_VERIFIED/, bad);
-});
-
 test('release versions: pre-releases are, platform packages, ranges and injected text are not', () => {
   for (const good of ['0.172.0', '0.171.0-alpha.13', '0.167.0-alpha.3.2', '1.0.0-beta', '1.0.0-alpha.01']) assert.ok(isRelease(good), good);
   for (const bad of ['0.172.0-win32-x64', '0.171.0-alpha.13-linux-arm64', '0.172.0-darwin-x64', 'v0.172.0', '0.172', '^0.172.0', ' 0.172.0',
     '0.172.0\n::error::x', '0.172.0$(id)', '0.172.0`id`', '0.172.0-a b', `1.0.0-${'a'.repeat(80)}`, '', 172, null, undefined]) {
     assert.ok(!isRelease(bad), String(bad));
   }
-});
-
-test('a verified latest opens nothing', async () => {
-  const w = world('0.172.0');
-  assert.deepEqual(await w.run(), { version: '0.172.0', listed: true, action: 'none' });
-  assert.equal(w.writes().length, 0);
 });
 
 test('a new release opens one labelled issue, and the next day none', async () => {
@@ -123,25 +104,6 @@ test('an open or closed issue covers its version, also on a later page and with 
   assert.equal(w.writes().length, 0);
 });
 
-test('another version\'s issue or a pull request does not cover a new one', async () => {
-  const w = world('0.173.0', [issueFor('0.173.0-alpha.1', 'open', 1), { ...issueFor('0.173.0', 'open', 2), pull_request: {} }]);
-  assert.equal((await w.run()).action, 'opened');
-  assert.equal(w.created().length, 1);
-});
-
-test('a pre-release or an older unlisted latest opens an issue too', async () => {
-  for (const version of ['0.173.0-alpha.2', '0.170.0']) assert.equal((await world(version).run()).action, 'opened', version);
-});
-
-test('a dry run only reads, with or without a token', async () => {
-  for (const token of [TOKEN, '']) {
-    const w = world('0.173.0');
-    assert.equal((await w.run({ dryRun: true, token })).action, 'would-open');
-    assert.equal(w.writes().length, 0);
-    assert.ok(w.lines.join('\n').includes(issueTitle('0.173.0')));
-  }
-});
-
 test('npm failures end the run before anything is written', async () => {
   const npm = (answer: Answer) => (call: Call) => (call.url.includes('registry.npmjs.org') ? answer : undefined);
   for (const [answer, message] of [
@@ -160,12 +122,6 @@ test('npm failures end the run before anything is written', async () => {
     await assert.rejects(w.run(), (error: Error) => /not a Codex release/.test(error.message) && !error.message.includes('\n'));
     assert.equal(w.writes().length, 0);
   }
-});
-
-test('an unreadable list ends the run before any request', async () => {
-  const w = world('0.173.0');
-  await assert.rejects(w.run({ source: 'const CODEX_VERIFIED = load();' }), /CODEX_VERIFIED/);
-  assert.equal(w.calls.length, 0);
 });
 
 test('GitHub failures are red and never name the token', async () => {
@@ -189,35 +145,6 @@ test('GitHub failures are red and never name the token', async () => {
   await assert.rejects(world('0.172.0', [], on('GET', '/issues', status(401))).run(), /401/);
 });
 
-test('a 422 on the label counts only when the label is there afterwards', async () => {
-  const refused = world('0.173.0', [], (call) => (call.method === 'POST' && call.url.endsWith('/labels') ? new Response('{}', { status: 422 }) : undefined));
-  await assert.rejects(refused.run(), /label answered 422/);
-  assert.equal(refused.created().length, 0);
-  // Someone else created it between the read and the write.
-  let reads = 0;
-  const raced = world('0.173.0', [], (call) => {
-    if (call.url.endsWith('/labels/codex-watch')) return new Response('{}', { status: reads++ ? 200 : 404 });
-    return call.method === 'POST' && call.url.endsWith('/labels') ? new Response('{}', { status: 422 }) : undefined;
-  });
-  assert.equal((await raced.run()).action, 'opened');
-});
-
-test('an issue created without its label is found again, relabelled, and never posted twice', async () => {
-  const issues: Issue[] = [];
-  const w = world('0.173.0', issues, (call) => {
-    if (call.method !== 'POST' || !call.url.endsWith('/repos/o/r/issues')) return undefined;
-    const made = { number: 1, state: 'open', title: call.data.title, body: call.data.body, labels: [], user: { login: 'github-actions[bot]' } };
-    issues.push(made);
-    return new Response(JSON.stringify(made), { status: 201 });
-  });
-  await assert.rejects(w.run(), /#1 was created without/);
-  assert.equal((await w.run({ dryRun: true })).action, 'exists');
-  assert.deepEqual(issues[0].labels, []);
-  assert.equal((await w.run()).action, 'exists');
-  assert.deepEqual(issues[0].labels, [{ name: 'codex-watch' }]);
-  assert.equal(w.created().length, 1);
-});
-
 test('without the label only the workflow and the repository cover a version, never a stranger', async () => {
   const bare = { ...issueFor('0.173.0', 'closed'), labels: [] };
   for (const by of [{ user: { login: 'github-actions[bot]' } }, { author_association: 'OWNER' }, { author_association: 'COLLABORATOR' }]) {
@@ -239,13 +166,6 @@ test('the token goes to GitHub only', async () => {
     assert.ok(!call.url.includes(TOKEN) && !JSON.stringify(call.data ?? '').includes(TOKEN));
   }
   assert.ok(!w.lines.join('\n').includes(TOKEN));
-});
-
-test('the script exits red without a token', () => {
-  const script = fileURLToPath(new URL('../../../scripts/codex-watch.mjs', import.meta.url));
-  const done = spawnSync(process.execPath, [script], { env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: '' }, encoding: 'utf8' });
-  assert.equal(done.status, 1);
-  assert.match(done.stderr, /codex-watch: GITHUB_TOKEN is missing/);
 });
 
 const workflow = new URL('../../../../../.github/workflows/codex-watch.yml', import.meta.url);

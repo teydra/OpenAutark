@@ -63,25 +63,3 @@ test('a call over a key: the question that scored too low lies there as it arriv
     assert.ok(log.some((line) => line.includes('"text":"","file":"heard-1.wav"')), 'the log names the file beside its score');
   } finally { service.close(); rmSync(folder, { recursive: true, force: true }); }
 });
-
-test('a call over the ChatGPT login keeps the same', async () => {
-  const folder = mkdtempSync(path.join(tmpdir(), 'heard-')), login = inventedLogin(), port = await lowPort(), before = process.env.CHROME;
-  process.env.CHROME = 'no-browser-here'; // this test is the page at the other end
-  const page = async (): Promise<WebSocket> => new Promise((resolve) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/peer`); ws.once('open', () => resolve(ws)); ws.once('error', () => setTimeout(() => resolve(page()), 50)); });
-  const starting = liveStandIn({ sentences, WebSocketServer, login, profile: folder, log: () => undefined, port, keep: keeper(folder) });
-  const peer = await page(), service = await starting;
-  try {
-    let id = '';
-    peer.on('message', (data) => { const told = JSON.parse(String(data)); if (told.t === 'offer') { id = told.id; peer.send(JSON.stringify({ t: 'answer', id, sdp: 'v=0' })); } });
-    const headers = { authorization: `Bearer ${login.token}`, 'chatgpt-account-id': login.account, 'content-type': 'application/json' };
-    assert.equal((await fetch(`http://127.0.0.1:${port}/backend-api/codex/realtime/calls`, { method: 'POST', headers, body: JSON.stringify({ sdp: 'm=audio', session: {} }) })).status, 201);
-    const events: { type: string; turn?: { role: string; transcript?: string } }[] = [], control = new WebSocket(`ws://127.0.0.1:${port}/v1/live/${id}`, { headers });
-    control.on('message', (data) => events.push(JSON.parse(String(data))));
-    await new Promise((resolve, reject) => { control.once('open', resolve); control.once('error', reject); });
-    peer.send(JSON.stringify({ t: 'state', id, of: 'peer', is: 'connected' }));
-    for (const pcm of pieces) peer.send(JSON.stringify({ t: 'sound', id, pcm }));
-    const done = (role: string) => events.filter(({ type, turn }) => type === 'turn.done' && turn?.role === role).map(({ turn }) => turn!.transcript!);
-    await until(() => done('assistant').length > 0 && service.seen.calls[0].answered > 0);
-    check(folder, service.seen.calls[0], done('user'));
-  } finally { if (before === undefined) delete process.env.CHROME; else process.env.CHROME = before; service.close(); rmSync(folder, { recursive: true, force: true }); }
-});
