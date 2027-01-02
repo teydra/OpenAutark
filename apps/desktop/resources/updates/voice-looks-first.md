@@ -1,0 +1,1 @@
+- **Calls: "Do you see my screen?" no longer gets a "Sure" before anyone has looked.** The voice now says that it is looking, and the answer follows once the agent has seen the screen or camera.
