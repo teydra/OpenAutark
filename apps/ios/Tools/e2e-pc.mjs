@@ -138,10 +138,13 @@ if (!noServer) await atMeetingServer();
 const code = noServer ? undefined : await until(async () => (await owner.call('remote.state')).self.myId, "the person's My ID");
 const companyId = await until(async () => (await owner.call('remote.state')).self.companyId, 'the Company ID'); // from the server's yes on: nobody finds the company before
 const readLink = async () => (await owner.call('remote.qr'))[noServer ? 'companyId' : 'myId']?.url;
-const link = noServer ? await until(async () => { const url = await readLink(); return url?.includes('#id2.') ? url : undefined; }, 'the QR code that names this PC') : await readLink(); // with the company's key: the phone shows the 4 digits at once, as after a scan
+const scanLink = () => until(async () => { const url = await readLink(); return url?.includes('#id2.') ? url : undefined; }, 'the QR code that names this PC');
+const links = [noServer ? await scanLink() : await readLink()]; // with the company's key: the phone shows the 4 digits at once, as after a scan
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
-writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ ...(noServer ? { owner: (await owner.call('people.list')).find((person) => person.owner).name } : { relay: relayUrl }), rtc: channels.address().port, code, link, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' }));
+const ready = { ...(noServer ? { owner: (await owner.call('people.list')).find((person) => person.owner).name } : { relay: relayUrl }), rtc: channels.address().port, code, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store, home: runtime.phoneId ? 'phone' : 'pc' };
+const writeReady = () => writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ ...ready, link: links.at(-1) }));
+writeReady();
 say('ready', { code, companyId, chat: chat.id, chatId: chat.id, agent: agent.name ?? agent.id }); // chatId: what RealPcInteropTests reads
 
 let stopping = false;
@@ -160,7 +163,7 @@ const finish = async (why) => {
       if (!name.endsWith('.log')) continue;
       for (const line of readFileSync(path.join(logs, name), 'utf8').split('\n')) if (/\bsync\b|link-up|linked device|link broke/i.test(line)) lines.push(line);
     }
-    const exact = [...(runtime.secrets?.() ?? [runtime.token]), code, companyId, link.split('#')[1]].filter((value) => typeof value === 'string' && value.length >= 6);
+    const exact = [...(runtime.secrets?.() ?? [runtime.token]), code, companyId, ...links.map((link) => link.split('#')[1])].filter((value) => typeof value === 'string' && value.length >= 6);
     if (lines.some((line) => exact.some((value) => line.includes(value)))) say('runtime-log-withheld', { lines: lines.length });
     else { writeFileSync(path.join(out, 'pc.runtime-sync.log'), lines.slice(-400).join('\n') + '\n'); say('runtime-log-kept', { lines: lines.length }); }
   } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
@@ -224,6 +227,10 @@ while (!stopping) {
       say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName, typed: request.typed ?? 'with-accept' });
       if (request.typed === 'accept') {
         await owner.call('remote.decide', { id: request.id, accept: true });
+        if (noServer) { // a QR code lets one device in: the next phone scans what the screen shows then
+          links.push(await scanLink());
+          writeReady();
+        }
         say('accepted', { id: request.id });
       } else {
         const code = await typedCode();

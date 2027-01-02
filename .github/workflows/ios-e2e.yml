@@ -254,6 +254,7 @@ jobs:
           # More than once: one join that works says little about a way over public relays. All of them run, and one that fails is red.
           for JOIN in number qr number qr number; do
             echo "AUTARK-E2E-STATUS join by $JOIN"
+            node Tools/e2e-mask.mjs "$RUNNER_TEMP/pc-out/pc.json" --github-mask # the PC shows a fresh QR code after each join
             AUTARK_E2E_JOIN=$JOIN run || STATUS=$?
             fresh
           done
