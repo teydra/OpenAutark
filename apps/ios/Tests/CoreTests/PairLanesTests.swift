@@ -53,16 +53,17 @@ private final class Run {
 
     func online() { relay.addPc(pc) }
 
-    func join(_ digits: String, qr: String? = nil) {
+    /// `company` with `back`: a phone that was in that company before.
+    func join(_ digits: String, qr: String? = nil, company: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil) {
         pairing.whoJoins = { [weak self] _ in
             guard let self = self else { return }
             self.asked.value = true
             if self.answersWho { self.pairing.joins(Joiner(name: "Isa", fresh: true)) }
         }
-        let ask = PairLanes.Ask(relay: "wss://relay.test/autark", digits: digits, company: nil, qr: nil, name: "iPhone", person: nil, have: have, mark: nil, connector: relay)
+        let ask = PairLanes.Ask(relay: "wss://relay.test/autark", digits: digits, company: company, qr: nil, name: "iPhone", person: nil, have: have, mark: nil, connector: relay)
         spawn("test-pair") { [self] in
             do {
-                let paired = try PhonePairing.pair(ask, qr: qr, pairing: pairing, door: { [door] _, at, me, about, app in
+                let paired = try PhonePairing.pair(ask, qr: qr, back: back, pairing: pairing, door: { [door] _, at, me, about, app in
                     door.begins(at, me, about, app)
                     return door
                 }, set: {
@@ -159,6 +160,20 @@ final class PairLanesTests: XCTestCase {
         run.keep(own)
         run.ends()
         XCTAssertNotNil(run.paired, run.why ?? "")
+        XCTAssertEqual(run.shown.value, [.digits(run.four), .right(scanned: false)])
+    }
+
+    /// Coming back asks our server alone first. One that takes no more searches ends only its own way, not the joining.
+    func testComingBackWhileOurServerIsLimited() {
+        let run = self.pairing(online: true)
+        run.relay.limitsFinds = true
+        run.join(own.companyId, company: own.pub, back: { ["key": $0] })
+        run.begun()
+        XCTAssertEqual(run.relay.finds.first.flatMap { Json.str($0, "company") }, own.pub, "our server was asked first, for this company")
+        run.found(own)
+        run.keep(own)
+        run.ends()
+        XCTAssertEqual(run.paired?.company?.companyPub, own.pub, run.why ?? "")
         XCTAssertEqual(run.shown.value, [.digits(run.four), .right(scanned: false)])
     }
 

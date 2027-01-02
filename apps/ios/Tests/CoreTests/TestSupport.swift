@@ -661,6 +661,8 @@ final class FakeRelay: WebSocketConnector {
     /// It answers a search by digits alone as a newer server does when several companies have them: it says so and names only the
     /// devices without a certificate (a Pc without a company).
     var tellsSeveral = false
+    /// It answers every search with its own limit (too many requests from this address).
+    var limitsFinds = false
     /// The protocol the challenge offers (`max`).
     var max = 2
     /// So many times the socket ends as this phone takes its request back, before the other device hears it.
@@ -778,6 +780,7 @@ final class FakeRelay: WebSocketConnector {
             lock.lock()
             findsStore.append(frame)
             onFind?()
+            if limitsFinds { lock.unlock(); return error("rate_limited") }
             if tellsSeveral, frame["company"] == nil, frame["fp"] == nil {
                 var plain = [Any]()
                 for pc in pcs.values where pc.company == nil { plain.append(["pub": pc.pubText, "box": pc.boxPub, "boxSig": pc.boxSig] as JSONObject) }
