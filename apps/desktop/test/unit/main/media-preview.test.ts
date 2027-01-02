@@ -166,10 +166,13 @@ test('done is checked against what arrived: its size, a picture within the edge,
 });
 
 test('a window that hangs ends by the stall watchdog, one that never finishes by the job time, a crash at once – each leaves no file and the next job a fresh window', async () => {
-  const f = fixture(async (api) => { await api.post('out?at=0', mp4(1000)); /* then nothing */ });
+  // The job starts after some work on the disk: on a busy PC a fixed wait ends before it, and the clock then runs ahead of its timers.
+  const until = async (ready: () => unknown) => { while (!ready()) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  let posted = false;
+  const f = fixture(async (api) => { await api.post('out?at=0', mp4(1000)); posted = true; /* then nothing */ });
   try {
     const stalled = f.maker.preview({ fileId: f.fileId });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await until(() => posted);
     f.timers.advance(PREVIEW_LIMITS.stallMs + 1);
     await rejected(stalled, 'timeout', /no progress for 90 s/);
     assert.deepEqual(f.files(), []);
@@ -180,7 +183,7 @@ test('a window that hangs ends by the stall watchdog, one that never finishes by
   const g = fixture(async (api) => { while (!over) { await new Promise((resolve) => setTimeout(resolve, 5)); await api.post('progress'); } }, { stallMs: 10 * 60_000 });
   try {
     const slow = g.maker.preview({ fileId: g.fileId });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await until(() => g.windows[0]?.loads.length);
     g.timers.advance(PREVIEW_LIMITS.jobMs + 1);
     await rejected(slow, 'timeout', /longer than 40 minutes/);
   } finally { over = true; g.t.cleanup(); }
@@ -188,7 +191,7 @@ test('a window that hangs ends by the stall watchdog, one that never finishes by
   const h = fixture(async () => { /* never answers */ });
   try {
     const crashed = h.maker.preview({ fileId: h.fileId });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await until(() => h.windows[0]?.loads.length);
     h.windows[0].crash();
     await rejected(crashed, 'unavailable', /preview maker stopped/);
     assert.equal(h.windows[0].destroyed, true);
