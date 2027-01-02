@@ -1,0 +1,162 @@
+name: Phone far from its PC
+
+# The Android app and its PC in two networks that reach each other only over the internet, our meeting server refused on both sides, the
+# public relays real (apps/android/tools/phonepc/far.mjs). Started by hand. Test data only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+concurrency:
+  group: phone-far-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Both as they ship, with the address of our meeting server in them. Kept by what they are built from: a change of the proof alone builds nothing.
+  phone-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: key
+        run: echo "key=phone-far-apk-$(git rev-parse HEAD:apps/android/app HEAD:apps/android/hand HEAD:apps/desktop/src HEAD:apps/desktop/package-lock.json | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-apk
+          key: ${{ steps.key.outputs.key }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
+          restore-keys: phonepc-gradle-
+      - name: The app's screens
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only ui
+          ui=../android/app/build/generated/ui && mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      - name: The app, without the phone's own Linux
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: apps/android
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          mkdir ../../far-apk && cp "$(find app/build/outputs/apk -name '*.apk')" ../../far-apk/phone.apk
+
+  pc-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: key
+        run: echo "key=phone-far-pc-$(git ls-tree HEAD:apps/desktop | grep -vE '[[:space:]](test|docs)$' | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-pc.tar
+          key: ${{ steps.key.outputs.key }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The app as it is packaged
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: apps/desktop
+        run: |
+          npm ci --no-fund --no-audit && node node_modules/electron/install.js
+          npm run package:dir
+          tar -cf ../../far-pc.tar -C dist linux-unpacked
+
+  proof:
+    needs: [phone-app, pc-app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-apk
+          key: ${{ needs.phone-app.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: far-pc.tar
+          key: ${{ needs.pc-app.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: What the PC's side needs
+        run: |
+          mkdir "$RUNNER_TEMP/pc" && tar -xf far-pc.tar -C "$RUNNER_TEMP/pc"
+          sudo chown root:root "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox" && sudo chmod 4755 "$RUNNER_TEMP/pc/linux-unpacked/chrome-sandbox"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb gnome-keyring libsecret-tools conntrack >/dev/null
+          cd apps/desktop && npm ci --ignore-scripts --no-fund --no-audit
+      - name: Two networks, our meeting server refused in both
+        run: bash apps/android/tools/phonepc/far-net.sh up
+      - name: Android 16 in one of them
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do # a runner sometimes gets a broken archive (phone-pc.yml)
+            "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null && break
+            [ "$try" != 3 ] || exit 1
+            rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/.downloadIntermediates"; sleep 10
+          done
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          bash apps/android/tools/phonepc/far-net.sh emulator
+      - name: What the phone reaches
+        run: bash apps/android/tools/phonepc/far-net.sh check
+      - name: Phone and PC
+        run: |
+          before=$(bash apps/desktop/test/proof-pairing/net.sh refused)
+          code=0
+          bash apps/android/tools/phonepc/far-net.sh in node apps/android/tools/phonepc/far.mjs --apk far-apk/phone.apk --pc "$RUNNER_TEMP/pc/linux-unpacked/autark" --out far-out || code=$?
+          bash apps/desktop/test/proof-pairing/net.sh check apart
+          refused=$(($(bash apps/desktop/test/proof-pairing/net.sh refused) - before))
+          { echo '## Phone far from its PC'; sed 's/^/- /' far-out/summary.txt; echo "- packets to our meeting server refused meanwhile: $refused"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phone-far
+          path: far-out
+          if-no-files-found: ignore
+          retention-days: 7
