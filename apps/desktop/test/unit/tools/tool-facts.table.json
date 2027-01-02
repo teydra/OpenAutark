@@ -179,6 +179,7 @@
   "tools.call": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tools.find": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "ui.help": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "wake.me": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "web.fetch": {"gate":["web site=example.com fp=b904d2418d697204016d714024607d7f:web"],"gateEmpty":["web fp=a3be8d1fa31b2008c3bac6999fa00fe5:web"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "web.search": {"gate":["web web=search fp=d2ff08589eda86f496729df9962695ae:web"],"gateEmpty":["web web=search fp=98cde7a42b2c446dbe5357fbe5e0dad3:web"],"hidden":[],"vault":[],"core":["general/bare","browser/bare","computer/bare","finance/bare","manager/bare","research/bare","secretary/bare","social/bare","video/bare","web/bare","writing/bare","saved-all/bare","saved-hands/bare"],"notOffered":[]}
 }
