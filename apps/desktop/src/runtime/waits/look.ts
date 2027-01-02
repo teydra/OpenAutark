@@ -28,8 +28,8 @@ const limitOf = (wait: Wait): number | undefined => {
   return Number.isFinite(own) && own > 0 ? own * 1000 + OVER_MS : LOOK_MS;
 };
 
-/** `by`: the turn that sets it now (the first look); without it the look is one of Autark's own, later. */
-export async function look(s: RuntimeServices, wait: Wait, signal: AbortSignal, by?: ToolContext, listens?: { output(masked: string): void; began(): void }): Promise<Looked> {
+/** `by`: the turn that sets it now (the first look), or a step that still stays for it (`again`); without it the look is one of Autark's own, later. */
+export async function look(s: RuntimeServices, wait: Wait, signal: AbortSignal, by?: ToolContext, listens?: { output(masked: string): void; began(): void }, again = !by): Promise<Looked> {
   const source = wait.source!;
   const over = new AbortController();
   const limit = limitOf(wait);
@@ -42,7 +42,7 @@ export async function look(s: RuntimeServices, wait: Wait, signal: AbortSignal, 
     timer.unref?.();
   };
   const asks: SourceLook = {
-    ...(by ? { says: saysHow(wait) } : { again: true, asked: source.asked === true }),
+    ...(again ? { again: true, asked: source.asked === true } : { says: saysHow(wait) }),
     began: () => { began = true; listens?.began(); clearTimeout(timer); if (limit !== undefined) cut(limit, `it did not answer within ${Math.round(limit / 1000)} s`); },
     ...(listens ? { output: listens.output } : {}),
   };

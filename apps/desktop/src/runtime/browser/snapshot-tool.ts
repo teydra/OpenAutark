@@ -9,9 +9,8 @@ import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SIDE_WAIT_MAX_MS } from '../../shared/model/side-browser.ts';
-import { conditionOf } from '../waits/condition.ts';
+import { conditionOf } from '../waits/short.ts';
 import { find, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
-import { waitOnPage } from './page-wait.ts';
 import { maskSetupKeys, pageText, sideOn, tabLine, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
 import type { BrowserService } from './service.ts';
 import { sideCall, sidePage } from './side.ts';
@@ -122,25 +121,20 @@ export function snapshotTool(browser: BrowserService, places: Places): ToolDef {
     async run(args, ctx) {
       const what = wanted(args);
       if (!args.waitFor) return read[what](args, ctx);
-      const condition = onPage(args.waitFor);
-      if (condition) {
-        const { line, output } = await waitOnPage(browser, places, ctx, args, condition);
-        // the person's browser answers a wait with what changed only: `full` is one more look there
-        return what === 'elements' && !(args.full && places.use(ctx, args) !== 'own') ? output : read[what](args, ctx, line);
-      }
       const ready = ctx.stepWait?.({ ...args });
       if (!ready) throw new WorkforceError('unavailable', 'Nothing here can wait for that.');
       if ('refused' in ready) return failure(ready.refused);
-      try {
-        let changes: (() => ReturnType<BrowserService['review']>) | undefined;
-        if (what === 'elements' && places.use(ctx, args) === 'own') {
-          const { session, page } = await browser.tabOf(ctx.agent.id, args.tab, useOf(ctx));
-          const before = browser.mark(session, page);
-          changes = () => browser.review(session, page, before, args.full);
-        }
-        const { line } = await ready.wait(text(''));
-        return await read[what](args, ctx, line, changes);
-      } finally { ready.close(); }
+      ctx.status('waiting for the page');
+      let changes: (() => ReturnType<BrowserService['review']>) | undefined;
+      if (what === 'elements' && places.use(ctx, args) === 'own') {
+        const { session, page } = await browser.tabOf(ctx.agent.id, args.tab, useOf(ctx));
+        const before = browser.mark(session, page);
+        changes = () => browser.review(session, page, before, args.full);
+      }
+      const no = await ready.before();
+      if (no !== undefined) return failure(no);
+      const { brief } = await ready.wait(text('')); // the page itself follows, so the lines the wait saw are not said twice
+      return read[what](args, ctx, brief, changes);
     },
   });
 }

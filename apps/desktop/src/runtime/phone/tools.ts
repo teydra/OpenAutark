@@ -25,15 +25,16 @@ import type { JobScope } from '../../shared/model/security-settings.ts';
 import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { FIELD_MAX } from './app-driver.ts';
-import type { PhoneApp, PhoneDriver, PhoneSecondScreen, PhoneStepOptions, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneSecondScreen, PhoneState, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { pushMedia } from './media.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, PROMPT_LINE, phoneChanged, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
-import { waitLine } from '../waits/engine.ts';
+import { lockLine, PROMPT_LINE, phoneProbe, phoneSign, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { waitLine, waitUntil } from '../waits/engine.ts';
+import { surfaceAnswer } from '../waits/short.ts';
 import { actTool } from './act-tool.ts';
 import { drawing } from '../tools/draw.ts';
 import { moonTool } from './moon-tool.ts';
@@ -97,15 +98,15 @@ export function phoneTools(adb: Phone): ToolDef[] {
     scopeOfApp(await adb.appFor?.(typeof args.serial === 'string' ? args.serial : undefined, open, step(ctx)));
   const inFront = (args: Record<string, unknown>, ctx: ToolContext) => inApp(args, ctx);
 
-  const wait = defineTool<PhoneWait & { serial?: string }>({
+  const wait = defineTool<Omit<PhoneWait, 'for'> & { for: PhoneWait['for'] | 'state'; serial?: string }>({
     name: 'phone.wait',
     description: 'Waits until the person unlocks their phone, an app is in front, or a text shows or goes. It reports only whether that came, not what the screen shows, and it neither taps nor wakes the screen: the way to wait for the person on their own phone.',
     inputSchema: {
       type: 'object',
       properties: {
-        for: { type: 'string', enum: [...WAIT_CONDITIONS] },
+        for: { type: 'string', enum: [...WAIT_CONDITIONS, 'state'], description: 'state: no wait, one short sign that is another once the screen looks different.' },
         value: { type: 'string', minLength: 1, maxLength: 200, description: "The app's package or name, or the text." },
-        timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
+        timeoutS: { type: 'number', minimum: 0.1, maximum: 120, description: 'Default 60.' },
       },
       required: ['for'], additionalProperties: false,
     },
@@ -113,16 +114,32 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone', job: 'look' },
     describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
     async run(args, ctx) {
+      if (args.for === 'state') {
+        const { serial, sign, closed } = await phoneSign(adb, args.serial, step(ctx));
+        return sign ? text(`state ${sign} · phone ${serial}`) : failure(closed!);
+      }
+      const wanted = { for: args.for, value: args.value, timeoutS: args.timeoutS };
+      if (ctx.look) { // a look of a wait: nobody's bubble, and the phone it began on stays named for the next one
+        validatePhoneWait(wanted);
+        let last: PhoneState | undefined;
+        const { met } = await waitUntil(phoneProbe(adb, args.serial, wanted, step(ctx), (state) => { last = state; }), { timeoutMs: 1000 * (wanted.timeoutS ?? 60), signal: ctx.signal });
+        return text(surfaceAnswer(met ? '' : undefined, last ? `${lockLine(last) ? ` (${lockLine(last)})` : ''} · phone ${last.serial}` : ''));
+      }
       ctx.status('waiting for the phone');
-      const { state, ...waited } = await waitForPhone(adb, args.serial, args, step(ctx));
+      const { state, ...waited } = await waitForPhone(adb, args.serial, wanted, step(ctx));
       if (waited.wrote) return { ...text('Stopped waiting: the person wrote from the phone bubble.'), structured: waited };
       // A wait result is not a screen read, and is not proof of authentication.
       return { ...text([waitLine(waited), !waited.met && state && lockLine(state)].filter(Boolean).join('\n')), structured: waited };
     },
     // `waitFor` text, gone, window (the app in front) and changed after any phone step.
-    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => (kind === 'changed'
-      ? phoneChanged(adb, args.serial as string | undefined, step(ctx))
-      : phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx))) },
+    watches: {
+      surface: 'phone', minMs: 100, maxMs: 120_000, stateMs: 700,
+      args: ({ kind, value }, { args, last }, ms) => {
+        const serial = args.serial ?? / · phone (\S+)$/.exec(last ?? '')?.[1]; // never switch phones mid-wait
+        const phone = serial ? { serial } : {};
+        return kind === 'changed' ? { for: 'state', ...phone } : { for: kind === 'window' ? 'app' : kind, value, timeoutS: ms / 1000, ...phone };
+      },
+    },
   });
 
   const screenshot = defineTool<{ serial?: string; bubble?: boolean }>({

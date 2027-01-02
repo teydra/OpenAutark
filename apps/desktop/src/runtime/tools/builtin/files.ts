@@ -9,7 +9,7 @@
 // folder (ToolContext.split.cwd), else in the workspace (commandCwd). On Windows it runs in PowerShell itself
 // (defaultShell: the engines' PowerShell 7 where found, else Windows PowerShell 5.1; the command as one -Command
 // argument, UTF-8 out of and into programs, no progress records); macOS and Linux keep sh. A miss of files.read /
-// files.list shows what is there (file-miss.ts missText); files.list counts the entries past its first 500.
+// files.list shows what is there (file-miss.ts missText); files.list's own lines stand in file-list.ts.
 // task_7ja3mcr6 (28.11.2026): files.delete (files-delete.ts) is the structured way to delete; shell.exec refuses a command
 // whose recognizable recursive delete reaches a kept folder, or recursive search a browser profile, before it starts
 // (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
@@ -23,7 +23,7 @@
 
 import { spawn as nodeSpawn, type SpawnOptions } from '../../../host/child-process.ts';
 import { realpathSync } from 'node:fs';
-import { mkdir, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, ownerKey, text } from '../types.ts';
@@ -37,6 +37,7 @@ import { BATCH_HINT, BATCH_PROPERTIES, batchAction, batchFolders, batchRefusal, 
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
+import { listing } from './file-list.ts';
 import { LINE_READ_BYTES, lineWindow } from './file-window.ts';
 import { drainJobOutput, keepShellCommand, shellJobArgs, shellJobBroker, type ShellOwner } from '../../system/shell-job.ts';
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
@@ -53,8 +54,6 @@ import { isInside } from '../../system/paths.ts';
 const MAX_READ = 256 * 1024;
 const NO_COMMAND = 'Nothing ran: command says what to run, stop names a command of mine to end, or wait one to wait for.';
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
-/** Entries one files.list answer shows; the rest is counted in its last line. */
-export const LIST_ENTRIES = 500;
 const outside = () => new WorkforceError('forbidden', 'Path is outside the folder.');
 const notUtf8 = (file: string) => `${file} is not UTF-8 text (an older code page such as Windows-1252, UTF-16 or binary). I read and change it with a shell command that keeps its encoding – files.write would lose its characters.`;
 /** 17.12.2026: changes of one file (its real path) take turns, read to write – two together kept only the later one. */
@@ -371,19 +370,15 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const listDir = defineTool<{ path?: string }>({
     name: 'files.list',
-    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted. With device it lists on a linked PC.',
+    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted. A file shows its own size and time. With device it lists on a linked PC.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 1024, description: 'Default the workspace.' } }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'read', files: ['path'] },
     describe: (args, ctx) => readAction(ctx, `List ${args.path ?? '.'}`, args.path),
     async run(args, ctx) {
       const dir = await readPath(ctx, args.path);
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => undefined);
-      if (!entries) return failure(await missText(ctx, args.path ?? '.', dir, 'folder')); // B-080: the nearest folder's listing
-      const lines = entries.slice(0, LIST_ENTRIES).map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`);
-      const rest = entries.length - lines.length; // B-089: what is not shown is said, with the call that finds it
-      if (rest > 0) lines.push(`[${LIST_ENTRIES} of ${entries.length} entries shown; ${rest} more are in this folder – files.search with a part of a name and this path finds them.]`);
-      return text(lines.length ? lines.join('\n') : '(empty)');
+      const shown = await listing(dir, Boolean(ctx.look));
+      return shown === undefined ? failure(await missText(ctx, args.path ?? '.', dir, 'folder')) : text(shown); // B-080: the nearest folder's listing
     },
   });
 

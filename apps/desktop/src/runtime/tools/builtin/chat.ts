@@ -28,6 +28,8 @@ import { chatSendTools } from './chat-send.ts';
 import { readLines } from './chat-lines.ts';
 import { SEARCH_LIMIT, SEARCH_MAX, searchChats, searches } from './chat-search.ts';
 import { whole } from '../outputs.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { NO_MESSAGES } from '../../waits/short.ts';
 import { CHAT_DAYS } from '../../context/delta.ts';
 import { profileZone } from '../../context/time.ts';
 
@@ -64,6 +66,35 @@ function within(lines: string[], forward: boolean, rest: (left: number) => strin
   const out = forward ? kept : kept.reverse();
   return left > 0 ? (forward ? [...out, rest(left)] : [rest(left), ...out]) : out;
 }
+
+/** What others wrote after each of these lines ("1.1.2 #232"). */
+function othersAfter(ctx: ToolContext, refs: string[]): string {
+  const messages = refs.flatMap((ref) => {
+    const [, chat, seq] = /^(?:(\S+)\s*)?#(\d+)$/.exec(ref.trim()) ?? [];
+    if (!seq) throw new WorkforceError('bad_request', `"${clip(ref, 60)}" is no line: write its chat and number, e.g. "1.1.2 #232".`);
+    return ctx.services.chats.messages(resolveChat(ctx, chat), { afterSeq: Number(seq), limit: 30 });
+  }).filter((message) => message.authorId !== ctx.agent.id && message.authorKind !== 'system'
+    && (message.kind === 'text' || message.kind === 'answer') && message.body.trim()
+    && !message.meta?.call?.early); // people still talk to each other at one microphone: their text's end is the word
+  const lines = within(readLines(ctx, messages), true, (left) => `(${left} more lines after these)`);
+  return lines.length ? lines.join('\n') : NO_MESSAGES;
+}
+
+/** What `waitFor.reply` looks at (waits/short.ts), and a source for any other wait on an answer. Its own hidden tool, so that no turn pays for a field of chat.read. */
+const answers = defineTool<{ after: string[] }>({
+  name: 'chat.answers', hidden: 'chat.read',
+  description: 'Only what others wrote after these lines, in several chats at once.',
+  inputSchema: {
+    type: 'object',
+    properties: { after: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 200 }, description: 'My lines, e.g. ["1.1.2 #232"].' } },
+    required: ['after'], additionalProperties: false,
+  },
+  category: 'read',
+  suppressResultReplay: () => true, // as chat.read: who is in a chat may have changed
+  needs: {},
+  describe: (args) => internal('Read chat', args.after[0]),
+  async run(args, ctx) { return text(othersAfter(ctx, args.after)); },
+});
 
 const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number; afterSeq?: number; from?: string; limit?: number; seq?: number | string }>({
   name: 'chat.read',
@@ -175,4 +206,4 @@ const listChats = defineTool<{ query?: string }>({
   },
 });
 
-export const chatTools: ToolDef[] = [readChat, listChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools, ...chatSendTools];
+export const chatTools: ToolDef[] = [readChat, answers, listChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools, ...chatSendTools];

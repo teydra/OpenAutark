@@ -51,15 +51,17 @@ import { cachedResult, doingStep, hiddenArgs, journalArgs, journalResult, journa
 import { type OfferEngine, CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { workChat } from './builtin/util.ts';
-import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
+import { callTarget, unknownTool } from './builtin/tools-meta.ts';
+import { cannotWork } from './cannot-work.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
-import { gateToolCall, lookAgain, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall, lookAgain } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
 import { backLater, forward, normalizeOutput, thrownText } from './call-ends.ts';
 import { onLinkedPc } from './linked-call.ts';
 import { stay } from '../waits/late.ts';
+import { handBack, type OpenWait } from '../waits/go-on.ts';
 import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
 import { noteDriven } from '../chat/driven-input.ts';
 
@@ -150,9 +152,9 @@ export class Registry implements ToolRegistry {
     return unknownTool(name, specs.filter((spec) => !META_TOOLS.includes(spec.name)), guest);
   }
 
-  /** The watch of a surface, from the one tool that declares it (waits/step.ts). */
-  private watcher(surface: SurfaceWatch['surface']): SurfaceWatch | undefined {
-    return [...this.tools.values()].find((tool) => tool.watches?.surface === surface)?.watches;
+  /** The tool that looks at a surface for a `waitFor` (waits/short.ts). */
+  private watcher(surface: SurfaceWatch['surface']): ToolDef | undefined {
+    return [...this.tools.values()].find((tool) => tool.watches?.surface === surface);
   }
 
   all(): ToolDef[] {
@@ -424,11 +426,13 @@ export class Registry implements ToolRegistry {
   private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     if (ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services)) return onLinkedPc(tool, input, ctx);
     noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
-    const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
+    let open: OpenWait | undefined;
+    const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (left) => { open = left; });
     const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
     const wait = tool.waitsFirst ? undefined : stepWait(input);
-    if (!wait) return run(input);
-    if ('refused' in wait) return failure(wait.refused);
-    return (await stepThenWait(wait, ctx, () => run(wait.args))).output;
+    if (wait && 'refused' in wait) return failure(wait.refused);
+    const done = wait ? await stepThenWait(wait, ctx, () => run(wait.args)) : { output: await run(input) };
+    if ('refused' in done) return failure(done.refused);
+    return open ? handBack(done.output, open) : done.output;
   }
 }

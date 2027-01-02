@@ -14,9 +14,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
-import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
+import type { WaitKind, WaitSurface, WaitsOn } from '../waits/short.ts';
 import type { StepWait } from '../waits/step.ts';
-import type { Probe } from '../waits/engine.ts';
 
 /** JSON Schema subset used for tool inputs. */
 export type JsonSchema = Record<string, unknown>;
@@ -231,11 +230,17 @@ export interface WorksWhen {
   named?: true;
 }
 
-/** How one surface is watched, said once by one tool of that surface (phone.wait, and the hidden computer.wait and browser.wait): the
- *  probe for a `waitFor` after `step` on that surface. */
+/** How one surface is looked at for a `waitFor`, said once by the tool of that surface which does it (phone.wait, and the hidden
+ *  computer.wait and browser.wait): that tool is the source, called with `args`; its answer is waits/short.ts surfaceAnswer. */
 export interface SurfaceWatch {
   surface: WaitSurface;
-  probe(condition: { kind: WaitKind; value: string }, step: { args: Record<string, unknown>; output: ToolOutput }, ctx: ToolContext): Probe | Promise<Probe>;
+  /** One look itself waits this long, at least and at most. */
+  minMs: number;
+  maxMs: number;
+  /** The pause between two readings of its state (`changed`). */
+  stateMs: number;
+  /** `step`: its arguments, its answer once it ran; `last`: what the look before this one answered. */
+  args(wanted: { kind: WaitKind; value: string }, step: { args: Record<string, unknown>; output?: ToolOutput; last?: string }, ms: number): Record<string, unknown>;
 }
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {

@@ -52,6 +52,7 @@ import { ASKED_ARG, MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
 import { frameOnly, TREE_DEPTH } from './tree.ts';
 import { batchTool, waitTool } from './flow-tools.ts';
 import { memoryTool } from './memory-tool.ts';
+import { runsTool } from './runs-tool.ts';
 import { limitMemoryTool } from '../system/limit-memory.ts'; // 3#45/8-L5: a cap on a process the agents started
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -196,8 +197,9 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       if (!ready) throw new WorkforceError('unavailable', 'Nothing here can wait for that.');
       if ('refused' in ready) return failure(ready.refused);
       ctx.status('waiting on the screen');
-      let line: string;
-      try { ({ line } = await ready.wait(text(''))); } finally { ready.close(); }
+      const no = await ready.before();
+      if (no !== undefined) return failure(no);
+      const { line } = await ready.wait(text(''));
       try {
         const output = await readWindow({ ...args, window: args.window ?? await titled(waitFor.window, ctx) }, ctx);
         return { ...output, content: [{ type: 'text', text: line }, ...output.content] };
@@ -397,7 +399,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const wait = waitTool(computer, refLabels, apps);
   const batch = batchTool([element, click, type, key, scroll, drag, wait]);
   const act = actTool(computer, refLabels, apps, { act: element, click, type, key, scroll, drag, draw });
-  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, draw, wait, batch, memoryTool(computer), limitMemoryTool()], (caller) => computer.othersLine?.(caller) ?? '');
+  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, draw, wait, batch, memoryTool(computer), runsTool(), limitMemoryTool()], (caller) => computer.othersLine?.(caller) ?? '');
 }
 
 function round(value: number): number {

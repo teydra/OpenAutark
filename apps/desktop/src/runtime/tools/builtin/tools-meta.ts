@@ -9,7 +9,7 @@
 // company on this PC (placement.ts placeCompany; companies.list is registered with these two); tools.find run that way
 // lists what that company has, for an agent that runs a hit with the same `company` (22.12.2026).
 // Owns: their wording and argument shapes, the keyword index, the compact argument line, the family words, the name
-// normalisation (wire names, the hub's mcp__workforce__ prefix), why a name runs nothing here (unknownTool, cannotWork)
+// normalisation (wire names, the hub's mcp__workforce__ prefix), why a name runs nothing here (unknownTool; cannot-work.ts)
 // and calledTool for counting. Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
 
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
@@ -19,6 +19,7 @@ import { CALL_TOOL, FIND_TOOL, META_TOOLS, appTool, coreNames } from '../core-se
 import { COMPANY_ARG, isRecord } from '../placement.ts';
 import { companyTools } from './companies.ts';
 import { PHONE_LINKED } from '../../phone/linked.ts';
+import { cannotWork } from '../cannot-work.ts';
 import { shownName, todaysCall } from '../old-names.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { chatToolOn } from '../../agents/chat-tool.ts';
@@ -133,14 +134,6 @@ export function calledTool(name: string, args: unknown, get?: (name: string) => 
   return get ? todaysCall(get, target.name, target.args) : target;
 }
 
-/** Why a registered tool is not offered here, with the reason the registry judged by (`tool`: the registered definition –
- *  what it needs here says why itself, its worksWhen). */
-export function cannotWork(name: string, tool?: Pick<ToolDef, 'modes' | 'worksWhen'>): string {
-  const why = tool?.worksWhen?.why;
-  if (why) return why(name);
-  if (tool?.modes?.length) return `${name} works in mode ${tool.modes.join(' or ')}.`;
-  return `${name} cannot work here right now.`;
-}
 
 /** A tool of this name is registered (a registry without the lookup counts as none). */
 const registered = (ctx: ToolContext, name: string): boolean => { try { return Boolean(ctx.services.tools.get(name)); } catch { return false; } };

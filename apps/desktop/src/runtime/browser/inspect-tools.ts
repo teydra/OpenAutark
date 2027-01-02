@@ -6,12 +6,14 @@
 // Owns: these schemas and outputs, and the page as a surface to wait on. Never: keeps time or waits by polling (page-wait.ts).
 
 import type { ToolDef, ToolOutput } from '../tools/types.ts';
-import { text } from '../tools/types.ts';
+import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { SIDE_TEXT_MAX, SIDE_WAIT_MAX_MS } from '../../shared/model/side-browser.ts';
 import type { BrowserService } from './service.ts';
 import { consoleOf, evaluate, networkOf, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
-import { pageChanged, pageProbe, waitOnPage } from './page-wait.ts';
+import { pageProbe, pageSign, waitOnPage } from './page-wait.ts';
+import { waitUntil } from '../waits/engine.ts';
+import { surfaceAnswer } from '../waits/short.ts';
 import { sideCall } from './side.ts';
 import { PLACE_NAMES, sideOn, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
 
@@ -76,13 +78,15 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     },
   });
 
-  const waitTool = defineTool<On & WaitFor & { full?: boolean }>({
+  const waitTool = defineTool<On & WaitFor & { full?: boolean; state?: boolean }>({
     name: 'browser.wait', hidden: 'browser.snapshot',
     description: `Waits until the page shows a text, reaches an address, changes or goes idle, up to ${WAIT_MAX_MS / 1000} s. Then I get what changed.`,
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', minLength: 1, maxLength: 300 }, url: { type: 'string', minLength: 1, maxLength: 500, description: 'Part of the address.' }, change: { type: 'boolean' },
+        gone: { type: 'string', minLength: 1, maxLength: 300, description: 'A text that should go.' },
+        state: { type: 'boolean', description: 'true: no wait, one short sign that is another once the page looks different.' },
         idle: { type: 'boolean', description: 'Network idle.' }, timeoutMs: { type: 'integer', minimum: 100, maximum: Math.min(WAIT_MAX_MS, SIDE_WAIT_MAX_MS) }, ...ON,
         full: { type: 'boolean', description: 'true: the whole snapshot instead of what changed.' },
       },
@@ -91,14 +95,26 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     category: 'read', remote: true, waits: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
-    run: async (args, ctx) => (await waitOnPage(browser, places, ctx, args, { text: args.text, url: args.url, change: args.change, idle: args.idle, timeoutMs: args.timeoutMs ?? 10_000 })).output,
+    async run(args, ctx) {
+      if (args.state) {
+        const sign = await pageSign(browser, places, ctx, args);
+        return sign ? text(sign) : failure('The page cannot be read right now.');
+      }
+      const wanted = { text: args.text, url: args.url, gone: args.gone, change: args.change, idle: args.idle };
+      const timeoutMs = args.timeoutMs ?? 10_000;
+      if (!ctx.look) return (await waitOnPage(browser, places, ctx, args, { ...wanted, timeoutMs })).output;
+      const { probe, look } = pageProbe(browser, places, ctx, args, wanted);
+      const waited = await waitUntil(probe, { timeoutMs, signal: ctx.signal });
+      const tab = look()?.page.tab; // the next look stays on this tab
+      return text(surfaceAnswer(waited.met ? waited.seen ?? '' : undefined, tab ? ` · tab ${tab}` : ''));
+    },
     // `waitFor` text, gone, url and changed after a page step, on the tab the step answered for.
     watches: {
-      surface: 'page',
-      probe: ({ kind, value }, { args, output }, ctx) => {
-        const tab = (output.structured as { tab?: string } | undefined)?.tab ?? (args as On).tab;
-        if (kind === 'changed') return pageChanged(browser, places, ctx, { where: (args as On).where, tab });
-        return pageProbe(browser, places, ctx, { where: (args as On).where, tab }, { [kind]: value }).probe;
+      surface: 'page', minMs: 100, maxMs: Math.min(WAIT_MAX_MS, SIDE_WAIT_MAX_MS), stateMs: 500,
+      args: ({ kind, value }, { args, output, last }, ms) => {
+        const tab = (output?.structured as { tab?: string } | undefined)?.tab ?? args.tab ?? / · tab (\S+)$/.exec(last ?? '')?.[1];
+        const on = { ...(args.where ? { where: args.where } : {}), ...(tab ? { tab } : {}) };
+        return kind === 'changed' ? { state: true, ...on } : { [kind]: value, timeoutMs: ms, ...on };
       },
     },
   });

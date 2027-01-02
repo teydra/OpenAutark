@@ -9,8 +9,6 @@ import type { ActionDescription, ToolContext, ToolDef, ToolOutput } from '../too
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import type { Need } from '../security/needs.ts';
-import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { BATCH_MAX, said } from '../computer/flow-tools.ts';
 import { phone, VERIFY } from './step.ts';
@@ -114,11 +112,6 @@ function actsOf(call: ActCall): Array<{ step: Act; plan?: Plan }> {
 }
 const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<Fields & { action?: Action }>(steps, { tool: NAME, properties: STEP_PROPS, required: [], on: 'phone' });
 
-/** What the waits of the steps read, as for one action. A step that cannot be read needs nothing: with one, none runs. */
-function stepNeeds(call: ActCall): Need[] {
-  const steps = (call.steps ?? []).flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
-  return steps.flatMap((step) => waitNeeds({ ...step }, 'phone', 'phone'));
-}
 
 /** phone.act over the tools that do its actions. */
 export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
@@ -161,7 +154,7 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
     replaces: { 'phone.click': (args) => ({ ...args, action: 'tap' }) },
     oldFields: { x1: 'x', y1: 'y', x2: 'toX', y2: 'toY', text: 'value' },
     needs: {
-      gate: 'phone', more: stepNeeds,
+      gate: 'phone',
       // one action: as its own tool. Steps: a kept yes covers them only when each of them merely looks; else they ask for themselves.
       job(args) {
         try {

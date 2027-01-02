@@ -42,7 +42,6 @@ import { openInOwnChrome, type OwnChromeOptions } from './own-chrome.ts';
 import { typedText } from '../secrets/handles.ts'; // a stored link (secret://<id>) in browser.open's url
 import { pathsIn } from '../security/tool-gate.ts';
 import type { Need } from '../security/needs.ts';
-import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { inspectTools } from './inspect-tools.ts';
 import { snapshotTool } from './snapshot-tool.ts';
@@ -114,13 +113,13 @@ function actsOf(args: ActCall): Act[] {
   return stepsOf(args.steps).map(drawable);
 }
 
-/** What the steps need from the gate beyond the web, as for one action: the files they upload and what their waits read.
+/** What the steps need from the gate beyond the web, as for one action: the files they upload (what a wait reads asks for itself).
  *  A step that cannot be read needs nothing: with one, the call runs none of them (actsOf). */
 function stepNeeds(args: ActCall): Need[] {
-  if (!args.steps) return []; // the files of one action are declared (needs.files), its wait's needs come with waitsOn
+  if (!args.steps) return []; // the files of one action are declared (needs.files)
   const acts = args.steps.flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
   const paths = new Set(acts.flatMap((act) => pathsIn(act.files)));
-  return [...[...paths].map((path): Need => ({ capability: 'read', path })), ...acts.flatMap((act) => waitNeeds({ ...act }, 'web', 'page'))];
+  return [...paths].map((path): Need => ({ capability: 'read', path }));
 }
 
 const hostOf = (url: string) => { try { return new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname || undefined; } catch { return undefined; } };

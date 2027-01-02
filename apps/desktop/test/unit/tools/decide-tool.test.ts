@@ -16,7 +16,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { DECIDE_TIMEOUT_MS, STOPPED, UNSURE_HINT, UNSURE_SOURCE_HINT, decideTools } from '../../../src/runtime/tools/builtin/decide.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
-import { cannotWork } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { cannotWork } from '../../../src/runtime/tools/cannot-work.ts';
 import { PHONE_LINKED } from '../../../src/runtime/phone/linked.ts';
 import { webTools } from '../../../src/runtime/tools/builtin/web.ts';
 import type { DecisionRequest, RuntimeServices } from '../../../src/runtime/contracts.ts';

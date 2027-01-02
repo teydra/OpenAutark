@@ -4,14 +4,13 @@
 // off still fires at the next start. Files still being written (.crdownload, .part, .tmp, ~$…) and hidden ones count only
 // once they have their final name. The first listing only keeps it. File names reach the note quoted (untrusted).
 // Vera's review: listing the folder is a read of it – the gate is asked for the watch's owner at creation (tasks-watch.ts)
-// and before every listing, with waitFor.file's own need (waits/condition.ts fileNeed); while it is not open, no listing.
+// and before every listing, as reading that folder; while it is not open, no listing.
 // Owns: listing a folder and the change. Never: reads a file's content, or looks below the top level.
 
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { KvRepo } from '../store/kv.ts';
 import type { SecurityService } from '../security/service.ts';
-import { fileNeed } from '../waits/condition.ts';
 import { UNTRUSTED, fireWatch, quoted, stillRuns, watchOf, type WatchDeps } from './fire.ts';
 import { WATCH_NS } from './page.ts';
 
@@ -39,7 +38,7 @@ export async function listFolder(folder: string): Promise<Seen> {
 /** The gate's answer now on `agentId` reading `folder`, without asking anyone – the need waitFor.file asks before each look. */
 export function folderVerdict(security: SecurityService | undefined, agentId: string, folder: string): 'open' | 'ask' | 'closed' {
   if (!security) return 'open';
-  try { return security.check({ agentId, ...fileNeed(folder), fingerprint: '' }); } catch { return 'closed'; }
+  try { return security.check({ agentId, capability: 'read', path: folder.trim(), fingerprint: '' }); } catch { return 'closed'; }
 }
 
 /** Lists the watch's folder, compares, keeps what it saw and fires on added or changed files; skipped while the gate keeps the folder closed to its owner. */
