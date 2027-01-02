@@ -52,13 +52,18 @@ jobs:
             ~/.gradle/wrapper
           key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
           restore-keys: phonepc-gradle-
+      - name: The app's screens
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only ui
+          ui=../android/app/build/generated/ui && mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       - name: The app, without the phone's own Linux
         if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: apps/android
         run: |
-          (cd apps/desktop && npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only ui \
-            && ui=../android/app/build/generated/ui && mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui")
-          (cd apps/android && JAVA_HOME="$JAVA_HOME_17_X64" sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc)
-          mkdir far-apk && cp "$(find apps/android/app/build/outputs/apk -name '*.apk')" far-apk/phone.apk
+          JAVA_HOME="$JAVA_HOME_17_X64" sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          mkdir ../../far-apk && cp "$(find app/build/outputs/apk -name '*.apk')" ../../far-apk/phone.apk
 
   pc-app:
     runs-on: ubuntu-24.04
