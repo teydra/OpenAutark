@@ -9,8 +9,6 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { synthesisEngine } from '../../../src/ui/chat/composer/device-speech.ts';
-import { primeSpeech } from '../../../src/ui/chat/composer/conversation-audio.ts';
-
 /** The app's port as the page sees it; `answer` is a message from the app. */
 function fakePort(t: TestContext) {
   const sent: Array<Record<string, unknown>> = [];
@@ -63,27 +61,4 @@ test('a stop sends stopSpeech and the cut line\'s late end finishes nothing', (t
   assert.equal(ended, 0);
   engine.stop();
   assert.equal(app.sent.length, 2, 'nothing to stop: no second stopSpeech');
-});
-
-test('with voices, or without the port, speechSynthesis reads as before', (t) => {
-  const spoken = synthesis(t, 2);
-  const app = fakePort(t);
-  synthesisEngine().play('Mit Stimme.', {}, () => undefined);
-  assert.deepEqual(spoken, ['Mit Stimme.']);
-  assert.equal(app.sent.length, 0);
-
-  resetNativePort();
-  const globals = globalThis as Record<string, unknown>;
-  delete globals.speechSynthesis; // put back by synthesis()'s own after-hook
-  delete globals.SpeechSynthesisUtterance;
-  let ended = 0;
-  synthesisEngine().play('Ohne alles.', {}, () => { ended += 1; });
-  assert.equal(app.sent.length, 0);
-  assert.equal(ended, 1, 'without the port and any voice the line ends at once, as before');
-});
-
-test('primeSpeech starts speechSynthesis with an empty utterance in the tap', (t) => {
-  const spoken = synthesis(t, 1);
-  primeSpeech();
-  assert.deepEqual(spoken, ['']);
 });

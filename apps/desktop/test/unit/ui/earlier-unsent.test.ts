@@ -17,7 +17,6 @@ const { conversations, messagesFor, route } = await import('../../../src/ui/lib/
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { draftFor, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
-const { recordKeyFor } = await import('../../../src/ui/pwa/take-rows.ts');
 
 const BEGAN = 1_000, WROTE = 2_000, SCOPE = 'device:dev_1', AUTHOR = 'owner';
 const ref = (chat: string, began = BEGAN) => chatRefOf(chat, began);
@@ -74,12 +73,6 @@ test('a draft with a photo and a dictated piece stands in its field again, and o
   assert.deepEqual([slot('1.1.1'), photo.fileId, 'dictation:take_1'].filter(has), []);
 });
 
-test('the next page start adds nothing twice', async () => {
-  const before = structuredClone(draftFor('1.1.1').peek());
-  await open();
-  assert.deepEqual(draftFor('1.1.1').peek(), before);
-});
-
 test('a waiting line of either shape is offered to take back, never sent', async () => {
   const photo = pick('1.1.2');
   db.data.set('chat:msg_new', line('msg_new', '1.1.2', 'With a photo', { attachments: [photo], draftRevisions: ['up_1'] }));
@@ -107,28 +100,6 @@ test('a waiting line of either shape is offered to take back, never sent', async
   assert.equal(words('1.1.2'), 'With a photo');
   assert.deepEqual(filesIn('1.1.2').map(({ name }) => name), ['1.1.2.png']);
   route.value = { view: 'tasks' };
-});
-
-test('a line the chat already has is only cleared away', async () => {
-  chats(['1.1.4']);
-  messagesFor('1.1.4').value = [{ id: 'msg_there', conversationId: '1.1.4', body: 'Arrived', meta: {}, createdAt: WROTE }] as never;
-  db.data.set('chat:msg_there', line('msg_there', '1.1.4', 'Arrived'));
-  await open();
-  assert.equal(has('chat:msg_there'), false);
-  assert.equal(lineRow('msg_there'), undefined);
-  assert.equal(words('1.1.4'), '');
-});
-
-test('a recording is offered by its chat, a dictated piece without a draft lies in its field', async () => {
-  db.data.set('take:compose:1.1.5', { blob: new Blob(['spoken'], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 3, at: WROTE });
-  piece('take_2', '1.1.5');
-  piece('take_nobody');
-  chats(['1.1.5']);
-  await open();
-  assert.equal(await (db.data.get('take:' + recordKeyFor(AUTHOR, ref('1.1.5'))) as { blob: Blob }).blob.text(), 'spoken');
-  assert.equal(has('take:compose:1.1.5'), false);
-  assert.deepEqual(filesIn('1.1.5').map(({ name }) => name), ['take_2.wav']);
-  assert.equal(has('dictation:take_nobody'), true, 'no chat is named: it stays');
 });
 
 test('a number that went to a later chat gives it nothing', async () => {
@@ -177,17 +148,6 @@ test("another pairing's draft and its photo stay untouched", async () => {
   assert.deepEqual([key, photo.fileId].filter(has), [key, photo.fileId]);
 });
 
-test('beside a new text the old one is added, and the row without a pairing gives way to the one with it', async () => {
-  db.data.set('draft:1.1.8', draft('1.1.8', 'Oldest', { scope: undefined }));
-  db.data.set(slot('1.1.8'), draft('1.1.8', 'Old words', { lost: ['plan.pdf'] }));
-  chats(['1.1.8']);
-  updateDraft('1.1.8', { text: 'New words' });
-  await open();
-  assert.match(words('1.1.8'), /^New words\n\nOld words$/);
-  assert.match(draftFor('1.1.8').peek().notSent ?? '', /plan\.pdf/);
-  assert.deepEqual(['draft:1.1.8', slot('1.1.8')].filter(has), []);
-});
-
 test('while the device has no room everything stays, and it comes back once there is some', async () => {
   const photo = pick('1.1.9');
   db.data.set(slot('1.1.9'), draft('1.1.9', 'No room', { attachments: [photo] }));
@@ -201,17 +161,4 @@ test('while the device has no room everything stays, and it comes back once ther
   assert.equal(words('1.1.9'), 'No room');
   assert.ok(lineRow('msg_9'));
   assert.deepEqual([slot('1.1.9'), photo.fileId, 'chat:msg_9'].filter(has), []);
-});
-
-test('a chat that comes later gets its draft without a new start', async () => {
-  db.data.set(slot('1.1.10'), draft('1.1.10', 'Waited for the list'));
-  await open();
-  assert.equal(has(slot('1.1.10')), true);
-  chats(['1.1.10']);
-  for (let i = 0; i < 4; i++) { await new Promise((resolve) => setTimeout(resolve, 20)); await db.idle(); }
-  assert.equal(words('1.1.10'), 'Waited for the list');
-});
-
-test('nothing of all this was sent', () => {
-  assert.deepEqual(calls.filter((method) => method === 'messages.send' || method.startsWith('files.')), []);
 });

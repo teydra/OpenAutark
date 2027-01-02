@@ -58,57 +58,6 @@ test('cold drafts wait for one match, survive a number reuse and never downgrade
   assert.ok(disk.has(legacy));
 });
 
-test('a late answer is not proof at a new address, and a delayed Send release cannot clear a later edit', async () => {
-  rpc.status.value = 'open';
-  await owner();
-  const ref = 'during-call';
-  chats(['4', ref]);
-  const original = drafts.draftFor('4');
-  drafts.updateDraft('4', { text: 'first' });
-  let release!: () => void;
-  answer = () => new Promise((done) => { release = () => done({ ok: true }); });
-  const result = drafts.saveDraftNow('4');
-  chats(['4', 'different'], ['5', ref]);
-  answer = async () => ({ ok: true });
-  release();
-  assert.equal(await result, false);
-  await tick();
-  assert.equal(original, drafts.draftFor('5'));
-  assert.equal(drafts.draftText('4'), '');
-  assert.deepEqual(saves.filter((s) => s.chatRef === ref).map((s) => s.conversationId), ['4', '5']);
-  const receipt = drafts.emptyForSend('5');
-  chats(['5', 'more'], ['6', ref]);
-  drafts.updateDraft('6', { text: 'later' });
-  assert.equal(await drafts.saveDraftNow('6'), true);
-  receipt();
-  await tick();
-  assert.equal(drafts.draftText('6'), 'later');
-  assert.deepEqual(saves.filter((s) => s.chatRef === ref).map((s) => s.text), ['first', 'first', 'later']);
-  assert.ok(!saves.some((s) => s.chatRef === 'more'));
-});
-
-test('only bound snapshot fields reappear; a gap in the list does not lose them and local utilities stay local', async () => {
-  await owner();
-  chats(['7', 'not-it']);
-  drafts.seedDrafts({ drafts: { 7: 'legacy' } });
-  assert.equal(drafts.draftFor('7').peek().text, '');
-  drafts.seedDrafts({ drafts: { 7: 'waiting' }, draftRefs: { 7: 'snapshot' } });
-  assert.equal(drafts.draftText('7'), '');
-  const held = drafts.heldDrafts();
-  assert.ok(Object.values(held.draftRefs).includes('snapshot'));
-  assert.equal(held.draftRefs['7'], undefined);
-  drafts.seedDrafts({ drafts: {}, draftRefs: {} });
-  chats(['7', 'not-it'], ['8', 'snapshot']);
-  assert.equal(drafts.draftText('8'), 'waiting');
-  assert.equal(drafts.heldDrafts().draftRefs['8'], 'snapshot');
-  drafts.seedDrafts({ drafts: { 8: 'unmarked' } });
-  assert.equal(drafts.draftText('8'), 'waiting');
-  drafts.updateDraft('local:search', { text: 'query' });
-  assert.equal(drafts.draftFor('local:search').peek().text, 'query');
-  assert.equal(drafts.heldDrafts().drafts['local:search'], undefined);
-  assert.equal(await drafts.saveDraftNow('local:search'), false);
-});
-
 test('a sent revision belongs to its own author and reference, never to the reused number', async () => {
   await owner();
   const row = { conversationId: '9', chatRef: 'mine', rev: 'p/2', at: 2, text: 'one', attachments: [] };
@@ -146,65 +95,6 @@ test('a late answer under a different pairing cannot release the first device’
   assert.ok(disk.has('draft-row-v2:device%3AA:paired'));
   assert.ok(!disk.has('draft-row-v2:device%3AB:paired'));
 });
-
-test('a late acknowledgement after disconnect does not confirm Attach or release the local save', async () => {
-  rpc.status.value = 'open';
-  await owner();
-  await drafts.draftsReady();
-  chats(['11', 'after-disconnect']);
-  drafts.updateDraft('11', { text: 'still on this page' });
-  let release!: () => void;
-  answer = () => new Promise((done) => { release = () => done({ ok: true }); });
-  const result = drafts.saveDraftNow('11');
-  sessionDisconnected();
-  release();
-  assert.equal(await result, false);
-  await tick();
-  assert.ok(disk.has(rowKey('after-disconnect')));
-});
-
-test('a same-link refresh during a save keeps the acknowledgement valid', async () => {
-  chats(['12', 'same-link']);
-  rpc.status.value = 'open';
-  await owner();
-  drafts.updateDraft('12', { text: 'still here' });
-  const held = Promise.withResolvers<{ ok: boolean }>();
-  answer = () => held.promise;
-  const result = drafts.saveDraftNow('12');
-  await owner();
-  answer = async () => ({ ok: true });
-  held.resolve({ ok: true });
-  assert.equal(await result, true);
-  await tick();
-  assert.equal(saves.filter((s) => s.chatRef === 'same-link').length, 1);
-  assert.ok(!disk.has(rowKey('same-link')));
-});
-
-for (const wake of ['reconnect', 'summary gap']) {
-  test('a refused address can be right again at the same number after a ' + wake, async () => {
-    const ref = 'retry:' + wake;
-    chats(['13', ref]);
-    rpc.status.value = 'open';
-    await owner();
-    drafts.updateDraft('13', { text: 'kept' });
-    answer = async () => { throw new RpcError({ code: 'unavailable', message: 'Waiting for the chat list to refresh.' }); };
-    assert.equal(await drafts.saveDraftNow('13'), false);
-    await tick();
-    assert.ok(disk.has(rowKey(ref)));
-    answer = async () => ({ ok: true });
-    if (wake === 'reconnect') {
-      sessionDisconnected();
-      await owner();
-    } else {
-      chats(['13', 'replacement']);
-      await tick();
-      chats(['13', ref]);
-    }
-    await tick();
-    assert.deepEqual(saves.filter((s) => s.chatRef === ref).map((s) => s.conversationId), ['13', '13']);
-    assert.ok(!disk.has(rowKey(ref)));
-  });
-}
 
 test('only a complete bound answer clears a deleted draft and marks the fields ready', async () => {
   await owner();

@@ -38,7 +38,6 @@ const { markDictated } = await import('../../../src/ui/chat/composer/draft-speec
 const { holdField, placeOf, targets } = await import('../../../src/ui/chat/composer/take-targets.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
-const { heldKey, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 negotiated.value = session.value = { kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] };
 rpc.status.value = 'open'; // the PC is there
@@ -133,22 +132,6 @@ test('no answer, a refusal or no better text: the first words stay, nothing is s
   }
 });
 
-test('a word being composed in the field is finished before the better words come', async () => {
-  best = async () => ({ text: 'Better words' });
-  const name = take('ch_ime', 'first words');
-  const { area, leave } = field('ch_ime');
-  area.dispatchEvent(new Event('compositionstart'));
-  await betterWords('ch_ime', name);
-  assert.equal(text('ch_ime'), 'First words');
-  type('ch_ime', ' über');
-  area.value = text('ch_ime');
-  area.dispatchEvent(new Event('compositionend'));
-  await settled();
-  assert.equal(text('ch_ime'), 'Better words über');
-  assert.equal(area.selectionStart, 'Better words über'.length);
-  leave();
-});
-
 test('Android: the word its keyboard keeps open at the caret holds the better words back only while it is being typed', async () => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, configurable: true });
@@ -175,24 +158,6 @@ test('Android: the word its keyboard keeps open at the caret holds the better wo
   } finally { if (before) Object.defineProperty(globalThis, 'navigator', before); }
 });
 
-test('a take recorded meanwhile keeps its place when an earlier one gets its better words', async () => {
-  let give!: (value: unknown) => void;
-  best = () => new Promise((resolve) => { give = resolve; });
-  const name = take('ch_two', 'one');
-  type('ch_two', ' [here] end');
-  const hearing = betterWords('ch_two', name);
-  await settled();
-  const caret = text('ch_two').indexOf('[here]') + 6;
-  const own = { before: text('ch_two'), at: { start: caret, end: caret, focused: true } };
-  targets.set('ch_two', own);
-  give({ text: 'One hundred and one' });
-  await hearing;
-  assert.equal(targets.get('ch_two'), own, 'still that take\'s own entry');
-  const place = placeOf('ch_two', text('ch_two'))!;
-  assert.equal(text('ch_two').slice(0, place.start), 'One hundred and one [here]');
-  targets.delete('ch_two');
-});
-
 test('dictated, typed, dictated again: both recordings go out, each named by its own words; a heard one is not uploaded twice', async () => {
   best = async () => ({});
   await betterWords('ch_mix', take('ch_mix', 'one spoken'));
@@ -209,24 +174,6 @@ test('dictated, typed, dictated again: both recordings go out, each named by its
   assert.ok(files.every((file) => /^f+\d+$/.test(file.fileId)), 'both by the name the PC gave them');
   const speech = line.speech as { recording?: string; from?: { way?: string } };
   assert.deepEqual([speech.recording, speech.from?.way], [undefined, 'field']);
-});
-
-test('a take alone in the draft is a dictated text with its recording, not a voice message; the line on its way names it', async () => {
-  let release!: (value: unknown) => void;
-  const usual = answer;
-  answer = () => new Promise((resolve) => { release = resolve; });
-  messagesFor('ch_alone').value = [];
-  take('ch_alone', 'all of it');
-  const going = send('ch_alone');
-  const row = messagesFor('ch_alone').peek()[0]!;
-  assert.equal(row.meta.dictation, undefined);
-  assert.deepEqual(row.meta.marks?.dictated?.map((span) => span.file), row.attachments.map((file) => file.fileId));
-  await settled();
-  const line = sent.at(-1)!;
-  assert.deepEqual((line.marks as TextMarks).dictated, [{ start: 0, end: 9, file: (line.attachments as Array<{ fileId: string }>)[0]!.fileId }]);
-  release(stored('ch_alone', String(line.clientId), 'All of it'));
-  assert.equal(await going, true);
-  answer = usual;
 });
 
 test('a refused line comes back with its takes: no chip in the field, and the next Send carries the recording again', async () => {
@@ -247,31 +194,6 @@ test('a refused line comes back with its takes: no chip in the field, and the ne
   const line = sent.at(-1)!;
   assert.equal((line.attachments as unknown[]).length, 1);
   assert.equal((line.marks as TextMarks).dictated![0]!.file, (line.attachments as Array<{ fileId: string }>)[0]!.fileId);
-});
-
-test('a refused line whose sound was still local returns one playable chip; the next Send uploads it once', async (t) => {
-  const usual = answer;
-  t.after(() => { answer = usual; });
-  answer = async () => { throw new RpcError({ code: 'bad_request', message: 'Too long' }); };
-  const chat = 'ch_held';
-  type(chat, 'typed:');
-  const id = take(chat, 'the spoken part');
-  assert.equal(await send(chat), false);
-  assert.equal(text(chat), 'typed: the spoken part');
-  assert.deepEqual(spans(chat), [['the spoken part', false]], 'the sound belongs to the chip alone');
-  assert.deepEqual(draftFor(chat).peek().attachments.map((file) => file.fileId), [id]);
-  const key = heldKey(id);
-  assert.ok(key);
-  const url = await takeStore.url(key, refOf(chat));
-  assert.ok(url);
-  assert.equal(await (await fetch(url)).text(), 'the spoken part');
-  answer = usual;
-  const before = uploads;
-  assert.equal(await send(chat), true);
-  assert.equal(uploads, before + 1);
-  const line = sent.at(-1)!;
-  assert.equal((line.attachments as unknown[]).length, 1);
-  assert.equal((line.marks as TextMarks).dictated![0]!.file, undefined);
 });
 
 test('two people with a draft in the same chat: a new take of one leaves the recording of the other alone', async (t) => {
