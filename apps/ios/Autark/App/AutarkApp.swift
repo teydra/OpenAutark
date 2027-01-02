@@ -4,6 +4,8 @@
 // hears Apple's push token.
 // Never: does anything before the model's start(), or asks for notifications at launch.
 import SwiftUI
+import AutarkCore
+import AutarkPlatform
 
 @main
 struct AutarkApp: App {
