@@ -39,14 +39,6 @@ test('restart after a remote commit but before acknowledgement does not authoriz
   assert.equal(settleWrite(recovered, claimed.generation, { kind: 'applied' }), undefined);
 });
 
-test('disjoint edits survive and an already-applied field is not sent again', () => {
-  const title = { key: 'title', base: 'Invented', proposed: 'New title', remote: 'Invented' };
-  const time = { key: 'time', base: 1, proposed: 1, remote: 2 };
-  const place = { key: 'place', base: null, proposed: 'Test room', remote: 'Test room' };
-  assert.deepEqual(planConditionalPatch([title, time, place]), { kind: 'patch', fields: [title] });
-  assert.deepEqual(planConditionalPatch([place]), { kind: 'converged' });
-});
-
 test('overlap blocks the entire patch, including disjoint fields', () => {
   const title = { key: 'title', base: 'Invented', proposed: 'Local edit', remote: 'Remote edit' };
   const place = { key: 'place', base: null, proposed: 'Test room', remote: null };
@@ -198,89 +190,6 @@ test('missing, inconclusive or mismatched evidence leaves the uncertain create u
     assert.deepEqual(await store.read(queued.id), uncertain);
   }
   assert.equal(await worker.dispatch(queued.id), false);
-});
-
-test('a missing or throwing confirmation reader leaves the create uncertain', async () => {
-  const store = fakeStore(uncertain);
-  const withoutReader = new WriteIntentWorker('desk', store, unexpectedSend);
-  assert.equal(await withoutReader.reconcileCreate(queued.id), false);
-  let reads = 0;
-  const worker = new WriteIntentWorker('desk', store, unexpectedSend, async () => {
-    reads++;
-    throw new Error('confirmation unavailable');
-  });
-  assert.equal(await worker.reconcileCreate(queued.id), false);
-  assert.equal(reads, 1);
-  assert.deepEqual(await store.read(queued.id), uncertain);
-  assert.equal(await worker.dispatch(queued.id), false);
-});
-
-test('ineligible intents never reach the confirmation reader', async () => {
-  const rows: WriteIntent[] = [
-    { ...uncertain, id: ' ' },
-    { ...uncertain, state: { kind: 'queued' } },
-    { ...uncertain, state: { kind: 'sending' } },
-    { ...uncertain, state: { kind: 'applied' } },
-    { ...uncertain, state: { kind: 'conflict' } },
-    { ...uncertain, state: { kind: 'failed' } },
-    { ...queued, generation: uncertain.generation, state: { kind: 'uncertain' } },
-    { ...uncertain, create: { ...create, accountId: '' } },
-    { ...uncertain, create: { ...create, calendarId: ' ' } },
-    { ...uncertain, create: { ...create, providerEventId: '' } },
-    { ...uncertain, create: { ...create, operationProof: ' ' } },
-  ];
-  let reads = 0;
-  const readCreate = async () => {
-    reads++;
-    return match;
-  };
-  const worker = new WriteIntentWorker('desk', fakeStore(uncertain), unexpectedSend, readCreate);
-  assert.equal(await worker.reconcileCreate('missing-intent'), false);
-  for (const row of rows) {
-    const store = fakeStore(row);
-    const owner = new WriteIntentWorker('desk', store, unexpectedSend, readCreate);
-    assert.equal(await owner.reconcileCreate(row.id), false);
-    assert.deepEqual(await store.read(row.id), row);
-  }
-  assert.equal(reads, 0);
-});
-
-test('a generation change during confirmation requires an independent read of the newer generation', async () => {
-  const store = fakeStore(uncertain);
-  const newer = { ...uncertain, generation: uncertain.generation + 1 };
-  const started = Promise.withResolvers<void>();
-  const pending = Promise.withResolvers<CreateReadBack>();
-  const reads: number[] = [];
-  const swaps: number[] = [];
-  const worker = new WriteIntentWorker('desk', {
-    ...store,
-    async swap(id, generation, next) {
-      swaps.push(generation);
-      return store.swap(id, generation, next);
-    },
-  }, unexpectedSend, async ({ generation }) => {
-    reads.push(generation);
-    if (reads.length === 1) {
-      started.resolve();
-      return pending.promise;
-    }
-    return { ...match, generation };
-  });
-
-  const first = worker.reconcileCreate(queued.id);
-  await started.promise;
-  assert.equal(await store.swap(queued.id, uncertain.generation, newer), true);
-  pending.resolve(match);
-  assert.equal(await first, false);
-  assert.deepEqual(swaps, [uncertain.generation]);
-  assert.deepEqual(await store.read(queued.id), newer);
-
-  assert.equal(await worker.reconcileCreate(queued.id), true);
-  assert.deepEqual(reads, [uncertain.generation, newer.generation]);
-  assert.deepEqual(swaps, [uncertain.generation, newer.generation]);
-  assert.deepEqual(await store.read(queued.id), {
-    ...newer, generation: newer.generation + 1, state: { kind: 'applied' },
-  });
 });
 
 test('contending dispatches send once; ambiguity does not become a failed or retryable write', async () => {

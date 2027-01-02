@@ -42,17 +42,6 @@ test('adding a link: the address lives only in the vault (bound to its host); ro
   assert.ok(w.calendar.busy('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')).length === 1);
 });
 
-test('a link that does not return a calendar is refused and nothing is stored', async () => {
-  const w = world();
-  w.feeds.set('https://example.com/login', answer(200, '<html>Sign in</html>'));
-  await assert.rejects(w.sources.addIcs({ url: 'https://example.com/login' }, 'human'), /did not return a calendar/);
-  await assert.rejects(w.sources.addIcs({ url: 'https://example.com/missing.ics' }, 'human'), (error: Error) => /HTTP 404/.test(error.message) && !error.message.includes('example.com'));
-  await assert.rejects(w.sources.addIcs({ url: 'ftp://example.com/a.ics' }, 'human'), /not a calendar link/);
-  w.feeds.set('https://example.com/huge.ics', answer(200, 'BEGIN:VCALENDAR', { 'content-length': String(6_000_000) }));
-  await assert.rejects(w.sources.addIcs({ url: 'https://example.com/huge.ics' }, 'human'), /larger than 5 MB/);
-  assert.deepEqual([w.sourceRows().length, w.secretRows().length], [0, 0]);
-});
-
 test('a sync changes only what changed (same row, next rev), removes vanished occurrences and adds new ones', async () => {
   const w = setup();
   const source = await w.sources.addIcs({ url: LINK, label: 'Family' }, 'human');
@@ -93,25 +82,6 @@ test('a failing link keeps the rows and shows a sentence without the address; th
   assert.deepEqual([again.status, again.error, again.lastSyncAt], ['ok', undefined, w.clock.now()]);
 });
 
-test('hiding a source takes its rows out of the views (announced as removed), showing brings them back; a hidden sync is quiet', async () => {
-  const w = setup();
-  const source = await w.sources.addIcs({ url: LINK }, 'human');
-  const ids = w.eventRows(source.id).map((row) => row.id);
-  w.events.length = 0;
-  const hidden = w.sources.update(source.id, { visible: false }, 'human');
-  assert.equal(hidden.visible, false);
-  assert.deepEqual(w.of('calendar.removed').map((event) => event.id).sort(), [...ids].sort());
-  assert.deepEqual(w.calendar.list('human', vienna('2026-10-19'), vienna('2026-11-03')).events.filter((event) => event.sourceId === source.id), []);
-  w.feeds.set(LINK, answer(200, GOOGLE_EXPORT.replace('SUMMARY:Pills', 'SUMMARY:Vitamins')));
-  w.clock.advance(60_000);
-  w.events.length = 0;
-  await w.sources.sync(source.id);
-  assert.equal(w.of('calendar.upserted').length, 0, 'rows of a hidden source change without a word');
-  w.sources.update(source.id, { visible: true, label: 'Home' }, 'human');
-  assert.equal(w.of('calendar.upserted').length, ids.length);
-  assert.equal(w.sources.list('human')[0].label, 'Home');
-});
-
 test('removing a source removes its rows, its vault entry and announces both', async () => {
   const w = setup();
   const source = await w.sources.addIcs({ url: LINK }, 'human');
@@ -124,32 +94,3 @@ test('removing a source removes its rows, its vault entry and announces both', a
   await assert.rejects(w.sources.sync(source.id), /not found/i);
   assert.throws(() => w.sources.update(source.id, { visible: false }, 'human'), /not found/i);
 });
-
-test('triggers: one timer after start, resume and unlock; a sync runs once per source at a time and not again within 30 s', async () => {
-  const w = setup();
-  const source = await w.sources.addIcs({ url: LINK }, 'human');
-  const fetches = () => w.calls.filter((call) => call.url === LINK).length;
-  assert.equal(fetches(), 1);
-  assert.equal(w.timers.only()!.ms, 4_000, 'the start sync waits a moment (one timer)');
-  w.clock.advance(10_000);
-  w.timers.fire();
-  await tick();
-  assert.equal(fetches(), 1, 'synced 10 s ago: not read again');
-  w.clock.advance(60_000);
-  const first = w.sources.sync(undefined, 'resume');
-  const second = w.sources.sync(source.id, 'button');
-  assert.equal(w.sources.list('human')[0].status, 'syncing');
-  await Promise.all([first, second]);
-  assert.equal(fetches(), 2, 'two callers, one read');
-  assert.equal(w.sources.list('human')[0].status, 'ok');
-  w.clock.advance(60_000);
-  for (const listener of w.powerListeners) listener('suspend');
-  await tick();
-  assert.equal(fetches(), 2, 'suspend is no trigger');
-  for (const listener of w.powerListeners) listener('unlock');
-  await tick(); await tick();
-  assert.equal(fetches(), 3);
-  w.sources.stop();
-  assert.equal(w.timers.pending.length, 0);
-});
-

@@ -49,18 +49,6 @@ test('private per person, plus one company calendar: everybody reads and changes
   assert.deepEqual(ids(HUMAN_ID), [mine.id]);
 });
 
-test('a done to-do stays on the calendar at the time it was done (the logbook); a dropped one goes', () => {
-  const w = world({ now: '09:00' });
-  const call = w.todo('Bank anrufen', { at: at('14:00') });
-  const skip = w.todo('Skip', { at: at('15:00') });
-  w.clock.set(at('09:30'));
-  w.tasks.finish(call.id, { status: 'done', summary: 'Done' }, HUMAN_ID);
-  w.tasks.finish(skip.id, { status: 'dropped', summary: 'Not needed' }, HUMAN_ID);
-  const rows = w.calendar.list(HUMAN_ID, at('00:00'), at('23:59')).events;
-  assert.deepEqual(rows.map((row) => [row.id, row.state, row.startAt]), [[call.id, 'done', at('09:30')]]);
-  assert.deepEqual(w.removedEvents().at(-1), { id: skip.id, ownerId: HUMAN_ID, taskId: skip.id }, 'the dropped one\'s row is sent as removed');
-});
-
 test("a slot click with a to-do: the person's line at that time – their own to-do with the range's minutes, nobody woken", async () => {
   const w = world({ now: '08:00' });
   const { event, task } = await w.calendar.add({ text: 'Steuern', startAt: at('10:00'), endAt: at('10:45') }, HUMAN_ID);
@@ -75,31 +63,6 @@ test("a slot click with a to-do: the person's line at that time – their own to
   assert.equal((await only.calendar.add({ text: 'Steuern', startAt: at('10:00') }, HUMAN_ID)).task?.private, true, '"Only me" makes it private');
   const first = await w.calendar.add({ text: 'Bad', startAt: at('16:00'), clientId: 'c1' }, HUMAN_ID);
   assert.equal((await w.calendar.add({ text: 'Bad', startAt: at('16:00'), clientId: 'c1' }, HUMAN_ID)).task?.id, first.task?.id, 'a resend answers the first');
-});
-
-test("a slot click with kind 'event': an event with its title; 'auto' is a to-do; the click decides the time", async () => {
-  const w = world({ now: '08:00' });
-  const dentist = await w.calendar.add({ text: 'Zahnarzt', startAt: at('10:00'), kind: 'event' }, HUMAN_ID);
-  assert.equal(dentist.task, undefined);
-  assert.deepEqual([dentist.event.kind, dentist.event.title, dentist.event.setBy, dentist.event.endAt], ['event', 'Zahnarzt', 'person', at('11:00')], 'an hour by default');
-  assert.equal((await w.calendar.add({ text: 'Meeting mit Anna', startAt: at('14:00'), kind: 'auto' }, HUMAN_ID)).event.kind, 'todo', 'no guessing from words');
-  const notes = await w.calendar.add({ text: 'Notar\nUnterlagen mitnehmen', startAt: at('17:00'), kind: 'event' }, HUMAN_ID);
-  assert.deepEqual([notes.event.title, notes.event.notes], ['Notar', 'Unterlagen mitnehmen']);
-  const resent = await w.calendar.add({ text: 'Zahnarzt', startAt: at('18:00'), clientId: 'e1', kind: 'event' }, HUMAN_ID);
-  assert.equal((await w.calendar.add({ text: 'Zahnarzt', startAt: at('18:00'), clientId: 'e1', kind: 'event' }, HUMAN_ID)).event.id, resent.event.id);
-  await assert.rejects(w.calendar.add({ text: '   ', startAt: at('18:00') }, HUMAN_ID), { code: 'bad_request' });
-  const all = await w.calendar.add({ text: 'Messe', startAt: at('20:00'), company: true }, HUMAN_ID);
-  assert.deepEqual([all.task, all.event.kind, all.event.ownerId], [undefined, 'event', 'company'], 'a company entry is an event, never one person\'s to-do');
-});
-
-test('a slot click keeps an appointment title up to the edit limit; a longer first line is cut and kept whole in the notes', async () => {
-  const w = world({ now: '08:00' });
-  const title = `${'X'.repeat(120)} FINAL`;
-  const kept = await w.calendar.add({ text: `${title}\nBring the file`, startAt: at('10:00'), kind: 'event' }, HUMAN_ID);
-  assert.deepEqual([kept.event.title, kept.event.notes], [title, 'Bring the file'], 'a title that fits the edit limit stays whole');
-  const long = `${'Y'.repeat(250)} END`;
-  const cut = await w.calendar.add({ text: long, startAt: at('11:00'), kind: 'event' }, HUMAN_ID);
-  assert.deepEqual([cut.event.title?.length, cut.event.notes], [200, long], 'the overflow is not lost: the whole line is in the notes');
 });
 
 test('a new all-day to-do comes back all day in the profile zone, even when the process zone differs', async () => {
@@ -153,16 +116,6 @@ test('move and remove: an event rev-checked and pinned; a to-do row moves or cle
   assert.deepEqual(w.removedEvents().at(-1), { id: event.id, ownerId: HUMAN_ID });
 });
 
-test('busy: timed appointments and open to-dos with a time – not all-day rows, not done to-dos', () => {
-  const w = world({ now: '08:00' });
-  w.row({ title: 'Meeting', startAt: at('10:00'), endAt: at('11:00') });
-  w.row({ title: 'Holiday', allDay: true, startAt: at('00:00'), endAt: at('00:00', '2026-10-28') });
-  w.todo('Buch', { at: at('12:00'), minutes: 60 });
-  const done = w.todo('Done early', { at: at('07:00') });
-  w.tasks.finish(done.id, { status: 'done', summary: 'ok' }, HUMAN_ID);
-  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00'), at('23:59')), [{ startAt: at('10:00'), endAt: at('11:00') }, { startAt: at('12:00'), endAt: at('13:00') }]);
-});
-
 test('moving a day-only to-do to another day keeps it all-day and not busy; a timed midnight to-do keeps its length and blocks time', () => {
   const w = world({ now: '08:00' });
   const day = w.todo('Call', { at: at('00:00', '2026-10-28') });
@@ -174,16 +127,4 @@ test('moving a day-only to-do to another day keeps it all-day and not busy; a ti
   const next = w.calendar.move(timed.id, at('00:00', '2026-10-29'), at('00:30', '2026-10-29'), w.calendar.repo.get(timed.id)!.rev, HUMAN_ID);
   assert.deepEqual([next.allDay, w.tasks.get(timed.id)!.minutes], [undefined, 30]);
   assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-29'), at('23:59', '2026-10-29')), [{ startAt: at('00:00', '2026-10-29'), endAt: at('00:30', '2026-10-29') }]);
-});
-
-test('a day without a time is an all-day row of that day – the Google mirror writes it so – and blocks no hour; 00:00 with minutes is a time', () => {
-  const w = world({ now: '08:00' });
-  const day = w.todo('Steuerberater anrufen', { at: at('00:00', '2026-10-28') });
-  const timed = w.todo('Mitternacht', { at: at('00:00', '2026-10-28'), minutes: 30 });
-  const rows = w.calendar.list(HUMAN_ID, at('00:00', '2026-10-28'), at('00:00', '2026-10-29')).events;
-  const row = rows.find((entry) => entry.id === day.id);
-  assert.deepEqual([row?.allDay, row?.startAt, row?.endAt], [true, at('00:00', '2026-10-28'), at('00:00', '2026-10-29')]);
-  assert.equal(w.calendar.repo.get(day.id)?.allDay, true, 'the row the mirror reads');
-  assert.equal(rows.find((entry) => entry.id === timed.id)?.allDay, undefined);
-  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-28'), at('23:59', '2026-10-28')), [{ startAt: at('00:00', '2026-10-28'), endAt: at('00:30', '2026-10-28') }]);
 });

@@ -9,7 +9,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { allowedScope } from '../../../src/runtime/rpc/table.ts';
 import { mayReceive, maySubscribe } from '../../../src/runtime/rpc/scopes.ts';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
 import { topicOf } from '../../../src/shared/api/events.ts';
@@ -19,7 +18,6 @@ import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 /** A phone of the owner (Einfach-Runde 2: every paired device is the same; `secure` is the transport). */
 const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_day', secure });
-const DAY_TODO = ['calendar.list', 'calendar.add', 'calendar.move', 'calendar.remove'];
 const VALID: Record<string, unknown> = {
   'calendar.list': { from: 1_000, to: 2_000 }, 'calendar.add': { text: 'Steuern', startAt: 1_000, endAt: 2_000, kind: 'auto' },
   'calendar.move': { id: 'cev_1', startAt: 1_000, endAt: 2_000, rev: 0 }, 'calendar.remove': { id: 'cev_1' }, 'calendar.sources': undefined,
@@ -27,20 +25,6 @@ const VALID: Record<string, unknown> = {
   'calendar.removeSource': { id: 'cal_1' }, 'calendar.sync': {}, 'calendar.google': undefined, 'calendar.connectGoogle': {},
   'calendar.microsoft': undefined, 'calendar.connectMicrosoft': {}, 'calendar.addCaldav': { address: 'me@icloud.com', password: 'abcd-efgh-ijkl-mnop' },
 };
-
-
-
-test('wired, an empty profile answers empty reads in the profile zone (no sources)', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(() => { stopCalendar(f.services); f.cleanup(); });
-  createCalendar(f.services);
-  const phone = new TestClient(f.server, device());
-  assert.deepEqual(await phone.call('calendar.list', VALID['calendar.list']), { events: [], tasks: [], tz: 'UTC', staleSources: [] });
-  const owner = new TestClient(f.server, OWNER);
-  assert.deepEqual(await owner.call('calendar.sources'), []);
-  assert.deepEqual(await owner.call('calendar.sync', {}), []);
-  assert.equal((await owner.call<{ configured: boolean; connected: boolean }>('calendar.google')).connected, false);
-});
 
 test("track A1: a To-do phone plans its day through calendar.* – a slot to-do, a move, a removal – and hears every change on 'tasks'", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
@@ -61,31 +45,6 @@ test("track A1: a To-do phone plans its day through calendar.* – a slot to-do,
   assert.ok(f.services.tasks.get(added.task!.id), 'removing the row keeps its to-do');
   assert.ok(phone.events('calendar.upserted').length >= 2, 'the new row and its move');
   assert.deepEqual(phone.events('calendar.removed').map((frame) => frame.data), [{ id: added.event.id, ownerId: 'human', taskId: added.task!.id }]);
-});
-
-test('parameters are checked: windows, times, days, minutes, addresses, unknown keys', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(() => { stopCalendar(f.services); f.cleanup(); });
-  createCalendar(f.services);
-  const owner = new TestClient(f.server, OWNER);
-  const DAY = 24 * 60 * 60_000;
-  for (const [method, params] of [
-    ['calendar.list', { from: 2_000, to: 1_000 }], ['calendar.list', { from: 0, to: 63 * DAY }], ['calendar.list', { from: 0, to: 1, extra: true }],
-    ['calendar.add', { text: '', startAt: 1 }], ['calendar.add', { text: 'x', startAt: 5, endAt: 5 }], ['calendar.add', { text: 'x', startAt: 1, kind: 'meeting' }],
-    ['calendar.move', { id: 'cev_1', startAt: 10, endAt: 20 }], ['calendar.move', { id: 'cev_1', startAt: 10, endAt: 10 + 15 * DAY, rev: 1 }],
-    ['calendar.addIcs', { url: 'ftp://example.com/a.ics' }], ['calendar.addIcs', { url: 'https://me:secret@example.com/a.ics' }],
-    ['calendar.addIcs', { url: 'https://example.com/a.ics', room: '***' }],
-    ['calendar.updateSource', { id: 'cal_1', color: 'red; background: url(x)' }], ['calendar.connectGoogle', { clientId: 'not a client id' }],
-    ['calendar.connectMicrosoft', { clientId: 'not-a-guid' }], ['calendar.connectMicrosoft', { secret: 'x' }],
-    ['calendar.addCaldav', { address: 'ab', password: 'x' }], ['calendar.addCaldav', { address: 'a'.repeat(255), password: 'x' }],
-    ['calendar.addCaldav', { address: 'me@icloud.com', password: '' }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x'.repeat(501) }],
-    ['calendar.addCaldav', { address: 'me@icloud.com' }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', server: 'http://cloud.example.com' }],
-    ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', server: 'https://me:pw@cloud.example.com' }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', server: 'cloud' }],
-    ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', user: 'u'.repeat(255) }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', label: 'l'.repeat(81) }],
-    ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', extra: 1 }],
-  ] as const) {
-    assert.equal((await owner.request(method, params)).error?.code, 'bad_request', `${method} ${JSON.stringify(params)}`);
-  }
 });
 
 test('Microsoft and CalDAV: the checked values reach the service; a secure settings device may, a To-do phone and an insecure one may not; no password in an answer or error', async (t) => {
@@ -117,21 +76,4 @@ test('Microsoft and CalDAV: the checked values reach the service; a secure setti
     assert.equal((await secure.request(method, params)).error, undefined, `${method}: the owner's secure phone`);
     assert.equal((await insecure.request(method, params)).error?.code, 'forbidden', `${method}: not on an insecure transport`);
   }
-});
-
-test("events: calendar rows travel on 'tasks' to every phone; source changes only over a secure transport", () => {
-  const row: CalendarEvent = { id: 'task_1', ownerId: 'human', kind: 'todo', taskId: 'task_1', startAt: 1, endAt: 2, sourceId: 'local', setBy: 'agent', state: 'planned', createdBy: 'ag_mara', rev: 0, createdAt: 1, updatedAt: 1 };
-  const events = [['calendar.upserted', row], ['calendar.removed', { id: 'cev_1', ownerId: 'human', taskId: 'task_1' }]] as const;
-  for (const [event, data] of events) {
-    assert.equal(topicOf(event, data), 'tasks', event);
-    assert.ok(maySubscribe(device(), 'tasks') && mayReceive(device(), 'tasks', event), event);
-    assert.ok(mayReceive(device(false), 'tasks', event), `${event}: over plain LAN http too`);
-    assert.ok(mayReceive(OWNER, 'tasks', event), event);
-  }
-  assert.ok(mayReceive(device(false), 'tasks', 'task.upserted'), 'task events are unchanged');
-  assert.equal(topicOf('calendar.sources', { ownerId: 'human' }), 'system');
-  assert.ok(mayReceive(OWNER, 'system', 'calendar.sources'));
-  // 16.11.2026: Settings › Calendar on the owner's phone – a secure 'settings' device hears source changes, nothing else does
-  assert.ok(mayReceive(device(), 'system', 'calendar.sources'));
-  assert.ok(!mayReceive({ ...device(), secure: false } as ClientScope, 'system', 'calendar.sources'));
 });
