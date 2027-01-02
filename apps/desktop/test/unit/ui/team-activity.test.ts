@@ -2,7 +2,7 @@
 // the rooms agents share stand on top – a feature's room (a task's room two or more agents write in) and an agent-only group
 // such as one for planning –, the chats of two agents wait below them; a room only one agent writes in, an archived one and
 // the person's own chats are no rows here; a room is named by its task, also while this window holds no copy of that task.
-// Owns: these assertions. Never: renders (test/ui/team-activity.test.mjs) or decides which rooms are shared (chat/shared-rooms.test.ts).
+// Owns: these assertions. Never: renders or decides which rooms are shared (chat/shared-rooms.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

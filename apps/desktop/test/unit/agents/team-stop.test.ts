@@ -1,6 +1,6 @@
 // 29.12.2026 (3.1.65): the one Stop of a chat. It ends the work of the chat's agents and of everyone under them, in other chats and
 // on other linked PCs too, one that is off once it is back; nothing starts again by itself, and a person's line lets them go on.
-// Owns: these two checks with the real org, dispatcher, wake queue and sync. Never: a real engine, or the button (test/ui/work-view-window.test.mjs).
+// Owns: these two checks with the real org, dispatcher, wake queue and sync. Never: a real engine, or the button (test/ui/live-jobs-window.test.mjs).
 
 import assert from 'node:assert/strict';
 import path from 'node:path';

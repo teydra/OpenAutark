@@ -226,6 +226,23 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
   assert.ok(await working() >= 1, 'her work goes on');
   await shot('07-answered');
 
+  // ---- the one Stop (ui/chat/ChatStop.tsx), in another chat of hers: that chat says nothing of the work, one press ends all of it
+  const quiet = await rpc.call('chats.create', { title: 'Weekly video', agentIds: [manager.id, lena.id] }); // two agents: a 1:1 shows her name instead
+  const go = async (id, title) => {
+    await page.evaluate((to) => { location.hash = `#/chat/${to}`; }, id);
+    await page.waitForFunction((want) => document.querySelector('.chat-header .chat-title')?.textContent?.trim() === want, title, { timeout: 10_000 });
+  };
+  await go(quiet.id, 'Weekly video');
+  await bar.locator('.work-stop').waitFor({ timeout: 10_000 });
+  assert.equal(await bar.locator('.work-tap').count(), 0, 'no job of the other chat');
+  assert.equal((await bar.innerText()).trim(), 'Working elsewhere', 'and nothing of what it is about');
+  await bar.locator('.work-stop').click();
+  await page.locator('.work-view[data-state="stopped"]').waitFor({ timeout: 20_000 });
+  assert.equal(await working(), 0, 'nobody works any more');
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  await page.locator('.work-view[data-state="stopped"]').waitFor({ timeout: 10_000 });
+  assert.equal(await bar.locator('.work-tap').count(), 0, 'the jobs of the first chat ended too');
+
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((entry) => !/Autofill|DevTools|Electron Security Warning/i.test(entry));
   assert.deepEqual(relevant, [], 'no renderer errors');

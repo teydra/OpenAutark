@@ -16,6 +16,7 @@ test('spaces on the phone: make one, rename it, put an agent into it, archive it
   const bundle = (options) => build({
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
+    external: ['mermaid', 'onnxruntime-web', 'pdfjs-dist'], // loaded only on use, never here: with them each case reads 18 MB first
   });
   const { outputFiles: [script] } = await bundle({
     stdin: { resolveDir: root, contents: `

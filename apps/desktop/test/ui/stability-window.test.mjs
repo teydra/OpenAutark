@@ -153,7 +153,7 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   });
   await shot('stable-05-live-line');
   // A status line (the emergency stop) lies over the top of the main zone: nothing is pushed. The stop also ends both
-  // runs, so the piece above the composer goes and the list takes its room (WorkView renders only while someone works – work-view-window);
+  // runs, so the piece above the composer goes and the list takes its room (WorkView renders only while someone works);
   // the header and the composer stay.
   const content = [...cells, '.composer', '.message-scroller'];
   const stopped = rpc.waitFor('work.state', (state) => state.stopped === true, 15_000);

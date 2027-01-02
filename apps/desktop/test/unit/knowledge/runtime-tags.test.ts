@@ -2,7 +2,7 @@
 // with the model that ran them – by what the turns do not say (situation, larger goal, implied topics, synonyms), so the agent
 // finds its old runtime again from another situation (Stanislaus 12.12. and 20.12.2026). Plus the search eval: each query word
 // finds its note only through the tags, never through the turns' own words (Boot→Schiff, Auto→Wagen and 20 German/English pairs).
-// Owns: these assertions only. Never: real models (test/live/tag-search-eval.ts asks the real one).
+// Owns: these assertions only. Never: real models.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

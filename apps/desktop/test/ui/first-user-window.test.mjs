@@ -53,6 +53,7 @@ test('the first start asks for the user, then shows the menu without a company',
   const bundle = (options) => build({
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
+    external: ['mermaid', 'onnxruntime-web', 'pdfjs-dist'], // loaded only on use, never here: with them each case reads 18 MB first
   });
   const { outputFiles: [script] } = await bundle({ plugins: [port], stdin: { resolveDir: root, contents: `
     import { h, render } from 'preact';

@@ -126,8 +126,8 @@ jobs:
             --test-reporter=./test/shards/test-file-times.mjs --test-reporter-destination=stdout "${files[@]}"
 
   # Every window test in test/ui, in real Electron windows, split by file and by measured time (as in `suite`). A new
-  # *.test.mjs file is picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models),
-  # video-preview (a private video) and linux-keyring-appimage (a built AppImage).
+  # *.test.mjs file is picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models)
+  # and linux-keyring-appimage (a built AppImage).
   window:
     runs-on: ubuntu-24.04
     timeout-minutes: 45 # the same slow-mirror margin as above

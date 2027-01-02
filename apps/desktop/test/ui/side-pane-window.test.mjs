@@ -375,5 +375,17 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
 
   await size(1280, 800);
   assert.deepEqual(errors, [], 'no renderer errors');
+
+  // ---- the width a person gave the pane is there again after a start
+  const edge = page.getByRole('separator', { name: 'Resize workspace' });
+  await edge.waitFor();
+  const wider = Number(await edge.getAttribute('aria-valuenow')) + 32;
+  const isWider = () => page.waitForFunction((want) => Number(document.querySelector('[role="separator"][aria-label="Resize workspace"]')?.getAttribute('aria-valuenow')) === want, wider, { timeout: 15_000 });
+  await edge.focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await isWider();
+  await page.reload();
+  await page.waitForSelector('.shell');
+  await isWider();
   t.diagnostic(`screenshots: ${out}`);
 });

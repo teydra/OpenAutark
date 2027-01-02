@@ -3,7 +3,7 @@
 //   - contrast of the text colour on the three grounds usage stands on (WCAG AA, 4.5:1),
 //   - the distance between two providers (OKLab, x100; about 2 is the smallest difference an eye notices side by side) with
 //     normal vision; the provider's mark, the name and the place in the list tell them apart too.
-// Owns: these measures. Never: renders anything (test/ui/login-colours-window.test.mjs does).
+// Owns: these measures. Never: renders anything.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

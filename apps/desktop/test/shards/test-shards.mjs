@@ -72,7 +72,7 @@ function renew(logFiles) {
     const other = Math.max(1, Math.round(short[Math.floor(short.length / 2)] ?? 1));
     const listed = files.filter((file) => measured.get(file) >= LISTED_FROM[set]);
     listed.sort((a, b) => measured.get(b) - measured.get(a) || byName(a, b));
-    tables[set] = { other, files: Object.fromEntries(listed.map((file) => [file, Math.round(measured.get(file))])) };
+    tables[set] = { other, files: Object.fromEntries(listed.map((file) => [file, Math.max(1, Math.round(measured.get(file)))])) };
     console.log(`${set}: times of ${files.length} of ${filesOf(set).length} files, ${listed.length} listed, others ${other} s`);
   }
   writeFileSync(table, `${JSON.stringify(tables, null, 1)}\n`);
