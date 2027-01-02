@@ -78,7 +78,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   t.after(() => relays.close());
   const app = await electron.launch({
     executablePath: electronPath, args: [root, '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at('') }),
+    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at(''), WORKFORCE_TEST_NO_BROWSER: '1' }),
   });
   let rpc;
   t.after(async () => {

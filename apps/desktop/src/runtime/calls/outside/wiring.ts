@@ -18,6 +18,7 @@ const all = new WeakMap<object, { seats: OutsideSeats; bridges: Bridges }>();
 /** Google Meet lets only signed-in people in, and Google's sign-in takes only a real browser: this PC's Chrome, else Edge. */
 function seatBrowser(data: string, { service }: MeetingLink): SeatBrowserFiles | undefined {
   if (service !== 'meet') return undefined;
+  if (process.env.WORKFORCE_TEST_DATA && process.env.WORKFORCE_TEST_NO_BROWSER) return undefined; // as on a PC without either
   const env = defaultChannelEnv();
   const file = (['chrome', 'msedge'] as const).flatMap((one) => channelCandidates(one, env)).find((one) => env.exists(one));
   return file ? { file, profile: profileDir(data, 'outside-meet') } : undefined;

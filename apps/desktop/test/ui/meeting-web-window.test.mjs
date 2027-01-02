@@ -115,7 +115,7 @@ test('any other meeting page: the common words, then assisted steps, within what
   await open('d', '/devices');
   const found = await until('the devices', () => inPage('/devices', 'window.found'), Boolean);
   const own = (labels) => labels.every((label) => label === '' || label === 'Autark');
-  assert.deepEqual(found.past, ['Autark']);
+  assert.deepEqual(found.past, ['Autark', 'Autark'], 'its microphone and its loudspeaker');
   assert.ok(own(found.blank) && own(found.borrowed), JSON.stringify(found));
   await ask({ seat: 'd', do: 'close' });
 
