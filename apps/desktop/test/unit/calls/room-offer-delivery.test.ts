@@ -318,3 +318,107 @@ test('an invitation says what the talk is about; without a topic it still goes o
     assert.ok(!note.includes(speech.text), 'never the words themselves');
   }
 });
+
+const WISH = 'Can somebody from design join us?';
+
+test('who asks for somebody need not wait for the minute, nor for a long sentence; other talk does', async t => {
+  const h = await meeting(t);
+  const { s, callId, clock, speech } = h;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent: string[] = [];
+  const emit = (text: string) => roomSpeech(s, { ...speech, text }, async (_s, words) => { sent.push(words); return { ids: [] }; });
+  async function pass(ms: number) {
+    clock.advance(ms);
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  }
+  emit(WISH);
+  await pass(1_400);
+  assert.deepEqual(sent, [], 'the sentence may go on');
+  await pass(100);
+  assert.deepEqual(sent, [WISH]);
+  await pass(20_000);
+  emit('The flood alarm has lost its power.');
+  await pass(12_000);
+  assert.equal(sent.length, 1, 'no wish: the minute counts');
+  emit('Who can?');
+  await pass(1_500);
+  assert.deepEqual(sent.slice(1), ['The flood alarm has lost its power.\nWho can?']);
+});
+
+test('looks for a wish stay few: 10 s apart, five in five minutes, and then the minute again', async t => {
+  const h = await meeting(t);
+  const { s, callId, clock, speech } = h;
+  let looks = 0;
+  const wish = async () => {
+    roomSpeech(s, { ...speech, text: WISH }, async () => { looks++; return { ids: [] }; });
+    await flushRoomSpeech(s, callId);
+  };
+  await wish();
+  assert.equal(looks, 1, 'the regular one');
+  clock.advance(9_000);
+  await wish();
+  assert.equal(looks, 1, 'too soon');
+  clock.advance(1_000);
+  await wish();
+  assert.equal(looks, 2);
+  for (let i = 0; i < 29; i++) { clock.advance(10_000); await wish(); }
+  assert.ok(looks <= 1 + 5 + 5, 'in five minutes at most one a minute and five beside them: ' + looks);
+});
+
+test('somebody who had an offer gets another only when the room asks for them, and not while they decide on that', async t => {
+  const h = await meeting(t);
+  const { s, callId, conversationId, clock, speech, ids: [first] } = h;
+  const say = async (text: string, asked?: true) => {
+    clock.advance(61_000);
+    roomSpeech(s, { ...speech, text }, async () => ({ ids: [first], topic: 'Poster for the fair', asked }));
+    await flushRoomSpeech(s, callId);
+    return JSON.stringify(h.read());
+  };
+  h.working(first);
+  assert.match(await say(speech.text), /fits your work/);
+  assert.equal(replyRoomAgent(s, conversationId, callId, first, 'decline'), 'approved');
+  assert.equal(await say(speech.text), '[]', 'the topic alone brings no second one');
+  assert.equal(await say(WISH), '[]', 'nor does a sign that the model does not confirm');
+  const note = await say(WISH, true);
+  assert.match(note, /Somebody in the meeting asks for you: “Poster for the fair”/);
+  assert.ok(!note.includes(WISH), 'never the words themselves');
+  assert.equal(hasAgentOffer(s, conversationId, callId, first), true);
+  assert.equal(await say(WISH, true), '[]', 'it is deciding on this very wish');
+});
+
+test('whoever is named is on the list, however many others there are', async t => {
+  const h = await meeting(t, 200);
+  const { s, callId, clock, speech, ids } = h;
+  s.org.get(ids[170])!.name = 'Jonas';
+  for (let i = 0; i < 3; i++) {
+    let list: string[] = [];
+    roomSpeech(s, { ...speech, text: 'Jonas, are you there?' }, async (_s, _words, who) => { list = who.map(({ id }) => id); return { ids: [] }; });
+    await flushRoomSpeech(s, callId);
+    assert.equal(list[0], ids[170]);
+    assert.equal(new Set(list).size, 64);
+    clock.advance(61_000);
+  }
+});
+
+test('a wish takes along what was said just before, never longer than 72 s and never what was taken back', async t => {
+  const h = await meeting(t);
+  const { s, callId, clock, speech } = h;
+  const sent: Array<[string, string | undefined]> = [];
+  const say = async (text: string, signal?: AbortSignal) => {
+    roomSpeech(s, { ...speech, text, signal }, async (_s, words, _who, _signal, _allowed, earlier) => { sent.push([words, earlier]); return { ids: [] }; });
+    await flushRoomSpeech(s, callId);
+  };
+  const stop = new AbortController();
+  await say('The poster for the fair is not finished.');
+  clock.advance(20_000);
+  await say(WISH);
+  assert.deepEqual(sent.at(-1), [WISH, 'The poster for the fair is not finished.']);
+  clock.advance(61_000);
+  await say('The flood alarm has lost its power.', stop.signal);
+  assert.equal(sent.at(-1)![1], '', 'ordinary talk is matched by itself');
+  clock.advance(11_000);
+  stop.abort();
+  await say(WISH);
+  assert.deepEqual(sent.at(-1), [WISH, ''], 'the poster is too long ago, the alarm was taken back');
+});
