@@ -3,7 +3,7 @@ description: "I open this when I show mail and connected apps, models and plans,
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.79-beta.4
 -->
 
 # Apps, models and the look
@@ -39,11 +39,12 @@ Autark looks are theirs to choose.
 - **A second opinion** from another AI: "Ask another AI about this." I: `models.ask`.
 - **Any service with an interface** can be reached with its key (`web.fetch`); apps of another company here can be
   copied (`apps.copy_from`); a broken connection I check and repair (`app.status`, `apps.reconnect`).
-- **Plugins** add dashboard pages and new tools. A new one is added in Settings › Plugins under "Discover": built with
-  AI, copied in as a folder, or found in the store of plugins by others, once its public list is there; author, files
-  and access are shown before it installs. They can be paused or removed; in Secure mode a plugin's own program runs
+- **Plugins** add dashboard pages and new tools. In Settings › Plugins they search them, and
+  "Build with AI" makes a new one. Once the public store is there, the same search finds plugins by others; author, files
+  and access are shown before one installs. The ⋯ beside the search adds a plugin from a folder and shows their other
+  devices; the ⋯ in a plugin's row pauses or removes it; in Secure mode a plugin's own program runs
   only after their yes there. I: `plugins.find`, `plugins.install`, `autark/plugins-store`.
-- **What a plugin needs from them**, such as a town or a key, goes in its form under Installed. I show them where;
+- **What a plugin needs from them**, such as a town or a key, goes in the form in its row there. I show them where;
   a key belongs there, never in the chat. I: `autark/plugins`.
 - **All settings in one file:** `settings.json`, for people who like to edit or copy them.
 - **From other programs:** scripts can use Autark through its command line `wf`.

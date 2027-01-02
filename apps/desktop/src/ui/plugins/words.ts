@@ -8,7 +8,7 @@ import { securityOf } from '../../shared/model/system.ts';
 import { settings } from '../lib/store.ts';
 import { thePc } from '../settings/place.ts';
 
-export { DASHBOARD_WEB } from '../../shared/model/plugin-access.ts';
+export { DASHBOARD_WEB, PLUGIN_READS_SHORT } from '../../shared/model/plugin-access.ts';
 
 export const DASHBOARD_READS = dashboardReads(thePc);
 

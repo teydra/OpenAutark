@@ -66,6 +66,9 @@
 .store-line { display: block; margin-top: 6px; }
 .check-row.store-line { display: flex; }
 .set-row.plugin-wide > .set-row-text { flex-basis: 100%; }
+/* a plugin whose row has only Open and its menu: both stay beside the words, on a phone too */
+.set-row.plugin-row:has(> .set-row-control > :is(.plugin-more:only-child, .plugin-open:first-child)) { flex-wrap: nowrap; }
+.set-row.plugin-row > .set-row-control:has(> :is(.plugin-more:only-child, .plugin-open:first-child)) { flex: none; }
 .set-row.plugin-here { box-shadow: -10px 0 0 var(--surface), -12px 0 0 var(--update); }
 .set-row.plugin-here .set-row-label > span:focus { outline: none; } /* the mark beside the row shows where the focus went */
 .set-row.stack.plugin-search { gap: 6px; }

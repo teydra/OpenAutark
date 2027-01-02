@@ -33,7 +33,7 @@ function Stars({ title, store, inline }: { title: string; store: PluginStoreInfo
   const rate = (stars: number) => void inline.run(async () => { await asked(rpc.call('plugins.rate', { id: store.id, stars })); await readPlugins(); });
   return (
     <div class="plugin-stars" role="group" aria-label={`Your stars for ${title}`}>
-      <span aria-hidden="true">Your stars</span>
+      <span>Your stars (public, without your name)</span>
       {[1, 2, 3, 4, 5].map((stars) => (
         <button key={stars} type="button" aria-pressed={stars === given} aria-label={stars === 1 ? '1 star' : `${stars} stars`}
           class={stars <= given ? 'given' : undefined} disabled={inline.busy} onClick={() => rate(stars)}>{stars <= given ? '★' : '☆'}</button>

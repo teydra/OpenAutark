@@ -1,5 +1,5 @@
 // Settings › Plugins about another device, drawn for real (ui/settings/PluginDevices.tsx, PluginOrders.tsx over the stand-ins of
-// test/helpers/plugins-page.ts): the choice at the top, the bar and the plugins of the chosen device, what waits here for this
+// test/helpers/plugins-page.ts): the choice in the menu beside the search, the bar and the plugins of the chosen device, what waits here for this
 // person's yes, and what they ordered for several devices.
 // Owns: these assertions. Never: the install question (plugin-devices-page.test.ts), or what a bar holds (plugin-device-bar.test.ts).
 
@@ -12,40 +12,46 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 const attic = device('attic', { plugins: [there('tides'), ownFolder('notes')], bars: [{ key: 'attic', off: ['notes'], order: ['notes'] }] });
 const at_ = async (setup: Setup, chosen?: string) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); if (chosen) await at.pick(chosen); return at; };
 const BAR = 'settings-device-bar', PLUGINS = 'settings-device-plugins', ASKS = 'settings-plugin-asks', COMING = 'settings-plugin-coming', ORDERS = 'settings-plugin-orders';
-/** What can be done with Tides in the list of the chosen device; Discover has buttons for it too. */
+/** What can be done with Tides in the list of the chosen device; the store below has buttons for it too. */
 const steps = (at: Awaited<ReturnType<typeof page>>): string[] => at.buttons(PLUGINS).filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
 
 test('with one device there is no choice; with several another one stands in place of this one, and nothing of it is changed here', async () => {
   const one = await at_({ list: [plugin('garden')], devices: having([desk]) });
-  assert.deepEqual(one.devices(), []);
+  assert.deepEqual(await one.devices(), []);
   const at = await at_({ list: [plugin('garden')], devices: having([desk, attic, phone, kim], { company: true }) });
-  assert.deepEqual(at.devices(), ['> Desk (this device)', 'Attic', 'Phone', 'Office · Kim']);
-  assert.deepEqual(at.switches(), ['Garden in the bar']);
+  assert.doesNotMatch(at.text(), /Attic|Each device/, 'in sight only once it is chosen');
+  assert.deepEqual(await at.devices(), ['> Desk (this device)', 'Attic', 'Phone', 'Office · Kim']);
+  assert.match(at.group('settings-plugins'), /Garden/);
   await at.pick('Attic');
-  assert.deepEqual(at.devices()[1], '> Attic');
+  assert.deepEqual((await at.devices())[1], '> Attic');
+  assert.match(at.text(), /You see “Attic”/);
   assert.deepEqual([at.switches(), at.switchedOn()], [['Notes in the bar', 'Tides in the bar'], ['Tides in the bar']]);
   assert.doesNotMatch(at.text(), /Garden/);
+  await at.click('Back to this device');
+  assert.match(at.group('settings-plugins'), /Garden/);
+  assert.deepEqual([at.switches(), at.group(PLUGINS)], [[], '']);
+  await at.pick('Attic');
   await at.pick('Desk (this device)');
-  assert.deepEqual(at.switches(), ['Garden in the bar']);
+  assert.equal(at.group(PLUGINS), '', 'the menu leads back too');
   assert.deepEqual(at.calls().filter(([method]) => method !== 'plugins.find'), []);
-  assert.deepEqual((await at_({ entry: 'garden', list: [plugin('garden')], devices: having([desk, attic]) })).devices()[0], '> Desk (this device)');
+  assert.deepEqual((await (await at_({ entry: 'garden', list: [plugin('garden')], devices: having([desk, attic]) })).devices())[0], '> Desk (this device)');
 });
 
 test('the chosen device stays when the window draws the page anew; going there again, or to one plugin, begins with this one', async () => {
   const at = await at_({ list: [plugin('garden')], devices: having([desk, attic]) }, 'Attic');
-  const chosen = () => at.devices().find((name) => name.startsWith('> '));
+  const chosen = async () => (await at.devices()).find((name) => name.startsWith('> '));
   await at.redraw();
-  assert.equal(chosen(), '> Attic');
+  assert.equal(await chosen(), '> Attic');
   assert.match(at.group(PLUGINS), /Tides/);
   await at.goTo({});
-  assert.equal(chosen(), '> Attic', 'the same page');
+  assert.equal(await chosen(), '> Attic', 'the same page');
   await at.goTo({ past: 'tasks' });
-  assert.equal(chosen(), '> Desk (this device)');
+  assert.equal(await chosen(), '> Desk (this device)');
   await at.pick('Attic');
   await at.goTo({ entry: 'garden' });
-  assert.equal(chosen(), '> Desk (this device)');
+  assert.equal(await chosen(), '> Desk (this device)');
   await at.pick('Attic');
-  assert.equal(chosen(), '> Attic', 'and from there another one can be chosen');
+  assert.equal(await chosen(), '> Attic', 'and from there another one can be chosen');
 });
 
 test('the bar of another PC: a tick and a move send the whole bar, and two quick ticks both count', async () => {
@@ -113,32 +119,27 @@ test('what is on its way there stands in its list and can be taken back; nothing
   await at.click('Take back Tides');
   assert.deepEqual(at.sent('plugins.cancel'), [{ key: 'one' }]);
   await at.hearDevices(having([desk, laptop]));
-  assert.match(at.group(PLUGINS), /No plugins there.*Install one from Discover/);
+  assert.match(at.group(PLUGINS), /No plugins there/);
   await at.hearDevices(having([desk, { ...laptop, knows: false }]));
   assert.match(at.group(PLUGINS), /Not known yet.*It may need a newer Autark first/);
 });
 
 test('a plugin of the store goes to the chosen device: the question begins there', async () => {
   const at = await at_({ devices: having([desk, laptop, attic]), install: [look(), { step: 'ordered' }] }, 'Laptop');
-  await at.tab('Discover');
-  assert.equal(at.devices()[1], '> Laptop');
-  assert.equal(at.group(PLUGINS), '');
-  assert.ok(!at.buttons().includes('Choose…'), 'a local folder cannot go to Laptop');
+  assert.ok(!(await at.more()).includes('Add a folder…'), 'a local folder cannot go to Laptop');
   await at.click('Install Tides');
   assert.equal(at.off('Install'), false);
   await at.click('Install');
   assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['laptop'] }, { id: ID, shown: 'first', on: ['laptop'] }]);
   await at.pick('Attic');
   assert.match(at.group('settings-plugin-search'), /Installed there/);
-  await at.tab('Installed');
-  assert.equal(at.devices()[2], '> Attic');
+  assert.equal((await at.devices())[2], '> Attic');
   assert.match(at.group(PLUGINS), /Tides/);
 });
 
 test('choosing a phone that cannot show the plugin never picks a different target, even with an older order for all', async () => {
   for (const orders of [[], [standing('mine')]]) {
     const at = await at_({ devices: having([desk, phone], { orders }), install: [look({ devices: 'pc' }), { step: 'ordered' }] }, 'Phone');
-    await at.tab('Discover');
     await at.click('Install Tides');
     assert.match(at.text(), /Phone · not for phones/);
     assert.equal(at.off('Install'), true, 'nothing else is chosen');

@@ -105,7 +105,7 @@ ${pageHero({
 
         ${h2('install')}
         <ol>
-          <li>Open Settings › Plugins › Discover and go to “Search the store”. The newest plugins stand there, and you can say what one should do.</li>
+          <li>Open Settings › Plugins and go to the store there. The newest plugins come first, and you can search for what one should do.</li>
           <li>Pick a plugin and press “Install”. Nothing is installed yet: ${site.name} first shows what the plugin can access and who wrote it.</li>
           <li>If it has a program or uses the internet, you tick that you agree to this. Then press “Install” again.</li>
         </ol>
@@ -139,7 +139,7 @@ ${pageHero({
         <p>A program answers within minutes: listed, or what to change. New versions need no request. You push them to your repository, and people are offered them 7 days later. <a href="${STORE}#readme" rel="noopener">All rules, and how to take a version back or leave</a>.</p>
 
         ${h2('report')}
-        <p>A plugin does harm, does not work or pretends to be somebody else’s? First press “Pause” beside it in Settings › Plugins. Then <a href="${STORE}/issues" rel="noopener">open an issue</a> with its name and what you saw. Everybody can read it, so leave out passwords and personal data. What should not be public, <a href="https://teydralab.com/kontakt" rel="noopener">write to us directly</a>.</p>
+        <p>A plugin does harm, does not work or pretends to be somebody else’s? First pause it in Settings › Plugins. Then <a href="${STORE}/issues" rel="noopener">open an issue</a> with its name and what you saw. Everybody can read it, so leave out passwords and personal data. What should not be public, <a href="https://teydralab.com/kontakt" rel="noopener">write to us directly</a>.</p>
       </div>
 
       <div class="btns" style="margin-top:56px">

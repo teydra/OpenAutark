@@ -12,7 +12,6 @@ import { BIN } from './store-words.ts';
 type DeviceOrder = PluginDevice['orders'][number];
 type Fits = Pick<StoreLook, 'devices' | 'dashboard'>;
 
-export const DEVICES_HINT = 'You can also install one on other devices. Choose them before you confirm.';
 /** A program does there what the person of that PC can, so it is said once more for them. */
 export const OTHERS_PROGRAM = 'On the PC of somebody else it can do the same with their files, their chats and their Autark.';
 export const OTHERS_DASHBOARD = 'On the PC of somebody else its dashboard reads what that person can see.';
@@ -98,9 +97,9 @@ export const noBar = ({ kind, knows }: PluginDevice, kept: boolean): string =>
   !kept ? 'It looks through no PC that is linked here' : kind === 'pc' && !knows ? NOT_SAID : 'No plugin there has a dashboard for it';
 
 /** What the list of its plugins says while it is empty. */
-export function noPlugins({ kind, knows, user }: PluginDevice): string {
+export function noPlugins({ kind, knows, user }: PluginDevice): string | undefined {
   if (kind !== 'pc') return 'Plugins are kept on a PC. A phone or a browser shows the dashboards of the PC it looks through.';
-  return knows ? `${user === undefined ? 'Install' : 'None came by an order. Install'} one from Discover` : NOT_SAID;
+  return !knows ? NOT_SAID : user === undefined ? undefined : 'None came by an order';
 }
 
 export const pluginsHint = ({ user }: PluginDevice): string => (user === undefined
