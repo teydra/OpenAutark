@@ -72,7 +72,6 @@ import { userHomes } from '../shared/model/my-id.ts';
 
 import { startCompanyPicture } from './router/digest.ts';
 import { pictureModel } from './router/digest-model.ts';
-import { Watches } from './watch/service.ts';
 
 export interface RuntimeOptions {
   host: Host;
@@ -238,10 +237,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   publishHome(s.db, (home, changing) => writeRuntimeInfo(paths.data, port, options.launchToken, home, changing));
 
   // ---- start the event-driven parts
-  const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
   const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
   let offHeld = (): void => {};
-  begin('timed tasks and watches', () => loading.run(() => { offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); s.waits?.start(); }); })); // a company opened from a backup waits for its Start
+  begin('timed tasks and watches', () => loading.run(() => { offHeld = afterFirstStart(s, () => { core.scheduler.start(); s.waits?.start(); }); })); // a company opened from a backup waits for its Start
   const offProofs = prepare('plan proofs', () => startProofs(s)); // a plan that signs in and still refuses every prompt (accounts/proof.ts)
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   let reads = false; // before that not at a wake either: a home asks no AI account anything
@@ -319,7 +317,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offHeld();
       offOldLines();
       offProofs();
-      watches.stop();
       s.waits?.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });

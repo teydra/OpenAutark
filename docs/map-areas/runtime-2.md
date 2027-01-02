@@ -25,7 +25,7 @@
 - `runtime/wakes` - Durable wake queue with retries, the runtime's one timer, next-due hint file for launcher | worth a look: clock.ts:11 claims ONE timer, yet 11 setInterval calls remain elsewhere in runtime
 - `runtime/work-presence` - In-memory ledger of who touched which file, so agents notice parallel edits
 - `runtime/router` - Task router: builds the company picture a cheap model reads to place new work
-- `runtime/watch` - Watch sources that wake agents: page text change, phone notification
+- `runtime/waits/on` - What a task watches, as waits of the one engine: page, folder, mail, phone notification, URL call
 - `runtime/pane` - Putting and sharing a tab between PCs and people over the mesh
 - `runtime/mcp` - One MCP HTTP server in the runtime for CLI engine runs, JSON-RPC and tool conversion
 - `runtime/modes` - Mode bundles (prompt plus info) and the mode strategy text for an agent

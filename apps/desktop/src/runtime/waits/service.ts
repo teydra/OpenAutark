@@ -1,6 +1,7 @@
 // The one engine behind everything an agent waits for: alarm clocks, sources that are read again and again, commands that are
 // listened to. A person waits like this: they set an alarm, look now and then, or keep an ear open, and go on with something
 // else. Nothing here asks a model; only what came reaches one (deliver.ts).
+// What a task watches (its `when`: a page, a folder, mail, a phone, a URL) is such a wait too; its eyes stand in on/.
 // What it takes care of, so that nobody stands still and nobody is rung for nothing:
 //   - a condition that holds is told once, when it turns true, or for a condition about steps at each step (when.ts);
 //   - a source that fails is looked at ever more rarely, and its agent hears of it once; a command that ends says so;
@@ -18,6 +19,9 @@ import type { ToolContext } from '../tools/types.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
 import { deliver } from './deliver.ts';
 import { look, type Looked } from './look.ts';
+import { eyeOf, looksItself, type EyeOptions, type Sight } from './on/eye.ts';
+import { followTasks, isOn, type Kind, type WaitOn } from './on/tasks.ts';
+import { changedText, unseenText } from './on/words.ts';
 import { clipEnd, dropWait, keepWait, waitById, waits, waitsOf, type Wait } from './record.ts';
 import { aboutSteps, holds, readsCode, whichHold, type Seen } from './when.ts';
 import { alarmText, brokenText, cameText, endedText, lateText, sourceLabel } from './words.ts';
@@ -27,6 +31,10 @@ const REST_MAX_MS = 15 * 60_000;
 const GAP_MS = 30_000;
 const KEPT = 5;
 const KEPT_CHARS = 300;
+/** A change of what a task watches is one sentence with its excerpts: it stays whole, and each message counts. */
+const SENTENCES = { kept: 20, chars: 3_000 };
+/** What no event tells – an agent that works on this PC now – is seen by then. */
+const FOLLOW_MS = 60_000;
 /** Lines that come together are judged together. */
 const LINES_MS = 250;
 /** The first ones wait a little longer: a mistake in the command prints its error and ends, and that is no value. */
@@ -47,8 +55,9 @@ export class Waits implements ClockSource {
   private readonly offs: Array<() => void> = [];
 
   private readonly s: RuntimeServices;
+  private readonly options: EyeOptions;
 
-  constructor(services: RuntimeServices) { this.s = services; }
+  constructor(services: RuntimeServices, options: EyeOptions = {}) { this.s = services; this.options = options; }
 
   join(clock: RuntimeClock): this {
     this.clock = clock;
@@ -62,8 +71,12 @@ export class Waits implements ClockSource {
     this.started = true;
     for (const wait of waits(this.s.db)) this.handToPart(wait);
     const again = () => this.sync();
-    for (const event of ['work.state', 'task.upserted', 'agent.upserted'] as const) this.offs.push(this.s.bus.on(event, again));
-    this.sync();
+    for (const event of ['work.state', 'agent.upserted'] as const) this.offs.push(this.s.bus.on(event, again));
+    for (const event of ['task.upserted', 'task.removed'] as const) this.offs.push(this.s.bus.on(event, (task: { id: string }) => this.sync(undefined, task.id)));
+    const all = async () => this.sync(undefined, null);
+    const off = this.clock?.every(FOLLOW_MS, this.s.clock.now() + FOLLOW_MS, all);
+    if (off) this.offs.push(off);
+    this.sync(undefined, null);
   }
 
   stop(): void {
@@ -74,7 +87,8 @@ export class Waits implements ClockSource {
 
   // ---- set, list, take off ----------------------------------------------------------------------------------------
 
-  list(agentId: string, splitId?: string): Wait[] { return waitsOf(this.s.db, agentId, splitId); }
+  /** What the agent set itself; what its tasks watch stands on the tasks. */
+  list(agentId: string, splitId?: string): Wait[] { return waitsOf(this.s.db, agentId, splitId).filter((wait) => !wait.on); }
 
   /** The agent takes it off itself and needs no word of it. */
   off(wait: Wait): void {
@@ -148,6 +162,24 @@ export class Waits implements ClockSource {
     return { set: waitById(this.s.db, wait.id) ?? wait };
   }
 
+  // ---- what tasks watch -------------------------------------------------------------------------------------------
+
+  /** The watches of one kind that are on here now: mail and a URL's call come by themselves and ask for them. */
+  watching<K extends Kind>(kind: K): WaitOn<K>[] {
+    this.follow();
+    return waits(this.s.db).filter((wait): wait is WaitOn<K> => isOn(wait, kind) && this.works(wait) && !this.heldBack(wait));
+  }
+
+  /** Something came by itself. Throws when it could not be written down, so that whoever brought it brings it again. */
+  brought(wait: Wait, text: string): void {
+    const now = this.mine(wait.id);
+    if (now) this.came(now, [text], this.s.clock.now());
+  }
+
+  private follow(id?: string): void { for (const over of followTasks(this.s, id)) this.live.get(over)?.(); }
+
+  private works(wait: Wait): boolean { const agent = this.s.org.get(wait.agentId); return agent !== undefined && agent.archivedAt === undefined; }
+
   // ---- the clock --------------------------------------------------------------------------------------------------
 
   next(now: number): number | undefined {
@@ -181,16 +213,18 @@ export class Waits implements ClockSource {
 
   // ---- which sources are at work ------------------------------------------------------------------------------------
 
-  /** Brings the sources at work in line with what is set and who may work now; `from`: when a new one is read first. */
-  private sync(from?: number): void {
+  /** Brings the sources at work in line with what is set and who may work now; `from`: when a new one is read first;
+   *  `task`: the one whose watch may have changed, null for all. */
+  private sync(from?: number, task?: string | null): void {
     if (!this.started) return;
     try {
+      if (task !== undefined) this.follow(task ?? undefined);
       const known = new Set<string>();
       for (const wait of waits(this.s.db)) {
-        const agent = this.s.org.get(wait.agentId);
-        if (!agent || agent.archivedAt !== undefined || (wait.taskId && this.s.tasks.get(wait.taskId)?.status === 'dropped')) { this.off(wait); continue; }
+        const works = this.works(wait);
+        if (!wait.on && (!works || (wait.taskId && this.s.tasks.get(wait.taskId)?.status === 'dropped'))) { this.off(wait); continue; }
         known.add(wait.id);
-        const on = wait.source !== undefined && !this.heldBack(wait) && !workStopSignal(this.s)?.aborted;
+        const on = works && (wait.source !== undefined || looksItself(wait)) && !this.heldBack(wait) && !workStopSignal(this.s)?.aborted;
         if (!on) this.live.get(wait.id)?.();
         else if (!this.live.has(wait.id)) { if (wait.source?.listen) this.listen(wait).tells(); else this.read(wait, from ?? this.s.clock.now()); }
       }
@@ -211,15 +245,19 @@ export class Waits implements ClockSource {
     const every = wait.everyMs ?? GAP_MS;
     const own = new AbortController();
     let rests = wait.fails ? from : 0;
-    const off = this.clock?.every(every, from, async () => {
+    let last: Promise<void> = Promise.resolve();
+    const eye = eyeOf(this.s, wait, own.signal, () => void go().catch((error: unknown) => this.s.log?.warn('a look at what a task watches was lost; the next one does it', { id: wait.id, error: String(error) })), this.options);
+    const once = async () => {
       const now = this.mine(wait.id);
       if (!now || own.signal.aborted || this.s.clock.now() < rests) return;
-      const seen = await look(this.s, now, own.signal);
+      const [seen, sight] = eye ? [undefined, await eye(now)] : [await look(this.s, now, own.signal), undefined];
       const still = this.mine(wait.id);
       if (!still || own.signal.aborted) return;
-      const fails = await this.judge(still, seen, own.signal);
+      const fails = seen ? await this.judge(still, seen, own.signal) : this.saw(still, sight);
       rests = fails ? this.s.clock.now() + restMs(every, fails) : 0;
-    });
+    };
+    const go = () => (last = last.then(once, once)); // one look at a time, also when an eye asks for one
+    const off = this.clock?.every(every, from, go);
     this.live.set(wait.id, () => { own.abort(); off?.(); this.live.delete(wait.id); });
   }
 
@@ -244,12 +282,26 @@ export class Waits implements ClockSource {
     return 0;
   }
 
+  /** What an eye saw; nothing is no failure: there was nothing to look at. */
+  private saw(wait: Wait, sight: Sight | undefined): number {
+    if (!sight) return 0;
+    if (sight.failed !== undefined) return this.failed(wait, sight.failed);
+    const { fails: _fails, toldAt: _toldAt, ...rest } = wait;
+    const next: Wait = { ...rest, ...(sight.value === undefined ? {} : { value: sight.value }) };
+    if (sight.came?.length) this.came(next, sight.came, this.s.clock.now());
+    else if (next.value !== wait.value || wait.fails) this.keep(next);
+    return 0;
+  }
+
   private failed(wait: Wait, why: string): number {
     const now = this.s.clock.now();
     const fails = (wait.fails ?? 0) + 1;
     const next: Wait = { ...wait, fails };
     if (fails < FAILS_TOLD || wait.toldAt !== undefined) this.keep(next);
-    else this.tell(next, brokenText(next, why, fails, restMs(wait.everyMs ?? GAP_MS, fails)), { ...next, toldAt: now });
+    else {
+      const nextMs = restMs(wait.everyMs ?? GAP_MS, fails);
+      this.tell(next, wait.on ? unseenText(this.s, next, why, fails, nextMs) : brokenText(next, why, fails, nextMs), { ...next, toldAt: now });
+    }
     return fails;
   }
 
@@ -317,18 +369,21 @@ export class Waits implements ClockSource {
   private came(wait: Wait, values: readonly string[], now: number, code?: number): void {
     if (!wait.again) { this.tell(wait, cameText(wait, values.slice(-KEPT), Math.max(0, values.length - KEPT), code), undefined); return; }
     if (wait.holdUntil === undefined || now >= wait.holdUntil) { this.ring(wait, values, now, code); return; }
-    const all = [...(wait.more ?? []), ...values.map((value) => clipEnd(value, KEPT_CHARS))];
-    this.keep({ ...wait, more: all.slice(-KEPT), missed: (wait.missed ?? 0) + Math.max(0, all.length - KEPT) });
+    const { kept, chars } = room(wait);
+    const all = [...(wait.more ?? []), ...values.map((value) => clipEnd(value, chars))];
+    this.keep({ ...wait, more: all.slice(-kept), missed: (wait.missed ?? 0) + Math.max(0, all.length - kept) });
     this.clock?.arm();
   }
 
   /** One that stays set: it comes with everything gathered since the last time, and the next one not before its gap is over. */
   private ring(wait: Wait, values: readonly string[], now: number, code?: number): void {
     const all = [...(wait.more ?? []), ...values];
-    const often = wait.rang !== undefined && now - wait.rang < 4 * (wait.gapMs ?? GAP_MS);
+    const { kept } = room(wait);
+    const often = !isMessage(wait) && wait.rang !== undefined && now - wait.rang < 4 * (wait.gapMs ?? GAP_MS);
     const gapMs = often ? Math.min(2 * (wait.gapMs ?? GAP_MS), REST_MAX_MS) : GAP_MS;
     const { more: _more, missed: _missed, ...rest } = wait;
-    this.tell(wait, cameText(wait, all.slice(-KEPT), (wait.missed ?? 0) + Math.max(0, all.length - KEPT), code), { ...rest, rang: now, gapMs, holdUntil: now + gapMs });
+    const [last, before] = [all.slice(-kept), (wait.missed ?? 0) + Math.max(0, all.length - kept)];
+    this.tell(wait, wait.on ? changedText(this.s, wait, last, before) : cameText(wait, last, before, code), { ...rest, rang: now, gapMs, holdUntil: now + gapMs });
   }
 
   /** The word and the record change together; `next`: how the wait goes on, none when it is over. */
@@ -353,6 +408,11 @@ export class Waits implements ClockSource {
     try { this.s.splits?.commandStarted?.(wait.splitId, { id: wait.id, command: wait.note || (wait.source ? sourceLabel(wait.source) : 'alarm'), kept: true, stop: () => this.off(wait) }); } catch (error) { this.s.log?.warn('a wait was not handed to its part; its agent is told', { id: wait.id, error: String(error) }); }
   }
 }
+
+const room = (wait: Wait) => (wait.on ? SENTENCES : { kept: KEPT, chars: KEPT_CHARS });
+
+/** Each one is somebody's: they are told together when they come close, but never ever more rarely. */
+const isMessage = (wait: Wait): boolean => isOn(wait, 'mail') || isOn(wait, 'notification') || isOn(wait, 'hook');
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

@@ -156,7 +156,7 @@ export async function pageFor(security: SecurityService | undefined, agentId: st
   return { status: response.status, ok: response.ok, type: response.headers.get('content-type') ?? '', raw, refused: botCheck(response.status, response.headers, raw) };
 }
 
-/** 3.4.53: the text of a page a page watch reads (watch/page.ts). Throws like pageFor, and for an HTTP error. */
+/** 3.4.53: the text of a page a page watch reads (waits/on/page.ts). Throws like pageFor, and for an HTTP error. */
 export async function readPageFor(security: SecurityService | undefined, agentId: string, href: string, signal: AbortSignal, doFetch?: FetchFn): Promise<string> {
   const page = await pageFor(security, agentId, href, { signal, fetch: doFetch, agent: 'Autark watch' });
   if (!page.ok) throw new Error(`HTTP ${page.status}`);

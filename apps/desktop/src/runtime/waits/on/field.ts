@@ -1,20 +1,20 @@
-// `when` of tasks.save: the task wakes its agent at each change of one thing (runtime/watch) – {page, part?}
-// (a page, or the value right after `part` on it – a price), {folder}, {mail: {from?, subject?}}, {notification: {app?, from?,
-// text?, phone?}} (a phone's new notifications) or {hook: true} (the answer names the URL to call) – until the task ends or
-// `when: {}` takes it off. A page watch needs the site open for me (the web gate, web.ts webSiteOpen – asked again at every
-// read) and an address that only reads, a folder watch the folder open to read (asked again at every listing).
-// Owns: reading `when` into a watch source and what it answers. Never: looks at a source (the watch service does).
+// `when` of tasks.save: the task wakes its agent at each change of one thing – {page, part?} (a page, or the value right after
+// `part` on it – a price), {folder}, {mail: {from?, subject?}}, {notification: {app?, from?, text?, phone?}} (a phone's new
+// notifications) or {hook: true} (the answer names the URL to call) – until the task ends or `when: {}` takes it off. A page needs
+// the site open for me (the web gate, web.ts webSiteOpen) and an address that only reads, a folder has to be open to read; both
+// are asked again at every look.
+// Owns: reading `when` into what is watched, and what it answers. Never: looks at a source (eye.ts).
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import type { ToolContext } from '../types.ts';
+import type { ToolContext } from '../../tools/types.ts';
 import type { WatchSource } from '../../../shared/model/tasks.ts';
-import { hookUrl, newHookToken } from '../../watch/hook.ts';
-import { folderVerdict } from '../../watch/folder.ts';
-import { gotchaAction } from './gotcha.ts';
-import { webSiteOpen } from './web.ts';
 import { watchWords } from '../../../shared/text/watch-words.ts';
-import { PAGE_EVERY_MS } from '../../watch/page.ts';
-import { noPhoneHere, phoneVerdict } from '../../watch/notification.ts';
+import { gotchaAction } from '../../tools/builtin/gotcha.ts';
+import { webSiteOpen } from '../../tools/builtin/web.ts';
+import { folderVerdict } from './folder.ts';
+import { hookUrl, newHookToken } from './hook.ts';
+import { noPhoneHere, phoneVerdict } from './notification.ts';
+import { PAGE_EVERY_MS } from './tasks.ts';
 
 export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; notification?: { phone?: string; app?: string; from?: string; text?: string }; hook?: boolean }
 
@@ -60,7 +60,7 @@ export function watchSource(when: WhenWatch, ctx: ToolContext): WatchSource | st
     const { phone, app, from, text } = Object.fromEntries(Object.entries(when.notification).map(([key, value]) => [key, value?.trim() || undefined])) as NonNullable<WhenWatch['notification']>;
     if (!app && !from && !text) return 'A notification watch names words of the app (app), of the title – the sender – (from), of the text, or several.';
     if (phoneVerdict(ctx.services.security, ctx.agent.id) !== 'open') return 'Reading the phone is not open for me yet (Secure mode asks per job, and a watch is no job): the person can open Phone for me in Settings › Security, then I set the watch.';
-    const refused = noPhoneHere(phone, ctx.services); // the pull asks only phones attached to this PC: a watch it could never read is refused now
+    const refused = noPhoneHere(phone, ctx.services); // a look asks only phones attached to this PC: a watch it could never read is refused now
     if (refused) return refused;
     return { notification: { ...(phone ? { phone } : {}), ...(app ? { app } : {}), ...(from ? { from } : {}), ...(text ? { text } : {}) } };
   }

@@ -25,7 +25,7 @@ export function deliver(s: RuntimeServices, wait: Wait, text: string, goesOn: bo
   const open = task && !isFinished(task.status) ? task.id : undefined; // a finished task takes no wake: the agent itself is told
   const place = open ? { taskId: open } : wait.conversationId ? { conversationId: wait.conversationId } : {};
   const key = waitKey(wait.id);
-  const note = wait.taskId ? `${text}\n(I set this in ${wait.taskId}.)` : text;
+  const note = wait.taskId && !wait.on ? `${text}\n(I set this in ${wait.taskId}.)` : text;
   s.wakes.wake({ agentId: wait.agentId, reason: 'schedule', coalesceKey: key, note, ...place });
   new KvRepo(s.db).set(TOLD_NS, `${wait.agentId} ${wait.id}`, key, s.clock.now());
   return () => offerWake(s, { agentId: wait.agentId, anywhere: true }, key, note, () => true);

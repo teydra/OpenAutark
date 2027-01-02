@@ -1,5 +1,5 @@
 // 3.4.53 Watch: a watch's source in a few English words ("when mail comes from "telekom""), for the agents' tool answers
-// (runtime/tools/builtin/tasks-watch.ts) and the app alike.
+// (runtime/waits/on/field.ts) and the app alike.
 // Owns: that wording. Never: a hook's token.
 
 import type { WatchSource } from '../model/tasks.ts';

@@ -3,6 +3,7 @@
 // as the agent gave them), and what a source gave is masked before it gets here (the registry does, tools/registry.ts invoke).
 // Owns: the row and where it is kept. Never: looks at a source or tells anyone (service.ts, deliver.ts).
 
+import type { WatchSource } from '../../shared/model/tasks.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
 
@@ -36,6 +37,8 @@ export interface Wait {
   /** An alarm that comes again: "daily", "weekdays", "30m" (shared/model/repeat.ts). */
   every?: string;
   source?: WaitSource;
+  /** What a task watches (its `when`): the task keeps the setting, this row what was last seen of it (on/tasks.ts). */
+  on?: WatchSource;
   /** How often a source is read. */
   everyMs?: number;
   /** The condition as code (when.ts); absent: the value changed, and for a listener every line. */
