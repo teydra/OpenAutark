@@ -38,6 +38,7 @@ const MAY_REPEAT = /^(?:scroll|lines|hover|ask|more|done|stop|touch|wait)$/;
 /** What may follow a prepared step: more of them, and what presses and writes nothing. */
 const AFTER_AHEAD = /^(?:scroll|back|home|lines|ask|more|done|stop|wait|picture|full)$/;
 const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
+const ALONE = 'NOBODY CAN ANSWER YOU while you work. What the JOB leaves open ("make it crazy") you choose yourself: take what fits and do it. Ask with ? only before a step that would pay, send, publish or delete something the JOB does not order, or where nothing at all can be done without an answer: the question ends the JOB.\n';
 
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
 export async function moonwalk(job: MoonJob): Promise<MoonResult> {
@@ -216,7 +217,7 @@ class Walk extends JobDraw {
     await this.signIn();
     const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const files = Object.keys(page.files);
-    let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
+    let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}${this.alone ? ALONE : ''}`;
     while (!this.end) {
       let both = await this.quickly();
       while (this.running) { // words that come now are the quick press's again, and don't wait for an answer nobody hears

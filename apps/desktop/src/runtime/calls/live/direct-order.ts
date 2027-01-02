@@ -11,7 +11,8 @@ export type DirectOrder =
   | { kind: 'stop' }
   | { kind: 'unshare' };
 
-export function directOrder(text: string): DirectOrder | undefined {
+/** `asked`: Moonwalk stopped on a question, so whatever follows its name is the answer ("Moonwalk, the second one"). */
+export function directOrder(text: string, asked = false): DirectOrder | undefined {
   const words = text.trim().replace(/^(?:(?:please|bitte|can you|could you|kannst du|würdest du)[, ]+)+/iu, '')
     .replace(/[.!? ]+$/, '').replace(/,? (please|bitte)$/iu, '');
   if (/^(?:stop+p?|halt|cancel)(?: (?:it|moonwalk|the job|den auftrag))?$/iu.test(words)) return { kind: 'stop' };
@@ -41,6 +42,7 @@ export function directOrder(text: string): DirectOrder | undefined {
     .replace(/^(go to|navigate to|gehe? zu|öffne die webseite) ([a-z0-9-]+) (?:dot|punkt) ([a-z]{2,12})\b/iu, '$1 $2.$3');
   if (job.length > 4000 || /\b(?:not|don['’]?t|never|nicht|kein(?:e|en|em|er|es)?|niemals|stop+p?|cancel)\b/iu.test(job)) return;
   const command = /^(?:click|tap|go to|navigate to|scroll|klicke?|tippe?|gehe? zu|öffne die webseite|scrolle?) .+/iu.test(job);
-  const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|read|make|draw|write|play|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies|mache?|male?(?! (?:sehen|schauen|gucken)\b)|zeichne|schreibe?|spiele?) .+/iu.test(job);
-  return command || named ? { kind: 'moon', phone, job } : undefined;
+  const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|set|read|make|draw|write|play|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies|mache?|male?(?! (?:sehen|schauen|gucken)\b)|zeichne|schreibe?|spiele?|stelle?) .+/iu.test(job);
+  const answer = asked && /^moon ?walk ?[,:–—-]/iu.test(words) && !!job;
+  return command || named || answer ? { kind: 'moon', phone, job } : undefined;
 }

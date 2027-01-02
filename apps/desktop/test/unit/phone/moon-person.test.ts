@@ -79,7 +79,7 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   const live = moonLiveOf(all as RuntimeServices);
   return {
     phone, order, lines, steps, paid, live, mock, driver, services: all as RuntimeServices,
-    start: (job = JOB) => startPhoneMoon(all as RuntimeServices, job, MINE, { fetch: mock.fetch, pause: noPause }),
+    start: (job = JOB, alone?: true) => startPhoneMoon(all as RuntimeServices, job, MINE, { alone, fetch: mock.fetch, pause: noPause }),
     end: () => live.state().jobs[0]?.end, notices: () => of('notify'), states: () => of('moonwalk.state') as MoonwalkState[],
   };
 }
@@ -174,6 +174,12 @@ test('the next job has a name of its own: the phone refuses the one whose ✕ wa
   await r.start();
   assert.notEqual(r.steps[0]!.job, first);
   assert.equal(r.live.state().jobs.length, 1, 'the answer before it makes room');
+});
+
+test('ordered in a call, a question ends the job instead of waiting where nobody sees it', async () => {
+  const r = await rig({ worker: ['? "Which mail?"'] });
+  await r.start(JOB, true);
+  assert.deepEqual([r.end()!.kind, r.end()!.asked], ['stopped', 'Which mail?']);
 });
 
 test('an answer in the instant the wait for it ends is not lost, and goes on with its question', async (t) => {

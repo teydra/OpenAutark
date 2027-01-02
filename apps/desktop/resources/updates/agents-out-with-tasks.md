@@ -1,1 +1,0 @@
-- **An agent can be taken out of a chat even if it still has open tasks there.** Until now its tasks had to go to someone else first. The tasks stay with the agent, and it comes back into a task's chat only when it works on that task again.

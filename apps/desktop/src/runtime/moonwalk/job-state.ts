@@ -49,6 +49,8 @@ export interface MoonJob {
   listen?: (take?: (text: string) => void, left?: readonly string[]) => void;
   /** The JOB may have been spoken and reach us in parts: the worker can wait for the rest of a sentence. Only with `listen`. */
   parts?: boolean;
+  /** Ordered in a live call, where no answer reaches the job: the worker chooses itself what the JOB leaves open. Never with `onAsk`. */
+  alone?: boolean;
   /** Only a spoken job: resolves once the person speaks no more (still-speaking.ts). What nothing takes back waits for it. */
   silence?: () => Promise<void>;
   /** Finds a press faster than the worker, where it is sure (types.ts). Without it every press is the worker's. */
@@ -80,6 +82,7 @@ export class JobState {
   private readonly listen: MoonJob['listen'];
   private wake: (() => void) | null = null;
   protected parts: boolean;
+  protected readonly alone: boolean;
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
@@ -146,9 +149,10 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, rules, signal, log, onStep, onAsk, listen, parts = false, silence, quick, onTrouble }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, rules, signal, log, onStep, onAsk, listen, parts = false, alone = false, silence, quick, onTrouble }: MoonJob) {
     this.job = job;
     this.parts = parts && !!listen;
+    this.alone = alone && !onAsk;
     this.onAsk = onAsk;
     this.page = page;
     this.logins = logins;
