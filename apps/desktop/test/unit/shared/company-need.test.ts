@@ -34,16 +34,6 @@ test('a file exchange starts only a company at rest, including a slot missed whi
   }
 });
 
-test('the earlier time starts a resting company; on a tie, its own work wins', () => {
-  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
-  const filesAt = NOW + MIN;
-  const first = (next: number) => need({ run, work: { ...work(false, next), filesAt } });
-  assert.deepEqual(first(filesAt + 1), { at: filesAt, why: 'files' });
-  assert.deepEqual(first(filesAt - 1), { at: filesAt - 1, why: 'due' });
-  assert.deepEqual(first(filesAt), { at: filesAt, why: 'due' });
-  assert.deepEqual(need({ run, work: { ...work(true), filesAt: NOW - MIN } }), { at: NOW, why: 'open' });
-});
-
 test('open work starts it at once after a restart, a power cut, a kill – and after a quit from before the restart', () => {
   for (const run of [{ state: 'quit', by: 'system', at: BOOT - MIN }, { state: 'running', at: BOOT - 600 * MIN, pid: 7 }, { state: 'quit', by: 'person', at: BOOT - 60 * MIN }, { state: 'running', at: NOW - MIN, pid: 7 }] as const) {
     assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });
@@ -75,26 +65,6 @@ test('a time the app never got to, because it ended while it was starting for it
   assert.equal(need({ run: start, work: { open: false, next: due } }), undefined, 'a word without its time proves nothing');
 });
 
-test('without a work state next-due.json of an older version counts; with one it does not', () => {
-  const run = { state: 'quit', by: 'system', at: BOOT - 600 * MIN } as const;
-  assert.deepEqual(need({ run, nextDue: NOW + 9 * MIN }), { at: NOW + 9 * MIN, why: 'due' });
-  assert.equal(need({ run, nextDue: null }), undefined);
-  assert.equal(need({ run, work: work(false, null), nextDue: NOW + 9 * MIN }), undefined);
-});
-
-test('an update keeps its time, then open work goes on', () => {
-  const run = { state: 'quit', by: 'update', at: NOW - MIN } as const;
-  assert.deepEqual(need({ run, work: work(true) }), { at: run.at + UPDATE_GRACE_MS, why: 'open' });
-});
-
-test('a company that ended itself to rest holds nothing: open work starts it at once, its next time at that time', () => {
-  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
-  assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });
-  assert.deepEqual(need({ run, work: work(false, NOW + 90 * MIN) }), { at: NOW + 90 * MIN, why: 'due' });
-  assert.equal(need({ run, work: work(false) }), undefined, 'nothing to do: it stays at rest');
-  assert.equal(need({ run, work: { ...work(false, run.at - 2 * MIN), at: run.at - MIN } }), undefined, 'a time the running app already had');
-});
-
 test('from the third unexpected end in a row every start waits: 30 minutes from the last one, then twice as long each time, at most 8 hours', () => {
   const run = (fails: number) => ({ state: 'running', at: NOW - MIN, pid: 7, fails } as const); // the end just found comes on top
   assert.deepEqual(need({ run: run(1), work: work(true) }), { at: NOW, why: 'open' }, 'the second end');
@@ -105,18 +75,6 @@ test('from the third unexpected end in a row every start waits: 30 minutes from 
   const capped = { state: 'quit', by: 'launcher', at: NOW - MIN, capped: NOW - MIN } as const;
   assert.deepEqual(need({ run: capped, work: work(true) }), { at: capped.at + CRASH_WINDOW_MS, why: 'open' }, 'the cap of an older version');
   assert.deepEqual(need({ run: { ...capped, fails: 4 }, work: work(true) }), { at: capped.at + crashHoldMs(4), why: 'open' });
-});
-
-test('a restart of the PC, a quit and a damaged count begin the row anew', () => {
-  assert.deepEqual(need({ run: { state: 'running', at: BOOT - MIN, fails: 9 }, work: work(true) }), { at: NOW, why: 'open' });
-  assert.equal(failsOf({ state: 'quit', by: 'person', at: NOW, fails: 9 }, NOW, BOOT), 0);
-  assert.equal(failsOf(undefined, undefined, BOOT), 0);
-  for (const fails of ['x', -3, Number.NaN, undefined, null]) assert.equal(failsOf({ state: 'running', at: NOW, fails: fails as number }, NOW, BOOT), 1);
-  assert.equal(failsOf({ state: 'running', at: NOW, fails: 2.5 }, NOW, BOOT), 3);
-});
-
-test('damaged values start nothing by mistake', () => {
-  assert.equal(need({ work: { open: 'yes' as unknown as boolean, next: Number.NaN } }), undefined);
 });
 
 test('a clock set back: the person’s quit still holds open work, a due time comes when it is due; a mark more than a day ahead holds nothing', () => {

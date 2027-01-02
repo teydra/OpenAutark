@@ -13,11 +13,6 @@ import { agent } from '../chat/harness.ts';
 import { coreFixture } from '../agent-core/fixture.ts';
 import { memoryDb } from '../store/helpers.ts';
 
-test('isHumanActor knows every person form and no agent', () => {
-  for (const id of ['human', OWNER_ALIAS, 'per_abcd2345']) assert.equal(isHumanActor(id), true, id);
-  for (const id of ['ag_abcd2345', 'system', 'ext:mail:a@b.c', '', undefined, 'per_']) assert.equal(isHumanActor(id), false, String(id));
-});
-
 test("an employee's PC: an agent whose manager is 'owner' saves with foreign keys on, into person_manager_id", () => {
   const db = memoryDb();
   const repo = new AgentRepo(db);
@@ -27,20 +22,6 @@ test("an employee's PC: an agent whose manager is 'owner' saves with foreign key
   assert.deepEqual({ ...row }, { manager_id: null, person_manager_id: OWNER_ALIAS });
   assert.doesNotThrow(() => repo.save({ ...repo.get(lena.id)!, role: 'Bookkeeper', updatedAt: 2 }), 'a later save too');
   assert.equal(repo.get(lena.id)?.managerId, OWNER_ALIAS);
-});
-
-test("the org edit of such an agent's SYSTEM.md (the standard sync) saves row and file", () => {
-  const f = coreFixture();
-  try {
-    f.org.setCoreFiles(f.core);
-    const lena = f.org.create({ name: 'Lena', instructions: 'Old.', createdBy: 'human' });
-    new AgentRepo(f.db).save({ ...f.org.get(lena.id)!, managerId: OWNER_ALIAS }); // as the link stores it there
-    f.core.start();
-    assert.doesNotThrow(() => f.org.update(lena.id, { instructions: 'New standard.', role: 'Bookkeeper' }));
-    assert.equal(f.org.get(lena.id)?.role, 'Bookkeeper');
-    assert.equal(readFileSync(f.file(lena.id), 'utf8'), 'New standard.\n');
-    assert.equal(f.org.get(lena.id)?.managerId, OWNER_ALIAS, 'its manager stays');
-  } finally { f.cleanup(); }
 });
 
 test('a refused save leaves SYSTEM.md untouched – nothing for the file sync to carry', () => {

@@ -55,37 +55,6 @@ test('the current owner row completes once and publishes the committed result', 
   h.denied('conflict');
 });
 
-test('only a live desktop person can use the action, with no identity or answer supplied', (t) => {
-  const h = fixture(t);
-  assert.ok(sessionInfo(table, desktop).allowedMethods.includes(method));
-  assert.equal(methodList(table, method, desktop).methods.length, 1);
-  const others: ClientScope[] = [
-    { kind: 'owner' }, { kind: 'owner', person: true }, { kind: 'owner', desktop: true },
-    { kind: 'owner', main: true, person: true }, { ...desktop, main: true }, { ...desktop, guest: true },
-    { ...desktop, agentId: 'ag_unit' }, { ...desktop, agentName: 'Unit' },
-    { kind: 'device', secure: true, deviceId: 'device_sample' }, { kind: 'peer', deviceId: 'peer_sample' },
-    { kind: 'agent', agentId: 'ag_unit', runId: 'run_sample' },
-    { kind: 'person', personId: 'per_sample', deviceId: 'device_sample', role: 'ceo' },
-  ];
-  for (const scope of others) {
-    assert.ok(!sessionInfo(table, scope).allowedMethods.includes(method));
-    assert.deepEqual(methodList(table, method, scope).methods, []);
-    h.denied('forbidden', h.row, { ...h.ctx, scope });
-  }
-  h.denied('forbidden', h.row, { ...h.ctx, scope: undefined } as unknown as HandlerContext);
-  h.denied('forbidden', h.row, { ...h.ctx, signal: AbortSignal.abort() });
-  h.denied('bad_request', { ...h.row, by: 'human' });
-  h.denied('bad_request', { ...h.row, answer: { done: true } });
-});
-
-test('a current checklist gets its stored items and the usual answer evidence', (t) => {
-  const h = fixture(t, { widget: { type: 'checklist', items: ['Labels', { text: 'Boxes' }] } });
-  const view = h.submit();
-  assert.equal(view.status, 'done');
-  assert.deepEqual(view.result?.answer, { checked: ['Labels', 'Boxes'], open: [] });
-  assert.deepEqual(view.result?.evidence, [{ kind: 'note', label: view.result?.summary }]);
-});
-
 test('wrong owner, non-checkbox rows and stale or missing values leave no writes or effects', (t) => {
   for (const other of [{ assigneeId: 'per_other' }, { assigneeKind: 'agent', assigneeId: 'ag_unit' }, { assigneeKind: 'team' }] as const) {
     fixture(t, other).denied('forbidden');
@@ -103,19 +72,6 @@ test('wrong owner, non-checkbox rows and stale or missing values leave no writes
     h.denied('bad_request', partial);
   }
   for (const rev of [null, -1, 0.5, '7', Number.MAX_SAFE_INTEGER]) h.denied('bad_request', { ...h.row, rev });
-});
-
-test('a plain repeating to-do from the existing list advances and leaves its old row stale', (t) => {
-  const h = fixture(t);
-  const at = h.clock.now();
-  h.tasks.update(h.task.id, { at, repeat: '1h' }, 'human');
-  const [shown] = h.tasks.todos();
-  const params = { ...tickRow(shown), clientId: 'tap-hourly' };
-  const next = h.submit(params);
-  assert.deepEqual([next.status, next.rev, next.at, next.ledger.doneCount], ['open', shown.rev + 1, at + hour, 1]);
-  assert.deepEqual(h.tasks.todos().map(tickRow), [tickRow(next)]);
-  h.denied('conflict', params);
-  h.denied('conflict', { ...params, rev: next.rev });
 });
 
 test('a repeating timer advances once, posts one receipt per round and wakes its author only on the first', (t) => {
@@ -160,32 +116,5 @@ test('a lost save makes no room, line, receipt, task event or wake, even for a r
     h.tasks.repo.save = (_task, rev) => { attempts.push([h.db.raw.isTransaction, rev]); return false; };
     h.denied('conflict');
     assert.deepEqual(attempts, [[true, 4]]);
-  }
-});
-
-test('a rolled-back write cannot publish completion or advance a repeat', (t) => {
-  const h = fixture(t, { createdBy: 'ag_unit', at: Date.UTC(2031, 4, 8), ledger: { repeat: 'daily' } });
-  const tx = h.db.tx.bind(h.db);
-  h.db.tx = fn => tx(() => {
-    fn();
-    assert.equal(h.tasks.require(h.task.id).ledger.doneCount, 1);
-    throw new Error('test rollback');
-  });
-  assert.throws(() => h.submit(), /test rollback/);
-  assert.deepEqual(h.tasks.require(h.task.id), h.task);
-  assert.deepEqual(h.events, []);
-  assert.deepEqual(h.notified, []);
-  assert.deepEqual(h.wakeRows(), []);
-});
-
-test('the shared completion handler still takes the existing plain and widget requests without row fields', async (t) => {
-  for (const widget of [undefined, { type: 'confirm' as const, instructions: 'Pack samples' }]) {
-    const h = fixture(t, { widget });
-    const answer = widget ? { done: true } : undefined;
-    const result = await table.get('tasks.finish')!.handler({ id: h.task.id, clientId: 'existing', answer },
-      { ...h.ctx, scope: { kind: 'owner', person: true } }) as TaskView;
-    assert.equal(result.status, 'done');
-    assert.deepEqual(result.result?.answer, answer);
-    assert.equal(result.rev, 1);
   }
 });

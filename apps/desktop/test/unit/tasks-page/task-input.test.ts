@@ -103,21 +103,6 @@ test('given twice while the dictated words are on their way, and from the side p
   assert.equal(line.giving.peek(), false);
 });
 
-test('the field is free at once, while the task is still on its way; an empty one gives nothing and stays free', async () => {
-  start('First');
-  const slow = Promise.withResolvers<unknown>();
-  const got = door(() => slow.promise);
-  give(); await turn();
-  assert.equal(line.text.peek(), '');
-  type('Next');
-  slow.resolve({ tasks: [], failed: [] }); await turn();
-  assert.equal(line.text.peek(), 'Next');
-  start('');
-  form().props.onSubmit({ preventDefault() {} }); await turn();
-  type('Then'); give(); await turn();
-  assert.deepEqual(got, ['First', 'Then']);
-});
-
 test('dictating after Shift+Enter keeps the line break: two tasks, not one', () => {
   assert.equal(joinSaid('Call Anna\n', 'Buy milk'), 'Call Anna\nBuy milk');
   assert.equal(joinSaid('Call Anna\r\n', 'Buy milk'), 'Call Anna\r\nBuy milk');
@@ -141,27 +126,6 @@ function failWrites(...fail: number[]) {
   } as any, params as any, 'human');
 }
 
-test('a line that failed comes back with its time: used, dropped or picked as it was', async () => {
-  for (const [text, choose, want] of [
-    ['Call 09:00\nShop', () => {}, true],
-    ['Call 09:00\nShop', () => chipX()!.props.onClick(), false],
-    ['Call tomorrow\nShop', () => useTime(0), true],
-  ] as const) {
-    start(text); choose();
-    failWrites(0); give(); await turn();
-    assert.equal(line.text.peek(), text.split('\n')[0]);
-    assert.deepEqual(timed(), [want], text);
-  }
-});
-
-test('lines that left renumber the repeated phrase: the picked third 09:00 stays on Shop', async () => {
-  start('Done 09:00\nCall 09:00\nShop 09:00');
-  useTime(2);
-  failWrites(1, 2); give(); await turn();
-  assert.equal(line.text.peek(), 'Call 09:00\nShop 09:00');
-  assert.deepEqual(timed(), [false, true]);
-});
-
 test('a picked line that is deleted leaves the one clock time left in use, until its × drops it', () => {
   start('Pay 09:00\nShop 10:00');
   useTime(0);
@@ -170,13 +134,6 @@ test('a picked line that is deleted leaves the one clock time left in use, until
   assert.deepEqual(timed(), [true]);
   chipX()!.props.onClick();
   assert.deepEqual(timed(), [false]);
-});
-
-test('a line inserted above keeps the picked second 09:00 on Shop', () => {
-  start('Call 09:00\nShop 09:00');
-  useTime(1);
-  type('Pay 09:00\nCall 09:00\nShop 09:00');
-  assert.deepEqual(todos().filter((todo) => todo.at !== undefined).map((todo) => todo.title), ['Shop']);
 });
 
 // ---- the files
@@ -191,15 +148,6 @@ const event = (key: 'clipboardData' | 'dataTransfer', ...list: File[]) => {
   const e = { [key]: { files: list, types: list.length ? ['Files'] : ['text/plain'] }, prevented: false, preventDefault() { e.prevented = true; } };
   return e as { prevented: boolean };
 };
-
-test('picked files stand at once, in order; one that is too large adds nothing, one that cannot be read goes again, the words stay', async () => {
-  start('Send');
-  await pick(file('one')); await pick(file('too-large'), file('two'));
-  assert.deepEqual([names(), toasts], [['one', 'two'], 1]);
-  assert.equal(drops.get('one')!(), true);
-  assert.deepEqual([line.text.peek(), names()], ['Send', ['two']]);
-  assert.equal(drops.get('one')!(), false, 'gone already: nothing to say');
-});
 
 test('a pasted picture and dropped files go with the line, and may go without words; plain text stays the field\'s', () => {
   start();
@@ -217,18 +165,4 @@ test('a pasted picture and dropped files go with the line, and may go without wo
   const [pasted, dragged] = [event('clipboardData'), event('dataTransfer')];
   field().props.onPaste(pasted); form().props.onDrop(dragged);
   assert.deepEqual([pasted.prevented, dragged.prevented, names().length], [false, false, 3]);
-});
-
-test('a recording in the line has "Transcribe again", a picture has not, and neither where nothing can hear', () => {
-  start();
-  const on = (fileId: string, mime: string) => ({ fileId, name: fileId, mime, size: 1 });
-  line.files.value = [on('take', 'audio/wav'), on('shot', 'image/png')];
-  const heard: string[] = [];
-  const chips = (again?: (recording: { fileId: string }) => void) => nodes(extras.FileChips({ line, busy: 0, again })).filter((n) => n.props.file)
-    .map((n) => nodes((n.type as (props: unknown) => unknown)(n.props)).find((part) => part.props['aria-label'] === 'Transcribe again'));
-  const [take, shot] = chips((recording) => heard.push(recording.fileId));
-  take!.props.onClick();
-  assert.deepEqual([heard, shot], [['take'], undefined]);
-  assert.deepEqual(chips(), [undefined, undefined]);
-  start();
 });

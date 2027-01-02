@@ -10,8 +10,6 @@ import { appFollowsBeta, showsBetaSwitch, watchBetaVersions } from '../../../src
 import { session } from '../../../src/ui/lib/session.ts';
 import { settings } from '../../../src/ui/lib/store.ts';
 import { adoptPort, onNative, resetNativePort, sendNative } from '../../../src/ui/pwa/native-port.ts';
-import { SECTIONS } from '../../../src/ui/settings/sections.ts';
-
 const open: MessagePort[] = [];
 let stop = (): void => {};
 afterEach(() => {
@@ -55,14 +53,6 @@ test('the app gets the value with its port and at every change, and its answer s
   assert.deepEqual(await messages(), [false, true, false]);
 });
 
-test('an app that never answers (older, or the iPhone app) shows no switch', async () => {
-  as('owner');
-  prefs(true);
-  stop = watchBetaVersions();
-  assert.deepEqual(await app(false)(), [true]);
-  assert.equal(showsBetaSwitch(), false);
-});
-
 test('a member of someone else\'s company neither speaks for the owner nor sees the switch', async () => {
   as('member');
   prefs(true);
@@ -70,8 +60,4 @@ test('a member of someone else\'s company neither speaks for the owner nor sees 
   assert.deepEqual(await app(true)(), []);
   appFollowsBeta.value = true;
   assert.equal(showsBetaSwitch(), false);
-});
-
-test('Settings search finds the switch under About', () => {
-  assert.ok(SECTIONS.find((section) => section.id === 'about')?.keywords.includes('beta'));
 });

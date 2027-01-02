@@ -36,6 +36,7 @@ import { boundOutput } from '../output.ts';
 import { CodeCalls, hostFullText, hostMissingText } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
 import { toolReply } from './tool-reply.ts';
+import { CodexClock } from './clock.ts';
 import { CodexAudio } from './audio-path.ts'; // 2.1.84: … at a path whose extension names their format
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError, billingText, planWithoutCodex } from '../billing.ts'; // 06.12.2026
@@ -210,7 +211,8 @@ export async function runCodexTurn(args: {
   // B-049 F9: exec/wait calls and nested marking. 0.3.19: an agent thread's script calls carry the row mark only under a CLI
   // version checked against the shell switches (verifiedCli) – under any other one Codex's own shell may still have run, so its
   // rows stay legacy (call-rules.ts legacyNativeShell: their output is not handed on), as that version's session mark gets no trust.
-  const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion));
+  const clock = input.clock ? new CodexClock(rpc, threadId, input.clock) : undefined; // the time with each request
+  const code = new CodeCalls((event) => { clock?.script(event); emit(event); }, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion));
   const retry = codexRetry((note) => emit({ type: 'status', note }));
   let finish!: (status: string, error: unknown) => void;
   const completed = new Promise<{ status: string; error: unknown }>((resolve) => { finish = (status, error) => resolve({ status, error }); });
@@ -222,6 +224,7 @@ export async function runCodexTurn(args: {
     if (quiet && modelSign(note)) { clearTimeout(quiet); quiet = undefined; }
     tellSteered(control.steered, note);
     retry(note.method, p);
+    clock?.note(note);
     switch (note.method) {
       case 'item/agentMessage/delta': {
         const id = str(p.itemId) ?? '';
@@ -330,13 +333,16 @@ export async function runCodexTurn(args: {
       const callId = str(params.callId) ?? '';
       if (!name) return { success: false, contentItems: [{ type: 'inputText', text: `Unknown tool: ${wire}` }] };
       emit({ type: 'tool_start', callId, name, args: params.arguments, own: false, ...code.nested(callId) });
+      const asked = clock?.asked(callId);
       const output = await safeCall(input.callTool, name, params.arguments ?? {}, callId);
       const { contentItems, summary } = await toolReply(rpc, threadId, turnId, control.model ?? input.model, name, callId, output);
       emit({ type: 'tool_end', callId, ok: !output.isError, summary });
+      await clock?.give(callId, asked);
       return { success: !output.isError, contentItems };
     }
     if (APPROVAL_METHODS.has(method)) {
       // Fallback for an unexpected native tool, not a pre-exec hook: Codex may run without asking.
+      const asked = clock?.asked(str(params.itemId));
       const command = params.command;
       const phone = (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') &&
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
@@ -346,6 +352,7 @@ export async function runCodexTurn(args: {
       const { response, steer, summary } = phone ? { response: approvalResponse(method, params, false), steer: phone, summary: `Run: ${Array.isArray(command) ? command.join(' ') : String(command)}` } :
         await args.secure!.gate.decide(method, params);
       if (steer) addAppNote(input.runId, gateNote(steer, summary));
+      await clock?.give(str(params.itemId), asked); // a person may have let it wait long
       return response;
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();
@@ -416,7 +423,7 @@ export async function runCodexTurn(args: {
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure
     return { ...result, stop: 'error', error: { ...ERR.failed(), ...(said ? { details: { said: said.slice(0, 300) } } : {}) } }; // its own words, for the log
   } finally {
-    clearTimeout(quiet);
+    clearTimeout(quiet); clock?.end();
     input.signal.removeEventListener('abort', onAbort);
     unregister();
     inCodex.leave();

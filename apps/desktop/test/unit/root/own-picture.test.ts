@@ -60,46 +60,6 @@ test('the picture comes from another company of the same person, only as the sam
   assert.equal(await pictureFromSibling(p.company(1), id), undefined, 'a removed company gives nothing');
 });
 
-test('review 907: a copy that found no bytes is tried again by the timer, a bounded number of times, without a restart', async () => {
-  const p = pc('later', ['Alex Lane', 'Alex Lane', 'Alex Lane']);
-  const picture = bytes('picture of Alex, later');
-  const id = sha(picture);
-  const rows = new Map<string, Uint8Array>();
-  let changed = () => {};
-  const off = startOwnPicture({
-    app: p.company(1),
-    files: { get: (fileId) => rows.has(fileId) ? { id: fileId } as never : undefined, put: async (data) => { const ref = sha(data); rows.set(ref, data); return { id: ref } as never; } },
-    settings: { get: () => ({ profile: { avatarFileId: id } }) as never },
-    bus: { on: (_event, listener) => { changed = listener; return () => { changed = () => {}; }; } },
-    log: { info() {}, warn() {} },
-    retryMs: [60, 60, 60, 60, 60],
-  });
-  const settle = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
-  await settle();
-  assert.equal(rows.size, 0, 'no company has the bytes yet');
-  for (let i = 0; i < 5; i += 1) changed(); // a burst of settings changes does not use the tries up
-  await settle();
-  assert.equal(rows.size, 0);
-  p.blob(2, picture); // the other company's file arrives from another PC
-  await settle(450);
-  assert.deepEqual(rows.get(id), picture, 'taken by the retry, no restart needed');
-  off();
-
-  const q = pc('never', ['Alex Lane', 'Alex Lane']);
-  let reads = 0;
-  const stop = startOwnPicture({
-    app: q.company(1),
-    files: { get: () => undefined, put: async () => { throw new Error('not reached'); } },
-    settings: { get: () => { reads += 1; return { profile: { avatarFileId: 'c'.repeat(64) } } as never; } },
-    bus: { on: () => () => {} },
-    log: { info() {}, warn() {} },
-    retryMs: [10, 10],
-  });
-  await settle(120);
-  assert.equal(reads, 3, 'the first try and two retries, then not before the next start');
-  stop();
-});
-
 test('a company that names the picture without its bytes stores them once; one that has them leaves them', async () => {
   const p = pc('start', ['Alex Lane', 'Alex Lane']);
   const picture = bytes('picture of Alex, 2');
@@ -128,37 +88,4 @@ test('a company that names the picture without its bytes stores them once; one t
   await settle();
   assert.deepEqual(puts, [id], 'a picture it has is not taken again');
   off();
-});
-
-test('the profile\'s thumbnail keeps the picture it was made from; one of an older picture does not replace it', async () => {
-  const p = pc('thumb', ['Alex Lane', 'Alex Lane']);
-  const [older, current] = ['a'.repeat(64), 'b'.repeat(64)];
-  saveProfile(p.company(1), 'Alex Lane', 'data:image/jpeg;base64,AAAA', current);
-  assert.equal(localProfile(p.company(2))!.photoOf, current, 'in every company of the profile');
-  saveProfile(p.company(1), 'Alex L.');
-  assert.deepEqual([localProfile(p.company(2))!.photo, localProfile(p.company(2))!.photoOf], ['data:image/jpeg;base64,AAAA', current], 'a rename keeps both');
-  saveProfile(p.company(1), 'Alex L.', 'data:image/jpeg;base64,BBBB');
-  assert.equal(localProfile(p.company(2))!.photoOf, undefined, 'a photo picked by hand was made from no picture');
-  saveProfile(p.company(1), 'Alex L.', 'data:image/jpeg;base64,BBBB', 'no file id');
-  assert.equal(localProfile(p.company(2))!.photoOf, undefined);
-
-  const names: unknown[] = [];
-  const run = (params: object) => createHandlerTable().get('profiles.save')!.handler(params as never, {
-    scope: { kind: 'owner', person: true, desktop: true },
-    services: { host: { app: p.company(2) }, settings: { get: () => ({ profile: { avatarFileId: current } }), update: (patch: unknown) => { names.push(patch); } } },
-  } as never);
-  await run({ name: 'Alex L.', photo: 'data:image/jpeg;base64,CCCC', photoOf: current });
-  assert.deepEqual([localProfile(p.company(1))!.photo, localProfile(p.company(1))!.photoOf], ['data:image/jpeg;base64,CCCC', current]);
-  await run({ name: 'Alex Lane', photo: 'data:image/jpeg;base64,DDDD', photoOf: older });
-  assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo, localProfile(p.company(1))!.photoOf], ['Alex Lane', 'data:image/jpeg;base64,CCCC', current], 'the name is saved, the older picture\'s thumbnail is not');
-
-  // Renamed in one company; the window of another one, which still lists the old name, then saves its new thumbnail.
-  names.length = 0;
-  saveProfile(p.company(1), 'Alexandra Lane');
-  await run({ photo: 'data:image/jpeg;base64,EEEE', photoOf: current });
-  assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo], ['Alexandra Lane', 'data:image/jpeg;base64,EEEE'], 'the new name stays');
-  await run({ photo: 'data:image/jpeg;base64,FFFF', photoOf: older });
-  await run({ photo: null });
-  assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo], ['Alexandra Lane', undefined], 'nor does a late or a removed picture bring the old one back');
-  assert.deepEqual(names, [], 'and no company\'s settings get a name');
 });

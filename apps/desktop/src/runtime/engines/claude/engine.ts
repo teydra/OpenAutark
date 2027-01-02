@@ -116,7 +116,7 @@ const failure = (s: ClaudeStreamParser['state']) => claudeDown(s.assistantError,
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
   canPromoteLive(): boolean { return this.cli?.live() ?? false; }
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true, clock: true };
   private readonly deps: ClaudeEngineDeps;
   private readonly files: FileOps;
   private readonly now: () => number;

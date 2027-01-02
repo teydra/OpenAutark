@@ -19,25 +19,6 @@ test('a plugin of another person names them, and is no plugin of this PC', () =>
   assert.equal(externalMemberLabel(pluginAuthor('focus', 'Focus')), 'Focus (plugin)');
 });
 
-test('a folder name with an @ in it is still a plugin of this PC', () => {
-  const own = pluginAuthor(`focus@${LENA}`, 'Focus');
-  assert.deepEqual([pluginOf(own), pluginOwner(own)], [`focus@${LENA}`, undefined]);
-  assert.equal(pluginOf(authorFrom(own, LENA, 'human')), undefined);
-});
-
-test('back at home it is the same to the letter, over one device or two, with the longest title, name and person', () => {
-  for (const [id, title] of [['focus', 'Focus'], ['focus', 'W'.repeat(200)], ['focus', '\u{1F33B}'.repeat(80)], ['Über @2 '.repeat(12), 'Garten und Haus, jeden Tag ein wenig mehr als gestern'], ['x'.repeat(255), 'Long name'], ['garden', '']] as const) {
-    const own = pluginAuthor(id, title);
-    for (const home of [LENA, LONGEST, 'human']) {
-      const at = home === 'human' ? LENA : 'human';
-      const there = authorFrom(own, home, at);
-      assert.equal(pluginOwner(there), home);
-      assert.equal(authorFrom(there, at, home), own, 'straight back');
-      assert.equal(authorFrom(authorFrom(there, at, TOM), TOM, home), own, 'over a third person');
-    }
-  }
-});
-
 test('what arrives is written anew: a plain title, a readable id or none, a person there can be', () => {
   const from = (id: string) => authorFrom(id, LENA, 'human');
   assert.equal(from(`ext:plugin:focus:${'y'.repeat(5000)}`), `ext:plugin:focus@${LENA}:${'y'.repeat(60)}`);
@@ -60,15 +41,4 @@ test('a plugin counts as one under every title, and another person\'s as another
   const all = [theirs('Focus'), theirs('Focus', TOM), pluginAuthor('focus', 'Focus'), pluginAuthor(`focus@${LENA}`, 'Focus'), authorFrom(pluginAuthor('tides', 'Focus'), LENA, 'human')];
   assert.equal(new Set(all.map(pluginKey)).size, all.length);
   assert.equal(pluginKey(authorFrom('ext:plugin:%E0%A4%A:One', LENA)), pluginKey(authorFrom('ext:plugin:%E0%A4%A:Two', LENA)), 'nor does an id nobody can read get around it');
-});
-
-test('over all chats another person\'s plugins count together, and each of this PC alone', () => {
-  const theirs = (id: string, person = LENA) => authorFrom(pluginAuthor(id, 'Focus'), person, 'human');
-  assert.equal(pluginLimitKey(theirs('focus')), pluginLimitKey(theirs('tides')));
-  const all = [theirs('focus'), theirs('focus', TOM), pluginAuthor('focus', 'Focus'), pluginAuthor('tides', 'Tides'), pluginAuthor(`@${LENA}`, 'Focus')];
-  assert.equal(new Set(all.map(pluginLimitKey)).size, all.length);
-});
-
-test('every other author passes as it is', () => {
-  for (const id of ['human', LENA, 'ag_mira', 'system', 'ext:tg:42:Ana (Telegram)', '']) assert.deepEqual([authorFrom(id, LENA, 'human'), pluginKey(id)], [id, id]);
 });

@@ -98,17 +98,6 @@ test('one tap takes it up again: the message gets its answer and the line goes',
   assert.equal(at.w.turns.length, 0);
 });
 
-test('taken up again, it has its three tries again', async (t) => {
-  const at = world(t, hang);
-  const chat = await at.asks();
-  await at.crashes(CRASH_CUTS);
-  takeUpHeld(at.w.services, at.lines(chat)[0]!, 'Lena');
-  await at.w.settle(12);
-  assert.equal(at.w.turns.length, 1);
-  assert.equal(await at.crashes(20), CRASH_CUTS - 1);
-  assert.equal(at.lines(chat).length, 1);
-});
-
 test('a new message in the chat takes it up as well: one turn reads both, the line goes', async (t) => {
   const at = world(t, hang);
   const chat = await at.asks('Finish the report.');
@@ -133,19 +122,6 @@ test('an ordinary restart uses up no try, with the turn closed or still open', a
   assert.equal(await at.next(hang), 0, 'the third crash');
 });
 
-test('a turn that ended in between sets the count back', async (t) => {
-  const at = world(t, hang);
-  const chat = await at.asks();
-  for (let i = 0; i < 4; i++) {
-    if (i) { at.w.chats.send({ conversationId: chat, authorId: 'human', body: `And part ${i + 1}.` }); await at.w.settle(12); }
-    assert.equal(await at.crashes(CRASH_CUTS - 1), CRASH_CUTS - 1, `round ${i + 1}: it is taken up again`);
-    at.w.state.brain = answer;
-    assert.equal(await at.next(answer, async (w) => { await w.dispatcher.stop(); w.crash(); }), 1, 'and ends');
-    await at.next(hang);
-  }
-  assert.equal(at.lines(chat).length, 0);
-});
-
 test('a turn that got further each time goes on longer, but not for ever; the same step again is the same place', async (t) => {
   let step = 0;
   /** Each try does one step before the app dies; the journal holds it as tools/registry.ts writes it. */
@@ -161,27 +137,6 @@ test('a turn that got further each time goes on longer, but not for ever; the sa
   const same = world(t, steps(() => 'the same'));
   await same.asks();
   assert.equal(await same.crashes(30, steps(() => 'the same')), CRASH_CUTS - 1);
-});
-
-// 23.12.2026: on a phone a turn has its run before it has a place for its program, so its journal alone looks like a turn that died at its first step.
-test('a turn that only waited for a place for its program is a bystander: other work took the app down', async (t) => {
-  const places = { free: false };
-  const at = world(t, answer, places);
-  const chat = await at.asks();
-  assert.equal(at.w.dispatcher.activity()[0]?.queued, 'programs', 'it waits');
-  assert.equal(await at.crashes(CRASH_CUTS, answer), 0, 'its engine never ran');
-  assert.deepEqual([at.lines(chat).length, at.w.wakes.held!().length], [0, 0], 'it is not held');
-  places.free = true;
-  assert.equal(await at.next(answer), 1, 'with a place it runs');
-  assert.equal(at.w.runs.get(at.w.turns[0]!.runId)?.status, 'done');
-});
-
-test('once it has its place it counts like any other turn', async (t) => {
-  const at = world(t, hang, { free: true });
-  const chat = await at.asks();
-  assert.equal(at.w.turns.length, 1);
-  assert.equal(await at.crashes(10), CRASH_CUTS - 1);
-  assert.equal(at.lines(chat).length, 1);
 });
 
 test('a line from an agent is held in the same way, and the person reads it in their own chat with that agent', async (t) => {

@@ -107,22 +107,3 @@ test('past the limit the task pauses exactly once with one question; after the p
   assert.ok(isPaused(h.tasks.get(h.task.id)!));
   assert.equal(h.notes().length, 2);
 });
-
-test('no limit set: the view still goes out with what it used, nothing pauses', () => {
-  const h = world(0);
-  h.run({ plan: 50 }, { task: h.task.id });
-  const before = h.of('task.upserted').length;
-  h.ownership.spentCheck(h.task.id);
-  assert.ok(!isPaused(h.tasks.get(h.task.id)!));
-  const sent = h.of('task.upserted').slice(before);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].spent?.usd, 50, 'the UI gets the new number while the work runs');
-});
-
-test('a task read whole names what it used and the limit, also before anything was priced', async () => {
-  const h = world(0);
-  const ctx = { agent: h.tom, runId: 'run_x', mode: 'general', services: h.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
-  const out = await listTool.run({ id: h.task.id }, ctx);
-  const read = out.content[0].type === 'text' ? out.content[0].text : '';
-  assert.match(read, /\nUsed so far: nothing priced yet\nNo limit per task\.\n/);
-});

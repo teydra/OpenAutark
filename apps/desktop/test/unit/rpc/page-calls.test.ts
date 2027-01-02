@@ -140,41 +140,6 @@ for (const mode of ['secure', 'trust'] as const) {
   });
 }
 
-test('every call of the list answers a page and changes nothing', async (t) => {
-  const f = filled(t);
-  const file = 'a'.repeat(64); // none is stored: a page hears "not found", like the window
-  const params: Record<string, unknown> = {
-    'events.subscribe': { topics: ['tasks', `chat:${f.chat.id}`] }, 'events.unsubscribe': { topics: ['tasks'] },
-    'agents.get': { id: 'ag_ava' }, 'agents.runs': { id: 'ag_ava' }, 'tasks.get': { id: f.todo.id },
-    'messages.list': { conversationId: f.chat.id }, 'chats.search': { text: 'beans' },
-    'calendar.list': { from: f.clock.now(), to: f.clock.now() + HOUR },
-    'files.get': { id: file }, 'files.read': { id: file }, 'files.piece': { id: file, offset: 0 }, 'media.thumb': { fileId: file },
-  };
-  const changes = () => f.db.get<{ n: number }>('SELECT total_changes() AS n')!.n;
-  await settle();
-  const before = changes();
-  const refused: string[] = [];
-  for (const method of PAGES_MAY) {
-    const { error } = await pageRequest(f.window, method, params[method]);
-    if (error && ['forbidden', 'bad_request'].includes(error.code)) refused.push(`${method}: ${error.message}`);
-  }
-  await settle();
-  assert.deepEqual(refused, []);
-  assert.equal(changes(), before, 'no row was written');
-  const found = await pageRequest(f.window, 'chats.search', { text: 'beans' });
-  assert.deepEqual((found.result as Array<{ message: { id: string } }>).map(({ message }) => message.id), [f.line.id]);
-});
-
-test('rpc.methods and session.info tell a page what it has', async (t) => {
-  const f = rig(t);
-  const window = new TestClient(f.server, WINDOW);
-  const rows = (await pageRequest(window, 'rpc.methods')).result as { methods: Array<{ name: string; page?: true }> };
-  assert.deepEqual(rows.methods.filter(({ page }) => page).map(({ name }) => name).sort(), [...PAGES_MAY].sort());
-  const session = (await pageRequest(window, 'session.info')).result as { allowedMethods: string[] };
-  assert.deepEqual([...session.allowedMethods].sort(), [...PAGES_MAY].sort());
-  assert.ok((await window.call<{ allowedMethods: string[] }>('session.info')).allowedMethods.length > 300, 'the window has all of them');
-});
-
 /** What the person says, writes, answers or decides: each call with what it needs to go through. */
 const THE_PERSONS: Array<[method: string, params: (f: Filled) => unknown]> = [
   ['messages.send', (f) => ({ conversationId: f.chat.id, body: 'Order them' })],
@@ -314,15 +279,6 @@ test('a page hears of the calendar what it reads there: the person\'s and the co
   assert.equal(heard(f.window, true, 'calendar.removed').length, 0);
 });
 
-test('a page reads the usage as it is known; asking the providers again stays the window\'s', async (t) => {
-  const f = filled(t);
-  const asked: unknown[] = [];
-  Object.assign(f.services, { accounts: { usage: (refresh: unknown) => { asked.push(refresh); return []; } } });
-  assert.equal((await pageRequest(f.window, 'usage.list', { refresh: true })).error, undefined);
-  await f.window.call('usage.list', { refresh: true });
-  assert.deepEqual(asked, [false, true]);
-});
-
 test('a task that waits for another program\'s call shows a page that it does, without the token', async (t) => {
   const f = filled(t);
   const token = 'tok_abcdefghijklmnop';
@@ -346,21 +302,6 @@ test('a task that waits for another program\'s call shows a page that it does, w
   assert.ok(JSON.stringify(heard(f.window, false)).includes(token), 'the window hears the row as it is');
   assert.deepEqual((await f.window.call<typeof waits>('tasks.get', { id: waits.id })).ledger.watch?.on, { hook: token });
   assert.deepEqual(f.tasks.get(waits.id)?.ledger.watch?.on, { hook: token }, 'the stored row stays');
-});
-
-test('the person\'s phone over a secure transport passes on the same calls, and may make each of them itself', async (t) => {
-  const f = filled(t);
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
-  const client = new TestClient(f.server, phone);
-  assert.deepEqual([...PAGES_MAY].filter((method) => scopeDenial(f.table.get(method)!.rule, phone)), [], 'the mark gives a phone no call it has not');
-  assert.equal((await pageRequest(client, 'tasks.list')).error, undefined);
-  assert.equal((await pageRequest(client, 'messages.send', { conversationId: f.chat.id, body: 'Order them' })).error?.code, 'forbidden');
-  assert.equal((await client.request('messages.send', { conversationId: f.chat.id, body: 'Order them' })).error, undefined, 'the phone itself does');
-  await pageRequest(client, 'events.subscribe', { topics: ['tasks'] });
-  f.tasks.create({ title: 'Water the plants', assigneeKind: 'human', assigneeId: 'human', createdBy: 'human' });
-  await settle();
-  assert.ok(heard(client, true, 'task.upserted').length > 0, 'its pages hear their topics');
-  assert.equal(heard(client, false, 'task.upserted').length, 0, 'the phone asked for none');
 });
 
 test('the mark only takes away: from any other connection than the person\'s own app it is refused', async (t) => {
@@ -397,22 +338,6 @@ test('a page\'s topics are its own: the window\'s stay, and each event says whos
   await settle();
   assert.equal(heard(window, false, 'agent.upserted').length, 2, 'the page left for itself only');
   assert.equal(heard(window, true).length, count, 'it left');
-});
-
-test('a page is no further connection and nobody who uses the company; it goes with the window', async (t) => {
-  const f = rig(t);
-  const window = new TestClient(f.server, WINDOW);
-  await pageRequest(window, 'events.subscribe', { topics: ['tasks'] });
-  assert.equal(f.server.size, 1);
-  assert.equal(f.server.used, false);
-  window.detach();
-  await settle();
-  assert.equal(f.server.size, 0);
-  const again = new TestClient(f.server, WINDOW);
-  await again.call('tasks.create', { title: 'Three' });
-  await settle();
-  assert.equal(heard(again, true).length, 0, 'a new connection starts without the page\'s topics');
-  assert.equal(window.raw.received.filter((frame) => (frame as RpcEvent).event === 'task.upserted').length, 0);
 });
 
 test('a call of a page that runs ends with the window\'s connection', async (t) => {

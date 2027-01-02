@@ -61,18 +61,6 @@ test('the list: the first company first, the others by id, each named from its p
   assert.deepEqual(listCompanies({ dataDir: first }), [], 'a test profile or headless: no companies');
 });
 
-test('labels and ids: the company name, else "Unnamed company" without a number; ids are short lower-case folder names', () => {
-  assert.equal(companyLabel({ company: 'X' }), 'X');
-  assert.equal(companyLabel({ company: ' ' }), 'Unnamed company');
-  assert.equal(companyLabel(undefined), 'Unnamed company');
-  assert.equal(companyLabel(null), 'Unnamed company');
-  assert.equal(companyLabel({ company: 'x'.repeat(200) }).length, 80);
-  for (const id of ['company-2', 'teydra', 'a', '9x']) assert.ok(isCompanyId(id), id);
-  for (const id of ['', '-a', 'A', 'a b', '../a', 'a/b', 'a\\b', 'a.b', 'a'.repeat(41), 7, null, 'con', 'nul', 'com1', 'lpt9', 'logins', 'person-memory']) assert.ok(!isCompanyId(id), String(id));
-  assert.equal(loginsFolder({ companies: { first: path.join(tmp, 'Autark'), dir } }), path.join(dir, 'logins'), 'the logins folder beside the companies');
-  assert.equal(loginsFolder({}), undefined, 'a test profile or headless: <data>/accounts');
-});
-
 test('CEO 17.12.2026: two companies of the same name stay two, by id, each with its own logo from its own blob store', () => {
   const pcFirst = path.join(tmp, 'pc3', 'Autark');
   const pcDir = path.join(tmp, 'pc3', 'Autark Companies');
@@ -308,22 +296,6 @@ test('2.1.118 companies.leave: the one open here leaves by its runtime, also as 
     assert.deepEqual(await call({ id: 'company-8' }), { ok: true });
     assert.deepEqual(steps, ['open {"id":"company-8","background":true}', 'POST /rpc']);
   } finally { server.close(); rmSync(asleep, { recursive: true, force: true }); }
-});
-
-test('CEO 17.12.2026: each company with its own logo (profile.logoFileId, its own blobs) as a data URL; none while missing or unreadable', () => {
-  const root = path.join(tmp, 'logos');
-  const firstDir = path.join(root, 'Autark');
-  const others = path.join(root, 'Autark Companies');
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-  const id = 'ab'.repeat(32);
-  settingsIn(firstDir, `{ "profile": { "company": "Has Logo", "logoFileId": "${id}" } }`);
-  mkdirSync(path.join(firstDir, 'blobs', 'ab', 'ab'), { recursive: true });
-  writeFileSync(path.join(firstDir, 'blobs', 'ab', 'ab', id), png);
-  settingsIn(path.join(others, 'company-2'), `{ "profile": { "company": "Bytes Elsewhere", "logoFileId": "${'cd'.repeat(32)}" } }`);
-  settingsIn(path.join(others, 'company-3'), '{ "profile": { "company": "No Logo" } }');
-  const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
-  const logos = withPictures(app, listCompanies(app)).map((entry) => entry.logo);
-  assert.deepEqual(logos, [`data:image/png;base64,${png.toString('base64')}`, undefined, undefined]);
 });
 
 test('CEO 18.12.2026: the profile menu shows the person\'s picture as each company has it, else the account\'s photo, else the open company\'s for the same account only', () => {

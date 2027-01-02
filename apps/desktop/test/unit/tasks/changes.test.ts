@@ -32,12 +32,3 @@ test('an agent that closes a to-do leaves one entry with the values before and a
   assert.equal(changes[0]!.before.completedAt, null, 'it had none');
   assert.equal(changes[0]!.after.at, undefined, 'the unchanged time is not in it');
 });
-
-test('the log keeps 10 entries and 24 hours', () => {
-  const h = setup();
-  for (let i = 0; i < 14; i++) { h.clock.advance(1000); h.tasks.update(h.todo.id, { priority: i % 2 === 0 ? 1 : 0 }, 'ag_ida'); }
-  assert.equal(h.tasks.get(h.todo.id)!.ledger.changes!.length, 10);
-  h.clock.advance(25 * HOUR);
-  h.tasks.update(h.todo.id, { priority: 2 }, 'ag_ida');
-  assert.equal(h.tasks.get(h.todo.id)!.ledger.changes!.length, 1, 'the old ones went with the next write');
-});

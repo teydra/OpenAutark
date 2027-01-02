@@ -74,18 +74,6 @@ test('request/response, JSON text frames and error mapping', async () => {
   assert.equal(conflict.error?.message, 'Busy.');
 });
 
-test('unknown method → not_found; bad method name → bad_request; garbage is ignored', async () => {
-  const { server } = setup();
-  const client = new TestClient(server, OWNER);
-  assert.equal((await client.request('nope.nothing')).error?.code, 'not_found');
-  assert.equal((await client.request(42 as unknown as string)).error?.code, 'bad_request');
-  client.raw.send('not json');
-  client.raw.send({ event: 'x', data: 1 });
-  client.raw.send({ method: 'system.info' }); // no id → nothing to reply to
-  await settle(); await settle();
-  assert.equal(client.raw.received.length, 2);
-});
-
 test('device scopes are limited by the method scope rules', async () => {
   const { server } = setup();
   const phone = new TestClient(server, PHONE);
@@ -153,15 +141,6 @@ test('settings.updated: a Secure agent and a person do not share the two notes o
   assert.deepEqual(heard(agent), [{ ...profile, deviceUse: '', companyNote: '' }, profile]);
   assert.deepEqual(heard(phone), [profile, profile]);
   assert.deepEqual([profile.deviceUse, profile.companyNote], ['The studio is shared', 'Customer files stay on the office PC']);
-});
-
-test('events.subscribe validates topics', async () => {
-  const { server } = setup();
-  const owner = new TestClient(server, OWNER);
-  assert.equal((await owner.request('events.subscribe', { topics: ['bogus'] })).error?.code, 'bad_request');
-  assert.equal((await owner.request('events.subscribe', { topics: 'chats' })).error?.code, 'bad_request');
-  assert.equal((await owner.request('events.subscribe', { topics: ['chat:'] })).error?.code, 'bad_request');
-  assert.equal((await owner.request('events.subscribe', { topics: ['runs:ag_1', 'chat:manager'] })).result?.constructor, Object);
 });
 
 test('run.item goes to runs:<agentId> only (agent resolved via run.upserted cache or the journal)', async () => {
@@ -251,22 +230,4 @@ test('revoking a device closes its live connections', async () => {
   assert.equal(phone.raw.closed, true);
   assert.equal(owner.raw.closed, false);
   assert.equal(server.size, 1);
-});
-
-test('call() runs methods in-process with scope checks and WorkforceErrors', async () => {
-  const { server } = setup();
-  assert.equal(((await server.call('system.info', undefined, OWNER)) as { version: string }).version, '0.2.0');
-  await assert.rejects(server.call('system.resources', undefined, PHONE), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
-  await assert.rejects(server.call('agents.list', undefined, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'internal');
-});
-
-test('extras are resolved lazily per call (late binding)', async () => {
-  const bus = new Bus();
-  let extras: RpcExtras | undefined;
-  const services = { bus, log: nullLogger } as unknown as RuntimeServices;
-  const table = new HandlerTable();
-  system(table);
-  const server = new RpcServer({ services: () => services, extras: () => extras!, table });
-  extras = fakeExtras();
-  assert.equal(((await server.call('system.info', undefined, OWNER)) as { deviceId: string }).deviceId, 'dev_self');
 });

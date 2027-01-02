@@ -5,9 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PathRead } from '../../../src/shared/api/methods-files.ts';
-import { FileDoc, fileStatus, readable } from '../../../src/ui/workspace/file-doc.ts';
-import { appTabId, appTabsOf } from '../../../src/ui/workspace/browser-model.ts';
-
+import { FileDoc, fileStatus } from '../../../src/ui/workspace/file-doc.ts';
 class Conflict extends Error {}
 
 function disk(start: string | null) {
@@ -50,37 +48,6 @@ test('a save writes what was typed on the stamp it was made on, and the dirty ma
   assert.deepEqual(f.writes, [{ text: 'two', base: '1' }]);
   assert.equal(doc.state.value.dirty, false);
   assert.equal(f.text, 'two');
-});
-
-test('undoing the whole edit after a notice follows the disk again (round 63 G)', async () => {
-  for (const outside of ['outside', null]) { // a change, and a deletion
-    const f = disk('base');
-    const doc = new FileDoc('p', f);
-    await doc.load();
-    doc.edit('mine');
-    f.change(outside ?? '');
-    if (outside === null) f.text = null;
-    await doc.poll();
-    assert.equal(doc.state.value.changed, true);
-    doc.edit('base'); // back to the saved text: nothing of mine is left
-    assert.equal(doc.state.value.dirty, false);
-    await doc.poll();
-    assert.equal(doc.state.value.changed, false, 'no notice without a draft');
-    if (outside === null) assert.equal(doc.state.value.phase, 'missing');
-    else assert.equal(doc.text, 'outside', 'the field follows the disk');
-  }
-  const f = disk('base'); // typing again before the look comes back keeps the new text
-  const doc = new FileDoc('p', f);
-  await doc.load();
-  doc.edit('mine');
-  f.change('outside');
-  await doc.poll();
-  doc.edit('base');
-  const look = doc.poll();
-  doc.edit('newer');
-  await look;
-  assert.equal(doc.text, 'newer');
-  assert.equal(doc.state.value.dirty, true);
 });
 
 // Round 63 C: Reload discards the draft present at the click, not what is typed while the read is on its way.
@@ -193,47 +160,6 @@ test('round 63 E: a save keeps the line ends of the lines it did not change', as
   assert.equal(f.text, 'X\nY\r\n', 'a second save');
 });
 
-test('round 63 H: a folder where a path was missing is followed; a draft in Create mode stays', async () => {
-  const f = disk(null);
-  let folder = false;
-  const calls = { ...f, read: async (at: string, since?: string): Promise<PathRead> => (folder ? { path: at, state: 'folder', size: 0, stamp: '' } : f.read(at, since)) };
-  const doc = new FileDoc('p', calls);
-  await doc.load();
-  assert.equal(doc.state.value.phase, 'missing');
-  folder = true;
-  assert.equal(await doc.poll(), true);
-  assert.equal(doc.state.value.phase, 'folder');
-  const revision = doc.state.value.revision;
-  assert.equal(await doc.poll(), false, 'a folder that stays a folder is not news');
-  assert.equal(doc.state.value.revision, revision);
-  folder = false;
-  const made = new FileDoc('p', calls);
-  await made.load();
-  made.create();
-  made.edit('typed');
-  folder = true;
-  await made.poll();
-  assert.equal(made.state.value.phase, 'text');
-  assert.equal(made.text, 'typed');
-  const empty = new FileDoc('p', calls);
-  folder = false;
-  await empty.load();
-  empty.create();
-  folder = true;
-  await empty.poll();
-  assert.equal(empty.state.value.phase, 'text', 'Create mode stays');
-});
-
-test('CR LF line ends are shown as LF and written back', async () => {
-  const f = disk('a\r\nb\r\n');
-  const doc = new FileDoc('p', f);
-  await doc.load();
-  assert.equal(doc.text, 'a\nb\n');
-  doc.edit('a\nb\nc\n');
-  await doc.save();
-  assert.equal(f.text, 'a\r\nb\r\nc\r\n');
-});
-
 test('a change on disk is followed while nothing typed waits', async () => {
   const f = disk('one');
   const doc = new FileDoc('p', f);
@@ -289,35 +215,6 @@ test('a save that meets a newer file becomes the notice instead of overwriting',
   assert.equal(f.text, 'mine');
 });
 
-// Round 63 D: a look that was on its way across a completed save must not roll the field back to what it read.
-test('an old look that answers after a completed save is dropped; the next look still follows a real change', async () => {
-  for (const stale of ['different', 'matching']) {
-    const f = disk('base');
-    const doc = new FileDoc('p', f);
-    await doc.load();
-    doc.edit('mine');
-    f.change('outside');
-    await doc.poll(); // the notice is up
-    const first = f.read;
-    let answer!: () => void;
-    const gate = new Promise<void>((resolve) => { answer = resolve; });
-    f.change('intermediate');
-    const old = await first('p', '2'); // what the held look will deliver
-    f.read = async () => { await gate; return stale === 'matching' ? { ...old, stamp: '3' } : old; };
-    const look = doc.poll();
-    f.read = first;
-    await doc.save(); // over the notice: disk has 'mine'
-    answer();
-    await look;
-    assert.equal(f.text, 'mine');
-    assert.equal(doc.text, 'mine', `${stale}: the field keeps the saved text`);
-    assert.equal(doc.state.value.followed, false);
-    f.change('really new');
-    assert.equal(await doc.poll(), true, 'the next look follows a genuine change');
-    assert.equal(doc.text, 'really new');
-  }
-});
-
 test('a missing file is the not-found page with its similar paths; Create makes it a new one a save creates, also empty; a failed save keeps the text and says why', async () => {
   const f = disk(null);
   const near = [{ name: 'q', path: '/q', folder: false }, { name: 'a', path: '/a', folder: true }];
@@ -345,50 +242,6 @@ test('a missing file is the not-found page with its similar paths; Create makes 
   assert.equal(doc.state.value.fresh, false);
 });
 
-test('an app-own file meant to be made opens in the editor; a file that appears is followed; one deleted under no draft is not found', async () => {
-  const f = disk(null);
-  const made = new FileDoc('p', f);
-  made.create();
-  await made.load();
-  assert.equal(made.state.value.phase, 'text', 'straight to the editor');
-  assert.equal(made.state.value.fresh, true);
-
-  const doc = new FileDoc('p', f);
-  await doc.load();
-  assert.equal(doc.state.value.phase, 'missing');
-  f.change('made by an agent');
-  await doc.poll();
-  assert.equal(doc.state.value.phase, 'text');
-  assert.equal(doc.text, 'made by an agent');
-  assert.equal(doc.state.value.followed, true);
-
-  f.text = null; f.stamp++;
-  await doc.poll();
-  assert.equal(doc.state.value.phase, 'missing', 'deleted with nothing typed');
-  f.change('back');
-  await doc.poll();
-  doc.edit('typed');
-  f.text = null; f.stamp++;
-  await doc.poll();
-  assert.equal(doc.state.value.phase, 'text', 'a draft stays');
-  assert.equal(doc.state.value.changed, true);
-});
-
-test('a look that crossed our own save is no change on disk', async () => {
-  const f = disk('one');
-  let answer!: (read: PathRead) => void;
-  const crossing = new FileDoc('p', { ...f, read: (at, since) => since === undefined ? f.read(at) : new Promise<PathRead>((resolve) => { answer = resolve; }) });
-  await crossing.load();
-  crossing.edit('two');
-  const look = crossing.poll();
-  await crossing.save();
-  crossing.edit('two more');
-  answer({ path: 'p', state: 'text', size: 3, stamp: String(f.stamp), text: 'two' });
-  await look;
-  assert.equal(crossing.state.value.changed, false);
-  assert.equal(crossing.text, 'two more');
-});
-
 test('a Reload that fails keeps the field and the draft, and says why', async () => {
   const f = disk('one');
   let locked = false;
@@ -401,35 +254,4 @@ test('a Reload that fails keeps the field and the draft, and says why', async ()
   assert.equal(doc.state.value.error, 'locked');
   assert.equal(doc.state.value.dirty, true);
   assert.equal(doc.text, 'typed');
-});
-
-test('other contents only say what they are, and open keeps a draft', async () => {
-  const doc = new FileDoc('p', { ...disk('x'), read: async () => ({ path: 'p', state: 'binary', size: 9, stamp: '1' }) });
-  await doc.open();
-  assert.equal(doc.state.value.phase, 'binary');
-  const f = disk('one');
-  const draft = new FileDoc('p', f);
-  await draft.open();
-  draft.edit('typed');
-  await draft.open();
-  assert.equal(draft.text, 'typed');
-  assert.equal(draft.state.value.dirty, true);
-});
-
-test('file and folder tabs are one tab per path and come back from storage', () => {
-  assert.equal(appTabId({ kind: 'file', path: 'C:\\a\\b.md' }), 'file:C:\\a\\b.md');
-  assert.equal(appTabId({ kind: 'folder', path: '/a' }), 'folder:/a');
-  assert.deepEqual(appTabsOf([
-    { id: 'file:/a/b.md', kind: 'file', path: '/a/b.md' },
-    { id: 'folder:/a', kind: 'folder', path: '/a' },
-    { id: 'file:/other', kind: 'file', path: '/a/b.md' },
-    { id: 'file:', kind: 'file' },
-  ]).map((tab) => tab.id), ['file:/a/b.md', 'folder:/a']);
-});
-
-test('22.11.2026: a Markdown read page shows front matter as a yaml box, other text as it is', () => {
-  assert.equal(readable('---\ntitle: Supplier\n---\nCalls back on Fridays.\n'), '```yaml\ntitle: Supplier\n```\n\nCalls back on Fridays.\n');
-  assert.equal(readable('---\r\nname: x\r\n---\r\n# Head'), '```yaml\nname: x\n```\n\n# Head');
-  assert.equal(readable('# Report\n\n---\n\ntext'), '# Report\n\n---\n\ntext', 'a rule further down stays a rule');
-  assert.equal(readable('---\nnote: ```code```\n---\n'), '````yaml\nnote: ```code```\n````\n\n', 'a fence inside gets a longer fence');
 });

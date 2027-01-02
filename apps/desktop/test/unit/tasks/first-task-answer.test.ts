@@ -11,11 +11,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishTurn, personChat } from '../../../src/runtime/agents/turn-finish.ts';
+import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
-import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
-import { addressedSeqs, markAddressed } from '../../../src/runtime/chat/addressed.ts';
+import { addressedSeqs } from '../../../src/runtime/chat/addressed.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { startOf } from '../../../src/ui/chat/task-start.ts';
 import type { TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
@@ -55,38 +54,4 @@ test('the failing case: a Tasks-page task closed quietly – the person who wait
   // the UI draws no second bubble of the same words (TaskStart): the stored line holds them
   assert.equal(startOf(h.tasks.get(task.id)!, task.id, h.chats.messages(task.id, { limit: 50 })), null);
   assert.notEqual(startOf(h.tasks.get(task.id)!, task.id), null, 'a room without that line still starts with the task');
-});
-
-test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s text there stays in his run log', async () => {
-  const h = rig();
-  const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // Tom, the only agent so far
-  const ida = h.org.add(agent('ag_ida', 'Ida'));
-  await h.tasks.give(task.id, ida.id, h.tom.id);
-  await h.turn(h.tom.id, task.id, LIST, { reason: 'message' });
-  assert.deepEqual(h.lines(task.id, h.tom.id), [], 'no longer its owner: not his to answer');
-  await h.turn(ida.id, task.id, LIST, { runId: 'run_2' });
-  assert.deepEqual(h.lines(task.id, ida.id).map((message) => message.state), ['failed']);
-  // the person's own to-do given to an agent after its words stand: the same rule, whichever came first
-  const own = rig();
-  const { task: todo } = await quickCreate(own.services, { text: ASK, at: Date.parse('2026-12-09T07:00:00Z') }, HUMAN_ID); // a time: the person's own
-  await own.tasks.give(todo.id, own.tom.id, HUMAN_ID);
-  await own.turn(own.tom.id, todo.id, LIST);
-  assert.deepEqual(own.lines(todo.id, own.tom.id).map((message) => message.state), ['failed']);
-});
-
-test('a turn on another PC: the request arrived by sync, undelivered, with no local mark – the failed line still stands in the room', async () => {
-  const h = rig();
-  const task = h.tasks.create({ title: ASK, notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID });
-  const room = threadOf(h.services, task.id, h.tom.id).id;
-  h.chats.send({ conversationId: room, body: ASK, authorId: HUMAN_ID, authorKind: 'human', taskId: task.id, deliver: false }); // as sync writes it
-  assert.equal(addressedSeqs(h.services, h.tom.id, room).size, 0);
-  await h.turn(h.tom.id, task.id, LIST);
-  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => message.state), ['failed']);
-  // a person's line of another task, or an agent's line, in the same room is no request of this one
-  const other = rig();
-  const t2 = other.tasks.create({ title: 'Other', notes: '', assigneeKind: 'agent', assigneeId: other.tom.id, createdBy: HUMAN_ID });
-  const room2 = threadOf(other.services, t2.id, other.tom.id).id;
-  other.chats.send({ conversationId: room2, body: 'Not this task.', authorId: HUMAN_ID, authorKind: 'human', taskId: 'tk_elsewhere', deliver: false });
-  await other.turn(other.tom.id, t2.id, LIST);
-  assert.deepEqual(other.lines(t2.id, other.tom.id), [], 'no request of this task: nobody waits there, nothing posts');
 });

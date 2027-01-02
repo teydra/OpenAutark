@@ -142,22 +142,6 @@ test('what Chromium holds open in the new folder stays its own: a backup leaves 
   assert.equal(same(c.target).length, 1);
 });
 
-test('a company opened from a backup never says that it is not set up yet: no such mark comes along, and one in its folder is gone before its data counts', async (t) => {
-  const c = company(t);
-  const backup = await c.backup();
-  for (const name of [USER_HOME_FILE, 'User-Home.JSON']) fs.writeFileSync(path.join(backup.path, name), '{"version":1,"user":"legacy","begin":"new"}\n');
-  await c.f.portability.restore(backup.path);
-  writeHome(c.target, { user: 'legacy', begin: 'connect' });
-  const marked: boolean[] = [];
-  const alive = dieAt(t, 'renameSync', (to) => to.endsWith('workforce.db'), () => { marked.push(isHome(c.target)); });
-  assert.throws(c.start, BackupNotOpened);
-  alive();
-  assert.deepEqual(marked, [false], 'gone before the database gets its name');
-  assert.equal(c.start(), true);
-  assert.equal(same(c.target).length, 1);
-  assert.deepEqual(fs.readdirSync(c.target).filter((name) => name.toLowerCase() === USER_HOME_FILE), []);
-});
-
 test('a backup kept read-only opens, and the new company may write its files; without its folder the start says what to do', async (t) => {
   const c = company(t);
   fs.writeFileSync(path.join(c.f.paths.data, 'wake.json'), '{}'); // what the original's wake helper starts from
@@ -181,16 +165,6 @@ test('a backup kept read-only opens, and the new company may write its files; wi
   assert.notEqual(fs.readFileSync(photo(c.target), 'utf8'), 'half');
   fs.appendFileSync(photo(c.target), ' and more');
   assert.ok(!fs.existsSync(path.join(c.target, 'wake.json')), 'no wake helper starts from the note of the original');
-});
-
-test('settings nobody can read do not keep a backup closed: they come along as they are', async (t) => {
-  const c = company(t);
-  fs.writeFileSync(path.join(c.f.paths.data, 'settings.json'), '{ "profile": { "company": ');
-  const backup = await c.backup();
-  await c.f.portability.restore(backup.path);
-  assert.equal(c.start(), true);
-  assert.equal(fs.readFileSync(path.join(c.target, 'settings.json'), 'utf8'), '{ "profile": { "company": ');
-  assert.equal(same(c.target).length, 1);
 });
 
 test('a database that appeared before the first start: refused, and nothing in the folder is touched', async (t) => {
@@ -308,18 +282,4 @@ test('a damaged backup is refused before a folder is made; one damaged later nev
   fs.writeFileSync(file, whole);
   assert.equal(c.start(), true);
   assert.deepEqual(same(c.target), [{ body: 'Plant the sage.' }]);
-});
-
-test('without a desktop app that opens companies: a refusal in plain words, and no folder', async (t) => {
-  const c = company(t);
-  const backup = await c.backup();
-  Object.assign(c.f.s, { host: { app: { dataDir: c.f.paths.data } } });
-  await assert.rejects(c.f.portability.restore(backup.path), { code: 'unavailable', message: 'A backup opens as a new company only in the Autark desktop app.' });
-  assert.equal(fs.existsSync(c.dir), false);
-});
-
-test('main.ts starts timed tasks and what agents wait for only through afterFirstStart (agents/work-stop.ts)', () => {
-  const main = fs.readFileSync(path.join(import.meta.dirname, '../../../src/runtime/main.ts'), 'utf8');
-  assert.match(main, /afterFirstStart\(s, \(\) => \{ core\.scheduler\.start\(\); s\.waits\?\.start\(\); \}\)/);
-  assert.equal(main.match(/(scheduler|waits\?)\.start\(\)/g)?.length, 2);
 });

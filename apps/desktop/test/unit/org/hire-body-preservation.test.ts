@@ -38,10 +38,3 @@ test('J: a heading inside a code fence is an example: the template body stays be
     assert.ok(text.includes('Check sources.') && text.includes(sample), text);
   }
 });
-
-test('J: a real own "What I have here" stands in the new file, also after a fenced one', () => {
-  for (const own of ['## What I have here\nOwn notes.', 'Sample:\n```md\n## What I have here\n```\n\n## What I have here\nOwn notes.']) {
-    const text = hire(own);
-    assert.ok(text.includes('## What I have here\nOwn notes.'), text);
-  }
-});

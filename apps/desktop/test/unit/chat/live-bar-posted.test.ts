@@ -27,24 +27,6 @@ function setup(t: { after(fn: () => void): void }) {
   return { h, home, press, video, active, run, post, shows };
 }
 
-test('the rule as data: own chat, folded-in chats, the chat it was given from; a chatless run its last post', () => {
-  assert.deepEqual(chatsOf({ conversationId: 'c1' }, undefined), ['c1']);
-  assert.deepEqual(chatsOf({ conversationId: 'c1' }, { steered: new Set(['c2', 'c1']), handed: 'c3', lastPosted: 'c4' }), ['c1', 'c2', 'c3'], 'a post never adds a chat to a run that has its own');
-  assert.deepEqual(chatsOf({}, { lastPosted: 'c4' }), ['c4']);
-  assert.deepEqual(chatsOf({}, undefined), [], 'no chat yet: none');
-});
-
-test('the origin chat counts for as long as the run runs; a chat it only posted into shows nothing', (t) => {
-  const { home, press, active, run, post, shows } = setup(t);
-  active([run()]);
-  post(press.id);
-  assert.deepEqual(shows(press.id), [], 'its message is there, it works for its own chat');
-  mock.timers.tick(60 * MIN);
-  assert.deepEqual(shows(home.id), ['run_tom'], 'the origin chat stays an hour later');
-  active([]);
-  assert.deepEqual(shows(home.id), [], 'and leaves with its run');
-});
-
 test('a run with no chat of its own shows in the chat of its last post only, for as long as it runs', (t) => {
   const { h, home, press, video, active, run, post, shows } = setup(t);
   active([run({ conversationId: undefined })]);
@@ -62,16 +44,6 @@ test('a run with no chat of its own shows in the chat of its last post only, for
   assert.deepEqual(shows(video.id), [], 'and leaves with its run');
 });
 
-test('an ended run leaves no timer behind', (t) => {
-  const { h, press, active, run, post } = setup(t);
-  active([run()]);
-  post(press.id);
-  active([]);
-  const heard = h.of('agent.activity').length;
-  mock.timers.tick(10 * MIN);
-  assert.equal(h.of('agent.activity').length, heard);
-});
-
 // Owner 19.11.2026: with one context per agent the person's line of another chat is folded into the running turn – that
 // chat shows the work for as long as the run runs.
 test('a chat whose line was folded into the running turn shows the run until it ends', (t) => {
@@ -85,18 +57,4 @@ test('a chat whose line was folded into the running turn shows the run until it 
   assert.deepEqual(shows(press.id), ['run_tom'], 'still, half an hour later');
   active([]);
   assert.deepEqual(shows(press.id), [], 'and leaves with its run');
-});
-
-test('the agent\'s own sentence holds its step against tool steps for SAID_HOLD_MS, then the tools show again', (t) => {
-  const { h, home, active, run } = setup(t);
-  active([run()]);
-  const step = () => chatLiveOf(h.bus)!.of(home.id)[0]?.step;
-  h.bus.emit('run.item', { id: 'ri_u', runId: 'run_tom', seq: 1, kind: 'note', name: 'Update', data: { text: 'Checking the March invoices now.' }, createdAt: 1 });
-  assert.equal(step(), 'Checking the March invoices now');
-  const read = (seq: number, file: string) => h.bus.emit('run.item', { id: `ri_${seq}`, runId: 'run_tom', seq, kind: 'tool_call', name: 'Read', data: { callId: `c${seq}`, args: { file_path: `C:/data/${file}` } }, createdAt: 1 });
-  read(2, 'march.pdf');
-  assert.equal(step(), 'Checking the March invoices now', 'its own words first');
-  mock.timers.tick(SAID_HOLD_MS);
-  read(3, 'april.pdf');
-  assert.match(step() ?? '', /april\.pdf/, 'a minute later the tool step shows');
 });

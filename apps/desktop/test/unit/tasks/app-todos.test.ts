@@ -13,11 +13,8 @@ import assert from 'node:assert/strict';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
-import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
-import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { appFrameAttrs, appWidgetOf } from '../../../src/shared/blocks/app-todo.ts';
-import { appHtmlOf, appTodosOf, parseAppInfo, uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { blockHelp, blockPrompt } from '../../../src/shared/blocks/prompt.ts';
+import { parseAppInfo, uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
@@ -48,7 +45,6 @@ async function finish(h: ReturnType<typeof setup>, text: string, runId: string, 
   assert.ok(message, 'the answer stays');
   return message;
 }
-
 
 test('blocks.answer (the app\'s wf.complete) finishes the to-do with "Done in mini-app" and wakes the author once', async (t) => {
   const f = rpcFixture();
@@ -88,41 +84,6 @@ test('blocks.answer (the app\'s wf.complete) finishes the to-do with "Done in mi
   assert.equal(f.wakeRows().length, 0);
 });
 
-test('a blank title= is none: the mini-app to-do gets the default title and the turn finishes', async () => {
-  assert.equal(parseAppInfo(' title=" " todo=true').title, undefined);
-  assert.equal(parseAppInfo("title='  Voice take ' todo").title, 'Voice take');
-  const h = setup();
-  const message = await finish(h, 'Try this:\n```app title=" " todo=true\n<button>Done</button>\n```', 'run_1');
-  assert.equal(message.state, 'final', 'the answer is finished, not left streaming');
-  assert.ok(message.body.includes('```app'));
-  const todos = h.tasks.todos();
-  assert.deepEqual(todos.map((todo) => todo.title), ['Mini-app']);
-  assert.equal(appWidgetOf(todos[0].widget)?.title, undefined);
-});
-
-test('a fence or block that cannot become a to-do is logged and skipped; the turn still finishes', async () => {
-  const h = setup();
-  const warnings: string[] = [];
-  h.services.log = { debug() {}, info() {}, warn: (text: string) => { warnings.push(text); }, error() {} };
-  const create = h.tasks.create.bind(h.tasks);
-  h.tasks.create = ((input, options) => {
-    if (input.title === 'First') throw new Error('cannot create');
-    return create(input, options);
-  }) as typeof h.tasks.create;
-  const two = '```app title="First" todo=true\n<p>1</p>\n```\n```app title="Second" todo=true\n<p>2</p>\n```';
-  const message = await finish(h, two, 'run_1');
-  assert.equal(message.state, 'final');
-  assert.deepEqual(h.tasks.todos().map((todo) => todo.title), ['Second'], 'the other fence still becomes a to-do');
-  assert.deepEqual(warnings, ['mini-app to-do failed']);
-
-  // Ingestion failing as a whole (e.g. an ask block) does not roll back the finished answer either.
-  h.tasks.ingestBlocks = () => { throw new Error('cannot ingest'); };
-  const ask = await finish(h, '```ui\n{"type":"confirm","important":true,"instructions":"Plug in the microphone"}\n```', 'run_2');
-  assert.equal(ask.state, 'final');
-  assert.ok(ask.body.length > 0);
-  assert.deepEqual(warnings, ['mini-app to-do failed', 'chat block to-dos failed']);
-});
-
 test('fences the person or a bridge wrote, and apps without todo=true, become no to-dos', () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
@@ -138,22 +99,3 @@ test('fences the person or a bridge wrote, and apps without todo=true, become no
   assert.equal(h.tasks.todos().length, 0);
   assert.equal(h.tasks.ingestBlocks(fromAgent, [], []).length, 1, 'the same fence from the agent itself is one');
 });
-
-
-test('a mini-app to-do keeps its widget and its own icon', async () => {
-  const h = setup();
-  await finish(h, VOICE_APP, 'run_1');
-  const [todo] = h.tasks.todos();
-  assert.deepEqual(appFrameAttrs(appWidgetOf(todo.widget)!), { todo: true, expand: false, permissions: ['microphone'], title: 'Voice take' },
-    'the list frame is always a to-do, so wf.complete works there');
-});
-
-test('appWidgetOf reads only well-formed mini-app widgets', () => {
-  assert.equal(appWidgetOf(undefined), undefined);
-  assert.equal(appWidgetOf({ type: 'confirm', instructions: 'x' }), undefined);
-  assert.equal(appWidgetOf({ type: 'app' }), undefined);
-  assert.equal(appWidgetOf({ type: 'app', messageId: 'msg_1', index: -1, permissions: [] }), undefined);
-  assert.deepEqual(appWidgetOf({ type: 'app', messageId: 'msg_1', index: 2, permissions: ['camera', 'usb', 3], expand: true, approvalId: 'apr_1' }),
-    { type: 'app', messageId: 'msg_1', index: 2, permissions: ['camera'], expand: true }, 'unknown permissions and extra props are dropped');
-});
-

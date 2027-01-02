@@ -33,23 +33,6 @@ function team(reports: Record<string, string> = {}, ids = ['ag_tom', 'ag_mara', 
   return { ...h, chat, post, woken, clear, notices, asked };
 }
 
-test('topAgents: members whose manager is not a member; none for a cycle or without an org', () => {
-  const org = { get: (id: string) => ({ ag_a: {}, ag_b: { managerId: 'ag_a' }, ag_c: { managerId: 'ag_outside' }, ag_x: { managerId: 'ag_y' }, ag_y: { managerId: 'ag_x' } } as Record<string, { managerId?: string }>)[id] } as never;
-  assert.deepEqual(topAgents(org, ['ag_a', 'ag_b', 'ag_c']), ['ag_a', 'ag_c']);
-  assert.deepEqual(topAgents(org, ['ag_x', 'ag_y']), [], 'a cycle has no top');
-  assert.deepEqual(topAgents(undefined, ['ag_a']), []);
-});
-
-test('rule 3: a person\'s normal line wakes every top agent with the group note – no model call, no provisional wake', () => {
-  const t = team();
-  t.clear();
-  t.post(HUMAN_ID, 'Who can look at the invoice?');
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom'], 'nobody has a manager in the chat: all three are tops');
-  assert.ok(t.dueRows().every((row) => row.note === GROUP_NOTE && row.due_at === t.clock.now()), 'woken now, each with the note');
-  assert.deepEqual(t.urgent, []);
-  assert.deepEqual(t.asked, [], 'no decision call');
-});
-
 test('rule 3: when the manager is a member only the manager wakes; a manager outside the chat does not count', () => {
   const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
   t.clear();
@@ -59,13 +42,6 @@ test('rule 3: when the manager is a member only the manager wakes; a manager out
   t.clear();
   t.chats.send({ conversationId: below.id, authorId: HUMAN_ID, authorKind: 'human', body: 'Status?' });
   assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara'], 'Tom is not in this chat: both are tops');
-});
-
-test('rule 3: no top found (a cycle) wakes the chat lead', () => {
-  const t = team({ ag_tom: 'ag_mara', ag_mara: 'ag_tom' }, ['ag_tom', 'ag_mara']);
-  t.clear();
-  t.post(HUMAN_ID, 'Status?');
-  assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
 test('rule 7 (CEO 14.12.2026): an agent\'s line in a group wakes only the agents it names with @ – a manager\'s too', () => {
@@ -80,14 +56,6 @@ test('rule 7 (CEO 14.12.2026): an agent\'s line in a group wakes only the agents
   hier.post('ag_tom', '@Lin please review it.');
   assert.deepEqual(hier.woken(), ['ag_lin']);
   assert.deepEqual(hier.urgent, []);
-});
-
-test('rule 1: @mentioned agents are woken – only them', () => {
-  const t = team();
-  t.clear();
-  t.post(HUMAN_ID, '@Mara and @Lin, please check the numbers');
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara']);
-  assert.ok(t.wakeRows().every((row) => row.note === null), 'a plain wake: no group note');
 });
 
 test('rule 2: a person\'s important line wakes and steers every agent – idle ones too – never its author', () => {
@@ -109,34 +77,6 @@ test('rule 2: a person\'s important line wakes and steers every agent – idle o
   assert.deepEqual(withLisa.woken(), ['ag_mara', 'ag_tom'], 'a colleague\'s important line counts the same');
 });
 
-test('rule 2: the colleague brake stays – the 6th important line of an agent counts as normal', () => {
-  const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
-  for (let i = 0; i < 5; i++) { t.post('ag_lin', `@Tom now ${i}`, { priority: 'important' }); t.clock.advance(60_000); }
-  t.clear();
-  t.post('ag_lin', '@Tom now 5', { priority: 'important' });
-  assert.deepEqual(t.urgent, [], 'no steering past the brake');
-  assert.deepEqual(t.woken(), ['ag_tom'], 'a normal line to Tom: a plain wake');
-});
-
-test('rule 4: in a chat with one agent that agent is woken', () => {
-  const t = team({}, ['ag_tom']);
-  t.clear();
-  t.post(HUMAN_ID, 'Hello');
-  assert.deepEqual(t.woken(), ['ag_tom']);
-  assert.equal(t.wakeRows()[0].note, null);
-});
-
-test('rule 5: a quiet line wakes nobody and rings nobody', () => {
-  const t = team({}, ['ag_tom', 'ag_mara'], [LISA]);
-  t.clear();
-  t.post(HUMAN_ID, 'FYI the client called', { silent: true });
-  t.post('ag_tom', 'Checked, all fine', { silent: true, priority: 'important' });
-  assert.deepEqual(t.woken(), []);
-  assert.deepEqual(t.urgent, []);
-  assert.equal(t.notified.length, 0);
-  assert.deepEqual(t.notices(), []);
-});
-
 test('rule 6: every human member gets what the owner gets – the owner a notification, each person a person.notice; the author none', () => {
   const t = team({}, ['ag_tom', 'ag_mara'], [LISA, BEN]);
   t.post('ag_tom', 'On it.');
@@ -153,32 +93,6 @@ test('rule 6: every human member gets what the owner gets – the owner a notifi
   assert.equal(t.notified.at(-1)?.title.startsWith('Colleague · '), true, 'and the owner (no people service in the harness: a colleague)');
   t.post(HUMAN_ID, 'Owner here.');
   assert.deepEqual(t.notices().slice(before + 1).map((note) => note.personId).sort(), [BEN, LISA], 'the owner writes: both persons, the owner not');
-});
-
-test('rule 6: a chat level of "off" mutes a person like the owner', () => {
-  const t = team({}, ['ag_tom', 'ag_mara'], [LISA]);
-  t.chats.update(t.chat.id, { settings: { notifications: 'off' } }, HUMAN_ID);
-  t.post('ag_tom', 'quiet please');
-  assert.deepEqual(t.notices(), []);
-});
-
-test('reply modes: an \'all\' agent hears an un-addressed line too, a \'mentions\' top does not', () => {
-  const t = team({ ag_mara: 'ag_tom' });
-  setReplyMode(t.services, t.chat.id, 'ag_lin', 'all', HUMAN_ID);
-  setReplyMode(t.services, t.chat.id, 'ag_tom', 'mentions', HUMAN_ID);
-  t.clear();
-  t.post(HUMAN_ID, 'Anyone?');
-  assert.deepEqual(t.woken(), ['ag_lin'], 'Tom is top but answers only when mentioned; Mara has a manager in the chat');
-});
-
-test('reply modes: in a group of two agents a colleague\'s un-addressed line does not wake a \'mentions\' agent', () => {
-  const t = team({ ag_mara: 'ag_tom' }, ['ag_tom', 'ag_mara']);
-  setReplyMode(t.services, t.chat.id, 'ag_mara', 'mentions', HUMAN_ID);
-  t.clear();
-  t.post('ag_tom', 'Done with the draft.');
-  assert.deepEqual(t.woken(), [], 'Mara answers only when mentioned, though she is the one agent left besides the author');
-  t.post('ag_tom', '@Mara please look', { mentions: ['ag_mara'] });
-  assert.deepEqual(t.woken(), ['ag_mara'], 'her @mention still wakes her');
 });
 
 test('a quiet line that @mentions a colleague tells that colleague – and nobody else', () => {

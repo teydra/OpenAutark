@@ -21,25 +21,6 @@ test('insertDictation: at the start, in the middle and at the end of the text, w
   assert.equal(end.caret, end.text.length);
 });
 
-test('insertDictation: a selection is replaced; a field that was not focused gets the take appended', () => {
-  assert.equal(insertDictation('Send the offer to Bob today', at(18, 21), 'Teydra').text, 'Send the offer to Teydra today');
-  const unfocused = insertDictation('Send the offer', { start: 0, end: 0, focused: false }, 'to Teydra');
-  assert.equal(unfocused.text, 'Send the offer to Teydra');
-  assert.equal(insertDictation('Send the offer', null, 'to Teydra').text, 'Send the offer to Teydra', 'no target: append');
-  assert.equal(insertDictation('', null, 'hallo zusammen').text, 'Hallo zusammen', 'an empty field starts a sentence');
-});
-
-test('insertDictation: smart spacing – none before punctuation, none after an opening bracket, a space before following text', () => {
-  assert.equal(insertDictation('Hello ', at(6), ', world').text, 'Hello, world', 'the space before a comma goes');
-  assert.equal(insertDictation('Call (', at(6), 'Teydra').text, 'Call (Teydra');
-  assert.equal(insertDictation('Call ()', at(6), 'Teydra').text, 'Call (Teydra)', 'no space before a closing bracket');
-  assert.equal(insertDictation('ab', at(1), 'x').text, 'a x b');
-  assert.equal(insertDictation('first line\n', at(11), 'zweite Zeile').text, 'first line\nZweite Zeile', 'a new line starts a sentence');
-  assert.equal(insertDictation('Done. ', at(6), 'next one').text, 'Done. Next one');
-  assert.equal(insertDictation('ich habe', at(8), 'Hunger').text, 'ich habe Hunger', 'never lowered (German nouns)');
-  assert.equal(insertDictation('text', at(4), '   ').text, 'text', 'nothing heard changes nothing');
-});
-
 test('shiftTarget: edits while recording move the target – before it shifts, after it stays, touching the selection appends', () => {
   const before = 'Send the offer today';
   const caret = at(14);

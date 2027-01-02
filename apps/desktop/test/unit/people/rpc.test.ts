@@ -120,6 +120,23 @@ test('events: a person hears only their chats and tasks, seen from their side', 
   assert.equal(anna.client.events('settings.updated').length, 0, 'nothing of the owner\'s system topic: their name is not in her settings view');
 });
 
+test('events: an old message that is changed reaches nobody who joined after it', async (t) => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const anna = await r.join('Anna Berg');
+  const chat = r.chats.create({ agentIds: ['ag_research'], createdBy: 'human', title: 'Launch' });
+  const before = r.chats.send({ conversationId: chat.id, body: 'before Anna joined', authorId: 'human', authorKind: 'human' });
+  r.clock.advance(1000);
+  r.chats.setMembers(chat.id, { add: [anna.person.id] }, 'human');
+  r.clock.advance(1000);
+  const after = r.chats.send({ conversationId: chat.id, body: 'welcome', authorId: 'human', authorKind: 'human' });
+  await anna.client.call('events.subscribe', { topics: [`chat:${chat.id}`] });
+  r.chats.edit(before.id, 'changed, still not for Anna', 'human');
+  r.chats.edit(after.id, 'welcome, Anna', 'human');
+  await settle();
+  assert.deepEqual(anna.client.events('message.updated').map((event) => (event.data as Message).body), ['welcome, Anna']);
+});
+
 test('a person edits and deletes only their own messages', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());

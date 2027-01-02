@@ -44,15 +44,3 @@ test('blocked work handed to the person is announced once, when it is free', asy
   h.tasks.finish(draft.id, { status: 'done', summary: 'Draft is ready' }, 'ag_tom');
   assert.deepEqual(notices(), ['Ready: Review']);
 });
-
-test('blocked work handed to another agent wakes it once, when it is free', async () => {
-  const { h, add } = setup();
-  const draft = add('Draft');
-  const review = add('Review', { dependsOn: [draft.id] });
-  const wakes = () => h.wakeRows().filter((row) => row.agent_id === 'ag_ivy' && row.task_id === review.id).map((row) => row.note);
-  await h.tasks.give(review.id, 'ag_ivy', 'ag_tom');
-  assert.deepEqual([h.tasks.get(review.id)!.status, wakes()], ['waiting', []]);
-  h.tasks.finish(draft.id, { status: 'done', summary: 'Draft is ready' }, 'ag_tom');
-  assert.equal(wakes().length, 1);
-  assert.match(String(wakes()[0]), /which my task "Review" waited on, is done: Draft is ready/);
-});

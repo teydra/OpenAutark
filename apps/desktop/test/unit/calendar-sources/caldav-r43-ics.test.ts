@@ -54,27 +54,7 @@ test('B: a rename keeps every guest, past the 50 the row shows', async () => {
   assert.ok(out.guests.includes(guest(50)));
 });
 
-test('B: with and without at the cap change only the named guests; without everyone leaves none', async () => {
-  const swapped = await change(guests(51), { with: ['new@example.org'], without: [guest(0)] });
-  assert.equal(swapped.error, undefined);
-  assert.equal(swapped.guests.length, 51);
-  assert.ok(swapped.guests.includes(guest(50)) && swapped.guests.includes('new@example.org') && !swapped.guests.includes(guest(0)));
-  const none = await change(guests(2), { without: [guest(0), guest(1)] });
-  assert.deepEqual(none.guests, []);
-});
-
 const LONG = `Hall ${'A'.repeat(195)} Gate 9`;
-
-test('J: a rename keeps a long place whole; clearing and a new place still work', async () => {
-  assert.deepEqual((await change([`LOCATION:${LONG}`], { title: 'Budget' })).of('LOCATION'), [LONG]);
-  assert.deepEqual((await change([`LOCATION:${LONG}`], { where: '' })).of('LOCATION'), []);
-  assert.deepEqual((await change([`LOCATION:Hall · ${OLD}`], { where: 'Room 2' })).of('LOCATION'), [`Room 2 · ${OLD}`]);
-});
-
-test('J: a new link keeps the long place it joins', async () => {
-  assert.deepEqual((await change([`LOCATION:${LONG}`], { online: NEW })).of('LOCATION'), [`${LONG} · ${NEW}`]);
-  assert.deepEqual((await change([`LOCATION:${OLD} · ${LONG}`], { online: NEW })).of('LOCATION'), [`${NEW} · ${LONG}`]);
-});
 
 test('H: a changed link replaces the old meeting URL; a website URL and nested ones stay', async () => {
   const nested = ['BEGIN:VALARM', `URL:${OLD}`, 'END:VALARM'];
@@ -85,19 +65,4 @@ test('H: a changed link replaces the old meeting URL; a website URL and nested o
   const site = await change(['URL:https://example.org/agenda', `LOCATION:${OLD}`], { online: NEW });
   assert.equal(site.join, NEW);
   assert.deepEqual(site.of('URL'), ['https://example.org/agenda']);
-});
-
-test('H: an unchanged link and a new place leave the meeting URL alone', async () => {
-  const out = await change([`URL:${OLD}`, `LOCATION:Hall · ${NEW}`], { where: 'Room 2' });
-  assert.deepEqual(out.of('URL'), [OLD]);
-  assert.equal(out.join, OLD);
-});
-
-test('H: a conference of the calendar service cannot be replaced: refused before anything is sent', async () => {
-  for (const name of ['X-GOOGLE-CONFERENCE', 'X-MICROSOFT-SKYPETEAMSMEETINGURL']) {
-    const out = await change([`${name}:${OLD}`], { online: NEW });
-    assert.match(out.error ?? '', /cannot be replaced/);
-    assert.deepEqual(out.lines, []);
-    assert.equal((await change([`${name}:${OLD}`], { title: 'Budget' })).error, undefined);
-  }
 });

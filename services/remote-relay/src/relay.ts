@@ -45,11 +45,9 @@ export interface RelayOptions {
 export interface Relay {
   /** The port it listens on (0 when mounted). */
   port: number;
-  stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean; ringsOn?: boolean };
+  stats(): { connections: number; devices: number; introductions: number; silentEnded: number; directOnly: boolean; numbersOn: boolean; ringsOn?: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
-  /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` and `page` as seen there. */
-  adopt(ws: WebSocket, ip: string, challenge: string, hello: Buffer, page?: boolean): void;
   close(): Promise<void>;
 }
 
@@ -95,8 +93,13 @@ interface Conn {
   pending: Set<number>;
   control: Bucket;
   alive: boolean;
+  /** Beats it left unanswered; counted once it has echoed one (an app from before 30.11.2026 never does). */
+  silent?: number;
   helloTimer?: ReturnType<typeof setTimeout>;
 }
+
+/** A device that echoes beats is ended when this many in a row stay without any frame of it (2 to 2.5 minutes at 30 s). */
+const SILENT_BEATS = 4;
 
 interface Pending { listing?: symbol; from: Conn; ref: number; to: Conn; timer: ReturnType<typeof setTimeout> }
 
@@ -114,6 +117,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   /** How often each ID was searched: PCs of the same chain depth take turns at the front of the answer (see find). */
   const searchesOf = new Map<string, number>();
   const pairs = new Map<number, Pending>();
+  /** How many devices were ended because they stopped echoing. */
+  let silentEnded = 0;
   const registrations = new KeyedBuckets(limits.registrationsPerMinute, now);
   const finds = new KeyedBuckets(limits.findsPerMinute, now);
   const pairsOut = new KeyedBuckets(limits.pairsPerMinute, now);
@@ -488,7 +493,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   function control(conn: Conn, data: Buffer): void {
     if (!conns.has(conn)) return; // replaced or gone: what still comes until its socket is closed counts no more
     conn.alive = true;
-    if (conn.fp && data.length < 32 && parseControl(data)?.t === BEAT) return; // the echo of a beat: nothing to answer, and not counted in its rate
+    if (conn.silent !== undefined) conn.silent = 0;
+    if (conn.fp && data.length < 32 && parseControl(data)?.t === BEAT) { conn.silent = 0; return; } // the echo of a beat: nothing to answer, and not counted in its rate
     if (!conn.control.take()) { fail(conn, 'rate_limited'); return; }
     const frame = parseControl(data);
     if (!frame && data.length > MAX_CONTROL_BYTES) { conn.ws.close(1009, 'too large'); return; }
@@ -595,29 +601,30 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const conn = connect(ws, clientIp(request), newChallenge(), request.headers.origin !== undefined);
     if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}), ...(rings ? { rings: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
-  const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer, page = false) => {
-    const conn = connect(ws, ip, challenge, page);
-    if (conn) control(conn, hello);
-  };
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets
-  // the beat, which it echoes (a client from before only answers the ping – that keeps it here as before).
+  // the beat, which it echoes (a client from before only answers the ping – that keeps it here as before). Behind a host
+  // whose proxy answers pings itself (Render), a pong says nothing about the device: a frozen or sleeping one stayed
+  // "online" for over 20 minutes (2.1.2027). So for a device that echoes, only its own frames count.
   const keepalive = setInterval(() => {
     numbers?.sweep();
     sent.sweep();
     rung.sweep();
     ringsGone.sweep();
     for (const conn of conns) {
-      if (!conn.alive) { conn.ws.terminate(); drop(conn); continue; }
+      const silent = (conn.silent ?? 0) >= SILENT_BEATS;
+      if (silent) silentEnded += 1;
+      if (!conn.alive || silent) { conn.ws.terminate(); drop(conn); continue; }
       conn.alive = false;
       try { conn.ws.ping(); } catch { /* closing */ }
       if (conn.fp) send(conn, { t: BEAT });
+      if (conn.silent !== undefined) conn.silent += 1;
     }
   }, limits.pingIntervalMs);
   keepalive.unref?.();
 
   function stats() {
-    return { connections: conns.size, devices: byFp.size, introductions: pairs.size, directOnly: true, numbersOn: Boolean(numbers), ...(rings ? { ringsOn: true } : {}) };
+    return { connections: conns.size, devices: byFp.size, introductions: pairs.size, silentEnded, directOnly: true, numbersOn: Boolean(numbers), ...(rings ? { ringsOn: true } : {}) };
   }
 
   const shut = () => new Promise<void>((done) => {
@@ -633,14 +640,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     rings?.close();
     if (!options.counts) await counts.close();
   };
-  if (!server) return { port: 0, stats, handleUpgrade, adopt, close };
+  if (!server) return { port: 0, stats, handleUpgrade, close };
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(options.port ?? 0, options.host ?? '0.0.0.0', () => {
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : 0;
       log('meeting server listening', { port });
-      resolve({ port, stats, handleUpgrade, adopt, close });
+      resolve({ port, stats, handleUpgrade, close });
     });
   });
 }

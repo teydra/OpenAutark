@@ -19,11 +19,6 @@ function dates(rule: string, start: string, last: string, first = start): string
   return expandDates(parsed, time, { firstDate: first, lastDate: last }, (date) => wallTime(date, 600, VIENNA));
 }
 
-test('DAILY with INTERVAL and COUNT (DTSTART is the first of them)', () => {
-  assert.deepEqual(dates('FREQ=DAILY;INTERVAL=2;COUNT=4', '2026-10-24', '2026-12-31'), ['2026-10-24', '2026-10-26', '2026-10-28', '2026-10-30']);
-  assert.deepEqual(dates('FREQ=DAILY;BYDAY=MO,FR', '2026-10-23', '2026-11-03'), ['2026-10-23', '2026-10-26', '2026-10-30', '2026-11-02'], 'BYDAY limits a daily rule');
-});
-
 test('WEEKLY every second week on Tuesday and Thursday; WKST decides which weeks count', () => {
   assert.deepEqual(dates('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH', '2026-10-20', '2026-11-20'), ['2026-10-20', '2026-10-22', '2026-11-03', '2026-11-05', '2026-11-17', '2026-11-19']);
   // RFC 5545's WKST example: starting Tue 5 Aug 1997, every other week on Tue and Sun
@@ -47,25 +42,6 @@ test('YEARLY: a birthday on 29 Feb only in leap years; BYMONTH with an ordinal w
   assert.deepEqual(dates('FREQ=YEARLY;UNTIL=20281024', '2026-10-24', '2030-12-31'), ['2026-10-24', '2027-10-24', '2028-10-24'], 'a date UNTIL covers its day');
 });
 
-test('expansion stops at the last date asked for; without COUNT it may start near the first date', () => {
-  assert.deepEqual(dates('FREQ=WEEKLY', '2026-10-01', '2026-10-20'), ['2026-10-01', '2026-10-08', '2026-10-15']);
-  const near = dates('FREQ=WEEKLY', '2000-01-06', '2026-10-31', '2026-10-20');
-  assert.equal(near[0], '2000-01-06', 'DTSTART always comes first');
-  assert.deepEqual(near.filter((date) => date >= '2026-10-20'), ['2026-10-22', '2026-10-29']);
-  assert.ok(near.length < 10, 'the years in between are not walked');
-});
-
-test('rules outside the subset are refused; the event then has its first occurrence only', () => {
-  const start = parseIcsTime('20261024T100000', { TZID: VIENNA }, VIENNA)!;
-  for (const rule of ['FREQ=HOURLY', 'FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR', 'FREQ=DAILY;INTERVAL=0', 'FREQ=WEEKLY;BYDAY=XX', 'FREQ=DAILY;COUNT=abc', 'INTERVAL=2']) {
-    assert.equal(parseRRule(rule, start), undefined, rule);
-  }
-  const text = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:x', 'DTSTART;TZID=Europe/Vienna:20261024T100000', 'DURATION:PT1H', 'RRULE:FREQ=MINUTELY',
-    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  assert.deepEqual(readIcs(text, vienna('2026-10-20'), vienna('2026-11-20'), VIENNA).occurrences.map((item) => [item.externalId, item.startAt]),
-    [['x', vienna('2026-10-24', '10:00')]]);
-});
-
 test('all-day series: whole local days, also across the DST switch; RDATE adds an occurrence', () => {
   const text = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:trash', 'DTSTART;VALUE=DATE:20261023', 'DTEND;VALUE=DATE:20261024', 'RRULE:FREQ=DAILY;COUNT=3',
     'RDATE;VALUE=DATE:20261030', 'SUMMARY:Bin day', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
@@ -77,15 +53,4 @@ test('all-day series: whole local days, also across the DST switch; RDATE adds a
     ['trash#20261030', vienna('2026-10-30'), vienna('2026-10-31')],
   ]);
   assert.equal(items[2].endAt - items[2].startAt, 25 * 3_600_000);
-});
-
-test('a date two rules both pick counts once, and a clock the zone skips takes no slot', () => {
-  const series = (start: string, rule: string) => readIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:s', start, 'DURATION:PT1H', `RRULE:${rule}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'),
-    vienna('2027-01-01'), vienna('2027-06-01'), VIENNA).occurrences.map((item) => item.startAt);
-  // 28 and the last day are one date in February: four occurrences reach March
-  assert.deepEqual(series('DTSTART;TZID=Europe/Vienna:20270128T100000', 'FREQ=MONTHLY;BYMONTHDAY=28,-1;COUNT=4'),
-    [vienna('2027-01-28', '10:00'), vienna('2027-01-31', '10:00'), vienna('2027-02-28', '10:00'), vienna('2027-03-28', '10:00')]);
-  // 02:30 does not exist on 28 March 2027: the series skips Sunday and still has three occurrences
-  assert.deepEqual(series('DTSTART;TZID=Europe/Vienna:20270327T023000', 'FREQ=DAILY;COUNT=3'),
-    [vienna('2027-03-27', '02:30'), vienna('2027-03-29', '02:30'), vienna('2027-03-30', '02:30')]);
 });

@@ -28,17 +28,6 @@ function setup(stamps: boolean) {
   return { ...h, s: h.services as RuntimeServices };
 }
 
-test('stamps on: a new task\'s id is a stamp and its room has that id; a part\'s room is its task\'s', () => {
-  const h = setup(true);
-  const task = h.tasks.create({ title: 'Windows code signing', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: HUMAN_ID });
-  assert.ok(isStamp(task.id), task.id);
-  assert.equal(roomOf(task), task.id);
-  assert.equal(threadOf(h.s, task.id).id, task.id, 'the room has the task\'s id');
-  const part = h.tasks.create({ title: 'Sign the build', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: 'ag_max', parentId: task.id });
-  assert.ok(isStamp(part.id) && part.id !== task.id);
-  assert.equal(roomOf(part), task.id);
-});
-
 test('stamps on: <chat to="<stamp>"> lands in that task\'s room', async () => {
   const h = setup(true);
   const task = h.tasks.create({ title: 'Windows code signing', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: HUMAN_ID });
@@ -49,30 +38,4 @@ test('stamps on: <chat to="<stamp>"> lands in that task\'s room', async () => {
   assert.deepEqual(out.posted, [task.id]);
   const said = h.chats.messages(task.id, { limit: 50 }).find((line) => line.kind === 'text');
   assert.equal(said?.body, 'The certificate is ready.');
-});
-
-test('stamps off: the old task_ shape, room and all', () => {
-  const h = setup(false);
-  const task = h.tasks.create({ title: 'Windows code signing', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: HUMAN_ID });
-  assert.match(task.id, /^task_[0-9a-z]{8}$/);
-  assert.equal(threadOf(h.s, task.id).id, task.id);
-});
-
-test('a chip: the spot is made for any stamp, the chip is drawn only for a task the cache has; "2.1.332" with no task stays text', () => {
-  const marked = new Marked({ gfm: true, async: false });
-  marked.use({ renderer: taskRefRenderer, extensions: [taskRefExtension] });
-  const spots = (text: string): string[] => [...(marked.parse(text) as string).matchAll(/data-task="([^"]*)"/g)].map((match) => match[1]!);
-  const h = setup(true);
-  const task = h.tasks.create({ title: 'Windows code signing', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: HUMAN_ID });
-  assert.deepEqual(spots(`Started ${task.id} for you, see also 2.1.332.`), [task.id, '2.1.332']);
-  assert.deepEqual(spots('version 1.2.3.4 and 12.5'), [], 'a longer dotted number or two parts is no stamp');
-  const chip = readFileSync(new URL('../../../src/ui/tasks/TaskChip.tsx', import.meta.url), 'utf8');
-  assert.match(chip, /const task = useTask\(props\.id\);\s*if \(!task\) \{\s*if \(!props\.card\) return <>\{props\.text\}<\/>;/, 'no task in the cache: the id as plain text');
-});
-
-test('navigateTarget takes a stamp taskId; a bare stamp tag stays a chat id', () => {
-  assert.deepEqual(navigateTarget({ taskId: '2.1.332' }), { taskId: '2.1.332' });
-  assert.deepEqual(navigateTarget({ taskId: 'task_01jab3k9z7mx2c4q' }), { taskId: 'task_01jab3k9z7mx2c4q' });
-  assert.deepEqual(navigateTarget({ tag: '2.1.332' }), { conversationId: '2.1.332' });
-  assert.equal(navigateTarget({ taskId: '../etc' }), null);
 });

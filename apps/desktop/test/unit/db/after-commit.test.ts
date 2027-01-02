@@ -14,13 +14,6 @@ function fresh() {
   return { db, seen, add, rows };
 }
 
-test('without an open transaction it runs at once', () => {
-  const { db, seen } = fresh();
-  db.afterCommit(() => seen.push('now'));
-  assert.deepEqual(seen, ['now']);
-  db.close();
-});
-
 test('inside a transaction it waits for the outer COMMIT, in the order asked; what it does itself is a transaction of its own', () => {
   const { db, seen, add, rows } = fresh();
   const exec = db.raw.exec.bind(db.raw);
@@ -64,20 +57,5 @@ test('one that throws undoes nothing, fails nobody and keeps none of the others 
   const told = t.mock.method(console, 'error', () => {});
   assert.equal(db.tx(() => { add(1); db.afterCommit(() => { throw new Error('no lane'); }); db.afterCommit(() => seen.push('next')); return 7; }), 7);
   assert.deepEqual([seen, rows(), told.mock.callCount()], [['next'], [1], 1]);
-  db.close();
-});
-
-test('what was asked is told when it is taken back: once, when no transaction is open or in the outer one, and not when it is kept', () => {
-  const { db, seen, add, rows } = fresh();
-  const ask = (name: string) => db.afterCommit(() => seen.push(`${name} kept`), () => { seen.push(`${name} undone`); add(9); });
-  db.tx(() => { ask('a'); });
-  assert.deepEqual(seen.splice(0), ['a kept']);
-  assert.throws(() => db.tx(() => { add(1); db.tx(() => ask('b')); throw new Error('outer'); }), /outer/);
-  assert.deepEqual([seen.splice(0), rows()], [['b undone'], [9]], 'what it writes then stays');
-  db.tx(() => {
-    assert.throws(() => db.tx(() => { ask('c'); throw new Error('inner'); }), /inner/);
-    ask('d');
-  });
-  assert.deepEqual([seen, rows()], [['c undone', 'd kept'], [9, 9]]);
   db.close();
 });

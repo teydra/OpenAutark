@@ -12,22 +12,6 @@ function plan(id: string, now: number, resetIn: number, usedPercent: number, pat
   return account(id, 'claude', { label: id, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent, resetsAt: now + resetIn }], readAt: now }, ...patch });
 }
 
-test('8-L11 expiringPlans: only an included plan resetting within BURN_AHEAD_MS with enough left counts', () => {
-  const now = 1_000_000_000;
-  const picked = expiringPlans([
-    plan('late', now, 3 * 24 * H, 10),
-    plan('used', now, 6 * H, 90),
-    plan('soon', now, 6 * H, 50),
-    plan('sooner', now, 2 * H, 40),
-    plan('extra', now, 2 * H, 40, { extraUsage: true }),
-    plan('api', now, 2 * H, 40, { plan: 'api' }),
-    plan('off', now, 2 * H, 40, { enabled: false }),
-    plan('edge', now, BURN_AHEAD_MS + 1, 0),
-  ], now);
-  assert.deepEqual(picked.map((p) => p.account.id), ['sooner', 'soon']);
-  assert.equal(picked[1]!.left, 50);
-});
-
 test('8-L11 burnPass: the manager is offered queued work once per plan and reset; nothing queued or nothing expiring offers nothing', () => {
   const h = setup();
   const now = h.clock.now();

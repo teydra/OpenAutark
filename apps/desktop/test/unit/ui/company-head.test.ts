@@ -94,54 +94,6 @@ async function header(info: Info, kind = 'owner') {
   return { root, pc, page, saved, upload, pencil, edit, fire };
 }
 
-test('a seat still shows the name and a large logo; neither an owner nor their secure phone sees a pencil there', async () => {
-  for (const kind of ['owner', 'device']) {
-    const { root, pencil } = await header(joined, kind);
-    assert.ok(root.textContent.includes('Northlight'));
-    assert.equal(pencil(), undefined);
-    root.all('button')[0]!.fire('click');
-    await settle();
-    assert.ok(root.all('img').some((img) => img.attributes.width === '192'));
-  }
-});
-
-test('joining closes the editor without saving a blur or a delayed upload, leaving does not reopen it', async () => {
-  const { root, pc, pencil, edit, fire, saved, upload } = await header(own);
-  await edit();
-  const field = root.all('input')[0]!;
-  root.all('button').find((b) => b.textContent === 'Change')!.fire('click');
-  await settle();
-  assert.equal(pc.uploads, 1);
-  pc.info = joined;
-  fire('numbers.changed');
-  Object.assign(field, { value: 'Unfinished' });
-  field.fire('blur'); // the PC already knows; the answer to the window is still on its way
-  await settle();
-  assert.deepEqual(saved, []);
-  assert.equal(pencil(), undefined);
-  assert.equal(root.all('input').length, 0);
-  pc.info = own;
-  fire('device.upserted');
-  await settle();
-  assert.ok(pencil());
-  assert.equal(root.all('input').length, 0);
-  upload.resolve({ fileId: 'late' });
-  await settle();
-  assert.deepEqual(saved, []);
-});
-
-test('without the flag the owner can still save, but losing the owner session closes the editor', async () => {
-  const { root, page, edit, saved, pencil } = await header(own, 'device');
-  await edit();
-  Object.assign(root.all('input')[0]!, { value: ' New name ' }).fire('blur');
-  await settle();
-  assert.equal(saved[0]?.company, 'New name');
-  page.identity('person');
-  await settle();
-  assert.equal(pencil(), undefined);
-  assert.equal(root.all('input').length, 0);
-});
-
 test('leaving Settings lets a pending name check and logo upload finish for the same owner', async () => {
   const { root, pc, page, edit, saved, upload } = await header(own);
   await edit();

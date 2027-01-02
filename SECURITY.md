@@ -14,8 +14,8 @@ by themselves.
 
 - The desktop app and its downloads in this repository's releases (Windows, Mac, Linux), the Android app, the iPhone app
   and the web app a PC serves to a phone.
-- The connection between your own devices: end-to-end encrypted. Since 0.3.78 they connect directly and the meeting server
-  only introduces them; for older versions it still forwards encrypted bytes it cannot read.
+- The connection between your own devices: end-to-end encrypted. They connect directly; the meeting server only introduces
+  them and passes none of their data on.
 - The release workflows in `.github/workflows/` and the check of `library/` pull requests.
 - Anything in the public library that exposes a secret or personal data: report it the same way, and we take it out of the
   library. Older copies can remain, for example in the Git history, so replace a secret that got out.
@@ -123,6 +123,10 @@ redirect. "Allow once" opens a site for that one call. Some ways out remain, and
   Shell commands never run in it (next point).
 - **What a command does.** A shell command is held only by the Commands switch and the folder it starts in: what it then
   reads, changes or sends is not checked against the Files and Web switches.
+- **A Moonwalk job you start yourself.** The app does not ask you about its steps. In Autark's browser it leaves the send,
+  post, pay and order buttons it recognises for you to press. In other programs and on the phone no code holds such a
+  button: Moonwalk does what your job says, also sending, paying or deleting, and is only instructed to ask before such a
+  step when the job did not order it. Permission prompts of Windows and Android are left to you.
 - **Your own Chrome.** An agent that works in your own Chrome or Edge window does so through the screen (the Computer
   switch). The web guard does not see that window; what an agent does there is limited only by the Computer switch.
 

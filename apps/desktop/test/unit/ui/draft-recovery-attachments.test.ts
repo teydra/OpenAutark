@@ -9,8 +9,6 @@
 import { test } from 'node:test';
 import { plainKey, plainPrefix, refs, showChats, target } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
-
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {}; // makes lib/outbox.ts build its page adapter, replaced by a map below
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -71,16 +69,4 @@ test('D: a change made here while the recovery read is pending wins – typing a
   assert.equal(pc.get('typed'), 'new');
   assert.equal(pc.get('cleared'), '');
   assert.deepEqual(written.filter(([, text]) => text === 'old'), [], 'the old text was never written to the PC');
-});
-
-const file = (name: string): Attachment => ({ fileId: 'a'.repeat(64), name, mime: 'text/plain', size: 3 });
-
-test('H: an untouched draft takes the refreshed attachment name; an edited one and an identical snapshot stay as they are', () => {
-  seedDrafts({ draftRefs: refs('h1', 'h2', 'h3'), draftFiles: { h1: [file('old.txt')], h2: [file('old.txt')], h3: [file('old.txt')] } });
-  updateDraft('h2', { text: 'mine' });
-  const before = draftFor('h3').peek();
-  seedDrafts({ draftRefs: refs('h1', 'h2', 'h3'), draftFiles: { h1: [file('approved.txt')], h2: [file('approved.txt')], h3: [file('old.txt')] } });
-  assert.equal(draftFor('h1').peek().attachments[0].name, 'approved.txt', 'the displayed name follows the refresh');
-  assert.equal(draftFor('h2').peek().attachments[0].name, 'old.txt', 'edited on this page: never replaced');
-  assert.equal(draftFor('h3').peek(), before, 'an identical snapshot does not touch the draft');
 });

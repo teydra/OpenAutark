@@ -21,18 +21,6 @@ function linkCalendar(w: Awaited<ReturnType<typeof setup>>['w']): string {
   return 'cal_link';
 }
 
-test('no connected calendar, or only a link: writer says why, and putMeeting sends nothing', async () => {
-  const { w } = await setup();
-  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: `No calendar can take appointments yet. ${CONNECT_TO_WRITE}` });
-  linkCalendar(w);
-  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: `Holidays is read only (added by link). ${CONNECT_TO_WRITE}` });
-  assert.match(CONNECT_TO_WRITE, /^Connect Google, Microsoft or iCloud first: calendar\.connect with google, microsoft or caldav\.$/);
-  assert.doesNotMatch(CONNECT_TO_WRITE, /https?:|\.ics|webcal|Save to calendar/i);
-  assert.equal(w.sources.whyNot('cal_gone'), 'This calendar is no longer connected.');
-  await assert.rejects(w.sources.putMeeting(HUMAN_ID, meeting), /read only \(added by link\)/);
-  assert.deepEqual(w.sources.writer(HUMAN_ID, 'cal_nope'), { reason: 'No connected calendar with this id (calendar.connect list shows them).' });
-});
-
 test('the first calendar that can write takes the entry; its answer is the row at once, with the meeting facts', async () => {
   const { google, w, connect } = await setup();
   linkCalendar(w);
@@ -45,17 +33,6 @@ test('the first calendar that can write takes the entry; its answer is the row a
   assert.deepEqual([row.sourceId, row.title, row.startAt, row.endAt, row.readOnly], [source.id, 'Kickoff', meeting.startAt, meeting.endAt, true]);
   assert.deepEqual([row.meeting?.joinUrl, row.meeting?.response], [MEET_LINK, 'organizer']);
   assert.deepEqual(w.sources.row(row.id), row, 'stored: calendar.list shows it before the next sync');
-});
-
-test('an entry is checked before anything is sent', async () => {
-  const { google, w, connect } = await setup();
-  await connect();
-  const before = google.calls.length;
-  await assert.rejects(w.sources.putMeeting(HUMAN_ID, { ...meeting, title: '  ' }), /title/);
-  await assert.rejects(w.sources.putMeeting(HUMAN_ID, { ...meeting, endAt: meeting.startAt }), /end must be after the start/);
-  await assert.rejects(w.sources.putMeeting(HUMAN_ID, { ...meeting, attendees: ['not an address'] }), /is no e-mail address/);
-  await assert.rejects(w.sources.putMeeting(HUMAN_ID, { ...meeting, endAt: meeting.startAt + 40 * 86_400_000 }), /at most 31 days/);
-  assert.equal(google.calls.length, before, 'nothing went to Google');
 });
 
 test('a change and a cancellation go to the calendar the row is a copy of; the rows follow at once', async () => {

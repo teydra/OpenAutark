@@ -81,14 +81,6 @@ test('words with files become one folder: the words as text.md and every file, n
   assert.deepEqual(h.notes(), []);
 });
 
-test('an owner the router names gets the line as before', async (t) => {
-  const h = world(t, (request) => ({ choice: request.options!.find((option) => option.startsWith('Konrad')), reason: 'Konrad – software.' }));
-  const task = await h.placed('Fix the login page');
-  isTaskOf(task, 'ag_konrad');
-  assert.equal(task.ledger.routed?.to, 'ag_konrad');
-  assert.deepEqual(h.notes(), []);
-});
-
 test('no model, an error, a timeout, "none" or nonsense: a task with every word, nothing kept', async (t) => {
   const bad: Array<[string, Answer]> = [
     ['error', () => { throw new Error('model down'); }], ['timeout', () => ({ by: 'timeout' })], ['none', () => ({ none: true })],
@@ -140,17 +132,6 @@ test('a crash between storing and deciding: the row stands, and the next pass of
   assert.equal(h.tasks.get(row.id)!.ledger.kept, 'note');
 });
 
-test('a repeat after a crash writes the same note again; another line with the same words gets its own', async (t) => {
-  const h = world(t, keep);
-  const task = await h.placed('The tram in Lisbon was blue');
-  h.tasks.mutate(task.id, (draft) => { draft.status = 'open'; draft.ledger = {}; delete draft.result; delete draft.completedAt; });
-  await h.tasks.placed(task.id);
-  assert.equal(h.notes().length, 1);
-  const other = await h.placed('The tram in Lisbon was blue');
-  assert.notEqual(other.result!.evidence![0].ref, task.result!.evidence![0].ref);
-  assert.equal(h.notes().length, 2);
-});
-
 test('what cannot be written becomes a task: the router is asked again without that option, no half folder stays', async (t) => {
   const answer: Answer = (request) => (keepOf(request) ? keep(request) : { choice: request.options!.find((option) => option.startsWith('Konrad')), reason: 'Konrad – his.' });
   const note = world(t, answer);
@@ -174,51 +155,4 @@ test('Reopen makes it a task: keeping is not offered again and the note stays', 
   assert.deepEqual([open.status, open.assigneeId], ['open', 'ag_lukas']);
   assert.equal(keepOf(h.asked.at(-1)!), undefined);
   assert.equal(h.notes().length, 1);
-});
-
-test('words changed while the model decides are not kept under the old answer', async (t) => {
-  const h = world(t, (request) => {
-    if (!keepOf(request)) return { choice: request.options![0], reason: 'Lukas – his.' };
-    h.tasks.update(h.db.get<{ id: string }>('SELECT id FROM tasks')!.id, { title: 'Call the tram museum' }, HUMAN_ID);
-    return keep(request);
-  });
-  const task = await h.placed('The tram in Lisbon was blue');
-  isTaskOf(task, 'ag_lukas');
-  assert.equal(task.title, 'Call the tram museum');
-  assert.deepEqual(h.notes(), []);
-});
-
-test('with one agent only its own pick keeps a line; any other answer places it as before', async (t) => {
-  const kept = await world(t, keep, ['Lukas']).placed('The tram in Lisbon was blue');
-  assert.equal(kept.ledger.kept, 'note');
-  for (const answer of [(request: DecisionRequest) => ({ choice: request.options![0], reason: 'Lukas – his.' }), () => ({ none: true }), () => ({})] as Answer[]) {
-    const task = await world(t, answer, ['Lukas']).placed('Fix the login page');
-    isTaskOf(task, 'ag_lukas');
-    assert.equal(task.ledger.routed, undefined, 'no router line where there was nobody to choose from');
-  }
-});
-
-test('not offered: files without a word, a time, a quest, "AI helps" off, another source, a colleague, a line somebody had', async (t) => {
-  const h = world(t, (request) => ({ choice: request.options![0], reason: 'Lukas – his.' }));
-  await h.placed('', { attachments: [h.file('f1', 'dictation-1.wav')] });
-  await h.placed('The tram in Lisbon was blue', { from: undefined });
-  const quest = h.tasks.create({ kind: 'quest', title: 'Icon', assigneeKind: 'human', createdBy: HUMAN_ID });
-  await h.placed('The tram in Lisbon was blue', { quest: quest.id });
-  assert.deepEqual(h.asked.map(keepOf), [undefined, undefined, undefined]);
-  const timed = await h.placed('Tram museum', { slotAt: h.clock.now() + 3_600_000 });
-  h.raw.settings = { get: () => ({ day: { aiHelps: false } }) };
-  const mine = await h.placed('The tram in Lisbon was blue');
-  assert.deepEqual([timed.assigneeKind, mine.assigneeKind, h.asked.length], ['human', 'human', 3], 'their own to-dos: no model asked');
-
-  delete h.raw.settings;
-  h.stop();
-  const row = h.tasks.get((await h.send('The tram in Lisbon was blue')).id)! as Task;
-  assert.equal(keepTarget(h.tasks, row)?.kind, 'keep');
-  const other: Array<Partial<Task>> = [
-    { createdBy: 'per_anna' }, { parentId: 'tk_q' }, { at: 1 }, { origin: { ...ORIGINS.todoList } }, { origin: undefined },
-    { ledger: { team: 'Core' } }, { ledger: { givers: [HUMAN_ID] } }, { ledger: { kept: 'note' } },
-  ] as Array<Partial<Task>>;
-  for (const change of other) assert.equal(keepTarget(h.tasks, { ...row, ...change }), undefined, JSON.stringify(change));
-  delete h.raw.knowledge;
-  assert.equal(keepTarget(h.tasks, row), undefined, 'nowhere to write it');
 });

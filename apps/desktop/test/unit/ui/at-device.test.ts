@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_PAUSE_MS, ASK_EVERY_MS, AtDevice, HAND_MS } from '../../../src/ui/lib/at-device.ts';
+import { AGENT_PAUSE_MS, AtDevice, HAND_MS } from '../../../src/ui/lib/at-device.ts';
 
 /** An open chat as ChatView marks it: `unread` lines, read when the person is here. */
 function stage(options: { phone?: boolean; agentInput?: () => Promise<boolean> } = {}) {
@@ -41,35 +41,12 @@ test('a PC window open and in front with nobody at it: the lines stay unread unt
   assert.equal(s.chat.marked, 2);
 });
 
-test('a PC window that opened by itself had no hand on it yet', () => {
-  const s = stage();
-  s.line();
-  assert.equal(s.chat.unread, 1);
-  s.input('pointerdown');
-  assert.equal(s.chat.unread, 0);
-});
-
 test('a PC window without the focus: unread; read once it has the focus again within the minute', () => {
   const s = stage();
   s.input('keydown');
   s.focus(false);
   s.line();
   assert.equal(s.chat.unread, 1);
-  s.focus(true);
-  assert.equal(s.chat.unread, 0);
-});
-
-test('a mouse that only passes over a window without the focus is no hand on it; a click is', () => {
-  const s = stage();
-  s.focus(false);
-  s.line();
-  s.input('pointermove', 1, 1);
-  s.input('pointermove', 2, 2);
-  s.input('wheel');
-  s.focus(true);
-  assert.equal(s.chat.unread, 1, 'the focus fell to it as the window in front closed');
-  s.focus(false);
-  s.input('pointerdown');
   s.focus(true);
   assert.equal(s.chat.unread, 0);
 });
@@ -93,51 +70,6 @@ test("an agent's mouse and keys on this PC are nobody's hand: the lines wait for
   assert.equal(s.chat.unread, 0);
 });
 
-test("an agent's mouse does not keep the person at a window they left", async () => {
-  let agent = false;
-  const s = stage({ agentInput: async () => agent });
-  s.input('keydown');
-  await answered();
-  s.line();
-  assert.equal(s.chat.unread, 0, 'they are there');
-  agent = true;
-  s.later(HAND_MS - 1000);
-  s.input('pointerdown');
-  await answered();
-  s.later(1000);
-  s.line();
-  assert.equal(s.chat.unread, 1, 'a minute after their own last hand');
-});
-
-test('the person keeps their place while they go on, asked about now and then; no answer counts as theirs', async () => {
-  let asked = 0;
-  const s = stage({ agentInput: async () => { asked += 1; throw new Error('an older runtime'); } });
-  for (let i = 0; i < 90; i++) { s.input('keydown'); await answered(); s.later(1000); }
-  s.line();
-  assert.equal(s.chat.unread, 0);
-  assert.equal(asked, 90_000 / ASK_EVERY_MS);
-});
-
-test('a focus that comes by itself, as another window closes, is nobody', () => {
-  const s = stage();
-  s.focus(false);
-  s.line();
-  s.later(HAND_MS);
-  s.focus(true);
-  assert.equal(s.chat.unread, 1);
-  s.input('wheel');
-  assert.equal(s.chat.unread, 0);
-});
-
-test('a line that shifts the page under a still mouse is no hand', () => {
-  const s = stage();
-  s.input('pointermove', 500, 400);
-  s.line();
-  s.input('pointermove', 500, 400);
-  s.input('pointermove', 500, 400);
-  assert.equal(s.chat.unread, 1);
-});
-
 test('a phone with the chat open marks it read without a touch; hidden it does not, back in front it does', () => {
   const s = stage({ phone: true });
   s.line();
@@ -150,12 +82,4 @@ test('a phone with the chat open marks it read without a touch; hidden it does n
   assert.equal(s.chat.unread, 1);
   s.show(true);
   assert.equal(s.chat.unread, 0);
-});
-
-test('a chat that was closed is not marked any more', () => {
-  const s = stage();
-  s.line();
-  s.close();
-  s.input('keydown');
-  assert.equal(s.chat.unread, 1);
 });

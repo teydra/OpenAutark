@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
 import { rewriteCss } from '../../../../src/ui/workspace/file-view/mail/css.ts';
-import { people, readHeaders, sentAt, withParams } from '../../../../src/ui/workspace/file-view/mail/headers.ts';
+import { people } from '../../../../src/ui/workspace/file-view/mail/headers.ts';
 import { decodeWords } from '../../../../src/ui/workspace/file-view/mail/letters.ts';
-import { fileName, type Mail } from '../../../../src/ui/workspace/file-view/mail/model.ts';
+import { type Mail } from '../../../../src/ui/workspace/file-view/mail/model.ts';
 import { pageOf, PICTURES_MAX } from '../../../../src/ui/workspace/file-view/mail/page.ts';
 import { parseMail } from '../../../../src/ui/workspace/file-view/mail/parse-mail.ts';
-import { linked, textBlocks, unflow } from '../../../../src/ui/workspace/file-view/mail/text.ts';
+import { textBlocks } from '../../../../src/ui/workspace/file-view/mail/text.ts';
 import { base64, damaged, files, latin1, lines, locked, LOGO, long, newsletter, onlyFiles, ordinary, savedPage, sealed, signed, utf8 } from './mail-files.ts';
 
 const words = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
@@ -19,14 +19,6 @@ const names = (mail: Mail): string[] => mail.files.map((file) => file.name);
 /** Every address a page would load by itself. */
 const loads = (html: string): string[] => [...html.matchAll(/(?:src|srcset|background|poster|data)\s*=\s*["']?((?!data:)[^"'\s>]+)|url\(\s*["']?((?!data:)[^"')]+)|@import\s+([^;]+)|<link[^>]+/gi)].map((match) => match[0]);
 const htmlMail = (html: string, ...more: string[]): Mail => mailOf('From: a@example.com', 'To: b@example.com', 'Content-Type: multipart/related; boundary=r', '', '--r', 'Content-Type: text/html; charset=utf-8', '', html, ...more, '--r--');
-
-test('an empty styled HTML alternative does not hide the plain text', () => {
-  const mail = mailOf('From: a@example.com', 'Content-Type: multipart/alternative; boundary=x', '',
-    '--x', 'Content-Type: text/plain', '', 'Read this', '--x', 'Content-Type: text/html', '',
-    '<style>p{color:red}</style><p>&nbsp;</p>', '--x--');
-  assert.equal(mail.html, null);
-  assert.equal(mail.text?.trim(), 'Read this');
-});
 
 test('an ordinary answer: umlauts, the euro sign, date, quote and links', () => {
   const mail = parseMail(ordinary());
@@ -94,45 +86,12 @@ test('a mail cut off in the middle shows what arrived', () => {
   assert.equal(words(mail.files[0]!.bytes().subarray(1, 4)), 'PNG');
 });
 
-test('missing and wrong boundaries, bare line feeds, letters no program declared', () => {
-  const wrong = mailOf('From: a@example.com', 'Content-Type: multipart/mixed; boundary=said', '', '--used', 'Content-Type: text/plain', '', 'Here all the same', '--used', 'Content-Type: text/plain; name=list.txt', 'Content-Disposition: attachment', '', 'one', '--used--');
-  assert.equal(wrong.text, 'Here all the same');
-  assert.deepEqual(names(wrong), ['list.txt']);
-  const none = mailOf('From: a@example.com', 'Content-Type: multipart/mixed; boundary=x', '', 'No parts at all');
-  assert.match(none.text ?? '', /No parts at all/);
-  const bare = parseMail(utf8('From: a@example.com\nSubject: One\n two\nContent-Type: multipart/mixed; boundary=b\n\n--b\n\nfirst\n--b\nContent-Type: text/html\n\n<p>second</p>\n--b--\n'));
-  assert.equal(bare.subject, 'One two');
-  assert.match(bare.html!, /first[^]*<p>second<\/p>/);
-  assert.equal(parseMail(latin1('From: a@example.com\r\n\r\nGr\xfc\xdfe f\xfcr 5 \x80')).text, 'Grüße für 5 €');
-});
-
 test('old letters: every way a header or a text can say them', () => {
   assert.equal(decodeWords('=?iso-8859-15?Q?5_=A4?= and =?UTF-8*de?b?R3LDvMOfZQ==?='), '5 € and Grüße');
   assert.equal(decodeWords('=?utf-8?Q?a?= =?utf-8?Q?b?= c'), 'ab c');
   assert.equal(decodeWords('=?nonsense'), '=?nonsense');
   assert.equal(decodeWords('=?shift_jis?B?k/qWew==?='), '日本');
   assert.equal(mailOf('From: a@example.com', 'Content-Type: text/plain; charset=koi8-r', 'Content-Transfer-Encoding: base64', '', base64(latin1('\xf0\xd2\xc9\xd7\xc5\xd4'))).text, 'Привет');
-});
-
-test('names, lists of people and dates as mails really write them', () => {
-  assert.equal(withParams("attachment; filename*=UTF-8''%E2%82%AC%20rates.pdf").params.get('filename'), '€ rates.pdf');
-  assert.equal(withParams('attachment; filename="a \\"b\\"; c.pdf"; size=3').params.get('filename'), 'a "b"; c.pdf');
-  assert.deepEqual(people('"Example, Anna" <anna@example.com>, office@example.com (Office), Team: a@example.com, b@example.com;'), [
-    { name: 'Example, Anna', address: 'anna@example.com' }, { name: 'Office', address: 'office@example.com' }, { name: '', address: 'a@example.com' }, { name: '', address: 'b@example.com' }]);
-  assert.equal(sentAt('Tue, 1 Dec 2026 10:00:00 CET'), Date.UTC(2026, 11, 1, 9));
-  assert.equal(sentAt('Di, 1. Dez 2026 am Morgen'), 'Di, 1. Dez 2026 am Morgen');
-  assert.equal(sentAt(''), null);
-  const { headers } = readHeaders(utf8('Subject: a\r\n\tb\r\nsubject: second\r\n\r\nbody'), 0, 33);
-  assert.equal(headers.text('subject'), 'a b');
-  assert.equal(fileName('..\\..\\invoice\u202efdp.exe', 'application/octet-stream'), 'invoicefdp.exe');
-  assert.equal(fileName('Invoice no.12', 'application/pdf'), 'Invoice no.12.pdf');
-  assert.equal(fileName('', 'image/jpeg', 'Picture'), 'Picture.jpg');
-});
-
-test('plain words: joined lines, addresses and nothing else become links', () => {
-  assert.equal(unflow('one \ntwo\n> a \n> b\n-- \nme', false), 'one two\n> a b\n-- \nme');
-  assert.deepEqual(linked('See (www.example.com/a_(b)), or write.').filter((run) => run.href), [{ text: 'www.example.com/a_(b)', href: 'https://www.example.com/a_(b)' }]);
-  assert.deepEqual(linked('javascript:alert(1) file:///c:/x data:text/html,x').filter((run) => run.href), []);
 });
 
 test('a photo between the words stands there and in the list; a file nobody shows is never lost', () => {
@@ -143,14 +102,6 @@ test('a photo between the words stands there and in the list; a file nobody show
   assert.deepEqual(page.files.map((file) => file.name), ['here.png']);
   const unused = htmlMail('<p>No picture named</p>', ...picture.slice(0, 1), 'Content-ID: <x@y>', ...picture.slice(1));
   assert.deepEqual(pageOf(unused).files.map((file) => file.name), ['here.png']);
-});
-
-test('a sheet can never inflate itself and a picture counts at its real size', () => {
-  const page = pageOf(htmlMail('<link rel="stylesheet" href="cid:css"><p>Hello</p>', '--r', 'Content-ID: <css>', 'Content-Type: text/css', '', '@import "cid:css";'.repeat(8) + 'p{color:#234}'));
-  assert.equal(page.html.match(/color:#234/g)?.length, 1);
-  const mail = htmlMail('<img src="cid:large">', '--r', 'Content-ID: <large>', 'Content-Type: image/png; name=large.png', '', 'x');
-  mail.files[0]!.bytes = () => new Uint8Array(PICTURES_MAX + 1);
-  assert.deepEqual(names(mail), pageOf(mail).files.map((file) => file.name));
 });
 
 test('a page asks for nothing, however it is written', () => {

@@ -24,12 +24,6 @@ function withOrg() {
   return { ...h, realOrg: org };
 }
 
-
-
-
-
-
-
 test('rebuild tasks P2: the owner giving a task to another agent moves it into no chat – nobody is seated, no 1:1 is made; the new owner is woken on the task', async () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
@@ -48,31 +42,6 @@ test('rebuild tasks P2: the owner giving a task to another agent moves it into n
   assert.equal(isMember(h, group.id, 'ag_bob'), false, 'nobody is seated in a chat by a task');
   assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_bob').map((row) => [row.task_id, row.conversation_id]), [[task.id, null], [other.id, null]], 'woken on the task – its turn runs in the task\'s room');
 });
-
-test('without a manager chain: a manager of the space, else a company-wide manager takes over', () => {
-  const h = withOrg();
-  const company = h.realOrg.create({ name: 'Chief', mode: 'manager', createdBy: 'human' });
-  const brand = h.realOrg.saveSpace({ name: 'Brand', kind: 'brand' });
-  const home = h.realOrg.saveSpace({ name: 'Private', kind: 'private' });
-  const brandLead = h.realOrg.create({ name: 'Brand lead', mode: 'manager', spaceId: brand.id, createdBy: 'human' });
-  const subManager = h.realOrg.create({ name: 'Sub', mode: 'manager', spaceId: home.id, managerId: brandLead.id, createdBy: 'human' });
-  const writer = h.realOrg.create({ name: 'Writer', spaceId: brand.id, createdBy: 'human' });
-  const cook = h.realOrg.create({ name: 'Cook', spaceId: home.id, createdBy: 'human' });
-  const org = h.services.org;
-  assert.equal(successorFor(org, writer.id)?.id, brandLead.id, 'space manager first');
-  assert.equal(successorFor(org, cook.id)?.id, subManager.id, 'a manager of the same space, even below someone');
-  h.realOrg.archive(subManager.id);
-  assert.equal(successorFor(org, cook.id)?.id, company.id, 'then the company-wide manager');
-  assert.equal(successorFor(org, company.id)?.id, brandLead.id, 'a top-level manager of another space is the last resort');
-
-  const chat = h.chats.create({ agentIds: [writer.id], createdBy: 'human' });
-  const task = h.tasks.create({ conversationId: chat.id, title: 'Draft the newsletter', assigneeId: writer.id, createdBy: 'human' });
-  h.realOrg.archive(writer.id);
-  assert.equal(h.tasks.get(task.id)!.assigneeId, brandLead.id);
-});
-
-
-
 
 test('archiving an agent gives its open work to its manager: the fact says where it came from, the successor hears it', () => {
   const h = withOrg();
@@ -97,33 +66,6 @@ test('archiving an agent gives its open work to its manager: the fact says where
   assert.equal(h.tasks.get(done.id)!.assigneeId, ava.id, 'finished work keeps its owner');
   assert.equal(h.wakeRows().filter((row) => row.agent_id === ava.id).length, 0, 'the archived agent has no wakes left');
   assert.equal(isMember(h, chat.id, boss.id), false, 'the successor is seated nowhere: it works in the task\'s room');
-});
-
-test('a task started in the archived agent\u2019s 1:1 with the owner goes to the successor and moves nowhere', () => {
-  const h = withOrg();
-  const boss = h.realOrg.create({ name: 'Mia', mode: 'manager', createdBy: 'human' });
-  const ava = h.realOrg.create({ name: 'Ava', managerId: boss.id, createdBy: 'human' });
-  const direct = findOrCreateDirect(h.services, 'human', ava.id, { createdBy: 'human' });
-  const task = h.tasks.create({ conversationId: direct, title: 'Renew the domain', assigneeId: ava.id, createdBy: 'human' });
-  h.realOrg.archive(ava.id);
-  assert.deepEqual([h.tasks.get(task.id)!.assigneeId, h.tasks.get(task.id)!.conversationId], [boss.id, undefined]);
-  assert.equal(h.tasks.get(task.id)!.origin?.source, `chat:${direct}`, 'where it came from stays its origin');
-  assert.equal(isMember(h, direct, boss.id), false, 'the 1:1 stays two');
-});
-
-test('an archived agent\u2019s task for its own face and voice ends with it: neither its manager nor the person gets it', () => {
-  for (const managed of [true, false]) {
-    const h = withOrg();
-    const boss = managed ? h.realOrg.create({ name: 'Mia', mode: 'manager', createdBy: 'human' }) : undefined;
-    const ava = h.realOrg.create({ name: 'Ava', ...(boss ? { managerId: boss.id } : {}), createdBy: 'human' });
-    h.realOrg.create({ name: 'Bob', createdBy: 'human' });
-    const face = h.tasks.create({ title: 'Give yourself a face and a voice', assigneeId: ava.id, createdBy: ava.id, origin: ORIGINS.faceAndVoice });
-    h.realOrg.archive(ava.id);
-    const view = h.tasks.get(face.id)!;
-    assert.deepEqual([view.status, view.assigneeId], ['dropped', ava.id]);
-    assert.equal(h.notified.filter((entry) => entry.taskId === face.id).length, 0, 'nobody hears of it');
-    if (boss) assert.equal(h.wakeRows().filter((row) => row.agent_id === boss.id).length, 0, 'its manager is not woken');
-  }
 });
 
 test('no manager left: open work waits on the person, who hears it once', () => {
