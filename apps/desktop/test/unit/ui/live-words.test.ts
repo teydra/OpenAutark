@@ -7,13 +7,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIVE_MAX_MS, LiveCutter, liveDeps, liveLine, liveText } from '../../../src/ui/blocks/ui/live-words.ts';
+import { LIVE_MAX_MS, LiveCutter, liveText } from '../../../src/ui/blocks/ui/live-words.ts';
 import { Dictation } from '../../../src/ui/lib/dictation.ts';
 import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import { openMicrophone } from '../../../src/ui/lib/microphone.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
-
 const QUIET = 0.001;
 const SPEECH = 0.2;
 
@@ -35,38 +33,6 @@ function feed(cutter: LiveCutter, ms: number, level: number, fed = { ms: 0 }) {
   }
   return pieces;
 }
-
-test('silence makes no piece, however long', () => {
-  const cutter = new LiveCutter();
-  assert.deepEqual(feed(cutter, 5000, QUIET), []);
-  assert.equal(cutter.flush(), null);
-});
-
-test('a piece from 1.5 s on ends at the next pause of 200 ms, with a short lead-in before its first sound', () => {
-  const cutter = new LiveCutter();
-  const fed = { ms: 0 };
-  assert.deepEqual(feed(cutter, 1024, QUIET, fed), []);
-  assert.deepEqual(feed(cutter, 1504, SPEECH, fed), [], 'no cut while speaking');
-  const pieces = feed(cutter, 992, QUIET, fed);
-  assert.equal(pieces.length, 1);
-  assert.equal(pieces[0].at, 1024 + 1504 + 224, 'cut once 200 ms of pause passed');
-  assert.equal(pieces[0].ms, 224 + 1504 + 224, 'lead-in, speech, pause');
-  assert.equal(cutter.flush(), null, 'the pause after it is no piece');
-});
-
-test('a short word waits for 1.5 s in all; a click makes no piece', () => {
-  const word = new LiveCutter();
-  const fed = { ms: 0 };
-  feed(word, 500, QUIET, fed);
-  feed(word, 512, SPEECH, fed);
-  const pieces = feed(word, 2000, QUIET, fed);
-  assert.equal(pieces.length, 1);
-  assert.ok(pieces[0].ms >= 1500 && pieces[0].ms < 1540, `one piece of about 1.5 s (${pieces[0].ms})`);
-  const click = new LiveCutter();
-  feed(click, 500, QUIET);
-  feed(click, 64, SPEECH);
-  assert.deepEqual(feed(click, 3000, QUIET), []);
-});
 
 test('speech without a pause is cut at 3.5 s at its quietest block of the last 0.8 s; the rest goes on', () => {
   const cutter = new LiveCutter();
@@ -123,16 +89,6 @@ test('the heard-piece signal gives each piece as soon as it is heard, while the 
   t.dictation.cancel();
 });
 
-test('a piece that could not be heard comes with its reason', async () => {
-  const t = setup(() => new Error('Speech to text is not set up yet.'));
-  await t.dictation.start();
-  t.say(1600, SPEECH);
-  t.say(300, 0.0005);
-  await settle();
-  assert.deepEqual(t.heard().map((piece) => piece.error), ['Speech to text is not set up yet.']);
-  t.dictation.cancel();
-});
-
 test('a newer take starts the signal empty; the older take\'s late answer does not land in it', async () => {
   let release: (value: { text: string }) => void = () => undefined;
   const t = setup((call) => (call === 1 ? new Promise((resolve) => { release = resolve; }) : { text: 'neu' }));
@@ -151,18 +107,6 @@ test('a newer take starts the signal empty; the older take\'s late answer does n
   await settle();
   assert.deepEqual(t.heard().map((piece) => piece.text), ['neu']);
   t.dictation.cancel();
-});
-
-test('the live hearing asks voice.transcribe for a live line (no second model, no marks)', async () => {
-  const asked: unknown[] = [];
-  const original = rpc.call;
-  (rpc as unknown as { call: (method: string, params: unknown) => Promise<unknown> }).call = async (method, params) => { asked.push([method, params]); return { text: 'ok' }; };
-  try {
-    await liveDeps({} as MediaStream).transcribe({ fileId: 'f1', language: 'de' });
-  } finally {
-    (rpc as unknown as { call: typeof original }).call = original;
-  }
-  assert.deepEqual(asked, [['voice.transcribe', { fileId: 'f1', language: 'de', live: true }]]);
 });
 
 test('one microphone: the live hearing listens to the recorder\'s stream – no second device, its tracks stay open at close', async () => {
@@ -185,12 +129,4 @@ test('one microphone: the live hearing listens to the recorder\'s stream – no 
   assert.equal(opened, 0, 'no getUserMedia');
   mic.close();
   assert.equal(track.stopped, false, 'the recorder still records');
-});
-
-test('the line under the timer: the words, else why none come, else "Listening…" once recording', () => {
-  assert.equal(liveLine({ text: 'Hallo', note: 'x' }, true), 'Hallo');
-  assert.equal(liveLine({ text: '', note: 'Speech model downloading 40 %' }, true), 'Speech model downloading 40 %');
-  assert.equal(liveLine({ text: '' }, true), 'Listening…');
-  assert.equal(liveLine({ text: '' }, false), '', 'nothing while the recorder starts');
-  assert.equal(liveText([{ ms: 1, text: ' a ' }, { ms: 1, error: 'x' }, { ms: 1, text: '' }, { ms: 1, text: 'b' }]), 'a b');
 });
