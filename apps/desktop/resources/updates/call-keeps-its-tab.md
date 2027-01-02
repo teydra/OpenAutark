@@ -1,0 +1,2 @@
+- **In a call, Moonwalk stays on the page it worked on.** Your next spoken order goes on in the same browser tab, also after you stopped a job, after one that could not be confirmed, and while the open call panel covers the page. Before, it could open a new tab or say "That page changed". If another tab is in front, it asks you which site you mean.
+- **Moonwalk can now say what it did when the page shows no words for it**, such as a beat that plays or a drawing.

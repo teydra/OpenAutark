@@ -112,7 +112,9 @@ export class JobEnds extends JobWhole {
     const on = place(this.seen, c.shown);
     if (how === 'done' && want && !on && !this.told) {
       this.told = true;
-      this.failed.push('these words do not stand on any page you saw; give words exactly as they stand there, or look again');
+      const silent = this.did.some((one) => !LEFT.test(one)) // a beat that plays, a drawing, a lit button: a made-up quote ended such a job as not confirmed
+        ? '. If the JOB wanted something done and no words show it (a sound, a drawing, a lit button), answer again without words of the page and say only what you did and see' : '';
+      this.failed.push(`these words do not stand on any page you saw; give words exactly as they stand there, or look again${silent}`);
       return;
     }
     if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
