@@ -12,7 +12,7 @@ import { tasklistKb } from '../../../src/host/process-memory.ts';
 import { BrowserPage, MOST_MB, type BrowserPageInit } from '../../../src/main/meeting-browser-page.ts';
 import { MeetingWindows, type MeetingWindowDeps } from '../../../src/main/meeting-window.ts';
 
-type Made = { args: string[]; over: boolean; exit(): void };
+type Made = { args: readonly string[]; over: boolean; exit(): void };
 const MEET = 'https://meet.google.com/abc-defg-hij';
 const until = async (so: () => boolean): Promise<void> => { for (let n = 0; n < 400 && !so(); n++) await new Promise((done) => { setTimeout(done, 5); }); assert.ok(so(), String(so)); };
 
@@ -21,7 +21,7 @@ function pc(t: { after(fn: () => void): void }, says: { phase: string; words?: s
   const profile = mkdtempSync(path.join(tmpdir(), 'seat-'));
   const made: Made[] = [];
   const ran: string[] = [];
-  const spawn = (_file: string, args: string[]) => {
+  const spawn = (_file: string, args: readonly string[]) => {
     const child = Object.assign(new EventEmitter(), { pid: undefined, stdio: [null, null, null, new PassThrough(), new PassThrough()], kill: () => one.exit() });
     const one: Made = { args, over: false, exit: () => { if (!one.over) { one.over = true; child.emit('exit', 0); } } };
     made.push(one);
