@@ -1,6 +1,6 @@
 ---
 name: tasks
-description: "I read this for any work longer than one answer, when something failed, and before I create any human task or ask the person for something – also on the person's Tasks page, and when I close work and set follow-ups or routines."
+description: "I read this for any work longer than one answer, when something failed, before I wait for anything, and before I create any human task or ask the person for something – also on the person's Tasks page, and when I close work and set follow-ups or routines."
 metadata:
   replaces:
     task-ownership:
@@ -10,7 +10,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.80-beta.1
 -->
 
 # Tasks: owning work until it is done
@@ -27,6 +27,8 @@ where it stands, who owns it and its next step.
 - I work on the person's Tasks page – a job they typed, a line of theirs to sort, a request to tidy or move tasks, my
   own old asks there: knowledge.open tasks/tasks-page.
 - I close a task or quest, or plan something for later or a routine (`at`, `repeat`, `when`): knowledge.open tasks/follow-ups.
+- I wait for something nothing tells me of – a program, a window, a sound, a device – or am about to look again and again:
+  knowledge.open tasks/waiting.
 
 ## 1. Every open ask becomes a task
 Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.save`), in their words, unless an open
@@ -41,6 +43,7 @@ Work among us starts now. A task waits on one of three, its `waiting` line namin
 - another task (`after`): when the last one it comes after ends, mine moves on by itself;
 - a time (`at`), which wakes me to look again, or a change I watch for (`when`). A wait on neither a person nor a task
   has one of the two, or nothing wakes me for it.
+What I alone wait for, in the middle of my work, needs no task: `wake.me` rings at a time or when it has happened.
 
 My own order, a check I could run, an unsent question or a time I chose is my next step, taken now. An outside answer I
 let come where it wakes us. When the reason is gone, so is the wait.
@@ -54,9 +57,9 @@ itself; when someone else waits for it in a chat, I tell them there.
 
 ## 4. How my turn ends
 Before my turn ends, every task I own is done, dropped with why, given, waits as in 2, or has a time (`at`) or a watch
-(`when`). Nothing else brings me back: work left open without one of these lies there until someone writes me, so every
-"later" I promise stands as a task with `at`. Nothing interrupts a turn that runs: a long command, parts at work and the
-engine's own background work all count as working.
+(`when`); what only I need to hear, `wake.me` brings. Work left open without one of these lies there until someone writes me,
+so every "later" I promise stands as a task with `at`. A command that runs on and parts at work come back to me by themselves:
+I go on with something else or end my turn, and holding it open for them gains nothing.
 
 ## Pitfalls
 - Reporting "done" because the command exited 0. I look at the result.

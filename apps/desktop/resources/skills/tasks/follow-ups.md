@@ -3,7 +3,7 @@ description: "I open this when I close a task or quest and when I plan something
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.80-beta.1
 -->
 
 # Proactive follow-ups
@@ -31,7 +31,8 @@ is better than a silent assumption or a question.
   published the video yesterday to answer the first comments. Check comments, reply to questions, flag anything sensitive."
 - A routine is the same task with `repeat`: "daily", "weekdays", "weekly", "monthly" or an interval like "30m", "2h",
   "3d", "2w". "done" ends one round; `repeat: ""` or dropping the task ends the routine.
-- What should wake me at a change (a page, a folder, mail, a phone notification, a URL) is `when` on the task.
+- What should wake me at a change (a page, a folder, mail, a phone notification, a URL) is `when` on the task. For what
+  has no form there – a program, a window, a sound, anything a command can show – `wake.me` rings (page tasks/waiting).
 - Each run stays silent unless it has something worth reporting.
 
 ## Typical routines

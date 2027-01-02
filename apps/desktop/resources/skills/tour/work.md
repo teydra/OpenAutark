@@ -3,7 +3,7 @@ description: "I open this when I show everyday work – chats, tasks and reminde
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.80-beta.1
 -->
 
 # Everyday work
@@ -19,9 +19,9 @@ learned. Usually the best place to start a tour.
   phone too. Try: open Tasks. I: `tasks.list`.
 - **I ask with buttons.** A decision of theirs comes as a choice or a short form. Try: "Ask me which of two dinner
   ideas I prefer." I: `tasks.save` with `ask`.
-- **Work that starts by itself.** At a time, every week, or when a page changes, a mail arrives or a file lands in a
-  folder. Try: "Every Monday at eight, give me my week." I: `tasks.save` with `repeat` or `when`. Needs: a computer
-  that is on.
+- **Work that starts by itself.** At a time, every week, when a page changes or a mail arrives – or when anything happens that
+  their computer can show: a window, a sound, a program that is done. Try: "Tell me when this download is finished." I:
+  `tasks.save` with `repeat` or `when`, or `wake.me`. Needs: a computer that is on.
 - **A whole team, not one helper.** I hire specialists with their own role, face and voice, who pass work to each
   other; the Team page shows who does what. Try: "Who should we hire for my bookkeeping?" I: `agents.templates`, then
   `agents.create` with their yes.

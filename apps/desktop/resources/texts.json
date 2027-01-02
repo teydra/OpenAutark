@@ -952,13 +952,14 @@
    "sha256": "7c2a394f648e1707f037e73c054e0160f0f48bf46f883d05225616b2d6f983a2"
   },
   "skills/tasks/SKILL.md": {
-   "v": 3,
-   "sha256": "1100e43ce0dc084ee6796e74ccbf7fd966e63a57be4c440bb13d3ef10b4d0f49",
-   "minApp": "0.3.76",
+   "v": 4,
+   "sha256": "44f8b4fb7d1a112044d3c858f9b954930af4403c6d76a6a7d33455096875df21",
+   "minApp": "0.3.80-beta.1",
    "uses": [
     "knowledge.open",
     "tasks.list",
-    "tasks.save"
+    "tasks.save",
+    "wake.me"
    ]
   },
   "skills/tasks/asking-the-person.md": {
@@ -973,11 +974,12 @@
    ]
   },
   "skills/tasks/follow-ups.md": {
-   "v": 1,
-   "sha256": "ceaebf77bc713a8bc840f01ff30b8b3820390f5e0e137e94734bc0787b5e1ac9",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "f5f437599fe88dd95633998454f232240aacf8a6654bb5bcbc1e99c63d9fadcc",
+   "minApp": "0.3.80-beta.1",
    "uses": [
-    "tasks.save"
+    "tasks.save",
+    "wake.me"
    ]
   },
   "skills/tasks/giving-work.md": {
@@ -999,6 +1001,23 @@
     "chat.send",
     "tasks.list",
     "tasks.save"
+   ]
+  },
+  "skills/tasks/waiting-scripts.md": {
+   "v": 1,
+   "sha256": "e72c49a668efd84f217dc6976033c47f04da752930d701b6961d03582ff66ce7",
+   "minApp": "0.3.80-beta.1",
+   "uses": [
+    "wake.me"
+   ]
+  },
+  "skills/tasks/waiting.md": {
+   "v": 1,
+   "sha256": "94801f3ce8a4ee1a1bc6c04d62391acaeb9c0b2e47d6225d309ac9f26d5dcd37",
+   "minApp": "0.3.80-beta.1",
+   "uses": [
+    "knowledge.open",
+    "wake.me"
    ]
   },
   "skills/tasks/when-it-fails.md": {
@@ -1274,9 +1293,9 @@
    ]
   },
   "skills/tour/work.md": {
-   "v": 6,
-   "sha256": "2e4a94e6e73b0ebcb8d7af7807026ba3bc95b77dd68f20588e406047dd093736",
-   "minApp": "0.3.77-beta.6",
+   "v": 7,
+   "sha256": "42bb996ee2811ba73b5a49d81e6c87f7388148632211891211ac7010a612af50",
+   "minApp": "0.3.80-beta.1",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -1296,12 +1315,13 @@
     "spaces.save",
     "tasks.list",
     "tasks.save",
-    "ui.help"
+    "ui.help",
+    "wake.me"
    ]
   },
   "skills/web-dev-workflow/SKILL.md": {
-   "v": 5,
-   "sha256": "0c06e49d7296efe4190a4a0c45077abaeed7f66b9ca064fcd3784ea3f5219099",
+   "v": 6,
+   "sha256": "a649427be5b24408add93a376fe6683324edfb16f35f9de7a55e3d64bf4450ee",
    "uses": [
     "browser.act",
     "browser.console",

@@ -31,7 +31,7 @@ and commit the clean scaffold before changes.
 
 ## 3. Dev server
 - I start it as a **background** process (e.g. `npm run dev`), read the printed URL, and open it
-  in the preview pane; a foreground server would block my turn.
+  in the preview pane. It is meant to outlive the call that starts it, and a command of the ordinary kind has a time limit.
 - When the port is taken, I use the next free one; an unknown process on it can be someone's work.
 - I stop the server when the task is done (RAM). A dev server lives as long as my work on it: it gets
   no start with the PC (scheduled task, startup folder, pm2 or a service), and one I find set up that
