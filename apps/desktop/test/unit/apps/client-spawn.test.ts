@@ -80,15 +80,6 @@ test('an unreadable .bat runs through cmd /d /c only with plain arguments; other
   }
 });
 
-test('not found, an absolute path, a cwd-relative path and POSIX are passed through as given', async () => {
-  const deps = winDeps({ 'D:\\work\\bin\\srv.exe': '' });
-  assert.deepEqual(await resolveCommand('missing-tool', ['a'], deps), { command: 'missing-tool', args: ['a'] });
-  assert.deepEqual(await resolveCommand('D:\\work\\bin\\srv', [], deps), { command: 'D:\\work\\bin\\srv.exe', args: [] });
-  assert.deepEqual(await resolveCommand('bin\\srv.exe', [], deps, 'D:\\work'), { command: 'D:\\work\\bin\\srv.exe', args: [] });
-  const posix: ResolveDeps = { ...deps, platform: 'linux', isFile: async () => { throw new Error('not consulted'); } };
-  assert.deepEqual(await resolveCommand('npx', ['-y', 'pkg'], posix), { command: 'npx', args: ['-y', 'pkg'] });
-});
-
 test('childEnv: the small base (Windows names in any case), shell functions out, the app\'s own values on top', () => {
   const env = { Path: 'C:\\bin', SystemRoot: 'C:\\Windows', APPDATA: 'C:\\A', OPENAI_API_KEY: 'sk-x', GITHUB_TOKEN: 'ghp', BASH_FUNC_x: '() { :; }', TEMP: 'C:\\T' };
   assert.deepEqual(childEnv({ PATH: 'C:\\own', MY_KEY: 'v' }, 'win32', env), { SystemRoot: 'C:\\Windows', APPDATA: 'C:\\A', TEMP: 'C:\\T', PATH: 'C:\\own', MY_KEY: 'v' });

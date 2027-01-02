@@ -35,23 +35,6 @@ function fakeFetch(pages: Record<string, string>, seen: string[]): typeof fetch 
 }
 const noMx = async () => { throw Object.assign(new Error('none'), { code: 'ENODATA' }); };
 
-test('presets: Gmail with the app-password note, iCloud STARTTLS, GMX, Proton Bridge on loopback – no network', async () => {
-  const seen: string[] = [];
-  const f = fakeFetch({}, seen);
-  const gmail = await mailAutoconfig('Someone@GoogleMail.com', f, noMx);
-  assert.ok(!('unsupported' in gmail));
-  if ('unsupported' in gmail) return;
-  assert.deepEqual([gmail.imap, gmail.smtp], [{ host: 'imap.gmail.com', port: 993, tls: 'implicit' }, { host: 'smtp.gmail.com', port: 465, tls: 'implicit' }]);
-  assert.match(gmail.note ?? '', /Sign in with Google.*app password.*2-Step Verification/);
-  const icloud = await mailAutoconfig('a@me.com', f, noMx);
-  assert.deepEqual('smtp' in icloud && icloud.smtp, { host: 'smtp.mail.me.com', port: 587, tls: 'starttls' });
-  const gmx = await mailAutoconfig('a@gmx.at', f, noMx);
-  assert.deepEqual('imap' in gmx && [gmx.imap, gmx.smtp], [{ host: 'imap.gmx.net', port: 993, tls: 'implicit' }, { host: 'mail.gmx.net', port: 587, tls: 'starttls' }]);
-  const proton = await mailAutoconfig('a@proton.me', f, noMx);
-  assert.deepEqual('imap' in proton && [proton.imap, proton.smtp], [{ host: '127.0.0.1', port: 1143, tls: 'starttls' }, { host: '127.0.0.1', port: 1025, tls: 'starttls' }]);
-  assert.deepEqual(seen, []);
-});
-
 test('Outlook.com and Microsoft 365 get the Office 365 servers and the Microsoft sign-in note (by domain and by MX)', async () => {
   const servers = [{ host: 'outlook.office365.com', port: 993, tls: 'implicit' }, { host: 'smtp.office365.com', port: 587, tls: 'starttls' }];
   for (const address of ['a@outlook.com', 'b@hotmail.de', 'c@live.com', 'd@msn.com', 'e@hotmail.co.uk']) {

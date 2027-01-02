@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import * as net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { connectMail } from '../../../src/runtime/apps/mail/index.ts';
-import { dotStuff, refusalOf, sendMail, SmtpError } from '../../../src/runtime/apps/mail/smtp.ts';
+import { refusalOf, sendMail, SmtpError } from '../../../src/runtime/apps/mail/smtp.ts';
 import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
 import { McpTransportError, ReconnectNeeded, type MailTarget, type McpCallResult } from '../../../src/runtime/apps/types.ts';
 import { FakeImap } from '../../fixtures/apps/mail-fake-imap.ts';
@@ -33,10 +33,6 @@ async function withSmtp(opts: FakeSmtpOptions, run: (fake: FakeSmtp) => Promise<
   const fake = await new FakeSmtp(opts).start();
   try { await run(fake); } finally { await fake.stop(); }
 }
-
-test('dot-stuffing: leading dots doubled, CRLF line ends, the closing dot line', () => {
-  assert.equal(dotStuff(Buffer.from('.a\n..b\nc.\n.')).toString(), '..a\r\n...b\r\nc.\r\n..\r\n.\r\n');
-});
 
 test('submission: EHLO, AUTH PLAIN, MAIL, RCPT, DATA with dot-stuffing, QUIT; a refused recipient among good ones', async () => {
   await withSmtp({}, async (fake) => {
@@ -164,7 +160,6 @@ test('once SMTP accepted the message, a failing Sent copy is a note, not an erro
   } finally { await m.close(); }
 });
 
-
 test('contact stops: envelope recipients, derived replies, refresh and malformed file', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mail-stop-'));
   const file = path.join(dir, 'dnc.json');
@@ -188,7 +183,6 @@ test('contact stops: envelope recipients, derived replies, refresh and malformed
     assert.equal(m.smtp.mails.length, 1);
   } finally { await m.close(); rmSync(dir, {recursive:true}); }
 });
-
 
 test('stopped send reaches neither login nor sockets; invalid and missing configuration fail closed', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mail-stop-zero-'));

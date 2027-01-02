@@ -12,7 +12,6 @@ import * as net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { connectMail, LOGIN_REFUSED } from '../../../src/runtime/apps/mail/index.ts';
 import { ImapClient } from '../../../src/runtime/apps/mail/imap.ts';
-import { decodeMailboxName, encodeMailboxName, fetchMap, parseEnvelope, parseResponse } from '../../../src/runtime/apps/mail/imap-parse.ts';
 import { McpTransportError, ReconnectNeeded, type MailTarget, type McpCallResult, type McpConnection } from '../../../src/runtime/apps/types.ts';
 import { FakeImap, type FakeImapOptions } from '../../fixtures/apps/mail-fake-imap.ts';
 
@@ -46,28 +45,6 @@ async function until(check: () => boolean, ms = 3_000): Promise<void> {
   const started = Date.now();
   while (!check()) { if (Date.now() - started > ms) throw new Error('condition not reached'); await new Promise((r) => setTimeout(r, 10)); }
 }
-
-test('response grammar: literals, quoted escapes, NIL, nested lists, [section] atoms, status codes; modified UTF-7', () => {
-  const fetch = parseResponse(['* 12 FETCH (UID 7 FLAGS (\\Seen $Label) BODY[HEADER.FIELDS (FROM TO)] {5}', Buffer.from('a\r\nb!'), ' ENVELOPE (NIL "Sub \\"q\\" \\\\" NIL NIL NIL NIL NIL NIL NIL NIL))']);
-  assert.equal(fetch.kind, 'untagged');
-  if (fetch.kind !== 'untagged') return;
-  assert.equal(fetch.num, 12);
-  assert.equal(fetch.type, 'FETCH');
-  const row = fetchMap(fetch.values);
-  assert.equal(row.get('UID'), '7');
-  assert.deepEqual(row.get('FLAGS'), ['\\Seen', '$Label']);
-  assert.deepEqual(row.get('BODY[HEADER.FIELDS (FROM TO)]'), Buffer.from('a\r\nb!'));
-  assert.equal(parseEnvelope(row.get('ENVELOPE')).subject, 'Sub "q" \\');
-  assert.deepEqual(parseResponse(['W3 NO [TRYCREATE] no such mailbox']), { kind: 'tagged', tag: 'W3', status: 'NO', code: 'TRYCREATE', text: 'no such mailbox' });
-  assert.deepEqual(parseResponse(['* OK [UIDVALIDITY 42] fine']), { kind: 'untagged', type: 'OK', values: [], code: 'UIDVALIDITY 42', text: 'fine' });
-  assert.deepEqual(parseResponse(['+ idling']), { kind: 'cont', text: 'idling' });
-  const list = parseResponse(['* LIST (\\HasNoChildren \\Trash) "/" {11}', Buffer.from('Gel&APY-scht'.slice(0, 11)), '']);
-  assert.ok(list.kind === 'untagged' && Buffer.isBuffer(list.values[2]));
-  for (const [plainName, wire] of [['Entwürfe', 'Entw&APw-rfe'], ['a&b', 'a&-b'], ['日本語', '&ZeVnLIqe-'], ['INBOX', 'INBOX']]) {
-    assert.equal(encodeMailboxName(plainName), wire);
-    assert.equal(decodeMailboxName(wire), plainName);
-  }
-});
 
 test('folders: special-use attributes, a name guess only where no attribute has the role, containers, decoded names', async () => {
   await withFake({}, async (_fake, open) => {

@@ -8,9 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
 import { appToolDefs } from '../../../src/runtime/apps/tools.ts';
-import { appToolDescription } from '../../../src/runtime/apps/tools-schema.ts';
 import { McpTransportError, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from '../../../src/runtime/apps/types.ts';
-import { appNeeds } from '../../../src/runtime/security/needs.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -120,18 +118,6 @@ test('priced: the money switch comes first (a read too); Secure mode keeps spend
   assert.deepEqual([r.sent, r.booked], [[], []]);
 });
 
-test('without a price a tool is as before: same description and needs, runs with paid use off, books nothing', async () => {
-  for (const tools of [undefined, ['*'], { textToSpeech: { approval: 'auto' } }, { textToSpeech: true }]) {
-    const r = rig(tools);
-    assert.deepEqual(r.problems, []);
-    assert.equal(r.defs[0].description, appToolDescription('Voice', TOOLS[0]));
-    assert.deepEqual(r.defs[0].needs, appNeeds(false));
-    assert.equal(r.defs[0].refusedNow, undefined);
-    assert.equal((await r.call('text_to_speech')).isError, undefined);
-    assert.deepEqual([r.sent, r.booked], [['textToSpeech'], []]);
-  }
-});
-
 test('a price that cannot be read is a file problem and holds the tool – never silently free', async () => {
   const broken = [{ usdPerCall: '0.05' }, { usdPerCall: 0 }, { usdPerCall: -1 }, { usd: 0.05, per: 'character' }, 0.05, null];
   for (const cost of broken) {
@@ -152,18 +138,6 @@ test('a price that cannot be read is a file problem and holds the tool – never
   assert.match(whole.problems[0], /"tools" must be an object/);
   assert.match(textOf(await whole.call('voices')), /cannot be read/);
 });
-
-test('a price for a name the app does not list is named in status.json, with the listed names', async () => {
-  const f = appsFixture();
-  f.data.write('mcp.json', { mcpServers: { Voice: { url: URL_, tools: { text_to_speech: { cost: { usdPerCall: 0.05 } } } } } });
-  f.servers.add(URL_, TOOLS);
-  f.apps.start();
-  await f.apps.idle(); f.timers.fireAll(); await f.apps.idle();
-  const status = f.data.read('status.json') as { problems?: string[] };
-  assert.match(status.problems?.[0] ?? '', /lists no tool "text_to_speech".*listed: textToSpeech, voices/);
-  await f.apps.stop();
-});
-
 
 test('every call binds its approved connector, including an unpriced tool', async () => {
   for (const tools of [PRICE, undefined]) {

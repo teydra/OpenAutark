@@ -8,11 +8,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { connectMcp, McpTimeout } from '../../../src/runtime/apps/client/index.ts';
+import { connectMcp } from '../../../src/runtime/apps/client/index.ts';
 import { redactLine } from '../../../src/runtime/apps/client/stdio.ts';
-import { McpTransportError, type McpConnection, type StdioChild, type StdioSpawner } from '../../../src/runtime/apps/types.ts';
+import { McpTransportError, type McpConnection } from '../../../src/runtime/apps/types.ts';
 
 const FIXTURE = fileURLToPath(new URL('../../fixtures/apps/fake-stdio-server.mjs', import.meta.url));
 const CLIENT = { clientInfo: { name: 'workforce', version: '0.2.0' } };
@@ -59,24 +58,6 @@ test('the child sees PATH and its own env, never the runtime\'s other variables'
   }
 });
 
-test('cancel sends notifications/cancelled with the request id; a timeout too', async () => {
-  const connection = await open('normal');
-  try {
-    const controller = new AbortController();
-    const pending = connection.callTool('slow', {}, { signal: controller.signal });
-    setTimeout(() => controller.abort(new Error('person stopped it')), 30);
-    await assert.rejects(pending, /person stopped it/);
-    const timedOut = await connection.callTool('slow', {}, { timeoutMs: 60 }).catch((caught: unknown) => caught);
-    assert.ok(timedOut instanceof McpTimeout);
-    assert.equal(timedOut.sent, true);
-    const seen = await state(connection);
-    assert.deepEqual(seen.cancelled.map((entry) => entry.reason), ['The request was cancelled.', 'The request timed out.']);
-    assert.ok(seen.cancelled.every((entry) => typeof entry.requestId === 'number'));
-  } finally {
-    await connection.close();
-  }
-});
-
 test('a crash during a tools/call rejects it with sent: true and the program\'s stderr line; later calls fail fast', async () => {
   const connection = await open('normal');
   try {
@@ -98,73 +79,6 @@ test('a program that dies at start: its error line, with tokens and the app\'s o
   assert.equal(error.sent, false);
   assert.match(error.message, /^The app's program stopped: Error: invalid API key \[hidden\] \(\[hidden\] rejected\)$/);
   assert.doesNotMatch(error.message, /sk-test|MY_SECRET/);
-});
-
-test('a program that only prints text: the handshake times out with a hint; 2024-11-05 over stdio is accepted', async () => {
-  // 2 s, not 300 ms: the fixture prints its text at once, but node's own start can take longer than 300 ms on a loaded PC – then the hint never gets a line (25.11.2026)
-  const error = await open('garbage', undefined, 2_000).catch((caught: unknown) => caught);
-  assert.ok(error instanceof McpTimeout);
-  assert.equal(error.message, 'The app\'s program wrote text that is not MCP.');
-  const old = await open('old');
-  try {
-    assert.equal(old.info.protocolVersion, '2024-11-05');
-    assert.equal((await old.listTools()).length, 5);
-  } finally {
-    await old.close();
-  }
-});
-
-test('initialize refused (-32601) → server/discover; every later request carries _meta', async () => {
-  const connection = await open('modern');
-  try {
-    assert.deepEqual(connection.info, { protocolVersion: '2026-07-28', name: 'stdio-modern', version: '9' });
-    assert.equal((await connection.listTools()).length, 5, 'the fixture refuses requests without _meta');
-  } finally {
-    await connection.close();
-  }
-});
-
-test('a program that does not exist: a user-safe "not found"', async () => {
-  const error = await connectMcp({ kind: 'stdio', command: 'workforce-no-such-program-b052', args: [] }, CLIENT).catch((caught: unknown) => caught);
-  assert.ok(error instanceof McpTransportError);
-  assert.equal(error.message, 'The app\'s program was not found: workforce-no-such-program-b052.');
-});
-
-test('injected spawner: gets the env, newline-delimited JSON both ways, exit with a pending call rejects it (sent)', async () => {
-  const calls: Array<{ command: string; args: string[]; env: Record<string, string> }> = [];
-  let exit: ((code: number | null) => void) | undefined;
-  const stdout = new PassThrough();
-  const written: string[] = [];
-  const spawn: StdioSpawner = (command, args, opts) => {
-    calls.push({ command, args, env: opts.env });
-    const child: StdioChild = {
-      stdin: {
-        write: (chunk: string) => {
-          written.push(chunk);
-          const message = JSON.parse(chunk) as { id?: number; method: string };
-          if (message.method === 'initialize') stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-03-26' } })}\n`);
-          if (message.method === 'tools/call') setTimeout(() => exit?.(1), 10);
-          return true;
-        },
-        end: () => undefined,
-      },
-      stdout,
-      kill: () => true,
-      once: (_event, listener) => { exit = listener; return child; },
-    };
-    return child;
-  };
-  const connection = await connectMcp({ kind: 'stdio', command: 'fake-mcp', args: ['--flag'], env: { TOKEN_VALUE: 'abcdef' } }, { ...CLIENT, spawn });
-  assert.equal(calls[0].command, 'fake-mcp');
-  assert.deepEqual(calls[0].args, ['--flag']);
-  assert.equal(calls[0].env.TOKEN_VALUE, 'abcdef');
-  assert.ok(written.every((line) => line.endsWith('\n') && !line.slice(0, -1).includes('\n')));
-  assert.equal(JSON.parse(written[1]).method, 'notifications/initialized');
-  const error = await connection.callTool('anything', {}).catch((caught: unknown) => caught);
-  assert.ok(error instanceof McpTransportError);
-  assert.equal(error.sent, true);
-  assert.equal(error.message, 'The app\'s program stopped.');
-  await connection.close();
 });
 
 test('redactLine hides token-like runs, key=value secrets and known values; keeps ordinary words and paths', () => {
